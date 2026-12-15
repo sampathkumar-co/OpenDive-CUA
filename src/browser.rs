@@ -125,7 +125,9 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             let output=child.0.stdout.take().context("worker stdout")?;
             // The embedded worker cannot start Chromium before job attachment.
             input.write_all(b"OPENDIVE_BROWSER_START_V1\n")?;input.flush()?;
-            let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(1);
+            // At startup only, GO and the first approved action may both be queued.
+            // Every subsequent action still waits for its previous reply.
+            let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(2);
             std::thread::spawn(move||{while let Ok(bytes)=rx.recv(){if input.write_all(&bytes).and_then(|_|input.flush()).is_err(){break;}}});
             let (reply_tx,reply_rx)=mpsc::sync_channel::<Result<Vec<u8>>>(1);
             std::thread::spawn(move||{
