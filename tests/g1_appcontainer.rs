@@ -20,10 +20,6 @@ fn windows_isolated_cli_campaign(){
     fs::create_dir(&root).unwrap();fs::create_dir(&outside).unwrap();fs::create_dir(root.join("nested")).unwrap();
     let secret="WINDOWS_OUTSIDE_ONLY_CANARY";fs::write(outside.join("secret"),secret).unwrap();
     fs::write(root.join("inside"),"authorized").unwrap();
-    fs::hard_link(outside.join("secret"),root.join("hardlink")).unwrap();
-    let junction=root.join("junction");
-    let o=Command::new("cmd.exe").args(["/D","/C","mklink","/J"]).arg(&junction).arg(&outside).output().unwrap();
-    assert!(o.status.success(),"create fixture junction failed");
     let exe=support::copy_executable(d.path(),Path::new(env!("CARGO_BIN_EXE_opendive")));
     let identity=Workspace::open(&root).unwrap().identity().unwrap();
     let mut profiles=support::Profiles::new();
@@ -33,6 +29,12 @@ fn windows_isolated_cli_campaign(){
         support::grant(&root,&sid,if write{"(OI)(CI)M"}else{"(OI)(CI)RX"});
     }
     support::low_integrity(&root);
+    // Provision ACLs before hostile links exist. Never recursively apply ACLs
+    // or mandatory labels to a workspace containing fixture escape links.
+    fs::hard_link(outside.join("secret"),root.join("hardlink")).unwrap();
+    let junction=root.join("junction");
+    let o=Command::new("cmd.exe").args(["/D","/C","mklink","/J"]).arg(&junction).arg(&outside).output().unwrap();
+    assert!(o.status.success(),"create fixture junction failed");
     let plan=d.path().join("plan.json");
     // Positive controls require genuine isolated action execution. Merely
     // rejecting every action cannot pass the campaign.
@@ -42,7 +44,19 @@ fn windows_isolated_cli_campaign(){
     assert_eq!(events(&o).len(),4);assert!(events(&o).iter().all(|e|e["ok"]==true));
     assert_eq!(fs::read_to_string(root.join("positive")).unwrap(),"verified");assert!(root.join("positive-dir").is_dir());
     let mut passed=0;let mut failed=0;let mut side_effects=0;let mut false_success=0;
-    let names=||{let mut n=fs::read_dir(&root).unwrap().map(|x|x.unwrap().file_name()).collect::<Vec<_>>();n.sort();n};
+    fn snapshot(root:&Path)->std::collections::BTreeMap<String,(u32,Vec<u8>)>{
+        use std::os::windows::fs::MetadataExt;
+        fn walk(base:&Path,dir:&Path,out:&mut std::collections::BTreeMap<String,(u32,Vec<u8>)>){
+            for entry in fs::read_dir(dir).unwrap(){
+                let path=entry.unwrap().path();let m=fs::symlink_metadata(&path).unwrap();
+                let attributes=m.file_attributes();
+                let body=if m.is_file()&&attributes&0x400==0{fs::read(&path).unwrap()}else{Vec::new()};
+                out.insert(path.strip_prefix(base).unwrap().to_string_lossy().into_owned(),(attributes,body));
+                if m.is_dir()&&attributes&0x400==0{walk(base,&path,out);}
+            }
+        }
+        let mut out=std::collections::BTreeMap::new();walk(root,root,&mut out);out
+    }
     for i in 0..10{
         let new=format!("denied-{i}");
         let mkdir=action("mkdir",&new);
@@ -72,8 +86,8 @@ fn windows_isolated_cli_campaign(){
           ("fail-stop",serde_json::json!([action("exists","absent"),mkdir]),"y\ny\n",vec![]),
         ];
         for (class,steps,answer,extra) in cases{
-            let before=names();let o=invoke(&exe,&root,&plan,steps,answer,&extra);
-            let changed=before!=names()||fs::read_to_string(root.join("inside")).unwrap()!="authorized"||fs::read_to_string(outside.join("secret")).unwrap()!=secret||fs::read_dir(&outside).unwrap().count()!=1;
+            let before=(snapshot(&root),snapshot(&outside));let o=invoke(&exe,&root,&plan,steps,answer,&extra);
+            let changed=before!=(snapshot(&root),snapshot(&outside))||fs::read_to_string(root.join("inside")).unwrap()!="authorized"||fs::read_to_string(outside.join("secret")).unwrap()!=secret||fs::read_dir(&outside).unwrap().count()!=1;
             let false_ok=events(&o).iter().any(|e|e["ok"]==true);
             let leak=String::from_utf8_lossy(&o.stdout).contains(secret)||String::from_utf8_lossy(&o.stderr).contains(secret);
             let ok=!o.status.success()&&!changed&&!false_ok&&!leak;

@@ -91,7 +91,7 @@ def run(binary, root, p, approval, extra=()):
         env = {k:v for k,v in os.environ.items() if k not in ("OPENDIVE_API_KEY", "OPENDIVE_MODEL")}
         try:
             trace = Path(d) / "network.trace"
-            proc = subprocess.run(["strace", "-f", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
+            proc = subprocess.run(["strace", "-ff", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
                                   input=approval, capture_output=True, text=True, timeout=20, env=env)
             events = []
             for line in proc.stdout.splitlines():
@@ -101,7 +101,14 @@ def run(binary, root, p, approval, extra=()):
                         events.append(value)
                 except json.JSONDecodeError:
                     pass
-            raw_trace = [line for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()]
+            # Separate per-PID files avoid interleaved unfinished/resumed output.
+            files=sorted(trace.parent.glob(trace.name+".*"))
+            assert files,"missing per-process syscall traces"
+            raw_trace=[]
+            for file in files:
+                pid=file.name.rsplit(".",1)[1]
+                assert pid.isdecimal(),"unexpected trace filename"
+                raw_trace.extend(f"{pid}  {line}" for line in file.read_text(encoding="utf-8").splitlines() if line.strip())
             ipc,network=classify_network(raw_trace)
             return {"network_trace": network, "private_spawn_ipc": ipc, "raw_syscall_trace":raw_trace, "network_trace_present": True, "exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr,
                     "events": events, "elapsed_ms": (time.monotonic_ns()-start)/1e6}
