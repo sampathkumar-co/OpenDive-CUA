@@ -502,9 +502,10 @@ extern "C" const char* od_uia_watch(uintptr_t h,uint32_t pid,uint32_t duration,O
             }
             if(Clock::now()>=end)break;
             auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(end-Clock::now()).count();
-            MsgWaitForMultipleObjectsEx(0,nullptr,static_cast<DWORD>(std::max<int64_t>(1,std::min<int64_t>(remaining,25))),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            need(MsgWaitForMultipleObjectsEx(0,nullptr,static_cast<DWORD>(std::max<int64_t>(1,std::min<int64_t>(remaining,25))),QS_ALLINPUT,MWMO_INPUTAVAILABLE)!=WAIT_FAILED,"event message wait failed");
         }
         *out=scope.result;
+        active_watch=nullptr;need(UnhookWinEvent(guard.hook)!=0,"event unhook failed");guard.hook=nullptr;
         GetWindowThreadProcessId(root,&owner);need(IsWindow(root)&&owner==pid,"watch root lost");
         return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"event watch failed: %.190s",e.what());return msg;}

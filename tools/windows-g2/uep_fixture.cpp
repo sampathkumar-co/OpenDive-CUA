@@ -26,7 +26,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
     HWND combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,20,100,200,180,root,(HMENU)(INT_PTR)4002,instance,nullptr);
     HWND list=CreateWindowExW(0,L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOTIFY,20,200,300,200,root,(HMENU)(INT_PTR)4003,instance,nullptr);
     HWND check=CreateWindowExW(0,L"BUTTON",L"Enable option",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX|WS_TABSTOP,360,210,170,28,root,(HMENU)(INT_PTR)4004,instance,nullptr);
-    if(!slider||!combo||!list||!check)return 8;
+    HWND button1=CreateWindowExW(0,L"BUTTON",L"Apply selection",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,360,260,170,28,root,(HMENU)(INT_PTR)4005,instance,nullptr);
+    HWND button2=CreateWindowExW(0,L"BUTTON",L"Apply selection",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,360,300,170,28,root,(HMENU)(INT_PTR)4006,instance,nullptr);
+    if(!slider||!combo||!list||!check||!button1||!button2)return 8;
     SendMessageW(slider,TBM_SETRANGE,TRUE,MAKELPARAM(0,100));SendMessageW(slider,TBM_SETPOS,TRUE,20);
     for(int i=0;i<20;i++){auto name=L"Choice "+std::to_wstring(i);SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());}
     SendMessageW(combo,CB_SETCURSEL,0,0);

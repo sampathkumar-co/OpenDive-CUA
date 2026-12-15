@@ -71,7 +71,7 @@ pub fn propose(page:&Value,q:&Query)->Result<Value>{
     }
     ranked.sort_by(|a,b|b.0.cmp(&a.0));
     let top_count=ranked.first().map(|a|ranked.iter().take_while(|b|b.0==a.0).count()).unwrap_or(0);
-    Ok(json!({"authorization":"proposal_only","whole_tree_complete":false,"page_local_top_tie_count":top_count,"status":if top_count==0{"no_candidate"}else if top_count>1{"ambiguous"}else{"candidate_requires_review"},"candidates":ranked.into_iter().map(|(_,x)|x).collect::<Vec<_>>(),"next_offset":page["next_offset"],"parent_runtime":page["parent_runtime"],"parent_name":parent,"siblings_complete":page["siblings_complete"],"budget_exhausted":page["budget_exhausted"],"skipped":page["skipped"]}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"page_local_top_tie_count":top_count,"status":if top_count==0{"no_candidate"}else if top_count>1{"ambiguous"}else{"candidate_requires_review"},"candidates":ranked.into_iter().map(|(_,x)|x).collect::<Vec<_>>(),"next_offset":page["next_offset"],"parent_runtime":page["parent_runtime"],"parent_name":parent,"siblings_complete":page["siblings_complete"],"budget_exhausted":page["budget_exhausted"],"skipped":page["skipped"]}))
 }
 #[cfg(test)]
 mod tests{

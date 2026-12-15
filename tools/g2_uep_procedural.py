@@ -127,6 +127,23 @@ def pattern_tests():
         n=C.c_size_t();assert hwnd and u.SendMessageTimeoutW(hwnd,msg,0,0,3,1000,C.byref(n));return n.value
     cases=[("range",4001,"range_value",0x400,70),("expand",4002,"expand_collapse",0x157,True),("scroll",4003,"vertical_scroll",0x18E,100.0),("toggle",4004,"toggle",0xF0,True),("select",4003,"select_item",0x188,True)]
     results=[]
+    child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(.35)
+        with Session() as s:
+            ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1
+            root=m[0];q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+            query={"capability":"invoke","name":"Apply selection","role_hint":50000}
+            v=s.act({"type":"desktop_uia_find_page","request":q,"query":query})
+            assert v["status"]=="ambiguous" and v["page_local_top_tie_count"]==2 and v["authorization"]=="proposal_only",v
+            query["automation_id"]="4006"
+            v=s.act({"type":"desktop_uia_find_page","request":q,"query":query})
+            assert v["status"]=="candidate_requires_review" and len(v["candidates"])==1
+            assert v["candidates"][0]["target"]["native_handle"]==u.GetDlgItem(root["handle"],4006)
+            assert v["authorization"]=="proposal_only" and not v["whole_tree_complete"]
+            print("UEP_RESOLVER_NATIVE_RESULT",json.dumps({"ambiguous_tie":True,"exact_id_proposal":True,"auto_dispatch":False}),flush=True)
+    finally:
+        if child.poll() is None:child.terminate();child.wait(timeout=5)
     for case,id,key,msg,value in cases:
         child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         r={"case":case,"verified":False}
