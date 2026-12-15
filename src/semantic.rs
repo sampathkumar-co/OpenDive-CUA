@@ -131,27 +131,40 @@ impl UiaPageRequest{
     }
 }
 
+// Finite values have lawful equality; reject NaN and infinity at decoding.
+// The private field prevents construction of an invalid numeric action.
 #[derive(Debug,Clone,Copy,PartialEq,Serialize,Deserialize)]
+#[serde(try_from="f64",into="f64")]
+pub struct UiaNumber(f64);
+impl Eq for UiaNumber{}
+impl TryFrom<f64> for UiaNumber{
+    type Error=&'static str;
+    fn try_from(v:f64)->std::result::Result<Self,Self::Error>{
+        if v.is_finite(){Ok(Self(if v==0.0{0.0}else{v}))}else{Err("nonfinite UIA value")}
+    }
+}
+impl From<UiaNumber> for f64{fn from(v:UiaNumber)->f64{v.0}}
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case",tag="pattern",deny_unknown_fields)]
 pub enum UiaTransition{
-    RangeValue{expected:f64,value:f64},
-    HorizontalScroll{expected:f64,value:f64},
-    VerticalScroll{expected:f64,value:f64},
+    RangeValue{expected:UiaNumber,value:UiaNumber},
+    HorizontalScroll{expected:UiaNumber,value:UiaNumber},
+    VerticalScroll{expected:UiaNumber,value:UiaNumber},
     ExpandCollapse{expected:bool,value:bool},
 }
 impl UiaTransition{
     pub fn validate(&self,target:&UiaTarget)->Result<()>{
         target.validate()?;ensure!(target.tree_path.is_some(),"generic transition requires exact discovered tree path");
         match self{
-            Self::RangeValue{expected,value}=>ensure!(expected.is_finite()&&value.is_finite()&&expected!=value,"invalid range transition"),
-            Self::HorizontalScroll{expected,value}|Self::VerticalScroll{expected,value}=>ensure!((0.0..=100.0).contains(expected)&&(0.0..=100.0).contains(value)&&expected!=value,"invalid scroll transition"),
+            Self::RangeValue{expected,value}=>ensure!(expected!=value,"invalid range transition"),
+            Self::HorizontalScroll{expected,value}|Self::VerticalScroll{expected,value}=>ensure!((0.0..=100.0).contains(&expected.0)&&(0.0..=100.0).contains(&value.0)&&expected!=value,"invalid scroll transition"),
             Self::ExpandCollapse{expected,value}=>ensure!(expected!=value,"unchanged expand state"),
         }Ok(())
     }
     pub fn native(&self)->(i32,f64,f64){match *self{
-        Self::RangeValue{expected,value}=>(1,expected,value),
-        Self::HorizontalScroll{expected,value}=>(2,expected,value),
-        Self::VerticalScroll{expected,value}=>(3,expected,value),
+        Self::RangeValue{expected,value}=>(1,expected.0,value.0),
+        Self::HorizontalScroll{expected,value}=>(2,expected.0,value.0),
+        Self::VerticalScroll{expected,value}=>(3,expected.0,value.0),
         Self::ExpandCollapse{expected,value}=>(4,expected as u8 as f64,value as u8 as f64),
     }}
 }
