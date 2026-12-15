@@ -355,7 +355,7 @@ impl PersistentDesktop {
     fn action_inner(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"desktop permission missing");
-        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
+        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaFindPage{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
         ensure!(self.count<crate::engine::MAX_STEPS as u32,"desktop session limit reached");
         cancel.check()?;
         let mut b=serde_json::to_vec(a)?;b.push(b'\n');
@@ -400,7 +400,7 @@ pub fn desktop_entry()->Result<()>{
         let result=(||->Result<Value>{
             let a=serde_json::from_slice::<Action>(&b)?;
             policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
-            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
+            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaFindPage{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
             #[cfg(target_os="linux")]
             let mut v={
                 if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}

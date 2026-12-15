@@ -1,0 +1,93 @@
+//! Candidate proposals only. No desktop calls, permission, or dispatch.
+//! A page is incomplete relative to the whole tree. Never infer global
+//! uniqueness from one page, even when its local best candidate is unique.
+use anyhow::{ensure,Result};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::collections::BTreeSet;
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum Capability{SetValue,Toggle,Invoke,Select,ExpandCollapse,RangeValue,HorizontalScroll,VerticalScroll,Read}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query{
+    pub capability:Capability,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub name:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub automation_id:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub role_hint:Option<i32>,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub parent_name:Option<String>,
+}
+fn normalized(s:&str)->String{
+    s.split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")
+}
+fn tokens(s:&str)->BTreeSet<&str>{s.split_whitespace().collect()}
+impl Query{
+    pub fn validate(&self)->Result<()>{
+        ensure!(self.name.is_some()||self.automation_id.is_some(),"query requires a label or automation ID");
+        for s in [&self.name,&self.automation_id,&self.parent_name].into_iter().flatten(){
+            ensure!(!s.trim().is_empty()&&s.encode_utf16().count()<=256&&!s.contains('\0'),"invalid query label");
+        }
+        ensure!(self.name.as_ref().is_none_or(|s|!normalized(s).is_empty())&&self.parent_name.as_ref().is_none_or(|s|!normalized(s).is_empty()),"query has no semantic tokens");
+        ensure!(self.role_hint.is_none_or(|r|(50000..=50040).contains(&r)),"invalid role hint");Ok(())
+    }
+}
+fn supports(n:&Value,c:Capability)->bool{
+    let yes=|k:&str|n.get(k).and_then(Value::as_bool)==Some(true);
+    let pattern=|k:&str|n.get("patterns").and_then(|p|p.get(k)).is_some_and(|p|!p.is_null());
+    match c{
+        Capability::SetValue=>yes("set_value"),Capability::Toggle=>yes("toggle"),Capability::Invoke=>yes("invoke"),Capability::Select=>yes("select"),
+        Capability::ExpandCollapse=>pattern("expand_collapse"),Capability::RangeValue=>pattern("range_value"),
+        Capability::HorizontalScroll=>pattern("horizontal_scroll"),Capability::VerticalScroll=>pattern("vertical_scroll"),
+        Capability::Read=>n.get("value").is_some_and(|v|!v.is_null()),
+    }
+}
+pub fn propose(page:&Value,q:&Query)->Result<Value>{
+    q.validate()?;
+    let nodes=page.get("nodes").and_then(Value::as_array).ok_or_else(||anyhow::anyhow!("missing page nodes"))?;
+    ensure!(nodes.len()<=16,"proposal page budget");
+    let parent=page.get("parent_name").and_then(Value::as_str).unwrap_or("");
+    let parent_match=q.parent_name.as_ref().is_none_or(|s|normalized(s)==normalized(parent));
+    let sought=q.name.as_deref().map(normalized);
+    let mut ranked=Vec::new();
+    if parent_match{
+        for n in nodes{
+            if n.get("target").is_none_or(Value::is_null)||!supports(n,q.capability){continue}
+            let name=n.get("name").and_then(Value::as_str).unwrap_or("");
+            let id=n.get("automation_id").and_then(Value::as_str).unwrap_or("");
+            if q.automation_id.as_ref().is_some_and(|s|s!=id){continue}
+            let norm=normalized(name);
+            let (exact,overlap,coverage)=if let Some(ref sought)=sought{
+                let want=tokens(sought);let have=tokens(&norm);
+                let overlap=want.intersection(&have).count();
+                if overlap==0&&q.automation_id.is_none(){continue}
+                (norm==*sought,overlap,1000*overlap/want.len().max(1))
+            }else{(false,0,0)};
+            let role_match=q.role_hint.is_some_and(|r|n.get("role").and_then(Value::as_i64)==Some(r as i64));
+            // Deterministic lexicographic evidence. No learned application
+            // weights; ties retain ambiguity rather than selecting first.
+            let key=(q.automation_id.is_some(),exact,coverage,role_match,overlap);
+            ranked.push((key,json!({"target":n["target"],"path":n["path"],"name":name,"automation_id":id,"role":n["role"],"exact_name":exact,"token_coverage_permille":coverage,"role_hint_match":role_match,"exact_id":q.automation_id.is_some()})));
+        }
+    }
+    ranked.sort_by(|a,b|b.0.cmp(&a.0));
+    let top_count=ranked.first().map(|a|ranked.iter().take_while(|b|b.0==a.0).count()).unwrap_or(0);
+    Ok(json!({"authorization":"proposal_only","whole_tree_complete":false,"page_local_top_tie_count":top_count,"status":if top_count==0{"no_candidate"}else if top_count>1{"ambiguous"}else{"candidate_requires_review"},"candidates":ranked.into_iter().map(|(_,x)|x).collect::<Vec<_>>(),"next_offset":page["next_offset"],"parent_runtime":page["parent_runtime"],"parent_name":parent,"siblings_complete":page["siblings_complete"],"budget_exhausted":page["budget_exhausted"],"skipped":page["skipped"]}))
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn n(name:&str,id:&str,role:i32,invoke:bool)->Value{json!({"target":{"id":id},"path":[1],"name":name,"automation_id":id,"role":role,"invoke":invoke})}
+    fn q()->Query{Query{capability:Capability::Invoke,name:Some("Apply selection".into()),automation_id:None,role_hint:Some(50000),parent_name:None}}
+    #[test]fn random_order_does_not_break_ties(){
+        // 10k deterministic permutations/noise cases, pure resolver tests,
+        // not 10k native environments or generalization measurements.
+        for seed in 0usize..10000{
+            let mut nodes=vec![n("Apply selection","a",50000,true),n("Apply selection","b",50000,true),n("Apply selection","c",50000,false),n("Cancel","d",50000,true),n("Apply","e",50000,true)];
+            let len=nodes.len();nodes.rotate_left(seed%len);if seed&1!=0{nodes.reverse()}
+            let out=propose(&json!({"nodes":nodes}),&q()).unwrap();assert_eq!(out["status"],"ambiguous");assert_eq!(out["page_local_top_tie_count"],2);assert_eq!(out["authorization"],"proposal_only");
+        }
+    }
+    #[test]fn exact_id_and_capability_are_filters(){let mut q=q();q.automation_id=Some("b".into());let page=json!({"nodes":[n("Apply selection","a",50000,true),n("Apply selection","b",50000,true)]});let r=propose(&page,&q).unwrap();assert_eq!(r["candidates"].as_array().unwrap().len(),1);assert_eq!(r["candidates"][0]["automation_id"],"b");assert_eq!(r["whole_tree_complete"],false);}
+    #[test]fn context_mismatch_denies_proposal(){let mut q=q();q.parent_name=Some("Different pane".into());let r=propose(&json!({"parent_name":"Current pane","nodes":[n("Apply selection","a",50000,true)]}),&q).unwrap();assert_eq!(r["status"],"no_candidate");}
+    #[test]fn no_candidate_is_not_success(){let r=propose(&json!({"nodes":[n("Apply selection","a",50000,false)]}),&q()).unwrap();assert_eq!(r["status"],"no_candidate");}
+}

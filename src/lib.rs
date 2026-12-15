@@ -29,3 +29,5 @@ pub mod browser;
 #[cfg(windows)] pub mod desktop_session;
 
 #[cfg(windows)] mod windows_hosted;
+
+pub mod uep_resolver;
