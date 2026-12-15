@@ -22,7 +22,7 @@ void hr(HRESULT h,const char* m){need(SUCCEEDED(h),m);}
 struct Session {
     ComPtr<IUIAutomation> uia;
     Session(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"UIA COM init failed");
-        try{hr(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
+        try{hr(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
         catch(...){CoUninitialize();throw;}}
     ~Session(){uia.Reset();CoUninitialize();}
 };
