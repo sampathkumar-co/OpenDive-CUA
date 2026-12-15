@@ -116,6 +116,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5)
     p.add_argument("--reuse",action="store_true",help="use 30 fresh contexts per browser process")
+    p.add_argument("--transport",choices=("local_http","proxy_http","playwright"),default="local_http")
     a=p.parse_args();assert 1<=a.repetitions<=5
     global outside_url
     outside,outside_url=launch(True)
@@ -125,7 +126,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as td:
             plan=pathlib.Path(td)/"plan.json"
-            def invoke(steps,approvals=None,transport="local_http",execute=True):
+            def invoke(steps,approvals=None,transport=None,execute=True):
+                transport=transport or a.transport
                 plan.write_text(json.dumps({"version":1,"steps":steps}),encoding="utf-8")
                 cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport",transport,"--plan",str(plan)]
                 if execute:cmd.extend(["--execute","--trusted-local-browser"])
@@ -140,7 +142,7 @@ def main():
                         path=pathlib.Path(td)/(case+".json")
                         path.write_text(json.dumps({"version":1,"steps":steps}),encoding="utf-8")
                         cases.append((case,token,steps,expected,path))
-                    cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport","local_http","--execute","--trusted-local-browser"]
+                    cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport",a.transport,"--execute","--trusted-local-browser"]
                     for _,_,_,_,path in cases:cmd.extend(["--plan",str(path)])
                     started=time.perf_counter_ns()
                     result=None;parsed=[];batch_error=None
@@ -209,7 +211,7 @@ def main():
                     path=pathlib.Path(td)/(token+".json")
                     path.write_text(json.dumps({"version":1,"steps":steps}))
                     files.append(path);counts.append(len(steps))
-                cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport","local_http","--execute","--trusted-local-browser"]
+                cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport",a.transport,"--execute","--trusted-local-browser"]
                 for path in files:cmd.extend(["--plan",str(path)])
                 result=subprocess.run(cmd,input="y\n"*counts[0]+"n\n",capture_output=True,text=True,timeout=45)
                 assert result.returncode!=0 and records[tokens[0]]["navigations"]==1 and records[tokens[1]]["navigations"]==0
@@ -217,7 +219,7 @@ def main():
             assert not outside_requests
     finally:
         server.shutdown();outside.shutdown();server.server_close();outside.server_close()
-    result={"distinct_fixture_goals":len(CASES),"trials":len(rows),"verified":sum(r["verified"] for r in rows),
+    result={"transport":a.transport,"distinct_fixture_goals":len(CASES),"trials":len(rows),"verified":sum(r["verified"] for r in rows),
             "success_pct":100*sum(r["verified"] for r in rows)/len(rows),"completed_operations":len(dispatch),
             "dispatch_p95_us":p95(dispatch),"verified_p95_us":p95(verified),"broker_p95_us":p95(broker),
             "task_p95_us":p95(task_times),"outside_server_requests":len(outside_requests),

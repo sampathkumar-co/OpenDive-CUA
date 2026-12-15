@@ -10,8 +10,9 @@ def embedded_main():
     task=0
     seq=0
     launch_start=time.perf_counter_ns()
+    proxy=OriginProxy(sys.argv[1]) if sys.argv[2]=="proxy_http" else None
     with sync_playwright() as pw:
-        shared=pw.chromium.launch(headless=True)
+        shared=pw.chromium.launch(headless=True,**({"proxy":proxy.config()} if proxy else {}))
         launch_us=(time.perf_counter_ns()-launch_start)//1000
         try:
             for _ in range(MAX_TASKS*MAX_STEPS):
@@ -30,7 +31,7 @@ def embedded_main():
                         task+=1
                         seq=0
                         started=time.perf_counter_ns()
-                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared)
+                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy)
                         active.__enter__()
                         setup_us=(time.perf_counter_ns()-started)//1000
                     if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=MAX_STEPS:
@@ -52,5 +53,8 @@ def embedded_main():
         finally:
             try:
                 if active is not None:active.__exit__(None,None,None)
-            finally:shared.close()
+            finally:
+                try:shared.close()
+                finally:
+                    if proxy:proxy.close()
 embedded_main()

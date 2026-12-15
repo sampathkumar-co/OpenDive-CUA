@@ -5,7 +5,8 @@ callback. The browser is disposable; no imported cookies, profiles or secrets.
 Browser interception is not a general OS-level network sandbox.
 """
 from urllib.parse import urlsplit
-import json,http.client,time,socket
+import json,http.client,time,socket,threading
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 MAX_STEPS=32
@@ -28,9 +29,92 @@ class LowLatencyHTTP(http.client.HTTPConnection):
         super().connect()
         self.sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
 
+def strict_get(connection,url,allowed):
+    if origin(url)!=allowed:raise ValueError("origin denied")
+    u=urlsplit(url)
+    target=(u.path or "/")+("?" + u.query if u.query else "")
+    if not target.startswith("/") or target.startswith("//") or u.fragment:
+        raise ValueError("invalid HTTP target")
+    connection.request("GET",target,headers={"Accept-Encoding":"identity"})
+    r=connection.getresponse()
+    if r.status!=200:raise ValueError("non-200 or redirect denied")
+    if (r.getheader("Set-Cookie") is not None or
+        r.getheader("Content-Encoding") not in (None,"identity") or
+        r.getheader("Transfer-Encoding") is not None):
+        raise ValueError("unsupported fixture response metadata")
+    media=r.getheader("Content-Type","").split(";",1)[0].strip().lower()
+    if media not in ("text/html","application/json","text/plain"):raise ValueError("unsupported fixture media type")
+    length=r.getheader("Content-Length")
+    if length is None or not length.isdecimal() or int(length)>MAX_RESPONSE:raise ValueError("invalid response length")
+    body=r.read(int(length)+1)
+    if len(body)!=int(length):raise ValueError("incomplete response")
+    return media,body
+
+class OriginProxy:
+    """Experimental stateless GET-only loopback proxy. No CONNECT, credentials,
+    redirect forwarding or DNS. Not an OS-level network sandbox."""
+    def __init__(self,allowed_origin):
+        self.allowed=origin(allowed_origin)
+        self.lock=threading.Lock()
+        self.forwarded=0
+        self.failed=0
+        owner=self
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version="HTTP/1.1"
+            def setup(self):
+                super().setup()
+                self.connection.settimeout(3)
+                self.connection.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+                self.upstream=None
+            def finish(self):
+                try:
+                    if self.upstream is not None:self.upstream.close()
+                finally:super().finish()
+            def reject(self):
+                self.close_connection=True
+                self.send_response(502)
+                self.send_header("Content-Length","0")
+                self.send_header("Connection","close")
+                self.end_headers()
+            def do_CONNECT(self):
+                with owner.lock:owner.failed+=1
+                self.reject()
+            do_POST=do_PUT=do_PATCH=do_DELETE=do_HEAD=do_OPTIONS=do_CONNECT
+            def do_GET(self):
+                try:
+                    if origin(self.path)!=owner.allowed:raise ValueError("proxy origin denied")
+                    if self.headers.get("Host")!=f"127.0.0.1:{owner.allowed[2]}":raise ValueError("proxy Host mismatch")
+                    if any(k in self.headers for k in ("Cookie","Authorization","Proxy-Authorization","Range","Transfer-Encoding","Upgrade")):
+                        raise ValueError("proxy unsafe request metadata")
+                    if self.headers.get("Content-Length","0")!="0":raise ValueError("proxy request body")
+                    if self.upstream is None:self.upstream=LowLatencyHTTP(owner.allowed[1],owner.allowed[2],timeout=1.5)
+                    media,body=strict_get(self.upstream,self.path,owner.allowed)
+                    with owner.lock:owner.forwarded+=1
+                    self.send_response(200)
+                    self.send_header("Content-Type",media)
+                    self.send_header("Cache-Control","no-store")
+                    self.send_header("Content-Length",str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except Exception:
+                    if self.upstream is not None:self.upstream.close();self.upstream=None
+                    with owner.lock:owner.failed+=1
+                    self.reject()
+            def log_message(self,*_):pass
+        self.server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        self.server.daemon_threads=True
+        self.thread=threading.Thread(target=self.server.serve_forever,kwargs={"poll_interval":.05},daemon=True)
+        self.thread.start()
+    def config(self):
+        return {"server":f"http://127.0.0.1:{self.server.server_port}","bypass":"<-loopback>"}
+    def counts(self):
+        with self.lock:return self.forwarded,self.failed
+    def close(self):
+        self.server.shutdown();self.server.server_close();self.thread.join(timeout=1)
+
 class Browser:
-    def __init__(self,allowed_origin,transport="playwright",shared_browser=None):
-        if transport not in ("playwright","local_http"):raise ValueError("unknown transport")
+    def __init__(self,allowed_origin,transport="playwright",shared_browser=None,shared_proxy=None):
+        if transport not in ("playwright","local_http","proxy_http"):raise ValueError("unknown transport")
         self.transport=transport
         self.connection=None
         self.route_us=[]
@@ -40,6 +124,8 @@ class Browser:
         self.pw=None
         self.browser=shared_browser
         self.owns_browser=shared_browser is None
+        self.proxy=shared_proxy
+        self.owns_proxy=False
         self.context=None
         self.page=None
         self.blocked=[]
@@ -52,7 +138,10 @@ class Browser:
         try:
             if self.owns_browser:
                 self.pw=sync_playwright().start()
-                self.browser=self.pw.chromium.launch(headless=True)
+                if self.transport=="proxy_http":
+                    self.proxy=OriginProxy("http://127.0.0.1:"+str(self.allowed[2]));self.owns_proxy=True
+                self.browser=self.pw.chromium.launch(headless=True,**({"proxy":self.proxy.config()} if self.proxy else {}))
+            if self.transport=="proxy_http" and self.proxy is None:raise RuntimeError("missing origin proxy")
             if not self.browser.is_connected() or self.browser.contexts:
                 raise RuntimeError("browser not empty or disconnected before context allocation")
             self.context=self.browser.new_context(service_workers="block",accept_downloads=False)
@@ -69,6 +158,10 @@ class Browser:
                 response=None
                 started=time.perf_counter_ns()
                 try:
+                    if self.transport=="proxy_http":
+                        # The local proxy independently checks actual wire headers,
+                        # exact origin, GET, no redirects, and bounded response.
+                        r.continue_();return
                     if self.transport=="local_http":
                         self._local_route(r)
                         return
@@ -173,7 +266,10 @@ class Browser:
             try:
                 if self.browser and self.owns_browser:self.browser.close()
             finally:
-                if self.pw:self.pw.stop()
+                try:
+                    if self.pw:self.pw.stop()
+                finally:
+                    if self.owns_proxy and self.proxy:self.proxy.close();self.proxy=None
     def locator(self,s):
         # Stable fixture-local IDs; no arbitrary selectors, XPath, script or regex.
         if not isinstance(s,str) or not 1<=len(s)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in s):
@@ -223,10 +319,12 @@ class Browser:
         overall=perf_counter_ns()
         start=overall
         route_start=len(self.route_us)
+        proxy_start=self.proxy.counts() if self.proxy else None
         if kind=="navigate":
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
             if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
             dispatch=perf_counter_ns()-start
+            if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
             if self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
         elif kind=="read":
             loc=self.locator(a["id"]);start=perf_counter_ns()
@@ -278,12 +376,19 @@ class Browser:
             # APIRequestContext does not use browser routing; require exact origin
             # again and disable redirects explicitly. No headers or credentials.
             if not self.allowed_url(a["url"]):raise ValueError("API origin denied")
-            r=self.context.request.get(a["url"],max_redirects=0,timeout=1500)
-            dispatch=perf_counter_ns()-start
-            try:
-                if not r.ok or not self.allowed_url(r.url):raise RuntimeError("API failed or redirected")
-                raw=r.body()
-                if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
-            finally:r.dispose()
+            if self.transport=="proxy_http":
+                if self.connection is None:self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
+                media,raw=strict_get(self.connection,a["url"],self.allowed)
+                dispatch=perf_counter_ns()-start
+                if media!="application/json" or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
+            else:
+                r=self.context.request.get(a["url"],max_redirects=0,timeout=1500)
+                dispatch=perf_counter_ns()-start
+                try:
+                    if not r.ok or not self.allowed_url(r.url):raise RuntimeError("API failed or redirected")
+                    raw=r.body()
+                    if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
+                finally:r.dispose()
+        if self.proxy and self.proxy.counts()[1]!=proxy_start[1]:raise RuntimeError("origin proxy denied traffic during action")
         if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
         return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:])}

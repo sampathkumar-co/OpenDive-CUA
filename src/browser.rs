@@ -60,7 +60,7 @@ pub fn cli()->Result<()>{
         _=>bail!("unknown browser option: {a}")
     }}
     let origin=origin.context("browser requires --origin")?;validate_origin(&origin)?;
-    ensure!(matches!(transport.as_str(),"playwright"|"local_http"),"unknown transport");
+    ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"),"unknown transport");
     ensure!(!plans.is_empty(),"browser requires --plan");
     let mut batch=Vec::new();let mut total=0usize;
     for path in plans{
