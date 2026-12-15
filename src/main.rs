@@ -1,21 +1,32 @@
 use anyhow::{ensure,Result};
-use opendive::{desktop::NativeDesktop,engine::{Cancel,Engine,Plan},memory::{Memory,BUDGET},planner,workspace::Workspace};
+use opendive::{desktop::NativeDesktop,engine::{Cancel,Engine,Plan},memory::{Memory,BUDGET},planner,workspace::Workspace,policy::{Mode,Policy}};
 use std::{env,io::{self,Write},path::PathBuf};
+
+fn consent(prompt:&str)->Result<bool>{
+    eprintln!("{prompt} [y/N]");io::stderr().flush()?;
+    let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(s.trim()=="y")
+}
 fn main()->Result<()>{
     let mut args=env::args().skip(1);
-    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
-    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;
+    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
+    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
     while let Some(a)=args.next(){match a.as_str(){
         "--execute"=>execute=true,"--cloud"=>cloud=true,"--desktop"=>desktop=true,
+        "--isolated"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::Isolated);},
+        "--trusted-workspace"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::TrustedWorkspace);},
         "--cache"=>cache=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing cache directory"))?)),
         "--intent"=>intent=Some(args.next().ok_or_else(||anyhow::anyhow!("missing intent"))?),
         "--plan"=>plan_path=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing plan file"))?)),
         _=>anyhow::bail!("unknown option: {a}"),
     }}
     ensure!(intent.is_some()!=plan_path.is_some(),"choose exactly one input");
+    ensure!(!execute||mode.is_some(),"execution requires --isolated or --trusted-workspace");
+    let policy=Policy{mode:mode.unwrap_or(Mode::TrustedWorkspace),desktop,cloud,cache:cache.is_some()};
+    policy.validate()?;
     let workspace=Workspace::open(&root)?;
     let direct=intent.as_deref().and_then(planner::offline);
-    let memory=if direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };
+    // Dry-run never opens/creates/evicts cache entries.
+    let memory=if !execute || direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };
     let mut source="explicit";
     let plan=if let Some(path)=plan_path{
         use std::io::Read;
@@ -25,17 +36,19 @@ fn main()->Result<()>{
         let i=intent.as_deref().unwrap();
         if let Some(p)=direct{source="offline";p}
         else if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
-        else{ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");source="cloud";planner::cloud(i)?}
+        else{
+            ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
+            ensure!(consent(&format!("Send this instruction to OpenAI? {}",serde_json::to_string(i)?))?,"network consent denied");
+            source="cloud";planner::cloud(i)?
+        }
     };
-    plan.validate()?;
+    policy.preflight(&plan)?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
+    if policy.mode==Mode::Isolated {opendive::isolation::restrict_workspace(workspace.root())?;}
     let cancel=Cancel::default();let c=cancel.clone();ctrlc::set_handler(move||c.stop())?;
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel};
-    engine.run(&plan,|a|{
-        eprintln!("Approve exact action? {} [y/N]",serde_json::to_string(a)?);io::stderr().flush()?;
-        let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(s.trim()=="y")
-    },|e|println!("{}",serde_json::to_string(&e).expect("serializable event")))?;
+    engine.run(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?)),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")))?;
     if let (Some(m),Some(i))=(memory.as_ref(),intent.as_deref()){
         let stored=m.remember_verified(i,engine.workspace.root(),&plan)?;
         let (entries,bytes)=m.stats()?;println!("{}",serde_json::json!({"learned":stored,"entries":entries,"bytes":bytes}));
