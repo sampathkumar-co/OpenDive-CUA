@@ -6,3 +6,5 @@ Local-only typed browser/API executor using pinned Playwright Chromium. No produ
 CI plans 30 positive trials across five operation types and eight negative cases; repeated trials are not 30 distinct tasks. Raw timings include browser library waiting and are not equivalent to G2 native dispatch. Gate contract remains unchanged: 30 distinct tasks, 150 trials, >=95% success, <=25ms p95 dispatch, zero origin violations and false successes, isolated profile. No claim of qualification before evidence and G1.
 
 Next: extend origin handling with network namespace isolation, robust stable DOM identity, supervisor/cancellation, independently verified state transitions, typed Rust broker integration, real application tasks, and adversarial redirects/frames/downloads. No external origins until policy is independently reviewed.
+
+Redirect hardening: browser requests are fulfilled through a single-hop same-origin fetch with max_redirects=0. All HTTP 3xx responses are denied rather than allowing Chromium to follow a chain outside the route handler. This is still a fixture-scoped interception mechanism, not OS-level network isolation. API GET already denies redirects.

@@ -44,11 +44,27 @@ class Browser:
             self.browser=self.pw.chromium.launch(headless=True)
             self.context=self.browser.new_context(service_workers="block",accept_downloads=False)
             def route(r):
-                if self.allowed_url(r.request.url):
-                    r.continue_()
-                else:
+                if not self.allowed_url(r.request.url):
                     self.blocked.append(r.request.url)
                     r.abort()
+                    return
+                # Playwright routing alone is insufficient for redirect chains.
+                # Fetch only this approved origin, never follow redirects, and
+                # deny all 3xx rather than releasing one into Chromium.
+                response=None
+                try:
+                    response=r.fetch(max_redirects=0,timeout=1500)
+                    if 300<=response.status<400 or not self.allowed_url(response.url):
+                        self.blocked.append("redirect")
+                        r.abort()
+                    else:
+                        r.fulfill(response=response)
+                except Exception:
+                    self.bad=True
+                    try:r.abort()
+                    except Exception:pass
+                finally:
+                    if response is not None:response.dispose()
             self.context.route("**/*",route)
             # WebSocket traffic is not covered by ordinary request routing.
             def websocket(ws):
