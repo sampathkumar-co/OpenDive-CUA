@@ -67,10 +67,13 @@ pub struct Engine<D> { pub workspace: Workspace, pub desktop: D, pub allow_deskt
 impl<D: Desktop> Engine<D> {
     pub fn run(&mut self, plan: &Plan, mut approve: impl FnMut(&Action)->Result<bool>, mut emit: impl FnMut(Event)) -> Result<()> {
         plan.validate()?;
-        for a in &plan.steps { ensure!(!a.desktop() || self.allow_desktop, "desktop disabled"); }
+        for a in &plan.steps {
+            ensure!(!a.desktop() || self.allow_desktop, "desktop disabled");
+            ensure!(!matches!(a, Action::Launch{..}), "launch is disabled pending independent window verification");
+        }
         for (i,a) in plan.steps.iter().enumerate() {
             self.cancel.check()?;
-            if a.writes() { ensure!(approve(a)?, "action declined"); }
+            ensure!(approve(a)?, "action declined");
             self.cancel.check()?;
             let t = Instant::now();
             let result = self.dispatch(a);
