@@ -141,6 +141,26 @@ try:
                     print("G3_DENIAL",json.dumps({"transport":transport,"type":a["type"],"reason":str(e)[:300]}),flush=True)
                 else:raise AssertionError("negative unexpectedly succeeded")
                 if not yes:assert len(calls["allowed"])==before
+    # Deterministic replacement of the selected node in a real Chromium page.
+    # The fixture injects a DOM change after selection, never from an action plan.
+    for transport in ("playwright","local_http"):
+        for change in ("replace","duplicate","protect"):
+            with Browser(allowed,transport=transport) as b:
+                b.execute({"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},approve)
+                select=b.locator
+                def changed(id):
+                    node=select(id)
+                    if id=="editor":
+                        if change=="replace":node.evaluate("el => { const n=el.cloneNode(); el.replaceWith(n); }")
+                        elif change=="duplicate":node.evaluate("el => el.after(el.cloneNode())")
+                        else:node.evaluate("el => { el.type='password'; }")
+                    return node
+                b.locator=changed
+                try:b.execute({"type":"fill","id":"editor","value":"must-not-write"},approve)
+                except Exception:assert b.bad
+                else:raise AssertionError("changed target accepted")
+                assert b.page.get_by_test_id("editor").evaluate_all("els => els.every(e => e.value === '')")
+                print("G3_TARGET_DENIAL",json.dumps({"transport":transport,"change":change,"verified":True}),flush=True)
     assert not calls["outside"],calls
     assert len(rows)==150 and all(r["verified"] for r in rows)
     times=sorted(r["dispatch_us"] for r in rows)

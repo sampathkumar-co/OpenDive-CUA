@@ -178,9 +178,19 @@ class Browser:
         # Stable fixture-local IDs; no arbitrary selectors, XPath, script or regex.
         if not isinstance(s,str) or not 1<=len(s)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in s):
             raise ValueError("invalid test ID")
-        loc=self.page.get_by_test_id(s)
-        if loc.count()!=1:raise ValueError("missing or ambiguous target")
-        return loc
+        # Retain an actual DOM node rather than a locator which can silently
+        # resolve a different node after the safety checks.
+        nodes=self.page.query_selector_all('[data-testid="'+s+'"]')
+        if len(nodes)!=1:
+            for node in nodes:node.dispose()
+            raise ValueError("missing or ambiguous target")
+        return nodes[0]
+    def revalidate(self,node,s):
+        if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+        # Fixed internal predicate; no caller-supplied script or selector.
+        if not node.evaluate('(el,id) => el.isConnected && el.ownerDocument === document && el.getAttribute("data-testid") === id && document.querySelectorAll("[data-testid]") && Array.from(document.querySelectorAll("[data-testid]")).filter(n => n.getAttribute("data-testid") === id).length === 1',s):
+            raise ValueError("stale or ambiguous DOM target")
+        if node.get_attribute("type") in ("password","hidden","file") or not node.is_visible():raise ValueError("unsafe DOM target")
     def execute(self,action,approve):
         if self.bad:raise RuntimeError("poisoned session, no replay")
         try:
@@ -221,38 +231,49 @@ class Browser:
         elif kind=="read":
             loc=self.locator(a["id"]);start=perf_counter_ns()
             if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
+            self.revalidate(loc,a["id"])
             start=perf_counter_ns();actual=loc.inner_text();dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
             if actual!=a["expected"]:raise RuntimeError("text postcondition failed")
         elif kind=="fill":
             loc=self.locator(a["id"])
             # Refuse password, hidden, disabled or non-editable elements.
             if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
+            self.revalidate(loc,a["id"])
             start=perf_counter_ns();loc.fill(a["value"]);dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
             if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
         elif kind in ("check","uncheck","check_key","uncheck_key"):
             loc=self.locator(a["id"])
             if loc.get_attribute("type")!="checkbox" or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
             target=kind in ("check","check_key")
             if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
+            self.revalidate(loc,a["id"])
             start=perf_counter_ns()
             if kind.endswith("_key"):loc.press("Space")
             else:loc.set_checked(target)
             dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
             if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")
         elif kind=="select":
             loc=self.locator(a["id"])
             if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe select control")
+            self.revalidate(loc,a["id"])
             start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
         elif kind in ("click","activate"):
             loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
+            self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
+            if not loc.is_enabled():raise ValueError("disabled activation target")
             if verify.inner_text()==a["expected"]:raise ValueError("postcondition already true")
             if kind=="activate":
                 if loc.get_attribute("type")!="button" or not loc.is_visible() or not loc.is_enabled():raise ValueError("keyboard activation requires an explicit visible enabled button")
                 start=perf_counter_ns();loc.press("Enter");dispatch=perf_counter_ns()-start
             else:
                 start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
-            if self.locator(a["verify_id"]).inner_text()!=a["expected"]:raise RuntimeError("click postcondition failed")
+            self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
+            if verify.inner_text()!=a["expected"]:raise RuntimeError("click postcondition failed")
         else:
             # APIRequestContext does not use browser routing; require exact origin
             # again and disable redirects explicitly. No headers or credentials.
