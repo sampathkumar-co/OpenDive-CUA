@@ -181,7 +181,7 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(...){return "UIA observation failed or incomplete";}
 }
-extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target) noexcept {
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();std::vector<Item> initial;
@@ -214,7 +214,12 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;
                 if(op==3&&key.role==50020)std::memcpy(key.name,after.name,sizeof(key.name));
-                fresh(root,pid,verify,key);*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
+                // Expansion can legitimately change the combo provider name.
+                // Only AFTER dispatch, bind the new name to the same physical
+                // HWND, runtime ID, role and AutomationId. No additional action
+                // is authorized. Return the new exact selector for fresh consent.
+                if(op==5){need(key.hwnd&&key.role==50003,"physical combo required");std::memcpy(key.name,after.name,sizeof(key.name));}
+                fresh(root,pid,verify,key);*post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
             }
             Sleep(5);
         }while(Clock::now()<deadline);

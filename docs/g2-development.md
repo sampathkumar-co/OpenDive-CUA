@@ -84,3 +84,5 @@ Revision cf518fe Windows production UIA passed 150/150 at 3.641 ms p95 but the r
 
 ## Combo expansion/collapse
 Native ExpandCollapsePattern supports explicit changed-state requests on combo boxes only, exact provider precondition, identity verification, and exact postcondition. Partial expansion, leaf nodes, unsupported patterns and arbitrary menu activation are rejected. No automatic selection or text mutation. Real application validation pending.
+
+Character Map expansion changed the UIA name after native dispatch, so the initial candidate correctly failed post-verification. The revised physical-combo route requires exact pre-dispatch name and identity, verifies the expanded/collapsed state and same physical HWND, runtime ID, role, automation ID and fresh CompareElements, then returns the new exact post-action selector. Only the name is allowed to change during this approved state transition; any next mutation requires separate consent against the new exact selector. Full expanded-tree enumeration may exceed its budget, so it is not used as a substitute for this bounded verification.
