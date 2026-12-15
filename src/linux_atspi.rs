@@ -331,7 +331,8 @@ mod fixture_tests{
         let app=loop{
             match application(api,pid){Ok(a)=>break a,Err(e)=>{assert!(started.elapsed()<Duration::from_secs(8),"{e:#}");std::thread::sleep(Duration::from_millis(100));}}
         };
-        let f=frame(api,&app,pid,1).unwrap();
+        let initial_frame_start=Instant::now();let f=frame(api,&app,pid,1).unwrap();
+        let initial_frame_us=initial_frame_start.elapsed().as_micros();
         assert!(f.nodes.iter().any(|n|n.role=="frame"&&n.label.as_deref()==Some("OpenDive multi fixture")),"launch readiness missing");
         let choose=|name:&str|->Control{
             let m:Vec<_>=f.nodes.iter().filter(|n|n.label.as_deref()==Some(name)).collect();
@@ -354,6 +355,26 @@ mod fixture_tests{
         }
         let single=paths.get("Single line").expect("entry missing");
         let multi=paths.get("Multi line").expect("text area missing");
+        // Record cold, read-only initialization of both text interfaces. This
+        // must not be mistaken for free work or omitted from first-task cost.
+        let prepare_start=Instant::now();
+        for path in [single,multi]{
+            let mut p=None;
+            for &i in path.iter(){let parent=p.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);p=Some(api.child(parent,i as usize).unwrap());}
+            let p=p.unwrap();
+            type GetIface=unsafe extern "C" fn(Obj)->Obj;
+            type GetText=unsafe extern "C" fn(Obj,c_int,c_int,*mut ErrPtr)->*mut c_char;
+            let iface=unsafe{libc::dlsym(api._lib,c"atspi_accessible_get_text_iface".as_ptr())};
+            let read=unsafe{libc::dlsym(api._lib,c"atspi_text_get_text".as_ptr())};
+            assert!(!iface.is_null()&&!read.is_null());
+            let iface:GetIface=unsafe{std::mem::transmute(iface)};let read:GetText=unsafe{std::mem::transmute(read)};
+            let role=api.string(p.p,api.role,128).unwrap();assert!(matches!(role.as_str(),"text"|"entry")&&api.pid(p.p).unwrap()==pid);
+            let raw=unsafe{iface(p.p)};assert!(!raw.is_null());let text=Owned{api,p:raw};let mut e=null_mut();
+            let raw=unsafe{read(text.p,0,-1,&mut e)};api.error(e).unwrap();assert!(!raw.is_null());
+            assert_eq!(unsafe{CStr::from_ptr(raw)}.to_bytes(),b"");unsafe{(api.free)(raw.cast());}
+        }
+        let text_prepare_us=prepare_start.elapsed().as_micros();
+        println!("G2_COLD_PROFILE {}",serde_json::json!({"initial_frame_us":initial_frame_us,"read_only_text_prepare_us":text_prepare_us}));
         let mut expected=serde_json::json!({"count":0,"checked":false,"single":"","multi":"","password":"PRIVATE_MULTI_CANARY"});
         let mut times=Vec::new();let mut verified_us=Vec::new();let mut per_class=std::collections::BTreeMap::new();
         let state=|input:&mut std::process::ChildStdin|->serde_json::Value{
@@ -363,12 +384,12 @@ mod fixture_tests{
         assert_eq!(state(&mut input),expected);
         for round in 0..30u32{
             for (kind,value) in [("button",String::new()),("check_on",String::new()),("single",format!("row-{round}-é")),("multi",format!("first {round}\nsecond λ")),("check_off",String::new())]{
-                let start=Instant::now();
+                let start=Instant::now();let mut negative_us=0;
                 let us=match kind{
                     "button"=>{
-                        let mut stale=button.clone();stale.label=Some("not present".into());
+                        let negative_start=Instant::now();let mut stale=button.clone();stale.label=Some("not present".into());
                         assert!(invoke_fixture_button(api,&app,pid,&stale).is_err());
-                        assert_eq!(state(&mut input),expected);
+                        assert_eq!(state(&mut input),expected);negative_us=negative_start.elapsed().as_micros();
                         let t=invoke_fixture_button(api,&app,pid,&button).unwrap();
                         expected["count"]=serde_json::json!(round+1);t
                     }
@@ -377,8 +398,8 @@ mod fixture_tests{
                         expected["checked"]=serde_json::json!(kind=="check_on");t
                     }
                     "single"=>{
-                        assert!(fixture_text(api,&app,pid,single,"wrong control",&value).is_err());
-                        assert_eq!(state(&mut input),expected);
+                        let negative_start=Instant::now();assert!(fixture_text(api,&app,pid,single,"wrong control",&value).is_err());
+                        assert_eq!(state(&mut input),expected);negative_us=negative_start.elapsed().as_micros();
                         let t=fixture_text(api,&app,pid,single,"Single line",&value).unwrap();
                         expected["single"]=serde_json::json!(value);t
                     }
@@ -388,17 +409,17 @@ mod fixture_tests{
                     }
                     _=>unreachable!()
                 };
-                assert_eq!(state(&mut input),expected,"independent state mismatch in {kind}");
-                times.push(us);verified_us.push(start.elapsed().as_micros());
+                let oracle_start=Instant::now();assert_eq!(state(&mut input),expected,"independent state mismatch in {kind}");let oracle_us=oracle_start.elapsed().as_micros();
+                let total_us=start.elapsed().as_micros();times.push(us);verified_us.push(total_us);
                 *per_class.entry(kind).or_insert(0u32)+=1;
-                println!("G2_MULTI_TRIAL {}",serde_json::json!({"round":round,"class":kind,"dispatch_us":us,"verified":true}));
+                println!("G2_MULTI_TRIAL {}",serde_json::json!({"round":round,"class":kind,"dispatch_us":us,"verified_us":total_us,"negative_probe_us":negative_us,"oracle_us":oracle_us,"verified":true}));
             }
         }
         let mut sorted=times.clone();sorted.sort_unstable();
         assert_eq!(times.len(),150);
         println!("G2_MULTI_RESULT {}",serde_json::json!({"trials":150,"verified":150,"task_classes":5,
             "per_class":per_class,"stale_selectors_rejected":60,"unexpected_state_changes":0,
-            "session_initializations":1,"fixture_launch_verified":true,"dispatch_us":times,
+            "session_initializations":1,"fixture_launch_verified":true,"initial_frame_us":initial_frame_us,"text_prepare_us":text_prepare_us,"dispatch_us":times,
             "dispatch_p95_us":sorted[142],"verified_us":verified_us,"scope":"single disposable GTK application; no production mutation or G2 qualification"}));
     }
 
