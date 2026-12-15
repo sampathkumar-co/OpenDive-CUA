@@ -127,13 +127,18 @@ def select_campaign(rep):
     finally:
         if child.poll() is None:child.terminate();child.wait(timeout=5)
         k.CloseHandle(event)
+failure=None
 try:
     for rep in range(a.real_repetitions):real(rep)
     for rep in range(a.selection_repetitions):select_campaign(rep)
+except Exception as exc:
+    failure=str(exc)
+    print("G2_SESSION_FAILURE",json.dumps({"verified_before_failure":len(rows),"error":failure}),flush=True)
+    raise
 finally:
     for scope in ("real","fixture"):
         subset=[r for r in rows if r["scope"]==scope];stats={}
         for metric in ("dispatch_us","prepare_us","verify_us","broker_us"):
             v=sorted(r[metric] for r in subset if metric in r)
             stats[metric+"_p95"]=v[math.ceil(len(v)*.95)-1] if v else None
-        print("G2_SESSION_RESULT",json.dumps({"scope":scope,"attempted_verified":len(subset),"distinct_goals":len(set(r["case"] for r in subset)),"metrics":stats,"qualification":False}),flush=True)
+        print("G2_SESSION_RESULT",json.dumps({"scope":scope,"verified":len(subset),"planned":a.real_repetitions*6 if scope=="real" else a.selection_repetitions*12,"failure":failure,"distinct_goals":len(set(r["case"] for r in subset)),"metrics":stats,"qualification":False}),flush=True)

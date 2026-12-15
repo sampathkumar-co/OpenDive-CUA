@@ -69,7 +69,7 @@ def main():
                         code,ev,err=run([action,observe])
                         actual=state(root["handle"])
                         ok=code==0 and len(ev)==2 and all(v["ok"] for v in ev) and ev[0]["observation"]["worker_pid"]==ev[1]["observation"]["worker_pid"] and actual==expected
-                        row={"rep":rep,"case":case,"verified":ok,"dispatch_us":ev[0]["observation"].get("dispatch_us") if ev else None,"error":None if ok else err[-500:],"oracle":actual==expected}
+                        row={"rep":rep,"case":case,"verified":ok,"prepare_us":ev[0]["observation"].get("prepare_us") if ev else None,"verify_us":ev[0]["observation"].get("verify_us") if ev else None,"dispatch_us":ev[0]["observation"].get("dispatch_us") if ev else None,"error":None if ok else err[-500:],"oracle":actual==expected}
                     except Exception as exc:
                         row={"rep":rep,"case":case,"verified":False,"dispatch_us":None,"error":str(exc)}
                     rows.append(row);print("G2_PRODUCTION_UIA_TRIAL",json.dumps(row),flush=True)
@@ -81,7 +81,13 @@ def main():
             bad["expected"]=old[103];code,_,_=run([bad],"n\n");assert code!=0 and state(root["handle"])==old
             bad["target"]=dict(bad["target"],process_created=bad["target"]["process_created"]^1)
             code,_,_=run([bad]);assert code!=0 and state(root["handle"])==old
-            print("G2_PRODUCTION_UIA_DENIAL",json.dumps({"stale_state":True,"consent_denied":True,"stale_process":True,"oracle_unchanged":True}),flush=True)
+            physical=lookup(103,50004)
+            assert physical.get("native_handle"),"missing physical identity for fixture edit"
+            bad["target"]=dict(physical,native_handle=lookup(104,50004)["native_handle"])
+            code,_,_=run([bad]);assert code!=0 and state(root["handle"])==old
+            bad["target"]=dict(physical,runtime=[physical["runtime"][0]^1]+physical["runtime"][1:])
+            code,_,_=run([bad]);assert code!=0 and state(root["handle"])==old
+            print("G2_PRODUCTION_UIA_DENIAL",json.dumps({"stale_state":True,"consent_denied":True,"stale_process":True,"swapped_native_handle":True,"stale_runtime_id":True,"oracle_unchanged":True}),flush=True)
     finally:
         if child and child.poll() is None:child.terminate();child.wait(timeout=5)
         k.CloseHandle(event)
