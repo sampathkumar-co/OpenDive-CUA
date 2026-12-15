@@ -2,21 +2,22 @@
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use serde_json::{json,Value};
-use crate::semantic::{Window,UiaTarget,HostedScope};
+use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest};
 use crate::windows_edit::{root_check,process,hwnd};
 use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[repr(C)]
 #[derive(Clone)]
-struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049]}
+struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049],path:[u32;24],path_len:u32}
 extern "C"{
+    fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,parent_out:*mut Node)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{fn WaitForSingleObject(h:*mut std::ffi::c_void,ms:u32)->u32;}
-fn empty()->Node{Node{hwnd:0,container:0,runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049]}}
+fn empty()->Node{Node{hwnd:0,container:0,runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049],path:[0;24],path_len:0}}
 fn text(v:&[u16])->Result<String>{let end=v.iter().position(|x|*x==0).ok_or_else(||anyhow::anyhow!("UIA unterminated text"))?;Ok(String::from_utf16(&v[..end])?)}
-fn target_node(t:&UiaTarget)->Result<Node>{t.validate()?;let mut n=empty();n.hwnd=t.native_handle.unwrap_or(0);n.container=t.selection_container_handle.unwrap_or(0);n.n=t.runtime.len() as i32;n.runtime[..t.runtime.len()].copy_from_slice(&t.runtime);n.role=t.role;for (i,x) in t.name.encode_utf16().enumerate(){n.name[i]=x;}for(i,x)in t.automation_id.encode_utf16().enumerate(){n.id[i]=x;}Ok(n)}
+fn target_node(t:&UiaTarget)->Result<Node>{t.validate()?;let mut n=empty();n.hwnd=t.native_handle.unwrap_or(0);n.container=t.selection_container_handle.unwrap_or(0);n.n=t.runtime.len() as i32;n.runtime[..t.runtime.len()].copy_from_slice(&t.runtime);n.role=t.role;if let Some(path)=&t.tree_path{n.path_len=path.len() as u32;n.path[..path.len()].copy_from_slice(path);}for (i,x) in t.name.encode_utf16().enumerate(){n.name[i]=x;}for(i,x)in t.automation_id.encode_utf16().enumerate(){n.id[i]=x;}Ok(n)}
 fn check(p:*const c_char)->Result<()>{if !p.is_null(){let m=unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy();anyhow::bail!("{}",m);}Ok(())}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(std::iter::once(0)).collect()}
 fn scope_check(root:&Window,hosted:Option<&HostedScope>)->Result<()>{if let Some(s)=hosted{ensure!(&s.child==root,"hosted root mismatch");crate::windows_hosted::verify(s)}else{root_check(root)}}
@@ -28,7 +29,7 @@ fn observe_scoped(root:&Window,hosted:Option<&HostedScope>)->Result<Value>{
     ensure!(count<=64,"UIA node count");let mut out=Vec::new();
     for n in &nodes[..count as usize]{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");
-        let t=UiaTarget{hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
+        let t=UiaTarget{tree_path:None,hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         t.validate()?;
         out.push(json!({"target":t,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
@@ -59,4 +60,26 @@ pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{
     check(unsafe{od_uia_invoke_appear(hwnd(t.root.handle)? as usize,t.root.pid,&n,id.as_ptr(),label.as_ptr(),&mut dispatch,&mut prepare,&mut verify)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":expected}))
+}
+
+pub fn page(req:&UiaPageRequest)->Result<Value>{
+    req.validate()?;let root=&req.window;scope_check(root,req.hosted.as_ref())?;
+    let(p,created)=process(root.pid)?;ensure!(created==req.process_created,"stale page process");
+    let mut nodes=vec![empty();req.limit as usize];let mut parent=empty();let(mut count,mut next,mut skipped)=(0,0,0);
+    check(unsafe{od_uia_page(hwnd(root.handle)? as usize,root.pid,req.path.as_ptr(),req.path.len() as u32,req.parent_runtime.as_ptr(),req.parent_runtime.len() as u32,req.offset,req.limit as u32,nodes.as_mut_ptr(),&mut count,&mut next,&mut skipped,&mut parent)})?;
+    ensure!(count<=req.limit as u32&&count+skipped<=req.limit as u32&&(1..=32).contains(&parent.n),"invalid native page reply");
+    let mut out=Vec::new();
+    for n in &nodes[..count as usize]{
+        ensure!((1..=32).contains(&n.n)&&n.path_len as usize==req.path.len()+1,"invalid native node");
+        let path=n.path[..n.path_len as usize].to_vec();crate::semantic::validate_tree_path(&path)?;
+        ensure!(path.starts_with(&req.path)&&path.last().is_some_and(|i|*i>=req.offset&&*i<req.offset+req.limit as u32),"native page path mismatch");
+        let mut target=None;
+        if n.flags&1!=0{
+            let t=UiaTarget{tree_path:Some(path.clone()),hosted:req.hosted.clone(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
+            t.validate()?;target=Some(t);
+        }
+        out.push(json!({"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+    }
+    scope_check(root,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"page target exited");
+    Ok(json!({"verified":true,"adapter":"native_uia_page","nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"whole_tree_complete":false}))
 }

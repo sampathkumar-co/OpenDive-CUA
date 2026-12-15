@@ -15,7 +15,7 @@
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 extern "C" {
-struct OdNode { uint64_t hwnd,container; int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; };
+struct OdNode { uint64_t hwnd,container; int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; uint32_t path[24],path_len; };
 }
 static_assert(sizeof(wchar_t)==2,"UTF16 Windows ABI");
 void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
@@ -39,6 +39,12 @@ template<size_t N> void copy_bstr(uint16_t (&out)[N],BSTR v){
 }
 struct Bstr{BSTR p=nullptr;~Bstr(){SysFreeString(p);}};
 struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
+void runtime_id(IUIAutomationElement* e,OdNode& n){
+    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
+    LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
+    need(hi>=lo&&int64_t(hi)-lo<32,"runtime ID budget");n.n=hi-lo+1;
+    for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
+}
 bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50029;}
 bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
@@ -49,10 +55,7 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value){
     hr(e->get_CurrentIsOffscreen(&off),"UIA visibility query");if(off)return false;
     hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");if(!enabled)return false;
     n={};n.role=t;n.flags=1;
-    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
-    LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
-    need(hi>=lo&&int64_t(hi)-lo<32,"runtime ID budget");n.n=hi-lo+1;
-    for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
+    runtime_id(e,n);
     Bstr name,id;hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");
     copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);
     if(with_value){
@@ -145,7 +148,41 @@ Item scoped_exact(HWND root,DWORD pid,const OdNode& target){
     need((item.n.flags&32)&&selection_container(root,pid,item.e.Get())==target.container,"selection container changed");
     item.n.container=target.container;return item;
 }
+// Bounded control-view traversal. Every ancestor is within the approved
+// PID; password subtrees are never entered. Indices are discovery hints,
+// not identity or authorization.
+ComPtr<IUIAutomationElement> path_element(HWND root,DWORD pid,const uint32_t* path,uint32_t length){
+    need(length<=24,"UIA path depth");
+    DWORD owner=0;GetWindowThreadProcessId(root,&owner);
+    need(IsWindow(root)&&IsWindowVisible(root)&&owner==pid,"stale path root");
+    auto& u=session().uia;ComPtr<IUIAutomationElement> cur;
+    hr(u->ElementFromHandle(root,cur.GetAddressOf()),"path root");
+    need(bool(cur),"missing path root");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"path walker");
+    auto scope=[&](IUIAutomationElement* e){int p=0;BOOL password=TRUE;hr(e->get_CurrentProcessId(&p),"path PID");need(DWORD(p)==pid,"foreign path ancestor");hr(e->get_CurrentIsPassword(&password),"path password");need(!password,"password subtree denied");};
+    scope(cur.Get());
+    for(uint32_t depth=0;depth<length;++depth){
+        need(path[depth]<512,"UIA path index");
+        ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(cur.Get(),child.GetAddressOf()),"path child");
+        for(uint32_t i=0;i<path[depth]&&child;++i){
+            ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"path sibling");child=next;
+        }
+        need(bool(child),"stale UIA path");scope(child.Get());cur=child;
+    }
+    return cur;
+}
+Item path_exact(HWND root,DWORD pid,const OdNode& target){
+    need(target.path_len>0,"empty action path");
+    Item x{};x.e=path_element(root,pid,target.path,target.path_len);
+    need(node(x.e.Get(),pid,x.n,true)&&identity(x.n,target),"stale path identity");
+    if(target.hwnd)need(physical_handle(root,pid,x.e.Get())==target.hwnd,"path physical mapping changed");
+    if(target.container)need(selection_container(root,pid,x.e.Get())==target.container,"path selection container changed");
+    x.n.path_len=target.path_len;std::copy(target.path,target.path+target.path_len,x.n.path);
+    return x;
+}
 Item exact(HWND root,DWORD pid,const OdNode& target){
+    if(target.path_len)return path_exact(root,pid,target);
+
     if(target.hwnd)return physical_exact(root,pid,target);
     if(target.container)return scoped_exact(root,pid,target);
     return exact_from(scan(root,pid,false),pid,target);
@@ -158,7 +195,7 @@ void fresh_from(const std::vector<Item>& v,DWORD pid,const Item& old,const OdNod
 // elements, fresh membership can be checked via the actual child HWND without
 // enumerating unrelated controls. Virtual/provider-only elements still scan.
 bool native_fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
-    if(target.hwnd||target.container){auto x=exact(root,pid,target);BOOL same=FALSE;hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"physical UIA comparison");need(same,"physical UIA target replaced");return true;}
+    if(target.path_len||target.hwnd||target.container){auto x=exact(root,pid,target);BOOL same=FALSE;hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"physical UIA comparison");need(same,"physical UIA target replaced");return true;}
     UIA_HWND native=nullptr;
     if(FAILED(old.e->get_CurrentNativeWindowHandle(&native))||!native)return false;
     HWND h=reinterpret_cast<HWND>(native);
@@ -185,9 +222,9 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();std::vector<Item> initial;
-        if((!target->hwnd&&!target->container)||(op==3&&witness&&!witness->hwnd&&!witness->container))initial=scan(root,pid,false);
-        auto t=(target->hwnd||target->container)?exact(root,pid,*target):exact_from(initial,pid,*target);
-        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=(witness->hwnd||witness->container)?exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
+        if((!target->path_len&&!target->hwnd&&!target->container)||(op==3&&witness&&!witness->path_len&&!witness->hwnd&&!witness->container))initial=scan(root,pid,false);
+        auto t=(target->path_len||target->hwnd||target->container)?exact(root,pid,*target):exact_from(initial,pid,*target);
+        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=(witness->path_len||witness->hwnd||witness->container)?exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32))||((op==5||op==6)&&(t.n.flags&64)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
         phase="pre-dispatch revalidation";
         const bool fast_target=native_fresh(root,pid,t,*target);
@@ -268,4 +305,47 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
         return "appearance witness absent; outcome uncertain";
     }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA appearance refused or failed; outcome uncertain (%s): %.150s",phase,e.what());return message;}
     catch(...){return "UIA appearance failed; outcome uncertain";}
+}
+
+// Read a single bounded sibling page, without enumerating unrelated branches.
+// A page is not an atomic whole-tree snapshot. Parent identity is checked both
+// before and after reading; excluded children still consume raw indices.
+extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out) noexcept {
+    try{
+        need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
+        HWND root=reinterpret_cast<HWND>(h);
+        auto parent=path_element(root,pid,path,length);OdNode parent_node{};runtime_id(parent.Get(),parent_node);
+        if(parent_n)need(parent_node.n==int(parent_n)&&std::equal(parent_id,parent_id+parent_n,parent_node.runtime),"stale page parent");
+        auto& u=session().uia;ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"page walker");
+        ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"page first child");
+        uint32_t i=0;*count=0;*skipped=0;
+        while(child&&i<offset){ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page skip");child=next;++i;}
+        need(i==offset,"stale page offset");
+        while(child&&i<offset+limit&&i<512){
+            int cp=0;BOOL password=TRUE,off=TRUE;
+            hr(child->get_CurrentProcessId(&cp),"page PID");
+            if(DWORD(cp)==pid){hr(child->get_CurrentIsPassword(&password),"page password");hr(child->get_CurrentIsOffscreen(&off),"page visibility");}
+            if(DWORD(cp)==pid&&!password&&!off){
+                OdNode n{};
+                if(node(child.Get(),pid,n,true)){
+                    n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
+                }else{
+                    // Structural metadata only. No Value or Text pattern read
+                    // on unknown/disabled roles and no password labels.
+                    hr(child->get_CurrentControlType(&n.role),"page role");runtime_id(child.Get(),n);
+                    Bstr name,id;hr(child->get_CurrentName(&name.p),"page name");hr(child->get_CurrentAutomationId(&id.p),"page ID");
+                    copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);
+                }
+                n.path_len=length+1;std::copy(path,path+length,n.path);n.path[length]=i;
+                out[(*count)++]=n;
+            }else ++*skipped;
+            ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page sibling");child=next;++i;
+        }
+        *next_offset=child?i:UINT32_MAX;*parent_out=parent_node;
+        auto fresh=path_element(root,pid,path,length);OdNode after{};runtime_id(fresh.Get(),after);BOOL same=FALSE;
+        hr(u->CompareElements(parent.Get(),fresh.Get(),&same),"page parent comparison");
+        need(same&&after.n==parent_node.n&&std::equal(after.runtime,after.runtime+after.n,parent_node.runtime),"page parent replaced");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA page refused or incomplete: %.190s",e.what());return msg;}
+    catch(...){return "UIA page failed or incomplete";}
 }

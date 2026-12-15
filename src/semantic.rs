@@ -66,6 +66,7 @@ impl EditTarget{
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiaTarget{
+    #[serde(default,skip_serializing_if="Option::is_none")] pub tree_path:Option<Vec<u32>>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub hosted:Option<HostedScope>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub native_handle:Option<u64>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub selection_container_handle:Option<u64>,
@@ -76,6 +77,7 @@ impl UiaTarget{
     pub fn validate(&self)->Result<()>{
         Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
         ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
+        if let Some(path)=&self.tree_path{validate_tree_path(path)?;ensure!(!path.is_empty(),"root is not an action target");}
         if let Some(scope)=&self.hosted{scope.validate()?;ensure!(scope.child==self.root&&scope.child_created==self.process_created,"hosted identity mismatch");}
         ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
         ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
@@ -103,4 +105,28 @@ pub fn validate_appearance(t:&UiaTarget,id:&str,name:&str)->Result<()>{
     ensure!(t.hosted.is_some()&&t.role==50000,"appearance witness restricted to approved hosted button");
     ensure!(!id.is_empty()&&id.len()<=64&&id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')&&id!=t.automation_id,"invalid appearance witness ID");
     ensure!(!name.is_empty()&&name.encode_utf16().count()<=256&&!name.contains('\0'),"invalid appearance witness label");Ok(())
+}
+
+pub const UIA_MAX_PATH:usize=24;
+pub const UIA_MAX_SIBLINGS:u32=512;
+pub const UIA_MAX_PAGE:u8=16;
+pub fn validate_tree_path(path:&[u32])->Result<()>{
+    ensure!(path.len()<=UIA_MAX_PATH&&path.iter().all(|i|*i<UIA_MAX_SIBLINGS),"invalid bounded UIA tree path");Ok(())
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiaPageRequest{
+    pub window:Window,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub hosted:Option<HostedScope>,
+    pub process_created:u64,pub path:Vec<u32>,pub parent_runtime:Vec<i32>,pub offset:u32,pub limit:u8,
+}
+impl UiaPageRequest{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        if let Some(s)=&self.hosted{s.validate()?;ensure!(s.child==self.window&&s.child_created==self.process_created,"hosted page scope mismatch");}
+        validate_tree_path(&self.path)?;
+        ensure!(self.path.len()<UIA_MAX_PATH&&self.process_created>0&&self.offset<UIA_MAX_SIBLINGS&&(1..=UIA_MAX_PAGE).contains(&self.limit),"invalid UIA page budget");
+        ensure!(self.parent_runtime.len()<=32&&(self.path.is_empty()||!self.parent_runtime.is_empty()),"nonroot page requires parent runtime ID");
+        Ok(())
+    }
 }

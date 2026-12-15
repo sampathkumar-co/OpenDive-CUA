@@ -1,0 +1,11 @@
+# Universal Execution Protocol: G2 V2
+
+Baseline executor 270ffa2628f2de647d36fcb238ba4e38f35e792d. Frozen holdout v1 df91210886f3e9ed2227be73a8bc2f3bb98c1348, run 49612542410: 0/50, 20 window, 15 control discovery, 15 oracle setup failures; no dispatch. This is development evidence, never an unseen holdout again. Preserve gate contract unchanged.
+
+## Primitive contract
+- Observation, target proposal, authorization, dispatch and verification are separate stages.
+- A discovered path is a hint; it never grants authorization. Mutation still requires exact approved window/process identity, target runtime ID, role, name, AutomationId, current state, fresh resolution and same-element comparison. No ambiguous/fuzzy mutation or replay.
+- Bounded sibling pages expose structural metadata and supported action capabilities. No full-tree claim; raw child indices include skipped items. Page limit 16, path depth 24, 512 siblings per parent, parent runtime ID required for non-root pages. Same process throughout and no password subtree traversal.
+- Legacy flat observation remains supported. No application-specific execution rules added.
+- A page is not atomic or an event-driven cache. Provider churn may invalidate paths; fail closed. Depth/sibling bounds and provider errors are explicit coverage limits. The first stage does not add arbitrary delegated launch, unsupported action patterns, global visual/input fallback, or a universal planner.
+- Test with random layouts and adversarial stale targets, then a separately authored new real-app holdout after executor freeze. A synthetic pass cannot substitute for real generalization or G2 qualification.

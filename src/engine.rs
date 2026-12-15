@@ -18,6 +18,7 @@ pub enum Action {
     DesktopEditControls { window:crate::semantic::Window },
     DesktopSetText { target:crate::semantic::EditTarget, expected:String, value:String },
     DesktopUiaObserve { window:crate::semantic::Window },
+    DesktopUiaPage { request:crate::semantic::UiaPageRequest },
     DesktopHostedDiscover { host:crate::semantic::Window },
     DesktopHostedObserve { scope:crate::semantic::HostedScope },
     DesktopUiaSetValue { target:crate::semantic::UiaTarget, expected:String, value:String, #[serde(default,skip_serializing_if="Option::is_none")] expected_after:Option<String> },
@@ -40,7 +41,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -62,6 +63,7 @@ impl Plan {
             match a {
                 Action::DesktopHostedDiscover{host}=>{crate::semantic::Snapshot{windows:vec![host.clone()],truncated:false}.validate()?;ensure!(host.class=="ApplicationFrameWindow","not a supported host");},
                 Action::DesktopHostedObserve{scope}=>scope.validate()?,
+                Action::DesktopUiaPage{request}=>request.validate()?,
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>{target.validate()?;crate::semantic::validate_uia_change(expected,expected_after.as_deref().unwrap_or(value))?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid UIA input");},
                 Action::DesktopUiaExpand{target,expected,value,..}=>{target.validate()?;ensure!(target.role==50003&&target.native_handle.is_some()&&expected!=value,"only changed-state combo expansion supported");},
