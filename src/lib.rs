@@ -10,3 +10,7 @@ pub mod worker;
 #[cfg(windows)] mod windows_job;
 #[cfg(windows)] mod windows_fs;
 #[cfg(windows)] mod windows_token;
+pub mod semantic;
+#[cfg(windows)] mod windows_discovery;
+pub mod controls;
+#[cfg(target_os="linux")] mod linux_atspi;

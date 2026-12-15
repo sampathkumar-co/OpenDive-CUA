@@ -1,0 +1,50 @@
+//! Cross-platform semantic window identity and fail-closed selector checks.
+//! Read-only G2 foundation. These checks do not authorize an OS mutation.
+use anyhow::{ensure,Result};
+use serde::{Deserialize,Serialize};
+use std::collections::HashSet;
+pub const MAX_WINDOWS:usize=128;
+pub const MAX_LABEL_BYTES:usize=2048;
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub handle:u64,
+    pub pid:u32,
+    pub class:String,
+    pub name:String,
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot{
+    pub windows:Vec<Window>,
+    pub truncated:bool,
+}
+impl Snapshot{
+    pub fn validate(&self)->Result<()>{
+        ensure!(self.windows.len()<=MAX_WINDOWS,"snapshot exceeds window budget");
+        let mut handles=HashSet::new();
+        for w in &self.windows{
+            ensure!(w.handle!=0&&w.pid!=0,"invalid native window identity");
+            ensure!(w.class.len()<=MAX_LABEL_BYTES&&w.name.len()<=MAX_LABEL_BYTES,"window label exceeds budget");
+            ensure!(handles.insert(w.handle),"duplicate native window handle");
+        }
+        Ok(())
+    }
+    /// No fuzzy matching, no fallback to coordinates, no selecting the first
+    /// of several matches. A truncated snapshot is unsuitable for selection.
+    pub fn exact(&self,expected:&Window)->Result<&Window>{
+        self.validate()?;
+        ensure!(!self.truncated,"incomplete snapshot");
+        let mut found=self.windows.iter().filter(|w|*w==expected);
+        let w=found.next().ok_or_else(||anyhow::anyhow!("stale or absent window"))?;
+        ensure!(found.next().is_none(),"ambiguous window");
+        Ok(w)
+    }
+    /// Compare a fresh read to the approved identity; handles may be reused,
+    /// therefore this is only a preliminary check, not dispatch authorization.
+    pub fn revalidate(&self,expected:&Window,fresh:&Snapshot)->Result<()>{
+        self.exact(expected)?;
+        fresh.exact(expected)?;
+        Ok(())
+    }
+}

@@ -4,18 +4,18 @@ use serde_json::Value;
 pub struct NativeDesktop;
 impl Desktop for NativeDesktop {
     fn execute(&mut self,action:&Action)->Result<Value>{
-        #[cfg(not(windows))] {let _=action;bail!("desktop adapter requires Windows");}
+        #[cfg(target_os="linux")] {match action{
+            Action::DesktopInspect=>crate::linux_atspi::inventory(),
+            Action::DesktopObserve{pid,samples}=>crate::linux_atspi::observe(*pid,*samples),
+            _=>bail!("desktop mutation or unsupported action disabled"),
+        }}
+        #[cfg(not(any(windows,target_os="linux")))] {let _=action;bail!("desktop adapter unavailable");}
         #[cfg(windows)] {
-            use anyhow::ensure;
-            use std::process::Command;
             match action{
                 Action::DesktopInspect=>{
-                    // Fixed script, no user/model-controlled shell interpolation.
-                    let script=r#"$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient; $r=[System.Windows.Automation.AutomationElement]::RootElement; $c=$r.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition); $o=@(); foreach($e in $c){if($o.Count -ge 128){break}; try{$o+=@{name=$e.Current.Name;pid=$e.Current.ProcessId;class=$e.Current.ClassName}}catch{}}; ConvertTo-Json -InputObject @{verified=$true;windows=$o} -Compress -Depth 4"#;
-                    let out=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script]).output()?;
-                    ensure!(out.status.success(),"UI Automation inspection failed");
-                    ensure!(out.stdout.len()<=262144,"desktop response too large");
-                    Ok(serde_json::from_slice(&out.stdout)?)
+                    let snapshot=crate::windows_discovery::inspect()?;
+                    Ok(serde_json::json!({"verified":!snapshot.truncated,"windows":snapshot.windows,
+                        "truncated":snapshot.truncated,"adapter":"win32_read_only"}))
                 }
                 Action::Launch{app}=>{
                     let _=app;

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(opendive_windows_uia_fixture LANGUAGES CXX)
+add_executable(opendive_uia_fixture fixture.cpp)
+target_compile_features(opendive_uia_fixture PRIVATE cxx_std_17)
+target_link_libraries(opendive_uia_fixture PRIVATE ole32 oleaut32 uiautomationcore user32)

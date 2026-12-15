@@ -1,0 +1,27 @@
+name: Windows G2 native UIA fixture
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows-uia:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native Windows COM fixture
+        run: |
+          cmake -S tools/windows-g2 -B build-uia -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-uia --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Attempt real UIA interactions on hosted Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force g2-windows-evidence | Out-Null
+          & ./build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object -FilePath g2-windows-evidence/uia.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-windows-uia
+          path: g2-windows-evidence
