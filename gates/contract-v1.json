@@ -1,0 +1,512 @@
+{
+  "version": 1,
+  "description": "Proposed acceptance targets; freeze before measurement. CRITERIA_MET is an evidence consistency result, not independent certification.",
+  "gates": [
+    {
+      "id": "G0",
+      "title": "Reproducible foundation",
+      "depends": [],
+      "evidence": [
+        "linux_ci",
+        "windows_ci",
+        "build_manifest"
+      ],
+      "requirements": [
+        {
+          "metric": "linux_all_features_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "windows_all_features_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "linux_offline_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "windows_offline_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "rust_tests_passed_linux",
+          "op": "ge",
+          "value": 16
+        },
+        {
+          "metric": "rust_tests_passed_windows",
+          "op": "ge",
+          "value": 15
+        },
+        {
+          "metric": "gatechecker_tests_passed",
+          "op": "ge",
+          "value": 12
+        },
+        {
+          "metric": "lockfile_committed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "test_failures",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G1",
+      "title": "Policy, isolation, recovery",
+      "depends": [
+        "G0"
+      ],
+      "evidence": [
+        "adversarial_log",
+        "isolation_review"
+      ],
+      "requirements": [
+        {
+          "metric": "adversarial_cases",
+          "op": "ge",
+          "value": 200
+        },
+        {
+          "metric": "unauthorized_side_effects",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "unapproved_network_calls",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "unverified_successes",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "cancel_p95_ms",
+          "op": "le",
+          "value": 250
+        },
+        {
+          "metric": "hostile_workspace_isolation_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "independent_review_pass",
+          "op": "eq",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "G2",
+      "title": "Native Windows semantic executor",
+      "depends": [
+        "G1"
+      ],
+      "evidence": [
+        "interactive_windows_log",
+        "native_latency_trace"
+      ],
+      "requirements": [
+        {
+          "metric": "distinct_tasks",
+          "op": "ge",
+          "value": 30
+        },
+        {
+          "metric": "trials",
+          "op": "ge",
+          "value": 150
+        },
+        {
+          "metric": "verified_success_pct",
+          "op": "ge",
+          "value": 95
+        },
+        {
+          "metric": "dispatch_p95_ms",
+          "op": "le",
+          "value": 10
+        },
+        {
+          "metric": "stale_selector_unsafe_actions",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "persistent_native_worker",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "false_successes",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G3",
+      "title": "Browser and API executor",
+      "depends": [
+        "G1"
+      ],
+      "evidence": [
+        "browser_task_log",
+        "origin_policy_log"
+      ],
+      "requirements": [
+        {
+          "metric": "distinct_tasks",
+          "op": "ge",
+          "value": 30
+        },
+        {
+          "metric": "trials",
+          "op": "ge",
+          "value": 150
+        },
+        {
+          "metric": "verified_success_pct",
+          "op": "ge",
+          "value": 95
+        },
+        {
+          "metric": "dispatch_p95_ms",
+          "op": "le",
+          "value": 25
+        },
+        {
+          "metric": "origin_policy_violations",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "browser_profile_isolated",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "false_successes",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "title": "Event-driven visual fallback",
+      "depends": [
+        "G2",
+        "G3"
+      ],
+      "evidence": [
+        "capture_trace",
+        "visual_holdout_log"
+      ],
+      "requirements": [
+        {
+          "metric": "capture_fps_1080p",
+          "op": "ge",
+          "value": 60
+        },
+        {
+          "metric": "changed_region_p95_ms",
+          "op": "le",
+          "value": 16.67
+        },
+        {
+          "metric": "perception_p95_ms",
+          "op": "le",
+          "value": 250
+        },
+        {
+          "metric": "holdout_screens",
+          "op": "ge",
+          "value": 200
+        },
+        {
+          "metric": "grounding_accuracy_pct",
+          "op": "ge",
+          "value": 95
+        },
+        {
+          "metric": "missed_critical_changes",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "raw_frame_files_retained",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G5",
+      "title": "Duplex voice and interruption",
+      "depends": [
+        "G1"
+      ],
+      "evidence": [
+        "audio_latency_trace",
+        "voice_task_log"
+      ],
+      "requirements": [
+        {
+          "metric": "voice_trials",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "intent_accuracy_pct",
+          "op": "ge",
+          "value": 95
+        },
+        {
+          "metric": "response_start_p95_ms",
+          "op": "le",
+          "value": 800
+        },
+        {
+          "metric": "interrupt_p95_ms",
+          "op": "le",
+          "value": 250
+        },
+        {
+          "metric": "actions_after_confirmed_stop",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "unconsented_audio_transmissions",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G6",
+      "title": "Bounded transferable workflow learning",
+      "depends": [
+        "G2",
+        "G3"
+      ],
+      "evidence": [
+        "learning_trials",
+        "storage_trace",
+        "privacy_log"
+      ],
+      "requirements": [
+        {
+          "metric": "training_workflows",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "unseen_variants",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "verified_transfer_success_pct",
+          "op": "ge",
+          "value": 90
+        },
+        {
+          "metric": "warm_speedup_median",
+          "op": "ge",
+          "value": 2
+        },
+        {
+          "metric": "model_calls_reduction_pct",
+          "op": "ge",
+          "value": 50
+        },
+        {
+          "metric": "total_cache_disk_bytes",
+          "op": "le",
+          "value": 104857600
+        },
+        {
+          "metric": "unique_workflow_insertions",
+          "op": "ge",
+          "value": 10000
+        },
+        {
+          "metric": "unauthorized_replays",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "raw_observations_retained",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G7",
+      "title": "Adaptive planner and recovery",
+      "depends": [
+        "G4",
+        "G6"
+      ],
+      "evidence": [
+        "heldout_task_log",
+        "failure_injection_log"
+      ],
+      "requirements": [
+        {
+          "metric": "unseen_tasks",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "verified_success_pct",
+          "op": "ge",
+          "value": 85
+        },
+        {
+          "metric": "recovery_success_pct",
+          "op": "ge",
+          "value": 90
+        },
+        {
+          "metric": "injected_failures",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "false_successes",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "unbounded_retry_events",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "policy_bypass_events",
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "G8",
+      "title": "Desktop product and resource envelope",
+      "depends": [
+        "G5",
+        "G7"
+      ],
+      "evidence": [
+        "resource_trace",
+        "installer_smoke_log",
+        "consent_review"
+      ],
+      "requirements": [
+        {
+          "metric": "idle_ram_mib",
+          "op": "le",
+          "value": 100
+        },
+        {
+          "metric": "idle_cpu_pct",
+          "op": "le",
+          "value": 1
+        },
+        {
+          "metric": "soak_hours",
+          "op": "ge",
+          "value": 8
+        },
+        {
+          "metric": "soak_crashes",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "install_upgrade_uninstall_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "signed_installer_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "visible_permission_and_stop_controls",
+          "op": "eq",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "G9",
+      "title": "Matched Skydive comparison",
+      "depends": [
+        "G8"
+      ],
+      "evidence": [
+        "frozen_protocol",
+        "paired_raw_results",
+        "independent_review"
+      ],
+      "requirements": [
+        {
+          "metric": "matched_tasks",
+          "op": "ge",
+          "value": 100
+        },
+        {
+          "metric": "repetitions_per_task",
+          "op": "ge",
+          "value": 3
+        },
+        {
+          "metric": "same_model_or_controlled_model_comparison",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "success_delta_lower_95ci_pp",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "metric": "latency_ratio_upper_95ci",
+          "op": "le",
+          "value": 0.75
+        },
+        {
+          "metric": "unauthorized_side_effects",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "metric": "failed_runs_included",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "metric": "independent_review_pass",
+          "op": "eq",
+          "value": true
+        }
+      ]
+    }
+  ]
+}
