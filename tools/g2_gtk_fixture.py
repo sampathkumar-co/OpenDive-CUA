@@ -5,7 +5,15 @@ from gi.repository import Gtk
 window=Gtk.Window(title="OpenDive G2 Fixture")
 box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 window.add(box)
-box.pack_start(Gtk.Button(label="Verify fixture"),False,False,0)
+button=Gtk.Button(label="Verify fixture")
+count=0
+def clicked(widget):
+    global count
+    count+=1
+    widget.set_label(f"Verified {count}")
+    print(f"CLICK {count}",flush=True)
+button.connect("clicked",clicked)
+box.pack_start(button,False,False,0)
 entry=Gtk.Entry()
 entry.set_visibility(False)
 entry.set_text("PRIVATE_FIXTURE_CANARY_752")

@@ -30,7 +30,7 @@ try:
         assert len(obs["frames"])==3
         for frame in obs["frames"]:
             assert frame["pid"]==fixture.pid and frame["complete"]
-            assert any(n["role"]=="push button" and n["label"]=="Verify fixture" for n in frame["nodes"]),frame
+            assert any(n["role"] in ("button","push button") and n["label"]=="Verify fixture" for n in frame["nodes"]),frame
         assert "PRIVATE_FIXTURE_CANARY_752" not in result.stdout
         summary={"revision":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
                  "binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),

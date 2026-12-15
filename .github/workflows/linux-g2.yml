@@ -18,6 +18,12 @@ jobs:
       - run: cargo build --release --all-features --locked --offline
       - name: Observe real GTK controls in dedicated session
         run: dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 python3 tools/g2_linux_fixture.py --binary target/release/opendive --out g2-linux-evidence
+      - name: Verify native fixture invocation and stale-selector denial
+        shell: bash
+        run: |
+          mkdir -p g2-linux-evidence
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 cargo test --lib --locked --offline native_fixture_invocation -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-invocation.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
