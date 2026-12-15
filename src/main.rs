@@ -5,6 +5,7 @@ use opendive::approval::consent;
 
 fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
     let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
