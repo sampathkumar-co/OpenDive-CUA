@@ -1,0 +1,5 @@
+    Blocking waiting for file lock on package cache
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running `target/release/examples/bench`
+offline planner p50=60ns p95=71ns
+disk cache p50=2805ns p95=5901ns

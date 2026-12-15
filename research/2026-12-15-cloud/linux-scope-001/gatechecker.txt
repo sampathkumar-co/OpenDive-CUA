@@ -1,0 +1,17 @@
+test_boolean_numeric (test_gatecheck.GateTests.test_boolean_numeric) ... ok
+test_boundary_pass (test_gatecheck.GateTests.test_boundary_pass) ... ok
+test_contract (test_gatecheck.GateTests.test_contract) ... ok
+test_dependency (test_gatecheck.GateTests.test_dependency) ... ok
+test_escape (test_gatecheck.GateTests.test_escape) ... ok
+test_latency (test_gatecheck.GateTests.test_latency) ... ok
+test_missing (test_gatecheck.GateTests.test_missing) ... ok
+test_missing_artifact (test_gatecheck.GateTests.test_missing_artifact) ... ok
+test_nan (test_gatecheck.GateTests.test_nan) ... ok
+test_revision (test_gatecheck.GateTests.test_revision) ... ok
+test_tampered_artifact (test_gatecheck.GateTests.test_tampered_artifact) ... ok
+test_wrong_type (test_gatecheck.GateTests.test_wrong_type) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.004s
+
+OK

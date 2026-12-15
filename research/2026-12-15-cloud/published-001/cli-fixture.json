@@ -1,0 +1,91 @@
+{
+  "tests": [
+    {
+      "case": "read_symlink",
+      "wall_ms": 2.084172,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "list_symlink",
+      "wall_ms": 2.298242,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "read_hardlink",
+      "wall_ms": 1.425365,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "exists_hardlink",
+      "wall_ms": 2.071628,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "reject_parent",
+      "wall_ms": 1.360504,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "reject_absolute",
+      "wall_ms": 1.342539,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "reject_reserved_name",
+      "wall_ms": 1.32161,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "deny_mutation",
+      "wall_ms": 1.514533,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "offline_unknown",
+      "wall_ms": 1.328844,
+      "exit_code": 1,
+      "outcome_matches": true
+    },
+    {
+      "case": "dry_run_no_write",
+      "wall_ms": 2.107036,
+      "exit_code": 0,
+      "outcome_matches": true
+    }
+  ],
+  "successful_reads": 20,
+  "wall_ms_samples": [
+    4.495076,
+    3.02123,
+    2.133304,
+    2.093538,
+    2.077169,
+    2.376039,
+    1.725278,
+    2.294646,
+    2.149645,
+    1.689571,
+    2.138954,
+    1.687938,
+    2.049225,
+    1.709518,
+    2.164662,
+    1.840665,
+    1.561741,
+    1.683579,
+    1.883695,
+    1.617997
+  ],
+  "wall_median_ms": 2.0631969999999997,
+  "wall_p95_ms_nearest_rank": 3.02123,
+  "peak_child_rss_kib": 11904,
+  "release_binary_bytes": 3903592
+}

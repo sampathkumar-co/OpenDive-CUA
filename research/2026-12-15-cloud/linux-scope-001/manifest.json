@@ -1,0 +1,178 @@
+{
+  "revision": "36afb97aca0cd6e7ce74b426662ce11b8760add9",
+  "tracked_worktree_dirty": false,
+  "cargo_lock_tracked": true,
+  "cargo_lock_sha256": "525ddc1f7b4865eb6eee4b90e23113af2ef3b51eeecdfcf0e4f85fd491e7b987",
+  "contract_sha256": "457028305a54408be9ff977dee597a0cc50bbaccb43bfc08e77fb9885e9905b0",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "python": "3.12.16",
+  "logical_cpus": 9,
+  "commands": [
+    {
+      "label": "rustc",
+      "argv": [
+        "rustc",
+        "-Vv"
+      ],
+      "exit_code": 0,
+      "seconds": 0.012739,
+      "path": "rustc.txt",
+      "sha256": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d"
+    },
+    {
+      "label": "cargo",
+      "argv": [
+        "cargo",
+        "-V"
+      ],
+      "exit_code": 0,
+      "seconds": 0.009573,
+      "path": "cargo.txt",
+      "sha256": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889"
+    },
+    {
+      "label": "release",
+      "argv": [
+        "cargo",
+        "build",
+        "--release",
+        "--all-features",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 2.254656,
+      "path": "release.txt",
+      "sha256": "8eb2fcc1f1170a205740a523207fa5fdeed62c3d5382ec3e0f3828335f00abc4"
+    },
+    {
+      "label": "all_features",
+      "argv": [
+        "cargo",
+        "test",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 1.502791,
+      "path": "all_features.txt",
+      "sha256": "dbab4a13eb99cb867e2caf149348d5b722b713abd0da4abcc1ad0a62dff87164"
+    },
+    {
+      "label": "no_model",
+      "argv": [
+        "cargo",
+        "test",
+        "--all-targets",
+        "--no-default-features",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 1.455935,
+      "path": "no_model.txt",
+      "sha256": "c0b1290138666027ec9f8ad3b73f4222b85f763b1ed0cd53769980b287e37034"
+    },
+    {
+      "label": "gatechecker",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_gatecheck.py",
+        "-v"
+      ],
+      "exit_code": 0,
+      "seconds": 0.072467,
+      "path": "gatechecker.txt",
+      "sha256": "12abc4770a166a255c52d47e31169c68672fd8401ab81e12c39602b15f633d74"
+    },
+    {
+      "label": "bench_01",
+      "argv": [
+        "cargo",
+        "run",
+        "--release",
+        "--example",
+        "bench",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 0.434155,
+      "path": "bench_01.txt",
+      "sha256": "ffc2584c2e16db91f247d85442e968a8fb3fa32e4ea9a5ba3060c0755ddb3ed9"
+    },
+    {
+      "label": "bench_02",
+      "argv": [
+        "cargo",
+        "run",
+        "--release",
+        "--example",
+        "bench",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 0.097419,
+      "path": "bench_02.txt",
+      "sha256": "cc2739f3b0b2034e3c3dc36b16d86529bc6fd729ee4f713acd92f17dfc63f74d"
+    },
+    {
+      "label": "bench_03",
+      "argv": [
+        "cargo",
+        "run",
+        "--release",
+        "--example",
+        "bench",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 0.084504,
+      "path": "bench_03.txt",
+      "sha256": "b66d1feebe0255faaa7952821764ae770b06d19ce4bc2bf04bf125d163d7efbe"
+    },
+    {
+      "label": "bench_04",
+      "argv": [
+        "cargo",
+        "run",
+        "--release",
+        "--example",
+        "bench",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 0.100083,
+      "path": "bench_04.txt",
+      "sha256": "58011143801866db256b270665901539386477a9c4e4ba944e78576c27cfc07b"
+    },
+    {
+      "label": "bench_05",
+      "argv": [
+        "cargo",
+        "run",
+        "--release",
+        "--example",
+        "bench",
+        "--locked",
+        "--offline"
+      ],
+      "exit_code": 0,
+      "seconds": 0.091976,
+      "path": "bench_05.txt",
+      "sha256": "87fed0facc7e095449ccec8cf5cfe9b67c8e6dcde7c655e5318c570d239bee9b"
+    }
+  ]
+}

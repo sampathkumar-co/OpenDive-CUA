@@ -45,7 +45,7 @@ fn main()->Result<()>{
     policy.preflight(&plan)?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
-    if policy.mode==Mode::Isolated {opendive::isolation::restrict_workspace(workspace.root())?;}
+    if policy.mode==Mode::Isolated {workspace.restrict()?;}
     let cancel=Cancel::default();let c=cancel.clone();ctrlc::set_handler(move||c.stop())?;
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel};
     engine.run(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?)),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")))?;

@@ -1,0 +1,17 @@
+Tue Dec 15 06:53:58 UTC 2026
+Linux 6.18.64 x86_64 GNU/Linux
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+9
+Tue Dec 15 06:54:10 UTC 2026
+9
+model name	: AMD EPYC 7763 64-Core Processor
+cat: /sys/fs/cgroup/cpu.max: No such file or directory
+cat: /sys/fs/cgroup/memory.max: No such file or directory
+               total        used        free      shared  buff/cache   available
+Mem:           9.7Gi       577Mi       9.3Gi        24Ki        67Mi       9.2Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vdb         20G  1.2G   18G   7% <cloud-scratch>
+/usr/bin/gh
+/usr/bin/bwrap
+/usr/bin/unshare
