@@ -5,7 +5,7 @@ Run only on an authorized interactive test machine. No global input or clipboard
 """
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");a=p.parse_args()
 assert 1<=a.repetitions<=5
 binary=str(pathlib.Path(a.binary).resolve())
 CASES={
@@ -16,6 +16,13 @@ CASES={
     "backspace":[("num4Button","4"),("num2Button","42"),("backSpaceButton","4")],
     "clear_entry":[("num8Button","8"),("clearEntryButton","0")],
 }
+if a.binary_operations:
+    CASES={
+      "addition":[("num8Button","8"),("plusButton","Expression is 8 + ","appear"),("num2Button","2"),("equalButton","10")],
+      "subtraction":[("num8Button","8"),("minusButton","Expression is 8 - ","appear"),("num2Button","2"),("equalButton","6")],
+      "multiplication":[("num8Button","8"),("multiplyButton","Expression is 8 × ","appear"),("num2Button","2"),("equalButton","16")],
+      "division":[("num8Button","8"),("divideButton","Expression is 8 ÷ ","appear"),("num2Button","2"),("equalButton","4")],
+    }
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
 u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
 u.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,C.c_int]
@@ -41,9 +48,9 @@ def child_ids(h):
         n=W.DWORD();u.GetWindowThreadProcessId(hwnd,C.byref(n));found.add(n.value);return True
     u.EnumChildWindows(h,cb,0)
     return found
-def oracle(hwnd):
+def oracle(hwnd,id="CalculatorResults"):
     # Separate client, fixed automation ID, no OpenDive output used.
-    return ps(f"Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); $p=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'CalculatorResults'); $v=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$p); if($v.Count -ne 1){{throw 'display ambiguous'}}; $v.Item(0).Current.Name")
+    return ps(f"Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); $p=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'{id}'); $v=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$p); if($v.Count -ne 1){{throw 'display ambiguous'}}; $v.Item(0).Current.Name")
 class Session:
     def __enter__(self):
         self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
@@ -88,7 +95,17 @@ def goal(case,steps,rep):
             assert pick(cs,"Header")["target"]["name"]=="Standard Calculator mode","not standard calculator mode"
             display=pick(cs,"CalculatorResults")
             assert display["value"]=="Display is 0" and oracle(scope["child"]["handle"])=="Display is 0","initial display not zero"
-            for id,value in steps:
+            for step in steps:
+                id,value=step[:2]
+                if len(step)==3:
+                    t=pick(cs,id);assert t["invoke"]
+                    assert not any(x["target"]["automation_id"]=="CalculatorExpression" for x in cs)
+                    v=s.act({"type":"desktop_uia_invoke_appear","target":t["target"],"witness_id":"CalculatorExpression","expected_name":value})
+                    dispatch.append(v["dispatch_us"])
+                    assert oracle(scope["child"]["handle"],"CalculatorExpression")==value,"independent expression mismatch"
+                    cs=s.act(observe)["controls"]
+                    assert pick(cs,"CalculatorExpression")["value"]==value
+                    continue
                 expected="Display is "+value
                 t=pick(cs,id);assert t["invoke"]
                 display=pick(cs,"CalculatorResults")
