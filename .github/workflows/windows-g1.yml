@@ -21,18 +21,24 @@ jobs:
         shell: pwsh
         run: |
           ./tools/windows-g1-network.ps1
-      - name: Run Windows isolated CLI campaign
+      - name: Audit Windows isolated CLI campaign with calibrated WFP events
         if: ${{ !cancelled() }}
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
         shell: pwsh
-        run: |
-          cargo test --test g1_appcontainer --locked --offline -- --ignored --nocapture 2>&1 | Tee-Object windows-g1-evidence/campaign.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: ./tools/windows-g1-cli-audit.ps1
       - name: Confirm live AppContainer child cancellation and kernel exit
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force windows-g1-evidence | Out-Null
           cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::active_appcontainer_cancellation --nocapture 2>&1 | Tee-Object windows-g1-evidence/active-container-cancel.txt
+          exit $LASTEXITCODE
+      - name: Confirm active AppContainer cancellation under bounded CPU load
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::active_appcontainer_cancellation_under_load --nocapture 2>&1 | Tee-Object windows-g1-evidence/active-container-cancel-load.txt
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()

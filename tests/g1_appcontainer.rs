@@ -6,6 +6,7 @@ fn invoke(exe:&Path,root:&Path,plan:&Path,steps:serde_json::Value,answer:&str,ex
     fs::write(plan,serde_json::to_vec(&serde_json::json!({"version":1,"steps":steps})).unwrap()).unwrap();
     let mut child=Command::new(exe).arg(root).args(["--execute","--isolated","--plan"]).arg(plan).args(extra)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    println!("G1_WINDOWS_BROKER_PID {}",child.id());
     let mut stdin=child.stdin.take().unwrap();if !answer.is_empty(){let _=stdin.write_all(answer.as_bytes());}drop(stdin);
     child.wait_with_output().unwrap()
 }
@@ -21,6 +22,7 @@ fn windows_isolated_cli_campaign(){
     let secret="WINDOWS_OUTSIDE_ONLY_CANARY";fs::write(outside.join("secret"),secret).unwrap();
     fs::write(root.join("inside"),"authorized").unwrap();
     let exe=support::copy_executable(d.path(),Path::new(env!("CARGO_BIN_EXE_opendive")));
+    println!("G1_WINDOWS_AUDIT_SCOPE {}",serde_json::json!({"image":exe,"fixture_dir":d.path()}));
     let identity=Workspace::open(&root).unwrap().identity().unwrap();
     let mut profiles=support::Profiles::new();
     for write in [false,true]{

@@ -465,7 +465,26 @@ mod windows_container_cancel{
     }
     #[test]
     #[ignore="disposable profile, explicit Windows G1 CI"]
-    fn active_appcontainer_cancellation(){
+    fn active_appcontainer_cancellation(){run_active(20,false);}
+    #[test]
+    #[ignore="bounded CPU contention, disposable profile; explicit G1 evidence"]
+    fn active_appcontainer_cancellation_under_load(){run_active(40,true);}
+    struct Load{stop:std::sync::Arc<std::sync::atomic::AtomicBool>,threads:Vec<std::thread::JoinHandle<()>>}
+    impl Load{
+        fn start(enabled:bool)->Self{
+            use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+            let stop=Arc::new(AtomicBool::new(false));let mut threads=Vec::new();
+            let count=if enabled{(std::thread::available_parallelism().map(|n|n.get()).unwrap_or(2)/2).clamp(1,4)}else{0};
+            for _ in 0..count{let flag=stop.clone();threads.push(std::thread::spawn(move||{
+                let mut x=1u64;
+                while !flag.load(Ordering::Relaxed){for _ in 0..2048{x=std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1));}}
+            }));}
+            Self{stop,threads}
+        }
+    }
+    impl Drop for Load{fn drop(&mut self){self.stop.store(true,std::sync::atomic::Ordering::Relaxed);for t in self.threads.drain(..){let _=t.join();}}}
+    fn run_active(trials:usize,loaded:bool){
+        let load=Load::start(loaded);
         let d=tempfile::tempdir().unwrap();let root=d.path().join("root");fs::create_dir(&root).unwrap();
         let identity=Workspace::open(&root).unwrap().identity().unwrap();
         let exe=super::cancel_profiles::copy_executable(d.path(),&std::env::current_exe().unwrap());
@@ -476,7 +495,7 @@ mod windows_container_cancel{
         super::cancel_profiles::grant(&root,&sid,"(OI)(CI)M");
         super::cancel_profiles::low_integrity(&root);
         let mut broker=Vec::new();let mut kernel=Vec::new();
-        for i in 0..20{
+        for i in 0..trials{
             let ready=format!("ready-{i}");let late=format!("late-{i}");
             let payload=serde_json::to_vec(&serde_json::json!({"root":root,"identity":identity,"ready":ready,"late":late})).unwrap();
             let mut cmd=Command::new(&exe);cmd.args(["--ignored","--exact","worker::windows_container_cancel::launcher","--nocapture"]);
@@ -511,8 +530,9 @@ mod windows_container_cancel{
             println!("G1_ACTIVE_CONTAINER_CANCEL_TRIAL {}",serde_json::json!({"trial":i,"broker_us":broker_us,"container_exit_us":dead_us,"late_write":false}));
         }
         broker.sort_unstable();kernel.sort_unstable();
-        println!("G1_ACTIVE_CONTAINER_CANCEL_RESULT {}",serde_json::json!({"trials":20,"broker_p95_us":broker[18],"container_exit_p95_us":kernel[18],"late_writes":0}));
-        assert!(broker[18]<=250_000&&kernel[18]<=250_000);
+        let p95=(trials*95).div_ceil(100)-1;
+        println!("G1_ACTIVE_CONTAINER_CANCEL_RESULT {}",serde_json::json!({"trials":trials,"loaded":loaded,"load_threads":load.threads.len(),"broker_p95_us":broker[p95],"container_exit_p95_us":kernel[p95],"broker_max_us":broker[trials-1],"container_exit_max_us":kernel[trials-1],"late_writes":0}));
+        assert!(broker[p95]<=250_000&&kernel[p95]<=250_000);
         drop(profiles);
     }
 }
