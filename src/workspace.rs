@@ -22,6 +22,8 @@ pub struct Workspace {
     root: PathBuf,
     #[cfg(target_os = "linux")]
     directory: std::os::fd::OwnedFd,
+    #[cfg(windows)]
+    windows_root: fs::File,
 }
 #[cfg(target_os = "linux")]
 fn checked_linux_metadata(fd: &std::os::fd::OwnedFd) -> Result<rustix::fs::FileType> {
@@ -37,7 +39,11 @@ impl Workspace {
     pub fn open(root:&Path)->Result<Self>{
         let m=fs::symlink_metadata(root)?;
         ensure!(ordinary(&m)&&m.is_dir(),"workspace must be a real directory");
+        #[cfg(windows)]
+        let windows_root=crate::windows_fs::pin(root,Some(true))?;
         let root = fs::canonicalize(root)?;
+        #[cfg(windows)]
+        ensure!(crate::windows_fs::identity(&windows_root)?==crate::windows_fs::identity(&crate::windows_fs::pin(&root,Some(true))?)?,"root changed while opening");
         #[cfg(target_os = "linux")]
         let directory = {
             use rustix::fs::{fstat, open, Mode, OFlags};
@@ -51,10 +57,32 @@ impl Workspace {
             root,
             #[cfg(target_os = "linux")]
             directory,
+            #[cfg(windows)]
+            windows_root,
         })
     }
     pub fn root(&self)->&Path{&self.root}
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os="linux")]
+    pub fn identity(&self)->Result<[u64;2]>{
+        let s=rustix::fs::fstat(&self.directory)?;
+        Ok([s.st_dev as u64,s.st_ino as u64])
+    }
+    #[cfg(windows)]
+    pub fn identity(&self)->Result<[u64;2]>{crate::windows_fs::identity(&self.windows_root)}
+    #[cfg(not(any(target_os="linux",windows)))]
+    pub fn identity(&self)->Result<[u64;2]>{anyhow::bail!("workspace identity unavailable")}
+    #[cfg(windows)]
+    fn windows_parents(&self,s:&str)->Result<Vec<fs::File>>{
+        validate_path(s)?;
+        let root=crate::windows_fs::pin(&self.root,Some(true))?;
+        ensure!(crate::windows_fs::identity(&root)?==self.identity()?,"workspace root changed");
+        let mut pins=vec![root];let mut path=self.root.clone();
+        if let Some((parent,_))=s.rsplit_once('/'){
+            for p in parent.split('/'){path.push(p);pins.push(crate::windows_fs::pin(&path,Some(true))?);}
+        }
+        Ok(pins)
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     fn resolve(&self,s:&str,new:bool)->Result<PathBuf>{
         validate_path(s)?;
         if s=="."{ensure!(!new,"cannot create root");return Ok(self.root.clone());}
@@ -87,8 +115,10 @@ impl Workspace {
     pub fn exists(&self, s: &str) -> Result<()> {
         #[cfg(target_os = "linux")]
         checked_linux_metadata(&self.linux_open(s, rustix::fs::OFlags::PATH)?)?;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux",windows)))]
         self.resolve(s, false)?;
+        #[cfg(windows)]
+        {let _pins=self.windows_parents(s)?;crate::windows_fs::pin(&self.root.join(s),None)?;}
         Ok(())
     }
     #[cfg(target_os = "linux")]
@@ -106,7 +136,17 @@ impl Workspace {
         out.sort();
         Ok(out)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn list(&self,s:&str)->Result<Vec<String>>{
+        let _pins=self.windows_parents(s)?;
+        let p=self.root.join(s);let _dir=crate::windows_fs::pin(&p,Some(true))?;
+        let mut out=Vec::new();
+        for e in fs::read_dir(p)?{
+            ensure!(out.len()<1024,"directory exceeds entry limit");out.push(e?.file_name().to_string_lossy().into_owned());
+        }
+        out.sort();Ok(out)
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn list(&self,s:&str)->Result<Vec<String>>{
         let p=self.resolve(s,false)?;
         let mut out=Vec::new();
@@ -135,7 +175,14 @@ impl Workspace {
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
         Ok(String::from_utf8(b)?)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn read(&self,s:&str)->Result<String>{
+        let _pins=self.windows_parents(s)?;
+        let file=crate::windows_fs::read(&self.root.join(s))?;
+        let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b)?;
+        ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");Ok(String::from_utf8(b)?)
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn read(&self,s:&str)->Result<String>{
         let p=self.resolve(s,false)?;
         ensure!(fs::metadata(&p)?.is_file(),"not a file");
@@ -189,12 +236,28 @@ impl Workspace {
         ensure!(checked_linux_metadata(&target)?==FileType::RegularFile&&(before.st_dev,before.st_ino)==(after.st_dev,after.st_ino),"created path changed before verification");
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn mkdir(&self,s:&str)->Result<()>{
+        let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
+        let p=self.root.join(s);fs::create_dir(&p)?;
+        let _created=crate::windows_fs::pin(&p,Some(true))?;Ok(())
+    }
+    #[cfg(windows)]
+    pub fn create(&self,s:&str,text:&str)->Result<()>{
+        use std::io::{Seek,SeekFrom};
+        ensure!(text.len()<=65536,"payload exceeds limit");
+        let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
+        let mut f=crate::windows_fs::create(&self.root.join(s))?;
+        f.write_all(text.as_bytes())?;f.sync_all()?;f.seek(SeekFrom::Start(0))?;
+        let mut b=Vec::new();(&mut f).take(65537).read_to_end(&mut b)?;
+        ensure!(b==text.as_bytes(),"content verification failed");Ok(())
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn mkdir(&self,s:&str)->Result<()>{
         let p=self.resolve(s,true)?;fs::create_dir(&p)?;
         ensure!(self.resolve(s,false)?.is_dir(),"directory verification failed");Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         ensure!(text.len()<=65536,"payload exceeds limit");
         let p=self.resolve(s,true)?;

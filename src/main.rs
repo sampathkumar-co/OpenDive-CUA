@@ -4,6 +4,7 @@ use std::{env,path::PathBuf};
 use opendive::approval::consent;
 
 fn main()->Result<()>{
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
     let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
@@ -21,10 +22,8 @@ fn main()->Result<()>{
     let policy=Policy{mode:mode.unwrap_or(Mode::TrustedWorkspace),desktop,cloud,cache:cache.is_some()};
     policy.validate()?;
     let cancel=Cancel::default();
-    // Isolated execution registers its signal thread only AFTER confinement.
-    if policy.mode!=Mode::Isolated {
-        let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    }
+    // Trusted broker only; action worker confines itself before dispatch.
+    let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
     let workspace=Workspace::open(&root)?;
     let direct=intent.as_deref().and_then(planner::offline);
     // Dry-run never opens/creates/evicts cache entries.
@@ -41,18 +40,16 @@ fn main()->Result<()>{
         else{
             ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
             ensure!(consent(&format!("Send this instruction to OpenAI? {}",serde_json::to_string(i)?),&cancel)?,"network consent denied");
-            cancel.check()?;source="cloud";let p=planner::cloud(i)?;cancel.check()?;p
+            cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
         }
     };
     policy.preflight(&plan)?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
-    if policy.mode==Mode::Isolated {
-        workspace.restrict()?;
-        let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    }
+
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:cancel.clone()};
-    engine.run(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")))?;
+    engine.run_using(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),
+        |e,a|opendive::worker::action(&e.workspace,policy,a,&e.cancel))?;
     if let (Some(m),Some(i))=(memory.as_ref(),intent.as_deref()){
         let stored=m.remember_verified(i,engine.workspace.root(),&plan)?;
         let (entries,bytes)=m.stats()?;println!("{}",serde_json::json!({"learned":stored,"entries":entries,"bytes":bytes}));

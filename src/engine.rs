@@ -65,7 +65,10 @@ pub trait Desktop {
 }
 pub struct Engine<D> { pub workspace: Workspace, pub desktop: D, pub allow_desktop: bool, pub cancel: Cancel }
 impl<D: Desktop> Engine<D> {
-    pub fn run(&mut self, plan: &Plan, mut approve: impl FnMut(&Action)->Result<bool>, mut emit: impl FnMut(Event)) -> Result<()> {
+    pub fn run(&mut self, plan: &Plan, approve: impl FnMut(&Action)->Result<bool>, emit: impl FnMut(Event)) -> Result<()> {
+        self.run_using(plan,approve,emit,|engine,a|engine.dispatch(a))
+    }
+    pub fn run_using(&mut self, plan:&Plan, mut approve:impl FnMut(&Action)->Result<bool>,mut emit:impl FnMut(Event),mut dispatch:impl FnMut(&mut Self,&Action)->Result<Value>)->Result<()> {
         plan.validate()?;
         for a in &plan.steps {
             ensure!(!a.desktop() || self.allow_desktop, "desktop disabled");
@@ -76,7 +79,7 @@ impl<D: Desktop> Engine<D> {
             ensure!(approve(a)?, "action declined");
             self.cancel.check()?;
             let t = Instant::now();
-            let result = self.dispatch(a);
+            let result = dispatch(self,a).and_then(|v|{self.cancel.check().map_err(|_|anyhow::anyhow!("cancelled after dispatch; outcome uncertain"))?;Ok(v)});
             let route = if a.desktop() {"desktop"} else {"filesystem"};
             match result {
                 Ok(v) => emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:true,observation:v}),

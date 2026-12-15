@@ -1,0 +1,177 @@
+//! One approved CLI action per supervised process. Cancellation is fail-stop,
+//! not rollback. The internal IPC entry confers no additional privileges.
+use anyhow::{bail,ensure,Context,Result};
+use serde::{Deserialize,Serialize};
+use serde_json::Value;
+use std::{io::{Read,Write},path::PathBuf,process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
+use crate::{desktop::NativeDesktop,engine::{Action,Cancel,Engine,Plan},policy::{Mode,Policy},workspace::Workspace};
+const MAX_REQUEST:usize=512*1024;
+const MAX_REPLY:usize=1024*1024;
+const POLL:Duration=Duration::from_millis(10);
+const REAP_GRACE:Duration=Duration::from_millis(100);
+#[derive(Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum Request{
+    Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
+    Cloud{intent:String},
+}
+#[derive(Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum Reply{Value{value:Value},Error{message:String}}
+struct Running{
+    child:Option<Child>,
+    #[cfg(windows)] job:Option<crate::windows_job::Job>,
+}
+impl Drop for Running{
+    fn drop(&mut self){
+        #[cfg(windows)] {self.job.take();}
+        if let Some(mut child)=self.child.take(){
+            let _=child.kill();
+            let until=Instant::now()+REAP_GRACE;
+            loop{
+                match child.try_wait(){
+                    Ok(Some(_))=>return,
+                    Ok(None) if Instant::now()<until=>std::thread::sleep(Duration::from_millis(2)),
+                    _=>break,
+                }
+            }
+            // A kernel-blocked child may not reap immediately; don't block the controller.
+            let _=std::thread::Builder::new().name("worker-reaper".into()).spawn(move||{let _=child.wait();});
+        }
+    }
+}
+fn receive<T>(rx:mpsc::Receiver<T>,start:Instant,deadline:Duration,cancel:&Cancel)->Result<T>{
+    loop{
+        cancel.check()?;
+        let left=deadline.saturating_sub(start.elapsed());
+        ensure!(!left.is_zero(),"worker deadline exceeded; outcome uncertain");
+        match rx.recv_timeout(left.min(POLL)){
+            Ok(v)=>{cancel.check()?;return Ok(v)},
+            Err(mpsc::RecvTimeoutError::Timeout)=>{},
+            Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("worker pipe disconnected; outcome uncertain"),
+        }
+    }
+}
+fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
+    cancel.check()?;
+    ensure!(request.len()<=MAX_REQUEST,"worker request exceeds limit");
+    let start=Instant::now();
+    let child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("spawn action worker")?;
+    let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
+    // A real worker waits for EOF before dispatch. Attach the job before sending IPC.
+    #[cfg(windows)] {running.job=Some(crate::windows_job::Job::attach(running.child.as_ref().unwrap())?);}
+    cancel.check()?;
+    let child=running.child.as_mut().unwrap();
+    let mut input=child.stdin.take().context("missing worker input")?;
+    let output=child.stdout.take().context("missing worker output")?;
+    let bytes=request.to_vec();let (wtx,wrx)=mpsc::sync_channel(1);
+    std::thread::Builder::new().name("worker-input".into()).spawn(move||{
+        let result=input.write_all(&bytes);drop(input);let _=wtx.send(result);
+    })?;
+    let (rtx,rrx)=mpsc::sync_channel(1);
+    std::thread::Builder::new().name("worker-output".into()).spawn(move||{
+        let mut b=Vec::new();let result=output.take((MAX_REPLY+1) as u64).read_to_end(&mut b).map(|_|b);let _=rtx.send(result);
+    })?;
+    loop{
+        cancel.check().context("active worker cancelled; outcome uncertain")?;
+        ensure!(start.elapsed()<deadline,"worker deadline exceeded; outcome uncertain");
+        if let Some(status)=running.child.as_mut().unwrap().try_wait()?{
+            running.child.take();
+            #[cfg(windows)] {running.job.take();}
+            ensure!(status.success(),"worker exited unsuccessfully; outcome uncertain");
+            break;
+        }
+        std::thread::sleep(POLL);
+    }
+    receive(wrx,start,deadline,cancel)??;
+    let bytes=receive(rrx,start,deadline,cancel)??;
+    ensure!(bytes.len()<=MAX_REPLY,"worker response exceeds limit");
+    Ok(bytes)
+}
+fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
+    let mut command=Command::new(std::env::current_exe()?);
+    command.arg("--internal-action-worker");
+    if matches!(request,Request::Action{isolated:true,..}){command.env_clear();}
+    let bytes=supervise(command,&serde_json::to_vec(request)?,cancel,deadline)?;
+    match serde_json::from_slice::<Reply>(&bytes)?{
+        Reply::Value{value}=>Ok(value),
+        Reply::Error{message}=>bail!("{message}"),
+    }
+}
+pub fn action(workspace:&Workspace,policy:Policy,a:&Action,cancel:&Cancel)->Result<Value>{
+    invoke(&Request::Action{root:workspace.root().to_owned(),identity:workspace.identity()?,isolated:policy.mode==Mode::Isolated,desktop:policy.desktop,action:a.clone()},cancel,Duration::from_secs(15))
+}
+pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
+    ensure!(intent.len()<=4096,"intent exceeds limit");
+    Ok(serde_json::from_value(invoke(&Request::Cloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?)
+}
+fn perform(req:Request)->Result<Value>{
+    match req{
+        Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
+        Request::Action{root,identity,isolated,desktop,action}=>{
+            let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
+            let plan=Plan{version:1,steps:vec![action]};
+            policy.preflight(&plan)?;
+            #[cfg(windows)]
+            let _reduced=if !plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            #[cfg(target_os="linux")]
+            if isolated{
+                // No inherited descriptor beyond the IPC endpoints is needed.
+                let rc=unsafe{libc::syscall(libc::SYS_close_range,3u32,u32::MAX,0u32)};
+                if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
+            }
+            let workspace=Workspace::open(&root)?;
+            ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
+            if isolated{workspace.restrict()?;}
+            let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:Cancel::default()};
+            let mut result=None;
+            engine.run(&plan,|_|Ok(true),|e|{if e.ok{result=Some(e.observation);}})?;
+            result.context("missing verified observation")
+        }
+    }
+}
+pub fn entry()->Result<()>{
+    let mut b=Vec::new();
+    std::io::stdin().take((MAX_REQUEST+1) as u64).read_to_end(&mut b)?;
+    ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
+    let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
+        Ok(value)=>Reply::Value{value},
+        Err(e)=>Reply::Error{message:e.to_string()},
+    };
+    let b=serde_json::to_vec(&reply)?;
+    ensure!(b.len()<=MAX_REPLY,"worker response exceeds limit");
+    std::io::stdout().write_all(&b)?;
+    Ok(())
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn fixture()->Command{
+        #[cfg(windows)] {let mut c=Command::new("powershell.exe");c.args(["-NoProfile","-NonInteractive","-Command","$null=[Console]::In.ReadToEnd(); Start-Sleep -Seconds 10"]);c}
+        #[cfg(not(windows))] {let mut c=Command::new("/bin/sleep");c.arg("10");c}
+    }
+    #[test]
+    fn active_worker_cancellation_and_deadline(){
+        let mut samples=Vec::new();
+        for _ in 0..20{
+            let c=Cancel::default();let signal=c.clone();
+            let t=std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(80));let now=Instant::now();signal.stop();now});
+            let result=supervise(fixture(),b"",&c,Duration::from_secs(5));
+            let stopped=Instant::now();let signal_time=t.join().unwrap();
+            assert!(result.is_err());samples.push(stopped.saturating_duration_since(signal_time).as_micros());
+        }
+        samples.sort_unstable();
+        println!("worker supervisor fixture cancellation: n=20 p50_us={} p95_us={} max_us={}",samples[10],samples[18],samples[19]);
+        assert!(samples[18]<=250_000);
+        let start=Instant::now();
+        assert!(supervise(fixture(),b"",&Cancel::default(),Duration::from_millis(100)).is_err());
+        assert!(start.elapsed()<Duration::from_secs(2));
+    }
+    #[test]
+    fn mismatched_root_identity_rejected(){
+        let d=tempfile::tempdir().unwrap();
+        let mut identity=Workspace::open(d.path()).unwrap().identity().unwrap();identity[1]^=1;
+        let req=Request::Action{root:d.path().into(),identity,isolated:false,desktop:false,action:Action::Mkdir{path:"out".into()}};
+        assert!(perform(req).is_err());assert!(!d.path().join("out").exists());
+    }
+}

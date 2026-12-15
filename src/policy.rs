@@ -18,6 +18,9 @@ impl Policy {
         plan.validate()?;
         for a in &plan.steps {
             ensure!(!a.desktop() || self.desktop, "desktop permission missing");
+            // Nested mutations can follow a concurrently relocated parent. Fail closed
+            // until the hostile parent-rename contract is independently qualified.
+            if self.mode==Mode::Isolated && a.writes(){ensure!(!a.path().is_some_and(|p|p.contains('/')),"nested mutations unavailable in isolated mode");}
             // A spawned process is not independent evidence of a ready window.
             ensure!(!matches!(a, Action::Launch{..}), "launch disabled until window readiness verification is implemented");
         }
