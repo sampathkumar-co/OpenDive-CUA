@@ -1,0 +1,192 @@
+cargo :    Compiling opendive v0.1.0 (C:\Users\SAMPATH\OpenDive-g5-voice)
+At line:1 char:517
++ ... e\g++.exe"; cargo test --locked --offline --no-default-features --all ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling op...nDive-g5-voice):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+warning: unused import: `OpenOptions`
+ --> src\workspace.rs:2:22
+  |
+2 | use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
+  |                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `ensure`
+ --> src\planner.rs:2:14
+  |
+2 | use anyhow::{ensure,bail,Result};
+  |              ^^^^^^
+
+warning: function `read` is never used
+  --> src\windows_fs.rs:40:8
+   |
+40 | pub fn read(path:&Path)->Result<File>{
+   |        ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `create` is never used
+  --> src\windows_fs.rs:44:8
+   |
+44 | pub fn create(path:&Path)->Result<File>{
+   |        ^^^^^^
+
+warning: `opendive` (lib test) generated 4 warnings (run `cargo fix --lib -p opendive --tests` to apply 2 suggestions)
+warning: function `validate_origin` is never used
+  --> src\browser.rs:24:4
+   |
+24 | fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
+   |    ^^^^^^^^^^^^^^^
+
+warning: `opendive` (lib) generated 5 warnings (4 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.45s
+     Running unittests src\lib.rs (target\debug\deps\opendive-e156fb2f1267d731.exe)
+
+running 18 tests
+test windows_appcontainer::tests::differential_network_child ... ignored, test-only disposable AppContainer TCP/UDP differential child
+test windows_appcontainer::tests::direct_container_boundaries ... ignored, requires actual Windows AppContainer services; explicitly executed in Windows G1 CI
+test windows_appcontainer::tests::direct_container_child ... ignored, launched only as a fresh AppContainer child by the explicit Windows CI probe
+test windows_appcontainer::tests::direct_ipv6_boundaries ... ignored, explicit disposable AppContainer IPv6 probe
+test worker::windows_container_cancel::active_appcontainer_cancellation ... ignored, disposable profile, explicit Windows G1 CI
+test browser::tests::exact_attribute_selectors ... ok
+test worker::windows_container_cancel::active_appcontainer_cancellation_under_load ... ignored, bounded CPU contention, disposable profile; explicit G1 evidence
+test worker::windows_container_cancel::child ... ignored, internal test-only AppContainer child
+test approval::tests::no_confirmation_after_cancel ... ok
+test voice::tests::voice_stop_invalidates_queued_intent ... ok
+test voice::tests::voice_protocol_faults_fail_closed ... ok
+test browser::tests::strict_origin_and_plan ... ok
+test worker::windows_container_cancel::launcher ... ignored, internal test-only launcher
+test worker::tests::mismatched_root_identity_rejected ... ok
+test approval::tests::approval_timeout_fails_closed ... ok
+test approval::tests::cancellation_unblocks_wait ... ok
+test worker::tests::active_worker_cancellation_and_deadline ... ok
+test voice::tests::voice_stop_cancels_pending_approval_100_trials ... ok
+
+test result: ok. 10 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 3.14s
+
+     Running unittests src\main.rs (target\debug\deps\opendive-004c871df88cf35c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\core.rs (target\debug\deps\core-80e9c31fa29db80c.exe)
+
+running 17 tests
+test accept_paths ... ok
+test reject_empty ... ok
+test offline_plans ... ok
+test reject_extra_field ... ok
+test reject_many ... ok
+test reject_paths ... ok
+test reject_unknown_action ... ok
+test denial_prevents_write ... ok
+test cancellation ... ok
+test cancellation_during_approval_prevents_dispatch ... ok
+test preflight_blocks_desktop_before_write ... ok
+test native_launch_fails_closed_until_readiness_exists ... ok
+test reject_large ... ok
+test stop_on_unverified ... ok
+test cache_rejects_writes_and_reads ... ok
+test create_and_verify ... ok
+test cache_is_scoped_and_bounded ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\g1_appcontainer.rs (target\debug\deps\g1_appcontainer-7a445b2a8361e263.exe)
+
+running 1 test
+test windows_isolated_cli_campaign ... ignored, provisions fresh temporary profiles and ACLs; explicitly executed by Windows G1 CI
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_cli.rs (target\debug\deps\g1_cli-135b743859e63f88.exe)
+
+running 11 tests
+test boundary_cancellation_latency_sample ... ok
+test cloud_opt_in_still_requires_exact_consent ... ok
+test dry_run_does_not_create_cache ... ok
+test cli_read_denied_no_payload ... ok
+test dry_run_never_executes_write ... ok
+test isolated_rejects_cloud_before_planning ... ok
+test windows_isolated_mode_fails_closed ... ok
+test execution_requires_explicit_mode ... ok
+test cli_write_approved_and_verified ... ok
+test isolated_nested_write_rejected_before_dispatch ... ok
+test multi_step_approvals_do_not_reuse_input ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests\g1_kernel.rs (target\debug\deps\g1_kernel-b309c53d6637fdd2.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_policy.rs (target\debug\deps\g1_policy-fc56d0cf5f5c5e2e.exe)
+
+running 8 tests
+test isolated_capability_combinations ... ok
+test isolated_rejects_desktop_and_launch ... ok
+test reject_windows_device_aliases ... ok
+test reject_unknown_policy_fields_in_plan ... ok
+test reject_240_distinct_invalid_paths ... ok
+test cancel_during_consent_prevents_write ... ok
+test consent_denies_read ... ok
+test stop_after_first_failure ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_windows.rs (target\debug\deps\g1_windows-1ee5399f3fba8a6f.exe)
+
+running 6 tests
+test windows_delete_handle_conflict_fails_closed ... ok
+test windows_hardlink_denied ... ok
+test windows_root_handle_blocks_rename ... ok
+test windows_relocated_ancestor_cannot_redirect_pinned_root ... ok
+test windows_root_relative_operations ... ok
+Junction created for C:\Users\SAMPATH\AppData\Local\Temp\.tmpDlrQfZ\junction <<===>> C:\Users\SAMPATH\AppData\Local\Temp\.tmp8UaYjE
+test windows_nested_junction_denied ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\g2_controls.rs (target\debug\deps\g2_controls-637fe9c256bbe664.exe)
+
+running 6 tests
+test wrong_pid_and_old_frame_rejected ... ok
+test frame_budget_enforced ... ok
+test incomplete_frame_rejected ... ok
+test duplicate_and_orphan_paths_rejected ... ok
+test exact_control_revalidation ... ok
+test observe_scope_and_policy ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g2_semantic.rs (target\debug\deps\g2_semantic-2f27f7502478cc79.exe)
+
+running 8 tests
+test empty_snapshot_does_not_verify_target ... ok
+test similar_title_cannot_substitute ... ok
+test duplicate_handles_fail_closed ... ok
+test stale_identities_are_rejected ... ok
+test truncated_snapshot_refused ... ok
+test exact_identity_only ... ok
+test invalid_identity_and_budget ... ok
+test selector_unknown_field_denied ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g2_windows_persistent.rs (target\debug\deps\g2_windows_persistent-c23b48d0402fc2a7.exe)
+
+running 1 test
+test persistent_windows_observation_cli ... ignored, requires hosted interactive Windows desktop; explicit G2 CI
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples\bench.rs (target\debug\examples\bench-bf1acd8141b3cec3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

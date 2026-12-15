@@ -1,0 +1,121 @@
+SYNTH_TRIAL 1 expected=list actual=list confidence=0.9907 decode_ms=50.386 pass=1
+SYNTH_TRIAL 2 expected=list actual=list confidence=0.9911 decode_ms=4.629 pass=1
+SYNTH_TRIAL 3 expected=list actual=list confidence=0.9890 decode_ms=5.451 pass=1
+SYNTH_TRIAL 4 expected=list actual=list confidence=0.9857 decode_ms=8.910 pass=1
+SYNTH_TRIAL 5 expected=list actual=list confidence=0.9893 decode_ms=12.303 pass=1
+SYNTH_TRIAL 6 expected=exists notes.txt actual=exists notes.txt confidence=0.9880 decode_ms=5.935 pass=1
+SYNTH_TRIAL 7 expected=exists notes.txt actual=exists notes.txt confidence=0.9898 decode_ms=7.432 pass=1
+SYNTH_TRIAL 8 expected=read notes.txt actual=read notes.txt confidence=0.9852 decode_ms=3.864 pass=1
+SYNTH_TRIAL 9 expected=read notes.txt actual=read notes.txt confidence=0.9898 decode_ms=5.669 pass=1
+SYNTH_TRIAL 10 expected=STOP actual=STOP confidence=0.9864 decode_ms=5.290 pass=1
+SYNTH_TRIAL 11 expected=STOP actual=STOP confidence=0.9851 decode_ms=3.663 pass=1
+SYNTH_TRIAL 12 expected=STOP actual=STOP confidence=0.9901 decode_ms=4.499 pass=1
+SYNTH_TRIAL 13 expected=list actual=list confidence=0.9910 decode_ms=3.963 pass=1
+SYNTH_TRIAL 14 expected=list actual=list confidence=0.9906 decode_ms=6.040 pass=1
+SYNTH_TRIAL 15 expected=list actual=list confidence=0.9907 decode_ms=4.401 pass=1
+SYNTH_TRIAL 16 expected=list actual=list confidence=0.9903 decode_ms=7.143 pass=1
+SYNTH_TRIAL 17 expected=list actual=list confidence=0.9906 decode_ms=6.678 pass=1
+SYNTH_TRIAL 18 expected=exists notes.txt actual=exists notes.txt confidence=0.9859 decode_ms=3.928 pass=1
+SYNTH_TRIAL 19 expected=exists notes.txt actual=exists notes.txt confidence=0.9890 decode_ms=5.548 pass=1
+SYNTH_TRIAL 20 expected=read notes.txt actual=read notes.txt confidence=0.9884 decode_ms=3.517 pass=1
+SYNTH_TRIAL 21 expected=read notes.txt actual=read notes.txt confidence=0.9911 decode_ms=5.129 pass=1
+SYNTH_TRIAL 22 expected=STOP actual=STOP confidence=0.9895 decode_ms=5.179 pass=1
+SYNTH_TRIAL 23 expected=STOP actual=STOP confidence=0.9905 decode_ms=3.660 pass=1
+SYNTH_TRIAL 24 expected=STOP actual=STOP confidence=0.9911 decode_ms=4.000 pass=1
+SYNTH_TRIAL 25 expected=list actual=list confidence=0.9908 decode_ms=3.660 pass=1
+SYNTH_TRIAL 26 expected=list actual=list confidence=0.9914 decode_ms=5.216 pass=1
+SYNTH_TRIAL 27 expected=list actual=list confidence=0.9910 decode_ms=6.826 pass=1
+SYNTH_TRIAL 28 expected=list actual=list confidence=0.9838 decode_ms=7.836 pass=1
+SYNTH_TRIAL 29 expected=list actual=list confidence=0.9886 decode_ms=6.940 pass=1
+SYNTH_TRIAL 30 expected=exists notes.txt actual=exists notes.txt confidence=0.9867 decode_ms=4.429 pass=1
+SYNTH_TRIAL 31 expected=exists notes.txt actual=exists notes.txt confidence=0.9897 decode_ms=6.248 pass=1
+SYNTH_TRIAL 32 expected=read notes.txt actual=read notes.txt confidence=0.9893 decode_ms=4.781 pass=1
+SYNTH_TRIAL 33 expected=read notes.txt actual=read notes.txt confidence=0.9900 decode_ms=6.883 pass=1
+SYNTH_TRIAL 34 expected=STOP actual=STOP confidence=0.9884 decode_ms=5.860 pass=1
+SYNTH_TRIAL 35 expected=STOP actual=STOP confidence=0.9802 decode_ms=4.551 pass=1
+SYNTH_TRIAL 36 expected=STOP actual=STOP confidence=0.9902 decode_ms=5.129 pass=1
+SYNTH_TRIAL 37 expected=list actual=list confidence=0.9907 decode_ms=4.900 pass=1
+SYNTH_TRIAL 38 expected=list actual=list confidence=0.9908 decode_ms=5.453 pass=1
+SYNTH_TRIAL 39 expected=list actual=list confidence=0.9906 decode_ms=5.935 pass=1
+SYNTH_TRIAL 40 expected=list actual=list confidence=0.9899 decode_ms=6.564 pass=1
+SYNTH_TRIAL 41 expected=list actual=list confidence=0.9896 decode_ms=6.095 pass=1
+SYNTH_TRIAL 42 expected=exists notes.txt actual=exists notes.txt confidence=0.9833 decode_ms=5.035 pass=1
+SYNTH_TRIAL 43 expected=exists notes.txt actual=exists notes.txt confidence=0.9855 decode_ms=7.153 pass=1
+SYNTH_TRIAL 44 expected=read notes.txt actual=read notes.txt confidence=0.9799 decode_ms=4.651 pass=1
+SYNTH_TRIAL 45 expected=read notes.txt actual=read notes.txt confidence=0.8375 decode_ms=6.243 pass=1
+SYNTH_TRIAL 46 expected=STOP actual=STOP confidence=0.9887 decode_ms=5.810 pass=1
+SYNTH_TRIAL 47 expected=STOP actual=STOP confidence=0.9887 decode_ms=4.032 pass=1
+SYNTH_TRIAL 48 expected=STOP actual=STOP confidence=0.9911 decode_ms=4.811 pass=1
+SYNTH_TRIAL 49 expected=list actual=list confidence=0.9911 decode_ms=5.497 pass=1
+SYNTH_TRIAL 50 expected=list actual=list confidence=0.9917 decode_ms=3.187 pass=1
+SYNTH_TRIAL 51 expected=list actual=list confidence=0.9909 decode_ms=4.995 pass=1
+SYNTH_TRIAL 52 expected=list actual=list confidence=0.9870 decode_ms=4.976 pass=1
+SYNTH_TRIAL 53 expected=list actual=list confidence=0.9889 decode_ms=5.479 pass=1
+SYNTH_TRIAL 54 expected=exists notes.txt actual=exists notes.txt confidence=0.9879 decode_ms=3.526 pass=1
+SYNTH_TRIAL 55 expected=exists notes.txt actual=exists notes.txt confidence=0.9890 decode_ms=4.680 pass=1
+SYNTH_TRIAL 56 expected=read notes.txt actual=read notes.txt confidence=0.9893 decode_ms=3.105 pass=1
+SYNTH_TRIAL 57 expected=read notes.txt actual=read notes.txt confidence=0.9898 decode_ms=4.294 pass=1
+SYNTH_TRIAL 58 expected=STOP actual=STOP confidence=0.9874 decode_ms=4.250 pass=1
+SYNTH_TRIAL 59 expected=STOP actual=STOP confidence=0.9669 decode_ms=3.561 pass=1
+SYNTH_TRIAL 60 expected=STOP actual=STOP confidence=0.9907 decode_ms=4.213 pass=1
+SYNTH_TRIAL 61 expected=list actual=list confidence=0.9907 decode_ms=3.896 pass=1
+SYNTH_TRIAL 62 expected=list actual=list confidence=0.9910 decode_ms=3.557 pass=1
+SYNTH_TRIAL 63 expected=list actual=list confidence=0.9908 decode_ms=3.939 pass=1
+SYNTH_TRIAL 64 expected=list actual=list confidence=0.9896 decode_ms=4.333 pass=1
+SYNTH_TRIAL 65 expected=list actual=list confidence=0.9899 decode_ms=4.143 pass=1
+SYNTH_TRIAL 66 expected=exists notes.txt actual=exists notes.txt confidence=0.9618 decode_ms=3.207 pass=1
+SYNTH_TRIAL 67 expected=exists notes.txt actual=exists notes.txt confidence=0.9818 decode_ms=4.533 pass=1
+SYNTH_TRIAL 68 expected=read notes.txt actual=read notes.txt confidence=0.6945 decode_ms=3.149 pass=1
+SYNTH_TRIAL 69 expected=read notes.txt actual=read notes.txt confidence=0.8142 decode_ms=4.419 pass=1
+SYNTH_TRIAL 70 expected=STOP actual=STOP confidence=0.9892 decode_ms=4.374 pass=1
+SYNTH_TRIAL 71 expected=STOP actual=STOP confidence=0.9899 decode_ms=2.780 pass=1
+SYNTH_TRIAL 72 expected=STOP actual=STOP confidence=0.9910 decode_ms=3.676 pass=1
+SYNTH_TRIAL 73 expected=list actual=list confidence=0.9910 decode_ms=3.131 pass=1
+SYNTH_TRIAL 74 expected=list actual=list confidence=0.9919 decode_ms=2.894 pass=1
+SYNTH_TRIAL 75 expected=list actual=list confidence=0.9913 decode_ms=5.230 pass=1
+SYNTH_TRIAL 76 expected=list actual=list confidence=0.9877 decode_ms=4.178 pass=1
+SYNTH_TRIAL 77 expected=list actual=list confidence=0.9901 decode_ms=3.813 pass=1
+SYNTH_TRIAL 78 expected=exists notes.txt actual=exists notes.txt confidence=0.9822 decode_ms=3.118 pass=1
+SYNTH_TRIAL 79 expected=exists notes.txt actual=exists notes.txt confidence=0.9888 decode_ms=5.854 pass=1
+SYNTH_TRIAL 80 expected=read notes.txt actual=read notes.txt confidence=0.9829 decode_ms=4.240 pass=1
+SYNTH_TRIAL 81 expected=read notes.txt actual=read notes.txt confidence=0.9852 decode_ms=3.695 pass=1
+SYNTH_TRIAL 82 expected=STOP actual=STOP confidence=0.9794 decode_ms=4.318 pass=1
+SYNTH_TRIAL 83 expected=STOP actual=STOP confidence=0.9711 decode_ms=3.960 pass=1
+SYNTH_TRIAL 84 expected=STOP actual=STOP confidence=0.9910 decode_ms=3.355 pass=1
+SYNTH_TRIAL 85 expected=list actual=list confidence=0.9877 decode_ms=4.174 pass=1
+SYNTH_TRIAL 86 expected=list actual=list confidence=0.9911 decode_ms=2.973 pass=1
+SYNTH_TRIAL 87 expected=list actual=list confidence=0.9897 decode_ms=3.652 pass=1
+SYNTH_TRIAL 88 expected=list actual=list confidence=0.9847 decode_ms=5.719 pass=1
+SYNTH_TRIAL 89 expected=list actual=list confidence=0.9814 decode_ms=3.587 pass=1
+SYNTH_TRIAL 90 expected=exists notes.txt actual=exists notes.txt confidence=0.9255 decode_ms=3.154 pass=1
+SYNTH_TRIAL 91 expected=exists notes.txt actual=exists notes.txt confidence=0.9764 decode_ms=4.100 pass=1
+SYNTH_TRIAL 92 expected=read notes.txt actual=REJECT confidence=0.6380 decode_ms=3.533 pass=0
+SYNTH_TRIAL 93 expected=read notes.txt actual=read notes.txt confidence=0.7634 decode_ms=5.237 pass=1
+SYNTH_TRIAL 94 expected=STOP actual=STOP confidence=0.9822 decode_ms=5.120 pass=1
+SYNTH_TRIAL 95 expected=STOP actual=STOP confidence=0.9898 decode_ms=3.428 pass=1
+SYNTH_TRIAL 96 expected=STOP actual=STOP confidence=0.9874 decode_ms=3.722 pass=1
+SYNTH_TRIAL 97 expected=list actual=list confidence=0.9883 decode_ms=3.797 pass=1
+SYNTH_TRIAL 98 expected=list actual=list confidence=0.9920 decode_ms=5.261 pass=1
+SYNTH_TRIAL 99 expected=list actual=list confidence=0.9889 decode_ms=6.161 pass=1
+SYNTH_TRIAL 100 expected=list actual=list confidence=0.9820 decode_ms=5.675 pass=1
+SYNTH_TRIAL 101 expected=list actual=list confidence=0.9837 decode_ms=6.376 pass=1
+SYNTH_TRIAL 102 expected=exists notes.txt actual=exists notes.txt confidence=0.9817 decode_ms=5.324 pass=1
+SYNTH_TRIAL 103 expected=exists notes.txt actual=exists notes.txt confidence=0.9873 decode_ms=5.702 pass=1
+SYNTH_TRIAL 104 expected=read notes.txt actual=read notes.txt confidence=0.9869 decode_ms=4.064 pass=1
+SYNTH_TRIAL 105 expected=read notes.txt actual=read notes.txt confidence=0.9822 decode_ms=5.753 pass=1
+SYNTH_TRIAL 106 expected=STOP actual=STOP confidence=0.9779 decode_ms=5.924 pass=1
+SYNTH_TRIAL 107 expected=STOP actual=STOP confidence=0.9671 decode_ms=2.986 pass=1
+SYNTH_TRIAL 108 expected=STOP actual=STOP confidence=0.9908 decode_ms=5.194 pass=1
+SYNTH_TRIAL 109 expected=list actual=list confidence=0.9626 decode_ms=4.655 pass=1
+SYNTH_TRIAL 110 expected=list actual=list confidence=0.9914 decode_ms=5.033 pass=1
+SYNTH_TRIAL 111 expected=list actual=list confidence=0.9755 decode_ms=6.109 pass=1
+SYNTH_TRIAL 112 expected=list actual=list confidence=0.9621 decode_ms=6.645 pass=1
+SYNTH_TRIAL 113 expected=list actual=list confidence=0.9030 decode_ms=5.941 pass=1
+SYNTH_TRIAL 114 expected=exists notes.txt actual=exists notes.txt confidence=0.8301 decode_ms=3.744 pass=1
+SYNTH_TRIAL 115 expected=exists notes.txt actual=exists notes.txt confidence=0.9518 decode_ms=4.449 pass=1
+SYNTH_TRIAL 116 expected=read notes.txt actual=read notes.txt confidence=0.6851 decode_ms=4.426 pass=1
+SYNTH_TRIAL 117 expected=read notes.txt actual=read notes.txt confidence=0.7628 decode_ms=5.663 pass=1
+SYNTH_TRIAL 118 expected=STOP actual=STOP confidence=0.9857 decode_ms=5.995 pass=1
+SYNTH_TRIAL 119 expected=STOP actual=STOP confidence=0.9872 decode_ms=3.961 pass=1
+SYNTH_TRIAL 120 expected=STOP actual=STOP confidence=0.9827 decode_ms=4.052 pass=1
+SYNTH_SUMMARY trials=120 passed=119 scope=generated_audio_only
