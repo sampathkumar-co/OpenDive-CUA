@@ -82,6 +82,7 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
     use std::os::unix::process::CommandExt;
+    #[cfg(windows)] use std::os::windows::process::CommandExt;
     struct Running(Child, #[cfg(windows)] Option<crate::windows_job::Job>);
     impl Drop for Running{fn drop(&mut self){
         #[cfg(windows)] {self.1.take();}
@@ -113,8 +114,12 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
                 Ok(())
             });}
             }
+            #[cfg(windows)] command.creation_flags(0x00000004); // CREATE_SUSPENDED
             let mut child=Running(command.spawn()?, #[cfg(windows)] None);
-            #[cfg(windows)] {child.1=Some(crate::windows_job::Job::attach(&child.0)?);}
+            #[cfg(windows)] {
+                child.1=Some(crate::windows_job::Job::attach(&child.0)?);
+                crate::windows_job::Job::resume_suspended(&child.0)?;
+            }
             cancel.check()?;
             let mut input=child.0.stdin.take().context("worker stdin")?;
             let output=child.0.stdout.take().context("worker stdout")?;
@@ -133,9 +138,29 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
                     let bad=r.is_err();if reply_tx.send(r).is_err()||bad{break;}
                 }
             });
-            worker=Some((child,tx,reply_rx));
+            // Before any browser starts, authenticate the actual interpreter.
+            // Windows venv launchers may spawn a different interpreter PID, but
+            // every descendant must be inside the job created before resume.
+            let start=Instant::now();
+            let ready=loop{
+                cancel.check()?;
+                let left=Duration::from_secs(15).saturating_sub(start.elapsed());
+                ensure!(!left.is_zero(),"browser worker startup deadline");
+                match reply_rx.recv_timeout(left.min(Duration::from_millis(10))){
+                    Ok(v)=>break v?,Err(mpsc::RecvTimeoutError::Timeout)=>{},
+                    Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("browser worker startup disconnected"),
+                }
+            };
+            let ready:Value=serde_json::from_slice(&ready)?;
+            ensure!(ready["ready"].as_bool()==Some(true),"browser startup handshake invalid");
+            let pid=ready["worker_pid"].as_u64().and_then(|p|u32::try_from(p).ok()).context("invalid browser interpreter PID")?;
+            #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(pid)?,"browser interpreter outside supervised job");
+            #[cfg(target_os="linux")] ensure!(pid==child.0.id(),"browser interpreter PID mismatch");
+            cancel.check()?;
+            tx.try_send(b"OPENDIVE_BROWSER_GO_V1\n".to_vec()).map_err(|_|anyhow::anyhow!("browser startup channel unavailable"))?;
+            worker=Some((child,tx,reply_rx,pid));
         }
-        let (child,tx,rx)=worker.as_mut().unwrap();let last=index+1==plan.steps.len();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
+        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let last=index+1==plan.steps.len();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
         let bytes=loop{
@@ -150,7 +175,9 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
         };
         let reply:Value=serde_json::from_slice(&bytes)?;
         ensure!(reply["ok"].as_bool()==Some(true),"browser action failed; no replay: {}",reply["error"]);
-        ensure!(reply["worker_pid"].as_u64()==Some(child.0.id() as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(*worker_pid)?,"browser worker left supervised job");
+        #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
+        ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
       }
       println!("{}",serde_json::json!({"route":"browser_task","task":task_index+1,"task_us":task_start.elapsed().as_micros(),"verified":true}));

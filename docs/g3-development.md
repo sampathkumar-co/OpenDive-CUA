@@ -38,3 +38,6 @@ Combined G0–G3 branch adds a distinct Linux CI run of all 150 reused-context w
 
 ## Increment 11: Windows loopback browser execution
 Enable the same typed browser CLI on Windows using the existing kill-on-close Job Object. The embedded worker waits for a fixed startup frame before launching Chromium, so the broker attaches containment first. Linux parent-death and process-group controls remain. Add 30 goals x five repetitions on Windows CI, retaining all existing Linux campaigns. This is a trusted local-origin browser deployment, not general external-origin access or OS network sandboxing on Windows. No gate status changed.
+
+## Increment 12: Windows virtualenv identity correction
+The first laptop campaign (revision 160287d) failed all 150 reused workflows with worker identity mismatch. Windows venv Python may be a redirector, not the actual worker process. Create the launcher suspended, attach the Job Object before resuming its verified primary thread, then authenticate the real interpreter PID as a job member using a two-stage private pipe handshake before Chromium can launch. Recheck membership and the pinned PID on each response. Do not accept a PID outside the job. Preserve the failed campaign; retest both platforms. No change to origin policy or gate thresholds.
