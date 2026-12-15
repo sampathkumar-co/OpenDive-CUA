@@ -66,6 +66,7 @@ impl EditTarget{
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiaTarget{
+    #[serde(default,skip_serializing_if="Option::is_none")] pub native_handle:Option<u64>,
     pub root:Window,pub process_created:u64,pub runtime:Vec<i32>,pub role:i32,
     pub name:String,pub automation_id:String,
 }
@@ -73,6 +74,7 @@ impl UiaTarget{
     pub fn validate(&self)->Result<()>{
         Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
         ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
+        ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
         ensure!(matches!(self.role,50000|50002|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
         ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
         Ok(())

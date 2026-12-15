@@ -14,7 +14,7 @@
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 extern "C" {
-struct OdNode { int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; };
+struct OdNode { uint64_t hwnd; int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; };
 }
 static_assert(sizeof(wchar_t)==2,"UTF16 Windows ABI");
 void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
@@ -68,6 +68,21 @@ bool identity(const OdNode& a,const OdNode& b){
         std::memcmp(a.name,b.name,sizeof(a.name))==0&&std::memcmp(a.id,b.id,sizeof(a.id))==0;
 }
 struct Item{ComPtr<IUIAutomationElement> e;OdNode n;};
+bool child_hwnd(HWND root,DWORD pid,HWND h){
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    return IsWindow(h)&&IsChild(root,h)&&GetAncestor(h,GA_ROOT)==root&&owner==pid;
+}
+uint64_t physical_handle(HWND root,DWORD pid,IUIAutomationElement* e){
+    UIA_HWND native=nullptr;
+    if(FAILED(e->get_CurrentNativeWindowHandle(&native))||!native)return 0;
+    HWND h=reinterpret_cast<HWND>(native);
+    if(!child_hwnd(root,pid,h))return 0;
+    ComPtr<IUIAutomationElement> fresh;
+    if(FAILED(session().uia->ElementFromHandle(h,fresh.GetAddressOf()))||!fresh)return 0;
+    BOOL same=FALSE;
+    if(FAILED(session().uia->CompareElements(e,fresh.Get(),&same))||!same)return 0;
+    return reinterpret_cast<uintptr_t>(h);
+}
 std::vector<Item> scan(HWND h,DWORD pid,bool values){
     DWORD owner=0;GetWindowThreadProcessId(h,&owner);
     need(IsWindow(h)&&IsWindowVisible(h)&&owner==pid,"UIA stale root");
@@ -80,7 +95,7 @@ std::vector<Item> scan(HWND h,DWORD pid,bool values){
         auto current=queue[i].first;int depth=queue[i].second;
         int cp=0;hr(current->get_CurrentProcessId(&cp),"UIA scope PID");
         if(DWORD(cp)!=pid)continue; // no foreign-process subtree
-        OdNode n{};if(i&&node(current.Get(),pid,n,values)){need(out.size()<64,"UIA result budget");out.push_back({current,n});}
+        OdNode n{};if(i&&node(current.Get(),pid,n,values)){need(out.size()<64,"UIA result budget");if(values)n.hwnd=physical_handle(h,pid,current.Get());out.push_back({current,n});}
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(current.Get(),child.GetAddressOf()),"UIA child enumeration");
         while(child){
             need(depth<12&&queue.size()<256,"UIA tree incomplete");
@@ -97,7 +112,17 @@ Item exact_from(const std::vector<Item>& v,DWORD pid,const OdNode& target){
     need(node(result.e.Get(),pid,result.n,true)&&identity(result.n,target),"UIA target changed");
     return result;
 }
-Item exact(HWND root,DWORD pid,const OdNode& target){return exact_from(scan(root,pid,false),pid,target);}
+Item physical_exact(HWND root,DWORD pid,const OdNode& target){
+    need(target.hwnd!=0,"missing physical HWND identity");
+    HWND h=reinterpret_cast<HWND>(static_cast<uintptr_t>(target.hwnd));
+    need(child_hwnd(root,pid,h),"stale physical HWND scope");
+    Item result{};
+    hr(session().uia->ElementFromHandle(h,result.e.GetAddressOf()),"physical HWND UIA lookup");
+    need(bool(result.e)&&node(result.e.Get(),pid,result.n,true)&&identity(result.n,target),"stale physical UIA identity");
+    need(physical_handle(root,pid,result.e.Get())==target.hwnd,"physical UIA mapping changed");
+    result.n.hwnd=target.hwnd;return result;
+}
+Item exact(HWND root,DWORD pid,const OdNode& target){return target.hwnd?physical_exact(root,pid,target):exact_from(scan(root,pid,false),pid,target);}
 void fresh_from(const std::vector<Item>& v,DWORD pid,const Item& old,const OdNode& target){
     auto x=exact_from(v,pid,target);BOOL same=FALSE;
     hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"UIA comparison failed");need(same,"UIA target replaced");
@@ -106,6 +131,7 @@ void fresh_from(const std::vector<Item>& v,DWORD pid,const Item& old,const OdNod
 // elements, fresh membership can be checked via the actual child HWND without
 // enumerating unrelated controls. Virtual/provider-only elements still scan.
 bool native_fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
+    if(target.hwnd){auto x=physical_exact(root,pid,target);BOOL same=FALSE;hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"physical UIA comparison");need(same,"physical UIA target replaced");return true;}
     UIA_HWND native=nullptr;
     if(FAILED(old.e->get_CurrentNativeWindowHandle(&native))||!native)return false;
     HWND h=reinterpret_cast<HWND>(native);
@@ -130,8 +156,10 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
 }
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     try{
-        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
-        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
+        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();std::vector<Item> initial;
+        if(!target->hwnd||(op==3&&witness&&!witness->hwnd))initial=scan(root,pid,false);
+        auto t=target->hwnd?physical_exact(root,pid,*target):exact_from(initial,pid,*target);
+        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=witness->hwnd?physical_exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
         const bool fast_target=native_fresh(root,pid,t,*target);
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);

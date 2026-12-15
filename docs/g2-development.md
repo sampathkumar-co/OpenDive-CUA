@@ -69,3 +69,6 @@ ValuePattern providers may expose an exact readback different from the input (e.
 
 ## HWND-backed revalidation optimization
 The initial scan still establishes unique UIA target identity. For an actual native child HWND, subsequent membership checks use its same-process root ancestry, a new ElementFromHandle, CompareElements, and current exact role/runtime ID/name/AutomationId and visibility/enabled/non-password checks. Virtual controls and unresolvable native handles retain the bounded fresh tree scan. No mutation retry or relaxed postcondition. Measure preparation, dispatch and verification independently.
+
+## Direct physical UIA identity path
+Discovery emits an optional native_handle only if the live UIA element maps exactly to a native same-process child HWND under its approved top-level root and CompareElements confirms the mapping. Subsequent typed actions with this exact physical identity use direct ElementFromHandle rather than walking the whole tree; still validate process creation, root ancestry, exact runtime ID/role/name/AutomationId, current visibility/enabled/password state, old-state precondition and fresh same-element identity before and after action. Native-handle mismatch fails closed, no fallback mutation. Provider-only controls retain the bounded scan. No claim of atomic provider identity or global UIA optimization.
