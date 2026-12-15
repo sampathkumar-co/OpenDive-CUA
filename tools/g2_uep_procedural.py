@@ -92,6 +92,25 @@ def run(seed):
    return {"seed":seed,"verified":True,"nodes":len(nodes),"editable_controls":len(targets),"pages":pages,"skipped":skipped,"dispatch_us":dispatch,"stale_path_rejected":True,"error":err}
  finally:
   if child.poll() is None:child.terminate();child.wait(timeout=5)
+def graph_test():
+ child=subprocess.Popen([fixture,"101 graph"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ try:
+  time.sleep(.4)
+  with Session() as s:
+   v=s.act({"type":"desktop_window_graph"})
+   ws=[w for w in v["windows"] if w["window"]["pid"]==child.pid]
+   assert len(ws)==2,("expected two same-process windows",len(ws))
+   ps=[p for p in v["processes"] if p["pid"]==child.pid];assert len(ps)==1
+   assert ps[0]["process_created"]==created(child.pid)
+   assert all(w["process_created"]==ps[0]["process_created"] for w in ws)
+   root=next(w for w in ws if w["window"]["name"]=="UEP procedural test")
+   owned=next(w for w in ws if w["window"]["name"]=="UEP owned secondary window")
+   u.GetWindow.argtypes=[W.HWND,W.UINT];u.GetWindow.restype=W.HWND
+   assert owned["observed_owner"]==root["window"]["handle"]==u.GetWindow(owned["window"]["handle"],4)
+   print("UEP_WINDOW_GRAPH_RESULT",json.dumps({"verified":True,"windows":len(ws),"pinned_processes":len(ps),"owner_verified":True,"observation_us":v["observation_us"],"global_complete":v["graph_complete"]}),flush=True)
+ finally:
+  if child.poll() is None:child.terminate();child.wait(timeout=5)
+graph_test()
 rows=[]
 for seed in range(101,101+a.seeds):
  try:r=run(seed)

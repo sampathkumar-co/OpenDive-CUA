@@ -34,6 +34,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  HWND pass=CreateWindowExW(0,L"EDIT",L"UEP_PRIVATE_CANARY_9381",WS_CHILD|WS_VISIBLE|ES_PASSWORD|WS_BORDER,12,548,110,25,root,(HMENU)(INT_PTR)3000,instance,nullptr);
  if(!pass)return 5;
  ShowWindow(root,SW_SHOW);UpdateWindow(root);
+ if(std::wstring(cmd).find(L"graph")!=std::wstring::npos){
+    HWND dialog=CreateWindowExW(0,c.lpszClassName,L"UEP owned secondary window",WS_OVERLAPPEDWINDOW,160,160,300,180,root,nullptr,instance,nullptr);
+    if(!dialog)return 6;ShowWindow(dialog,SW_SHOW);UpdateWindow(dialog);
+ }
  MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
  return 0;
 }

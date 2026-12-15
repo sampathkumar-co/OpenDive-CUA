@@ -80,3 +80,31 @@ jobs:
         with:
           name: g2-classic-app-evidence
           path: g2-classic-evidence
+
+  uep-procedural:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --no-default-features
+      - name: Compile native procedural fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib /SUBSYSTEM:WINDOWS
+      - name: Execute seeded procedural native campaign
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --seeds 20 2>&1 | Tee-Object uep-evidence/procedural.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uep-procedural-evidence
+          path: uep-evidence
