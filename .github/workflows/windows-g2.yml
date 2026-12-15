@@ -54,3 +54,29 @@ jobs:
         with:
           name: g2-windows-uia
           path: g2-windows-evidence
+
+  classic-app-compatibility:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked --no-default-features
+      - name: Run fixed Notepad document goals and legacy launch probes
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G2: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force g2-classic-evidence | Out-Null
+          python tools/g2_notepad_campaign.py --binary target/release/opendive.exe 2>&1 | Tee-Object g2-classic-evidence/notepad.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-classic-app-evidence
+          path: g2-classic-evidence
