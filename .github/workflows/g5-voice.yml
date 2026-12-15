@@ -45,15 +45,17 @@ jobs:
           python -m pip install numpy==2.3.5
           python tools/windows-g5/flite_fixtures.py
           mkdir echo
-          for mode in single stress random; do
+          for mode in single stress random quiet; do
             args=()
             if [[ $mode == stress ]]; then args+=(--stress); fi
             if [[ $mode == random ]]; then args+=(--random-room --room-seed 402096); fi
+            if [[ $mode == quiet ]]; then args+=(--random-room --room-seed 402096 --speech-gain .25 --sensitive); fi
             python tools/windows-g5/barge_in_bench.py --fixtures flite-fixtures --sparse "${args[@]}" | tee "echo/$mode.jsonl"
           done
+          python tools/windows-g5/nonvoice.py | tee echo/nonvoice.jsonl
           python - <<'PY'
           import json, pathlib
-          for name in ('single','stress','random'):
+          for name in ('single','stress','random','quiet'):
               rows = [json.loads(s) for s in pathlib.Path(f'echo/{name}.jsonl').read_text().splitlines()]
               trials = [r for r in rows if r['kind']=='trial']
               expected = {(v,c,m) for v in range(3) for c in range(4) for m in ('stop','echo_only','ordinary')}
@@ -61,6 +63,9 @@ jobs:
                   raise RuntimeError(f'{name}: incomplete trials')
               if any(not r['correct'] for r in trials):
                   raise RuntimeError(f'{name}: synthetic pause regression')
+          negatives = [json.loads(s) for s in pathlib.Path('echo/nonvoice.jsonl').read_text().splitlines()]
+          if len(negatives)!=50 or any(r['pause_frame'] is not None for r in negatives):
+              raise RuntimeError('Synthetic non-speech pause regression')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
