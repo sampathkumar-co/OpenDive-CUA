@@ -10,6 +10,9 @@ pub mod worker;
 #[cfg(windows)] mod windows_job;
 #[cfg(windows)] mod windows_fs;
 #[cfg(windows)] mod windows_token;
+
+#[cfg(windows)] pub mod windows_appcontainer;
+
 pub mod semantic;
 #[cfg(windows)] mod windows_discovery;
 pub mod controls;

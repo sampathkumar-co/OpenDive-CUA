@@ -80,11 +80,11 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
     let mut input=child.stdin.take().context("missing worker input")?;
     let output=child.stdout.take().context("missing worker output")?;
     let bytes=request.to_vec();let (wtx,wrx)=mpsc::sync_channel(1);
-    std::thread::Builder::new().name("worker-input".into()).spawn(move||{
+    let writer=std::thread::Builder::new().name("worker-input".into()).spawn(move||{
         let result=input.write_all(&bytes);drop(input);let _=wtx.send(result);
     })?;
     let (rtx,rrx)=mpsc::sync_channel(1);
-    std::thread::Builder::new().name("worker-output".into()).spawn(move||{
+    let reader=std::thread::Builder::new().name("worker-output".into()).spawn(move||{
         let mut b=Vec::new();let result=output.take((MAX_REPLY+1) as u64).read_to_end(&mut b).map(|_|b);let _=rtx.send(result);
     })?;
     loop{
@@ -98,14 +98,23 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
         }
         std::thread::sleep(POLL);
     }
-    receive(wrx,start,deadline,cancel)??;
-    let bytes=receive(rrx,start,deadline,cancel)??;
+    let write_result=receive(wrx,start,deadline,cancel)?;
+    let read_result=receive(rrx,start,deadline,cancel)?;
+    // Both I/O threads have finished their blocking I/O and sent results.
+    // Join them before normal exit so tracing sees complete lifetimes.
+    // Cancellation/timeout still returns without joining blocked I/O.
+    writer.join().map_err(|_|anyhow::anyhow!("worker writer panicked"))?;
+    reader.join().map_err(|_|anyhow::anyhow!("worker reader panicked"))?;
+    write_result?;let bytes=read_result?;
+    cancel.check()?;
     ensure!(bytes.len()<=MAX_REPLY,"worker response exceeds limit");
     Ok(bytes)
 }
 fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
     let mut command=Command::new(std::env::current_exe()?);
-    command.arg("--internal-action-worker");
+    #[cfg(windows)]
+    if matches!(request,Request::Action{isolated:true,..}){command.arg("--internal-appcontainer-launcher");}else{command.arg("--internal-action-worker");}
+    #[cfg(not(windows))] command.arg("--internal-action-worker");
     if matches!(request,Request::Action{isolated:true,..}){command.env_clear();}
     let bytes=supervise(command,&serde_json::to_vec(request)?,cancel,deadline)?;
     match serde_json::from_slice::<Reply>(&bytes)?{
@@ -128,18 +137,23 @@ fn perform(req:Request)->Result<Value>{
             let plan=Plan{version:1,steps:vec![action]};
             policy.preflight(&plan)?;
             #[cfg(windows)]
-            let _reduced=if !plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            #[cfg(windows)]
+            if isolated{crate::windows_appcontainer::verify_current(identity,plan.steps[0].writes())?;}
             #[cfg(target_os="linux")]
             if isolated{
                 // No inherited descriptor beyond the IPC endpoints is needed.
                 let rc=unsafe{libc::syscall(libc::SYS_close_range,3u32,u32::MAX,0u32)};
                 if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
             }
+            #[cfg(windows)]
+            let workspace=if isolated{Workspace::open_container_root(&root,identity)?}else{Workspace::open(&root)?};
+            #[cfg(not(windows))]
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
             #[cfg(target_os="linux")]
             if isolated{workspace.restrict_for_action(plan.steps[0].writes())?;}
-            #[cfg(not(target_os="linux"))]
+            #[cfg(not(any(target_os="linux",windows)))]
             if isolated{workspace.restrict()?;}
             let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:Cancel::default()};
             let mut result=None;
@@ -147,6 +161,27 @@ fn perform(req:Request)->Result<Value>{
             result.context("missing verified observation")
         }
     }
+}
+#[cfg(windows)]
+pub fn windows_launcher_entry()->Result<()>{
+    let mut b=Vec::new();std::io::stdin().take((MAX_REQUEST+1) as u64).read_to_end(&mut b)?;
+    ensure!(b.len()<=MAX_REQUEST,"container request exceeds limit");
+    let result=(||->Result<()>{
+        let req:Request=serde_json::from_slice(&b)?;
+        let Request::Action{root,identity,isolated:true,desktop:false,action}=req else{bail!("invalid isolated launcher request");};
+        let plan=Plan{version:1,steps:vec![action]};
+        Policy{mode:Mode::Isolated,desktop:false,cloud:false,cache:false}.preflight(&plan)?;
+        let ws=Workspace::open(&root)?;
+        ensure!(ws.identity()?==identity,"container root identity changed");
+        crate::windows_appcontainer::launch(&std::env::current_exe()?,"--internal-action-worker",identity,plan.steps[0].writes(),&b)
+    })();
+    if let Err(e)=result{
+        // If a child has already emitted a partial response, the broker's
+        // typed parser will reject it rather than reporting a false success.
+        let reply=serde_json::to_vec(&Reply::Error{message:format!("{e:#}")})?;
+        std::io::stdout().write_all(&reply)?;
+    }
+    Ok(())
 }
 pub fn entry()->Result<()>{
     let mut b=Vec::new();
