@@ -12,6 +12,9 @@ jobs:
         with:
           toolchain: '1.100.1'
       - run: cargo fetch --locked
+      - name: WFP XML fragment and parser safety regression
+        shell: pwsh
+        run: ./tests/test-wfp-xml.ps1
       - name: Direct AppContainer filesystem and network probes
         env:
           OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'

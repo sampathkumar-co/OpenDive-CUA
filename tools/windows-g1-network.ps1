@@ -1,5 +1,6 @@
 # Only run on disposable, authorized Windows CI. Restore audit policy even on failure.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'wfp-xml.ps1')
 $dir = Join-Path $PWD 'windows-g1-evidence'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $captureDir = Join-Path $env:RUNNER_TEMP ('opendive-wfp-' + [guid]::NewGuid())
@@ -49,7 +50,7 @@ try {
     $nativeEvents = @()
     $nativeFilters = @{}
     foreach ($file in @(Get-ChildItem $captureDir -Filter '*.xml' -Recurse)) {
-        [xml]$doc = Get-Content -LiteralPath $file.FullName -Raw
+        $doc = Read-WfpXml $file.FullName
         foreach ($node in $doc.SelectNodes("//*[local-name()='item'][*[local-name()='header'] and *[local-name()='type']='FWPM_NET_EVENT_TYPE_CLASSIFY_DROP']")) {
             $h = $node.SelectSingleNode("*[local-name()='header']")
             $drop = $node.SelectSingleNode("*[local-name()='classifyDrop']")
