@@ -269,7 +269,7 @@ mod fixture_tests{
     }
     // These text operations are test-only, bound to a fixture we launched.
     // The production adapter never reads Text or invokes EditableText.
-    fn fixture_text(api:&Api,app:&Owned<'_>,pid:u32,path:&[u32],name:&str,value:&str)->Result<u128>{
+    fn fixture_text(api:&Api,app:&Owned<'_>,pid:u32,path:&[u32],name:&str,value:&str,oracle_only:bool)->Result<u128>{
         type GetIface=unsafe extern "C" fn(Obj)->Obj;
         type SetText=unsafe extern "C" fn(Obj,*const c_char,*mut ErrPtr)->c_int;
         type GetText=unsafe extern "C" fn(Obj,c_int,c_int,*mut ErrPtr)->*mut c_char;
@@ -294,7 +294,7 @@ mod fixture_tests{
             Ok(target)
         };
         ensure!(value.len()<=256,"fixture value too large");
-        let target=resolve()?;
+        let phase=Instant::now();let target=resolve()?;let resolve_us=phase.elapsed().as_micros();let phase=Instant::now();
         let get_edit=sym!("atspi_accessible_get_editable_text_iface",GetIface);
         let get_read=sym!("atspi_accessible_get_text_iface",GetIface);
         let set=sym!("atspi_editable_text_set_text_contents",SetText);
@@ -303,23 +303,31 @@ mod fixture_tests{
         let edit=Owned{api,p:edit};
         let text=unsafe{get_read(target.p)};ensure!(!text.is_null(),"Text missing");
         let text=Owned{api,p:text};
-        let fresh=resolve()?;ensure!(fresh.p==target.p,"text target replaced");
+        let interface_us=phase.elapsed().as_micros();let phase=Instant::now();
+        let fresh=resolve()?;ensure!(fresh.p==target.p,"text target replaced");let revalidate_us=phase.elapsed().as_micros();
         let value_c=std::ffi::CString::new(value)?;
         let mut e=null_mut();let start=Instant::now();
         let ok=unsafe{set(edit.p,value_c.as_ptr(),&mut e)};
         let elapsed=start.elapsed().as_micros();api.error(e)?;ensure!(ok!=0,"text set failed");
+        let read_start=Instant::now();
+        if !oracle_only{
         e=null_mut();let raw=unsafe{read(text.p,0,-1,&mut e)};
         let result=api.error(e).and_then(|_|{
             ensure!(!raw.is_null(),"text verification missing");
             ensure!(unsafe{CStr::from_ptr(raw)}.to_str()?==value,"text readback mismatch");Ok(())
         });
         if !raw.is_null(){unsafe{(api.free)(raw.cast())}}result?;
+        }
+        // This only records dispatch, never verified success. Both modes must
+        // pass the separate fixture application's full-state oracle below.
+        println!("G2_TEXT_PHASE {}",serde_json::json!({"name":name,"resolve_us":resolve_us,"interface_us":interface_us,"revalidate_us":revalidate_us,"dispatch_us":elapsed,"readback_us":read_start.elapsed().as_micros(),"oracle_only":oracle_only}));
         Ok(elapsed)
     }
     #[test]
     #[ignore="real private GTK fixture required; explicitly invoked in CI"]
     fn native_multi_control_fixture(){
         use std::io::Write;
+        let oracle_only=std::env::var("OPENDIVE_G2_ORACLE_ONLY").as_deref()==Ok("1");
         let mut child=Fixture(Command::new("/usr/bin/python3").arg("tools/g2_multi_fixture.py")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
         let pid=child.0.id();let out=child.0.stdout.take().unwrap();let mut input=child.0.stdin.take().unwrap();
@@ -398,13 +406,13 @@ mod fixture_tests{
                         expected["checked"]=serde_json::json!(kind=="check_on");t
                     }
                     "single"=>{
-                        let negative_start=Instant::now();assert!(fixture_text(api,&app,pid,single,"wrong control",&value).is_err());
+                        let negative_start=Instant::now();assert!(fixture_text(api,&app,pid,single,"wrong control",&value,oracle_only).is_err());
                         assert_eq!(state(&mut input),expected);negative_us=negative_start.elapsed().as_micros();
-                        let t=fixture_text(api,&app,pid,single,"Single line",&value).unwrap();
+                        let t=fixture_text(api,&app,pid,single,"Single line",&value,oracle_only).unwrap();
                         expected["single"]=serde_json::json!(value);t
                     }
                     "multi"=>{
-                        let t=fixture_text(api,&app,pid,multi,"Multi line",&value).unwrap();
+                        let t=fixture_text(api,&app,pid,multi,"Multi line",&value,oracle_only).unwrap();
                         expected["multi"]=serde_json::json!(value);t
                     }
                     _=>unreachable!()
@@ -418,7 +426,7 @@ mod fixture_tests{
         let mut sorted=times.clone();sorted.sort_unstable();
         assert_eq!(times.len(),150);
         println!("G2_MULTI_RESULT {}",serde_json::json!({"trials":150,"verified":150,"task_classes":5,
-            "per_class":per_class,"stale_selectors_rejected":60,"unexpected_state_changes":0,
+            "per_class":per_class,"oracle_only":oracle_only,"stale_selectors_rejected":60,"unexpected_state_changes":0,
             "session_initializations":1,"fixture_launch_verified":true,"initial_frame_us":initial_frame_us,"text_prepare_us":text_prepare_us,"dispatch_us":times,
             "dispatch_p95_us":sorted[142],"verified_us":verified_us,"scope":"single disposable GTK application; no production mutation or G2 qualification"}));
     }
