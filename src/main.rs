@@ -5,6 +5,16 @@ use opendive::approval::consent;
 
 fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-appcontainer-launcher")){return opendive::worker::windows_launcher_entry();}
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("isolation-profile")){
+        let root=PathBuf::from(env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("usage: opendive isolation-profile WORKSPACE"))?);
+        ensure!(env::args_os().nth(3).is_none(),"unexpected profile argument");
+        let identity=Workspace::open(&root)?.identity()?;
+        println!("{}",serde_json::json!({"read":{"name":opendive::windows_appcontainer::profile_name(identity,false),"sid":opendive::windows_appcontainer::profile_sid(identity,false)?},"create":{"name":opendive::windows_appcontainer::profile_name(identity,true),"sid":opendive::windows_appcontainer::profile_sid(identity,true)?}}));
+        return Ok(());
+    }
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
@@ -24,7 +34,7 @@ fn main()->Result<()>{
     policy.validate()?;
     let cancel=Cancel::default();
     // Trusted broker only; action worker confines itself before dispatch.
-    let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
+    let mut signal_installed=false;
     let workspace=Workspace::open(&root)?;
     let direct=intent.as_deref().and_then(planner::offline);
     // Dry-run never opens/creates/evicts cache entries.
@@ -40,6 +50,7 @@ fn main()->Result<()>{
         else if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
         else{
             ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
+            opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
             ensure!(consent(&format!("Send this instruction to OpenAI? {}",serde_json::to_string(i)?),&cancel)?,"network consent denied");
             cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
         }
@@ -47,6 +58,7 @@ fn main()->Result<()>{
     policy.preflight(&plan)?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
+    if !signal_installed{opendive::engine::install_cli_signal_handler(&cancel)?;}
 
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:cancel.clone()};
     engine.run_using(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),
