@@ -102,7 +102,27 @@ void fresh_from(const std::vector<Item>& v,DWORD pid,const Item& old,const OdNod
     auto x=exact_from(v,pid,target);BOOL same=FALSE;
     hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"UIA comparison failed");need(same,"UIA target replaced");
 }
-void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){fresh_from(scan(root,pid,false),pid,old,target);}
+// The initial bounded scan established a unique UIA identity. For native HWND
+// elements, fresh membership can be checked via the actual child HWND without
+// enumerating unrelated controls. Virtual/provider-only elements still scan.
+bool native_fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
+    UIA_HWND native=nullptr;
+    if(FAILED(old.e->get_CurrentNativeWindowHandle(&native))||!native)return false;
+    HWND h=reinterpret_cast<HWND>(native);
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    if(!IsWindow(h)||!IsChild(root,h)||GetAncestor(h,GA_ROOT)!=root||owner!=pid)return false;
+    ComPtr<IUIAutomationElement> current;
+    hr(session().uia->ElementFromHandle(h,current.GetAddressOf()),"fresh HWND UIA element");
+    need(bool(current),"missing fresh HWND UIA element");
+    BOOL same=FALSE;hr(session().uia->CompareElements(old.e.Get(),current.Get(),&same),"fresh HWND comparison");
+    if(!same)return false; // native handle may refer to a virtual element's container
+    OdNode state{};
+    need(node(current.Get(),pid,state,true)&&identity(state,target),"stale native UIA identity");
+    return true;
+}
+void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
+    if(!native_fresh(root,pid,old,target))fresh_from(scan(root,pid,false),pid,old,target);
+}
 bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret_cast<const wchar_t*>(a),reinterpret_cast<const wchar_t*>(b))==0;}
 extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
@@ -113,8 +133,9 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
-        auto current=scan(root,pid,false);fresh_from(current,pid,t,*target);
-        if(op==3)fresh_from(current,pid,w,*witness);
+        const bool fast_target=native_fresh(root,pid,t,*target);
+        const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
+        if(!fast_target||!fast_witness){auto current=scan(root,pid,false);if(!fast_target)fresh_from(current,pid,t,*target);if(!fast_witness)fresh_from(current,pid,w,*witness); }
         // Re-read the precondition on the retained element immediately before dispatch.
         OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true)&&text_eq(now.value,expected),"UIA precondition changed");
         auto start=Clock::now();
