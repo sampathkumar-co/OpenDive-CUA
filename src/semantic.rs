@@ -98,3 +98,9 @@ impl HostedScope{
         Ok(())
     }
 }
+
+pub fn validate_appearance(t:&UiaTarget,id:&str,name:&str)->Result<()>{
+    ensure!(t.hosted.is_some()&&t.role==50000,"appearance witness restricted to approved hosted button");
+    ensure!(!id.is_empty()&&id.len()<=64&&id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')&&id!=t.automation_id,"invalid appearance witness ID");
+    ensure!(!name.is_empty()&&name.encode_utf16().count()<=256&&!name.contains('\0'),"invalid appearance witness label");Ok(())
+}

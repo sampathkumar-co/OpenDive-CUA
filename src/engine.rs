@@ -23,6 +23,7 @@ pub enum Action {
     DesktopUiaSetValue { target:crate::semantic::UiaTarget, expected:String, value:String, #[serde(default,skip_serializing_if="Option::is_none")] expected_after:Option<String> },
     DesktopUiaToggle { target:crate::semantic::UiaTarget, expected:bool, value:bool },
     DesktopUiaInvoke { target:crate::semantic::UiaTarget, witness:crate::semantic::UiaTarget, expected:String, value:String },
+    DesktopUiaInvokeAppear { target:crate::semantic::UiaTarget, witness_id:String, expected_name:String },
     DesktopUiaSelect { target:crate::semantic::UiaTarget },
     DesktopUiaExpand { target:crate::semantic::UiaTarget, expected:bool, value:bool, #[serde(default,skip_serializing_if="Option::is_none")] native_fast:Option<bool> },
     DesktopLaunchScoped { app:ScopedApp },
@@ -38,8 +39,8 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 #[serde(deny_unknown_fields)]
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
-    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -66,6 +67,7 @@ impl Plan {
                 Action::DesktopUiaExpand{target,expected,value,..}=>{target.validate()?;ensure!(target.role==50003&&target.native_handle.is_some()&&expected!=value,"only changed-state combo expansion supported");},
                 Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50029),"not a selection item");},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
+                Action::DesktopUiaInvokeAppear{target,witness_id,expected_name}=>{target.validate()?;crate::semantic::validate_appearance(target,witness_id,expected_name)?;},
                 Action::DesktopUiaInvoke{target,witness,expected,value}=>{target.validate()?;witness.validate()?;ensure!(target.root==witness.root&&target.hosted==witness.hosted&&target.process_created==witness.process_created&&target.runtime!=witness.runtime,"invalid witness scope");crate::semantic::validate_uia_change(expected,value)?;},
                 _=>{}
             }

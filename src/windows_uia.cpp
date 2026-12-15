@@ -240,3 +240,32 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
     }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA action refused or failed; outcome uncertain (%s): %.150s",phase,e.what());return message;}
     catch(...){return "UIA action refused or failed; outcome uncertain";}
 }
+
+extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* id,const uint16_t* expected,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+    const char* phase="resolve";
+    try{
+        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();
+        auto first=scan(root,pid,false);auto t=exact_from(first,pid,*target);
+        need(t.n.role==50000&&(t.n.flags&16),"appearance target lacks invoke");
+        auto absent=[&](const std::vector<Item>& items){for(auto& x:items)need(!text_eq(x.n.id,id),"appearance witness already visible");};
+        absent(first);
+        auto current=scan(root,pid,false);fresh_from(current,pid,t,*target);absent(current);
+        auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"appearance invoke unavailable");
+        phase="dispatch";auto start=Clock::now();hr(p->Invoke(),"appearance invoke failed");
+        auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        phase="verify";auto deadline=done+std::chrono::milliseconds(700);
+        do{
+            auto after=scan(root,pid,false);int count=0;Item witness{};
+            for(auto& x:after)if(text_eq(x.n.id,id)){witness=x;++count;}
+            need(count<=1,"ambiguous appearance witness");
+            if(count==1){
+                need(witness.n.role==50020&&text_eq(witness.n.name,expected),"appearance label mismatch");
+                fresh_from(after,pid,t,*target);fresh_from(after,pid,witness,witness.n);
+                *verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
+            }
+            Sleep(5);
+        }while(Clock::now()<deadline);
+        return "appearance witness absent; outcome uncertain";
+    }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA appearance refused or failed; outcome uncertain (%s): %.150s",phase,e.what());return message;}
+    catch(...){return "UIA appearance failed; outcome uncertain";}
+}

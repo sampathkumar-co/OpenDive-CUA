@@ -27,6 +27,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>crate::windows_uia::change_verified(target,1,expected,value,expected_after.as_deref().unwrap_or(value),None),
                 Action::DesktopUiaToggle{target,expected,value}=>crate::windows_uia::change(target,2,if *expected{"1"}else{"0"},if *value{"1"}else{"0"},None),
+                Action::DesktopUiaInvokeAppear{target,witness_id,expected_name}=>crate::windows_uia::invoke_appear(target,witness_id,expected_name),
                 Action::DesktopUiaInvoke{target,witness,expected,value}=>crate::windows_uia::change(target,3,expected,value,Some(witness)),
                 Action::Launch{app}=>{
                     let _=app;

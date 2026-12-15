@@ -10,6 +10,7 @@ use std::{ffi::c_char,os::windows::io::AsRawHandle};
 struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049]}
 extern "C"{
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
+    fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{fn WaitForSingleObject(h:*mut std::ffi::c_void,ms:u32)->u32;}
@@ -47,4 +48,15 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
     if op==5||op==6{let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
     Ok(result)
+}
+
+pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{
+    t.validate()?;crate::semantic::validate_appearance(t,id,expected)?;
+    scope_check(&t.root,t.hosted.as_ref())?;
+    let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
+    let n=target_node(t)?;let id=wide(id);let label=wide(expected);
+    let(mut dispatch,mut prepare,mut verify)=(0,0,0);
+    check(unsafe{od_uia_invoke_appear(hwnd(t.root.handle)? as usize,t.root.pid,&n,id.as_ptr(),label.as_ptr(),&mut dispatch,&mut prepare,&mut verify)})?;
+    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
+    Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":expected}))
 }
