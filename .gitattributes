@@ -1,0 +1,2 @@
+# Identical dependency lockfile bytes across all platforms.
+/Cargo.lock text eol=lf

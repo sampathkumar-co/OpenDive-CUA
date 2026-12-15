@@ -19,7 +19,11 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
     assert m["revision"] == revision and not m["tracked_worktree_dirty"]
     assert m["os"].lower().startswith(expected_os)
     assert m["contract_sha256"] == contract_hash
-    assert m["cargo_lock_tracked"] and m["cargo_lock_sha256"] == lock_hash
+    assert m["cargo_lock_tracked"], "lockfile must be tracked"
+    assert m["cargo_lock_sha256"] == lock_hash, "lockfile checkout digest mismatch"
+    assert m["cargo_lock_committed_sha256"] == lock_hash, "committed lockfile digest mismatch"
+    assert m["cargo_lock_final_sha256"] == lock_hash, "lockfile changed during tests"
+    assert m["tracked_worktree_dirty_final"] is False, "tracked worktree changed during tests"
     entries = {c["label"]: c for c in m["commands"]}
     assert len(entries) == len(m["commands"])
     paths = [manifest]

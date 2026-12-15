@@ -31,10 +31,13 @@ def main():
     lock = ROOT / "Cargo.lock"
     contract = ROOT / "gates" / "contract-v1.json"
     lock_tracked = bool(git("ls-files", "--", "Cargo.lock"))
+    committed_lock = subprocess.check_output(["git", "show", "HEAD:Cargo.lock"], cwd=ROOT)
+    committed_lock_hash = hashlib.sha256(committed_lock).hexdigest()
     info = {
         "revision": git("rev-parse", "HEAD"),
         "tracked_worktree_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
         "cargo_lock_tracked": lock_tracked,
+        "cargo_lock_committed_sha256": committed_lock_hash,
         "cargo_lock_sha256": sha(lock) if lock.is_file() else None,
         "contract_sha256": hashlib.sha256(json.dumps(
             json.loads(contract.read_text(encoding="utf-8")),
@@ -48,6 +51,8 @@ def main():
     }
     if info["tracked_worktree_dirty"] or not lock_tracked or not lock.is_file():
         raise SystemExit("refusing non-reproducible source checkout")
+    if lock.read_bytes() != committed_lock:
+        raise SystemExit("Cargo.lock checkout bytes differ from the committed blob; check .gitattributes")
     env = {**os.environ, "CARGO_NET_OFFLINE": "true", "PYTHONDONTWRITEBYTECODE": "1"}
     steps = [
         ("rustc", ["rustc", "-Vv"]),
@@ -77,6 +82,11 @@ def main():
         if status != 0:
             print(log.read_text(encoding="utf-8", errors="replace")[-16000:], flush=True)
         (out / "manifest.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    info["cargo_lock_final_sha256"] = sha(lock)
+    info["tracked_worktree_dirty_final"] = bool(git("status", "--porcelain", "--untracked-files=no"))
+    (out / "manifest.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    if info["cargo_lock_final_sha256"] != committed_lock_hash or info["tracked_worktree_dirty_final"]:
+        raise SystemExit("tracked checkout changed during verification")
     return 0 if all(c["exit_code"] == 0 for c in info["commands"]) else 1
 
 
