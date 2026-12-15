@@ -1,0 +1,1089 @@
+{
+  "cases": [
+    {
+      "index": 0,
+      "stop": "mini_speech_commands/stop/90804775_nohash_0.wav",
+      "other": "mini_speech_commands/go/52e228e9_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 144108458134069
+    },
+    {
+      "index": 1,
+      "stop": "mini_speech_commands/stop/531a5b8a_nohash_0.wav",
+      "other": "mini_speech_commands/yes/07ad9b59_nohash_1.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 61827227497918
+    },
+    {
+      "index": 2,
+      "stop": "mini_speech_commands/stop/8d8d9855_nohash_0.wav",
+      "other": "mini_speech_commands/left/76e53db9_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 209638916847294
+    },
+    {
+      "index": 3,
+      "stop": "mini_speech_commands/stop/8a194ee6_nohash_1.wav",
+      "other": "mini_speech_commands/up/daf230ac_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 188558622839599
+    },
+    {
+      "index": 4,
+      "stop": "mini_speech_commands/stop/742d6431_nohash_3.wav",
+      "other": "mini_speech_commands/down/68dd409e_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 244703514504517
+    },
+    {
+      "index": 5,
+      "stop": "mini_speech_commands/stop/88e90bc1_nohash_0.wav",
+      "other": "mini_speech_commands/right/97101ef3_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 130457157361382
+    },
+    {
+      "index": 6,
+      "stop": "mini_speech_commands/stop/36050ef3_nohash_3.wav",
+      "other": "mini_speech_commands/no/c4e1f6e0_nohash_1.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 163406212212531
+    },
+    {
+      "index": 7,
+      "stop": "mini_speech_commands/stop/37dca74f_nohash_0.wav",
+      "other": "mini_speech_commands/go/c0445658_nohash_1.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 122253779258390
+    },
+    {
+      "index": 8,
+      "stop": "mini_speech_commands/stop/f19c1390_nohash_3.wav",
+      "other": "mini_speech_commands/yes/ab7b5acd_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 68538672746897
+    },
+    {
+      "index": 9,
+      "stop": "mini_speech_commands/stop/ced4e2a1_nohash_1.wav",
+      "other": "mini_speech_commands/left/01648c51_nohash_0.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 50218622026786
+    },
+    {
+      "index": 10,
+      "stop": "mini_speech_commands/stop/611d2b50_nohash_1.wav",
+      "other": "mini_speech_commands/up/01bb6a2a_nohash_1.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 81300242055691
+    },
+    {
+      "index": 11,
+      "stop": "mini_speech_commands/stop/c1e0e8e3_nohash_3.wav",
+      "other": "mini_speech_commands/down/b487da60_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 190518972098495
+    },
+    {
+      "index": 12,
+      "stop": "mini_speech_commands/stop/3e3fa7fd_nohash_0.wav",
+      "other": "mini_speech_commands/right/65d14087_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 155678957819176
+    },
+    {
+      "index": 13,
+      "stop": "mini_speech_commands/stop/12529547_nohash_0.wav",
+      "other": "mini_speech_commands/no/b5552931_nohash_2.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 103121089479443
+    },
+    {
+      "index": 14,
+      "stop": "mini_speech_commands/stop/33f60c62_nohash_0.wav",
+      "other": "mini_speech_commands/go/122c5aa7_nohash_2.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 96695184727217
+    },
+    {
+      "index": 15,
+      "stop": "mini_speech_commands/stop/3aa6f4e2_nohash_0.wav",
+      "other": "mini_speech_commands/yes/07c5129e_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 167270416888162
+    },
+    {
+      "index": 16,
+      "stop": "mini_speech_commands/stop/9d7036f9_nohash_0.wav",
+      "other": "mini_speech_commands/left/7ca023e2_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 242155319992274
+    },
+    {
+      "index": 17,
+      "stop": "mini_speech_commands/stop/2bdbe5f7_nohash_2.wav",
+      "other": "mini_speech_commands/up/bdee441c_nohash_3.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 72885821232456
+    },
+    {
+      "index": 18,
+      "stop": "mini_speech_commands/stop/9ff2d2f4_nohash_2.wav",
+      "other": "mini_speech_commands/down/0f7205ef_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 52715723368140
+    },
+    {
+      "index": 19,
+      "stop": "mini_speech_commands/stop/9ab86dd0_nohash_0.wav",
+      "other": "mini_speech_commands/right/8e884ec4_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 111661903337749
+    },
+    {
+      "index": 20,
+      "stop": "mini_speech_commands/stop/765ffccb_nohash_1.wav",
+      "other": "mini_speech_commands/no/bf8d5617_nohash_3.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 200113517233058
+    },
+    {
+      "index": 21,
+      "stop": "mini_speech_commands/stop/cb2929ce_nohash_5.wav",
+      "other": "mini_speech_commands/go/9637f43f_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 246174686180486
+    },
+    {
+      "index": 22,
+      "stop": "mini_speech_commands/stop/9db2bfe9_nohash_4.wav",
+      "other": "mini_speech_commands/yes/99fad6a0_nohash_0.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 206032433517168
+    },
+    {
+      "index": 23,
+      "stop": "mini_speech_commands/stop/28e47b1a_nohash_1.wav",
+      "other": "mini_speech_commands/left/7c1d8533_nohash_4.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 58285290191414
+    },
+    {
+      "index": 24,
+      "stop": "mini_speech_commands/stop/964e8cfd_nohash_4.wav",
+      "other": "mini_speech_commands/up/1657c9fa_nohash_2.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 143623309504315
+    },
+    {
+      "index": 25,
+      "stop": "mini_speech_commands/stop/311fde72_nohash_3.wav",
+      "other": "mini_speech_commands/down/6c968bd9_nohash_2.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 106985171294794
+    },
+    {
+      "index": 26,
+      "stop": "mini_speech_commands/stop/b7016c27_nohash_0.wav",
+      "other": "mini_speech_commands/right/4a1e736b_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 261809500934578
+    },
+    {
+      "index": 27,
+      "stop": "mini_speech_commands/stop/6d818f6c_nohash_0.wav",
+      "other": "mini_speech_commands/no/4bb1244f_nohash_2.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 176585845211856
+    },
+    {
+      "index": 28,
+      "stop": "mini_speech_commands/stop/d1d3e64d_nohash_0.wav",
+      "other": "mini_speech_commands/go/37fc5d97_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 145881054718740
+    },
+    {
+      "index": 29,
+      "stop": "mini_speech_commands/stop/74b73f88_nohash_0.wav",
+      "other": "mini_speech_commands/yes/c08e5058_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 54150710969796
+    },
+    {
+      "index": 30,
+      "stop": "mini_speech_commands/stop/e71b4ce6_nohash_1.wav",
+      "other": "mini_speech_commands/left/f92e49f3_nohash_0.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 16514342470520
+    },
+    {
+      "index": 31,
+      "stop": "mini_speech_commands/stop/735845ab_nohash_3.wav",
+      "other": "mini_speech_commands/up/1cec8d71_nohash_2.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 150538012373884
+    },
+    {
+      "index": 32,
+      "stop": "mini_speech_commands/stop/d0858dce_nohash_0.wav",
+      "other": "mini_speech_commands/down/ced835d3_nohash_2.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 185483200419741
+    },
+    {
+      "index": 33,
+      "stop": "mini_speech_commands/stop/28ed6bc9_nohash_3.wav",
+      "other": "mini_speech_commands/right/d8c314c0_nohash_0.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 9410044429295
+    },
+    {
+      "index": 34,
+      "stop": "mini_speech_commands/stop/ab00c4b2_nohash_1.wav",
+      "other": "mini_speech_commands/no/2039b9c1_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 18886479364022
+    },
+    {
+      "index": 35,
+      "stop": "mini_speech_commands/stop/5ac04a92_nohash_2.wav",
+      "other": "mini_speech_commands/go/4c4d2526_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 268868287361991
+    },
+    {
+      "index": 36,
+      "stop": "mini_speech_commands/stop/33903159_nohash_0.wav",
+      "other": "mini_speech_commands/yes/adebe223_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 268545797994896
+    },
+    {
+      "index": 37,
+      "stop": "mini_speech_commands/stop/f4504600_nohash_1.wav",
+      "other": "mini_speech_commands/left/5aac2efa_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 138087512023685
+    },
+    {
+      "index": 38,
+      "stop": "mini_speech_commands/stop/1e9b215e_nohash_0.wav",
+      "other": "mini_speech_commands/up/afabfa0e_nohash_1.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 179729400089922
+    },
+    {
+      "index": 39,
+      "stop": "mini_speech_commands/stop/63996b7c_nohash_0.wav",
+      "other": "mini_speech_commands/down/4fe01997_nohash_1.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 171791985373321
+    },
+    {
+      "index": 40,
+      "stop": "mini_speech_commands/stop/b26343e9_nohash_1.wav",
+      "other": "mini_speech_commands/right/3c1e12cf_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 71478827983115
+    },
+    {
+      "index": 41,
+      "stop": "mini_speech_commands/stop/cb5d2c6e_nohash_0.wav",
+      "other": "mini_speech_commands/no/1995cf9e_nohash_2.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 81343204145440
+    },
+    {
+      "index": 42,
+      "stop": "mini_speech_commands/stop/ba59cab3_nohash_0.wav",
+      "other": "mini_speech_commands/go/53d5b86f_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 212706930655713
+    },
+    {
+      "index": 43,
+      "stop": "mini_speech_commands/stop/8e05039f_nohash_4.wav",
+      "other": "mini_speech_commands/yes/62ef962d_nohash_1.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 255313001084791
+    },
+    {
+      "index": 44,
+      "stop": "mini_speech_commands/stop/e7ebf59c_nohash_0.wav",
+      "other": "mini_speech_commands/left/3d53244b_nohash_1.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 68176737721163
+    },
+    {
+      "index": 45,
+      "stop": "mini_speech_commands/stop/7d5f87c8_nohash_0.wav",
+      "other": "mini_speech_commands/up/3c257192_nohash_4.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 39906093760433
+    },
+    {
+      "index": 46,
+      "stop": "mini_speech_commands/stop/70a00e98_nohash_3.wav",
+      "other": "mini_speech_commands/down/6c0f6493_nohash_4.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 64075916693815
+    },
+    {
+      "index": 47,
+      "stop": "mini_speech_commands/stop/87eff300_nohash_0.wav",
+      "other": "mini_speech_commands/right/6272b231_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 44159257576861
+    },
+    {
+      "index": 48,
+      "stop": "mini_speech_commands/stop/c5c60d8d_nohash_0.wav",
+      "other": "mini_speech_commands/no/6ac35824_nohash_1.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 202976188384019
+    },
+    {
+      "index": 49,
+      "stop": "mini_speech_commands/stop/10ace7eb_nohash_0.wav",
+      "other": "mini_speech_commands/go/e6be0830_nohash_2.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 224985066608512
+    },
+    {
+      "index": 50,
+      "stop": "mini_speech_commands/stop/e5afa9b0_nohash_1.wav",
+      "other": "mini_speech_commands/yes/c2aeb59d_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 243643961313989
+    },
+    {
+      "index": 51,
+      "stop": "mini_speech_commands/stop/8ff44869_nohash_0.wav",
+      "other": "mini_speech_commands/left/39a12648_nohash_4.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 40621019852638
+    },
+    {
+      "index": 52,
+      "stop": "mini_speech_commands/stop/4a4e28f1_nohash_0.wav",
+      "other": "mini_speech_commands/up/2ce7534c_nohash_1.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 198371899253188
+    },
+    {
+      "index": 53,
+      "stop": "mini_speech_commands/stop/de4f7798_nohash_0.wav",
+      "other": "mini_speech_commands/down/6ef76186_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 51041070966860
+    },
+    {
+      "index": 54,
+      "stop": "mini_speech_commands/stop/30f31e42_nohash_0.wav",
+      "other": "mini_speech_commands/right/7192fddc_nohash_2.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 1674116749819
+    },
+    {
+      "index": 55,
+      "stop": "mini_speech_commands/stop/0227998e_nohash_2.wav",
+      "other": "mini_speech_commands/no/86cb59b2_nohash_2.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 71209697111428
+    },
+    {
+      "index": 56,
+      "stop": "mini_speech_commands/stop/cae62f38_nohash_0.wav",
+      "other": "mini_speech_commands/go/0447d7c1_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 105413100273823
+    },
+    {
+      "index": 57,
+      "stop": "mini_speech_commands/stop/b3bdded5_nohash_2.wav",
+      "other": "mini_speech_commands/yes/f1d36c53_nohash_0.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 197309671145243
+    },
+    {
+      "index": 58,
+      "stop": "mini_speech_commands/stop/3b7f817e_nohash_1.wav",
+      "other": "mini_speech_commands/left/ece1a95a_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 1252785857332
+    },
+    {
+      "index": 59,
+      "stop": "mini_speech_commands/stop/5d9bb361_nohash_0.wav",
+      "other": "mini_speech_commands/up/d197e3ae_nohash_3.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 69770867814951
+    },
+    {
+      "index": 60,
+      "stop": "mini_speech_commands/stop/62581901_nohash_1.wav",
+      "other": "mini_speech_commands/down/ccb1266b_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 14044387480654
+    },
+    {
+      "index": 61,
+      "stop": "mini_speech_commands/stop/1e412fac_nohash_0.wav",
+      "other": "mini_speech_commands/right/71904de3_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 81908048569874
+    },
+    {
+      "index": 62,
+      "stop": "mini_speech_commands/stop/53458368_nohash_0.wav",
+      "other": "mini_speech_commands/no/333784b7_nohash_4.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 183491833130822
+    },
+    {
+      "index": 63,
+      "stop": "mini_speech_commands/stop/73124b26_nohash_1.wav",
+      "other": "mini_speech_commands/go/a2fefcb4_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 26710855156727
+    },
+    {
+      "index": 64,
+      "stop": "mini_speech_commands/stop/b959cd0c_nohash_3.wav",
+      "other": "mini_speech_commands/yes/65f2531f_nohash_1.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 102264629107312
+    },
+    {
+      "index": 65,
+      "stop": "mini_speech_commands/stop/02e85b60_nohash_0.wav",
+      "other": "mini_speech_commands/left/f5733968_nohash_3.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 97605569434522
+    },
+    {
+      "index": 66,
+      "stop": "mini_speech_commands/stop/ffa76c4a_nohash_1.wav",
+      "other": "mini_speech_commands/up/3efa7ec4_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 239527245416719
+    },
+    {
+      "index": 67,
+      "stop": "mini_speech_commands/stop/1816b768_nohash_1.wav",
+      "other": "mini_speech_commands/down/7211390b_nohash_1.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 107463644999207
+    },
+    {
+      "index": 68,
+      "stop": "mini_speech_commands/stop/10c6d873_nohash_0.wav",
+      "other": "mini_speech_commands/right/977a3be4_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 160076897131881
+    },
+    {
+      "index": 69,
+      "stop": "mini_speech_commands/stop/eb3f7d82_nohash_1.wav",
+      "other": "mini_speech_commands/no/9efe5140_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 20630735424487
+    },
+    {
+      "index": 70,
+      "stop": "mini_speech_commands/stop/48bdc11c_nohash_0.wav",
+      "other": "mini_speech_commands/go/e269bac0_nohash_0.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 135192670368807
+    },
+    {
+      "index": 71,
+      "stop": "mini_speech_commands/stop/7e843da8_nohash_0.wav",
+      "other": "mini_speech_commands/yes/3f2b358d_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 236350736779697
+    },
+    {
+      "index": 72,
+      "stop": "mini_speech_commands/stop/aeb99b1c_nohash_0.wav",
+      "other": "mini_speech_commands/left/88053e92_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 250616416713439
+    },
+    {
+      "index": 73,
+      "stop": "mini_speech_commands/stop/3ca784ec_nohash_2.wav",
+      "other": "mini_speech_commands/up/9587481f_nohash_2.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 236532089054490
+    },
+    {
+      "index": 74,
+      "stop": "mini_speech_commands/stop/cf8d91cf_nohash_0.wav",
+      "other": "mini_speech_commands/down/78622c2b_nohash_2.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 124989138780321
+    },
+    {
+      "index": 75,
+      "stop": "mini_speech_commands/stop/6c429c7b_nohash_1.wav",
+      "other": "mini_speech_commands/right/62641b88_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 176137149553874
+    },
+    {
+      "index": 76,
+      "stop": "mini_speech_commands/stop/d486fb84_nohash_0.wav",
+      "other": "mini_speech_commands/no/563aa4e6_nohash_1.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 138618731160659
+    },
+    {
+      "index": 77,
+      "stop": "mini_speech_commands/stop/0b56bcfe_nohash_1.wav",
+      "other": "mini_speech_commands/go/e41e41f7_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 202858365828254
+    },
+    {
+      "index": 78,
+      "stop": "mini_speech_commands/stop/48a8a69d_nohash_0.wav",
+      "other": "mini_speech_commands/yes/96ab6565_nohash_4.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 216085907590261
+    },
+    {
+      "index": 79,
+      "stop": "mini_speech_commands/stop/ead2934a_nohash_2.wav",
+      "other": "mini_speech_commands/left/3bc21161_nohash_1.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 38316248671562
+    },
+    {
+      "index": 80,
+      "stop": "mini_speech_commands/stop/19e98e89_nohash_0.wav",
+      "other": "mini_speech_commands/up/f34e6f44_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 180215413612810
+    },
+    {
+      "index": 81,
+      "stop": "mini_speech_commands/stop/29fb33da_nohash_3.wav",
+      "other": "mini_speech_commands/down/d3badc9a_nohash_1.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 160571601606380
+    },
+    {
+      "index": 82,
+      "stop": "mini_speech_commands/stop/1b4c9b89_nohash_4.wav",
+      "other": "mini_speech_commands/right/7d149b38_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 133461413245436
+    },
+    {
+      "index": 83,
+      "stop": "mini_speech_commands/stop/c9b653a0_nohash_1.wav",
+      "other": "mini_speech_commands/no/17cc40ee_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 274074490993156
+    },
+    {
+      "index": 84,
+      "stop": "mini_speech_commands/stop/8012c69d_nohash_0.wav",
+      "other": "mini_speech_commands/go/b84f83d2_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 55828925773558
+    },
+    {
+      "index": 85,
+      "stop": "mini_speech_commands/stop/6e2ef3d5_nohash_0.wav",
+      "other": "mini_speech_commands/yes/e8d562ca_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 183464809334656
+    },
+    {
+      "index": 86,
+      "stop": "mini_speech_commands/stop/d9b50b8b_nohash_1.wav",
+      "other": "mini_speech_commands/left/adec6a94_nohash_0.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 157246829770701
+    },
+    {
+      "index": 87,
+      "stop": "mini_speech_commands/stop/9f6fbdb4_nohash_1.wav",
+      "other": "mini_speech_commands/up/dea820ce_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 181650990804966
+    },
+    {
+      "index": 88,
+      "stop": "mini_speech_commands/stop/418e7158_nohash_0.wav",
+      "other": "mini_speech_commands/down/3b852f6f_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 51396155459825
+    },
+    {
+      "index": 89,
+      "stop": "mini_speech_commands/stop/3e31dffe_nohash_0.wav",
+      "other": "mini_speech_commands/right/2643992f_nohash_0.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 208138360346922
+    },
+    {
+      "index": 90,
+      "stop": "mini_speech_commands/stop/b9f46737_nohash_3.wav",
+      "other": "mini_speech_commands/no/fac74f6a_nohash_1.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 96687558521553
+    },
+    {
+      "index": 91,
+      "stop": "mini_speech_commands/stop/f8f60f59_nohash_1.wav",
+      "other": "mini_speech_commands/go/dca2797e_nohash_1.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 102258421061308
+    },
+    {
+      "index": 92,
+      "stop": "mini_speech_commands/stop/437455be_nohash_0.wav",
+      "other": "mini_speech_commands/yes/6c2dd2d5_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 52210616590840
+    },
+    {
+      "index": 93,
+      "stop": "mini_speech_commands/stop/f292725f_nohash_0.wav",
+      "other": "mini_speech_commands/left/5efb758c_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 46934101682233
+    },
+    {
+      "index": 94,
+      "stop": "mini_speech_commands/stop/e5d2e09d_nohash_3.wav",
+      "other": "mini_speech_commands/up/b59fe16d_nohash_0.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 267629715399558
+    },
+    {
+      "index": 95,
+      "stop": "mini_speech_commands/stop/25132942_nohash_0.wav",
+      "other": "mini_speech_commands/down/66774579_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 141614271663500
+    },
+    {
+      "index": 96,
+      "stop": "mini_speech_commands/stop/716757ce_nohash_1.wav",
+      "other": "mini_speech_commands/right/8494fba8_nohash_1.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 37875053925547
+    },
+    {
+      "index": 97,
+      "stop": "mini_speech_commands/stop/e0ff1e9c_nohash_1.wav",
+      "other": "mini_speech_commands/no/aff582a1_nohash_3.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 214500123272544
+    },
+    {
+      "index": 98,
+      "stop": "mini_speech_commands/stop/2c6d3924_nohash_0.wav",
+      "other": "mini_speech_commands/go/c8771f88_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 26757816638447
+    },
+    {
+      "index": 99,
+      "stop": "mini_speech_commands/stop/772db621_nohash_0.wav",
+      "other": "mini_speech_commands/yes/d0faf7e4_nohash_2.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 56257994012114
+    },
+    {
+      "index": 100,
+      "stop": "mini_speech_commands/stop/a6d586b7_nohash_0.wav",
+      "other": "mini_speech_commands/left/d1a17cbe_nohash_0.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 86636111697511
+    },
+    {
+      "index": 101,
+      "stop": "mini_speech_commands/stop/64220627_nohash_2.wav",
+      "other": "mini_speech_commands/up/24c9f572_nohash_0.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 203391244530098
+    },
+    {
+      "index": 102,
+      "stop": "mini_speech_commands/stop/78030270_nohash_0.wav",
+      "other": "mini_speech_commands/down/8ec6dab6_nohash_2.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 197111369366953
+    },
+    {
+      "index": 103,
+      "stop": "mini_speech_commands/stop/fc2411fe_nohash_0.wav",
+      "other": "mini_speech_commands/right/becd5a53_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 232736354600108
+    },
+    {
+      "index": 104,
+      "stop": "mini_speech_commands/stop/e6515415_nohash_1.wav",
+      "other": "mini_speech_commands/no/19e246ad_nohash_1.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 1635440233213
+    },
+    {
+      "index": 105,
+      "stop": "mini_speech_commands/stop/825f450d_nohash_0.wav",
+      "other": "mini_speech_commands/go/f9ebdba0_nohash_1.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 279079281867846
+    },
+    {
+      "index": 106,
+      "stop": "mini_speech_commands/stop/74551073_nohash_2.wav",
+      "other": "mini_speech_commands/yes/919d3c0e_nohash_0.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 220764748508854
+    },
+    {
+      "index": 107,
+      "stop": "mini_speech_commands/stop/ffd2ba2f_nohash_4.wav",
+      "other": "mini_speech_commands/left/a4baac4e_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 253440409961029
+    },
+    {
+      "index": 108,
+      "stop": "mini_speech_commands/stop/f104f742_nohash_0.wav",
+      "other": "mini_speech_commands/up/129c7d8d_nohash_1.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 263031134139474
+    },
+    {
+      "index": 109,
+      "stop": "mini_speech_commands/stop/f06190c1_nohash_1.wav",
+      "other": "mini_speech_commands/down/cc6ee39b_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 177500831069263
+    },
+    {
+      "index": 110,
+      "stop": "mini_speech_commands/stop/4ec7d027_nohash_0.wav",
+      "other": "mini_speech_commands/right/f5d09ebd_nohash_1.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 11077282723685
+    },
+    {
+      "index": 111,
+      "stop": "mini_speech_commands/stop/d3a18257_nohash_1.wav",
+      "other": "mini_speech_commands/no/0137b3f4_nohash_1.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 137288170585349
+    },
+    {
+      "index": 112,
+      "stop": "mini_speech_commands/stop/6af4aa07_nohash_1.wav",
+      "other": "mini_speech_commands/go/37b03ab1_nohash_0.wav",
+      "render": "mini_speech_commands/go/8056e897_nohash_2.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 80281902136633
+    },
+    {
+      "index": 113,
+      "stop": "mini_speech_commands/stop/2bd2cad5_nohash_0.wav",
+      "other": "mini_speech_commands/yes/3ab9ba07_nohash_2.wav",
+      "render": "mini_speech_commands/up/9886d8bf_nohash_1.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 137674278500920
+    },
+    {
+      "index": 114,
+      "stop": "mini_speech_commands/stop/be7a5b2d_nohash_4.wav",
+      "other": "mini_speech_commands/left/fa446c16_nohash_1.wav",
+      "render": "mini_speech_commands/no/f21893dc_nohash_0.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 155775214983210
+    },
+    {
+      "index": 115,
+      "stop": "mini_speech_commands/stop/cb8f8307_nohash_6.wav",
+      "other": "mini_speech_commands/up/2be08ce4_nohash_0.wav",
+      "render": "mini_speech_commands/left/eb609143_nohash_0.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 132622581403809
+    },
+    {
+      "index": 116,
+      "stop": "mini_speech_commands/stop/c120e80e_nohash_3.wav",
+      "other": "mini_speech_commands/down/a108341b_nohash_1.wav",
+      "render": "mini_speech_commands/go/b4604db4_nohash_1.wav",
+      "quiet": true,
+      "room": "simple",
+      "seed": 104532822930860
+    },
+    {
+      "index": 117,
+      "stop": "mini_speech_commands/stop/cd7f8c1b_nohash_1.wav",
+      "other": "mini_speech_commands/right/dce5041a_nohash_1.wav",
+      "render": "mini_speech_commands/down/7846fd85_nohash_3.wav",
+      "quiet": false,
+      "room": "simple",
+      "seed": 83530095432605
+    },
+    {
+      "index": 118,
+      "stop": "mini_speech_commands/stop/1fd85ee4_nohash_0.wav",
+      "other": "mini_speech_commands/no/b843de62_nohash_1.wav",
+      "render": "mini_speech_commands/down/7fd25f7c_nohash_2.wav",
+      "quiet": true,
+      "room": "dense",
+      "seed": 39306960323833
+    },
+    {
+      "index": 119,
+      "stop": "mini_speech_commands/stop/7f17667c_nohash_1.wav",
+      "other": "mini_speech_commands/go/340c8b10_nohash_0.wav",
+      "render": "mini_speech_commands/right/2167c2ed_nohash_1.wav",
+      "quiet": false,
+      "room": "dense",
+      "seed": 84411623841814
+    }
+  ],
+  "detector": "3076d82d9328d045716d9eae85412803b852820682c933d27f49c4d16f5739f8",
+  "archive": "49650f2341b26d886b46b3f4fb8fed59e30300b17550f1ee4a768b3106cf93a0",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "script": "ca5ebdd4a071cb812601376e4393d32bf92d4a26963e62207916252671db2000"
+}

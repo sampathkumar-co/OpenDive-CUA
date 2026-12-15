@@ -1,5 +1,7 @@
 # Recorded speech audit A
 
+**Retired after first scoring.** See [results](RESULTS.md). The current workflow checks archived evidence. To reproduce the first run use [the frozen workflow](https://github.com/sampathkumar-co/Opendive/blob/10322bd58a2e7d756e098c9b40b76e4fc5c68a62/.github/workflows/g5-holdout.yml) at its original revision.
+
 Frozen before first evaluation at detector revision 740f0cd871f17994f98b0e2438118e7f0f0616a5. This measures offline pause timing only. No changes to G1 or G5, no microphone, no intent inference, no worker. A successful CI job means a complete evaluation, regardless of detector performance.
 
 Use the [TensorFlow Mini Speech Commands subset](https://www.tensorflow.org/tutorials/audio/simple_audio) of Pete Warden's Speech Commands. Download as in the workflow, install NumPy 2.3.5 and run python tools/windows-g5/g5_holdout.py mini.zip audit-a. Only metadata, measurements and hashes are saved. Archive checksum recorded at execution. Repeat runs are replications. Once inspected, retire these examples from future blind claims.
