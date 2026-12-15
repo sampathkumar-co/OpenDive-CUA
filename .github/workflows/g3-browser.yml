@@ -24,3 +24,26 @@ jobs:
         with:
           name: g3-browser-fixture
           path: g3-evidence
+  rust-browser-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Run 30 fixed synthetic workflows x 5 through Rust CLI
+        shell: bash
+        run: |
+          mkdir -p g3-workflow-evidence
+          set -o pipefail
+          python tools/g3_workflows.py --binary target/release/opendive 2>&1 | tee g3-workflow-evidence/workflows.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-rust-workflows
+          path: g3-workflow-evidence
