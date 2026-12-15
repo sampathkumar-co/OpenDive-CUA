@@ -80,11 +80,11 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
     let mut input=child.stdin.take().context("missing worker input")?;
     let output=child.stdout.take().context("missing worker output")?;
     let bytes=request.to_vec();let (wtx,wrx)=mpsc::sync_channel(1);
-    std::thread::Builder::new().name("worker-input".into()).spawn(move||{
+    let writer=std::thread::Builder::new().name("worker-input".into()).spawn(move||{
         let result=input.write_all(&bytes);drop(input);let _=wtx.send(result);
     })?;
     let (rtx,rrx)=mpsc::sync_channel(1);
-    std::thread::Builder::new().name("worker-output".into()).spawn(move||{
+    let reader=std::thread::Builder::new().name("worker-output".into()).spawn(move||{
         let mut b=Vec::new();let result=output.take((MAX_REPLY+1) as u64).read_to_end(&mut b).map(|_|b);let _=rtx.send(result);
     })?;
     loop{
@@ -98,8 +98,15 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
         }
         std::thread::sleep(POLL);
     }
-    receive(wrx,start,deadline,cancel)??;
-    let bytes=receive(rrx,start,deadline,cancel)??;
+    let write_result=receive(wrx,start,deadline,cancel)?;
+    let read_result=receive(rrx,start,deadline,cancel)?;
+    // Both I/O threads have finished their blocking I/O and sent results.
+    // Join them before normal exit so tracing sees complete lifetimes.
+    // Cancellation/timeout still returns without joining blocked I/O.
+    writer.join().map_err(|_|anyhow::anyhow!("worker writer panicked"))?;
+    reader.join().map_err(|_|anyhow::anyhow!("worker reader panicked"))?;
+    write_result?;let bytes=read_result?;
+    cancel.check()?;
     ensure!(bytes.len()<=MAX_REPLY,"worker response exceeds limit");
     Ok(bytes)
 }

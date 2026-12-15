@@ -91,7 +91,7 @@ def run(binary, root, p, approval, extra=()):
         env = {k:v for k,v in os.environ.items() if k not in ("OPENDIVE_API_KEY", "OPENDIVE_MODEL")}
         try:
             trace = Path(d) / "network.trace"
-            proc = subprocess.run(["strace", "-ff", "--seccomp-bpf", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
+            proc = subprocess.run(["strace", "-ff", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
                                   input=approval, capture_output=True, text=True, timeout=20, env=env)
             events = []
             for line in proc.stdout.splitlines():
