@@ -17,3 +17,5 @@ pub mod semantic;
 #[cfg(windows)] mod windows_discovery;
 pub mod controls;
 #[cfg(target_os="linux")] mod linux_atspi;
+
+pub mod browser;

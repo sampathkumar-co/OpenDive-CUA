@@ -1,0 +1,289 @@
+"""Experimental G3 local-origin browser/API executor. Opt-in loopback-only CLI backend.
+
+A trusted caller supplies a fixed loopback origin and an explicit approval
+callback. The browser is disposable; no imported cookies, profiles or secrets.
+Browser interception is not a general OS-level network sandbox.
+"""
+from urllib.parse import urlsplit
+import json,http.client,time,socket
+from playwright.sync_api import sync_playwright
+
+MAX_STEPS=32
+MAX_TEXT=4096
+MAX_RESPONSE=65536
+
+def origin(url):
+    if not isinstance(url,str) or len(url)>2048 or any(ord(c)<33 or ord(c)>126 for c in url) or "\\" in url:
+        raise ValueError("invalid URL")
+    u=urlsplit(url)
+    if u.scheme!="http" or u.hostname!="127.0.0.1" or u.username is not None or u.password is not None:
+        raise ValueError("only explicit local IPv4 HTTP fixture origins supported")
+    port=u.port
+    if port is None or not 1024<=port<=65535 or u.netloc!=f"127.0.0.1:{port}":
+        raise ValueError("invalid explicit fixture port")
+    return (u.scheme,u.hostname,port)
+
+class LowLatencyHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        self.sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+
+class Browser:
+    def __init__(self,allowed_origin,transport="playwright",shared_browser=None):
+        if transport not in ("playwright","local_http"):raise ValueError("unknown transport")
+        self.transport=transport
+        self.connection=None
+        self.route_us=[]
+        self.allowed=origin(allowed_origin)
+        if urlsplit(allowed_origin).path not in ("","/") or urlsplit(allowed_origin).query or urlsplit(allowed_origin).fragment:
+            raise ValueError("origin must not contain path, query or fragment")
+        self.pw=None
+        self.browser=shared_browser
+        self.owns_browser=shared_browser is None
+        self.context=None
+        self.page=None
+        self.blocked=[]
+        self.bad=False
+        self.steps=0
+    def allowed_url(self,url):
+        try:return origin(url)==self.allowed
+        except (ValueError,TypeError):return False
+    def __enter__(self):
+        try:
+            if self.owns_browser:
+                self.pw=sync_playwright().start()
+                self.browser=self.pw.chromium.launch(headless=True)
+            if not self.browser.is_connected() or self.browser.contexts:
+                raise RuntimeError("browser not empty or disconnected before context allocation")
+            self.context=self.browser.new_context(service_workers="block",accept_downloads=False)
+            if self.context.storage_state()!={"cookies":[],"origins":[]}:
+                raise RuntimeError("new context is not empty")
+            def route(r):
+                if not self.allowed_url(r.request.url):
+                    self.blocked.append(r.request.url)
+                    r.abort()
+                    return
+                # Playwright routing alone is insufficient for redirect chains.
+                # Fetch only this approved origin, never follow redirects, and
+                # deny all 3xx rather than releasing one into Chromium.
+                response=None
+                started=time.perf_counter_ns()
+                try:
+                    if self.transport=="local_http":
+                        self._local_route(r)
+                        return
+                    response=r.fetch(max_redirects=0,timeout=1500)
+                    if 300<=response.status<400 or not self.allowed_url(response.url):
+                        self.blocked.append("redirect")
+                        r.abort()
+                    else:
+                        r.fulfill(response=response)
+                except Exception:
+                    self.bad=True
+                    try:r.abort()
+                    except Exception:pass
+                finally:
+                    if response is not None:response.dispose()
+                    self.route_us.append((time.perf_counter_ns()-started)//1000)
+            self.context.route("**/*",route)
+            # WebSocket traffic is not covered by ordinary request routing.
+            def websocket(ws):
+                self.blocked.append("websocket")
+                ws.close()
+            self.context.route_web_socket("**/*",websocket)
+            self.page=self.context.new_page()
+            self.context.on("page",lambda p:self._unexpected_page(p))
+            self.page.on("download",lambda _:self._poison())
+            self.page.set_default_timeout(1500)
+            self.page.set_default_navigation_timeout(3000)
+            return self
+        except Exception:
+            self.__exit__(None,None,None)
+            raise
+    def _local_route(self,r):
+        """Strict, opt-in fixture-only transport for bounded stateless GETs.
+
+        HTTPConnection connects directly to the validated IPv4 address, not
+        through environment proxies or DNS. No redirects, no cookies, no
+        credentials, no arbitrary methods. Unsupported responses fail closed.
+        """
+        req=r.request
+        if not self.allowed_url(req.url) or req.method!="GET":
+            self.bad=True
+            r.abort()
+            return
+        headers=req.all_headers()
+        if any(k in headers for k in ("cookie","authorization","proxy-authorization","range")):
+            self.bad=True
+            r.abort()
+            return
+        u=urlsplit(req.url)
+        target=(u.path or "/")+("?" + u.query if u.query else "")
+        if not target.startswith("/") or target.startswith("//"):
+            self.bad=True
+            r.abort()
+            return
+        if self.connection is None:
+            self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
+        # Do not retry a failed request. No response is cached or synthesized.
+        self.connection.request("GET",target,headers={"Accept-Encoding":"identity"})
+        response=self.connection.getresponse()
+        if 300<=response.status<400:
+            self.blocked.append("redirect")
+            self.connection.close()
+            self.connection=None
+            r.abort()
+            return
+        if response.status!=200:
+            self.bad=True
+            r.abort()
+            return
+        # This alternate path only supports our controlled stateless fixture.
+        if (response.getheader("Set-Cookie") is not None or
+            response.getheader("Content-Encoding") not in (None,"identity") or
+            response.getheader("Transfer-Encoding") is not None):
+            raise ValueError("unsupported fixture response metadata")
+        content_type=response.getheader("Content-Type","").split(";",1)[0].strip().lower()
+        if content_type not in ("text/html","application/json","text/plain"):
+            raise ValueError("unsupported fixture media type")
+        length=response.getheader("Content-Length")
+        if length is None or not length.isdecimal() or int(length)>MAX_RESPONSE:
+            raise ValueError("invalid fixture response length")
+        body=response.read(int(length)+1)
+        if len(body)!=int(length):raise ValueError("incomplete HTTP response")
+        # Preserve real origin and page bytes. The fixture has no session state
+        # or other response headers; this transport is not a general browser proxy.
+        r.fulfill(status=200,headers={"content-type":content_type,"cache-control":"no-store"},body=body)
+    def _poison(self):
+        self.bad=True
+    def _unexpected_page(self,p):
+        self.bad=True
+        p.close()
+    def __exit__(self,*_):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection=None
+        try:
+            if self.context:
+                self.context.close()
+                self.context=None
+            if self.browser and self.browser.is_connected() and self.browser.contexts:
+                raise RuntimeError("browser context teardown incomplete")
+        finally:
+            try:
+                if self.browser and self.owns_browser:self.browser.close()
+            finally:
+                if self.pw:self.pw.stop()
+    def locator(self,s):
+        # Stable fixture-local IDs; no arbitrary selectors, XPath, script or regex.
+        if not isinstance(s,str) or not 1<=len(s)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in s):
+            raise ValueError("invalid test ID")
+        # Retain an actual DOM node rather than a locator which can silently
+        # resolve a different node after the safety checks.
+        nodes=self.page.query_selector_all('[data-testid="'+s+'"]')
+        if len(nodes)!=1:
+            for node in nodes:node.dispose()
+            raise ValueError("missing or ambiguous target")
+        return nodes[0]
+    def revalidate(self,node,s):
+        if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+        # Fixed internal predicate; no caller-supplied script or selector.
+        if not node.evaluate('(el,id) => el.isConnected && el.ownerDocument === document && el.getAttribute("data-testid") === id && document.querySelectorAll("[data-testid]") && Array.from(document.querySelectorAll("[data-testid]")).filter(n => n.getAttribute("data-testid") === id).length === 1',s):
+            raise ValueError("stale or ambiguous DOM target")
+        if node.get_attribute("type") in ("password","hidden","file") or not node.is_visible():raise ValueError("unsafe DOM target")
+    def execute(self,action,approve):
+        if self.bad:raise RuntimeError("poisoned session, no replay")
+        try:
+            return self._execute(action,approve)
+        except Exception:
+            self.bad=True
+            raise
+    def _execute(self,a,approve):
+        if self.steps>=MAX_STEPS:raise ValueError("step budget exceeded")
+        if not isinstance(a,dict):raise ValueError("invalid action")
+        kind=a.get("type")
+        schemas={"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+                 "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
+                 "api_get":{"type","url","expected"}, "select":{"type","id","value"},
+                 "check":{"type","id"},"uncheck":{"type","id"},
+                 "check_key":{"type","id"},"uncheck_key":{"type","id"},
+                 "activate":{"type","id","verify_id","expected"}}
+        if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
+        for k,v in a.items():
+            if k=="expected" and kind=="api_get":
+                if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
+            elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
+        if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
+        if kind not in ("navigate","api_get") and not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+        # Snapshot approved payload so the callback cannot mutate it before dispatch.
+        a=json.loads(json.dumps(a))
+        if approve(json.loads(json.dumps(a))) is not True:raise PermissionError("action denied")
+        self.steps+=1
+        from time import perf_counter_ns
+        overall=perf_counter_ns()
+        start=overall
+        route_start=len(self.route_us)
+        if kind=="navigate":
+            response=self.page.goto(a["url"],wait_until="domcontentloaded")
+            if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
+            dispatch=perf_counter_ns()-start
+            if self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
+        elif kind=="read":
+            loc=self.locator(a["id"]);start=perf_counter_ns()
+            if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
+            self.revalidate(loc,a["id"])
+            start=perf_counter_ns();actual=loc.inner_text();dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
+            if actual!=a["expected"]:raise RuntimeError("text postcondition failed")
+        elif kind=="fill":
+            loc=self.locator(a["id"])
+            # Refuse password, hidden, disabled or non-editable elements.
+            if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
+            self.revalidate(loc,a["id"])
+            start=perf_counter_ns();loc.fill(a["value"]);dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
+            if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
+        elif kind in ("check","uncheck","check_key","uncheck_key"):
+            loc=self.locator(a["id"])
+            if loc.get_attribute("type")!="checkbox" or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
+            target=kind in ("check","check_key")
+            if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
+            self.revalidate(loc,a["id"])
+            start=perf_counter_ns()
+            if kind.endswith("_key"):loc.press("Space")
+            else:loc.set_checked(target)
+            dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
+            if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")
+        elif kind=="select":
+            loc=self.locator(a["id"])
+            if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe select control")
+            self.revalidate(loc,a["id"])
+            start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"])
+            if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
+        elif kind in ("click","activate"):
+            loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
+            self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
+            if not loc.is_enabled():raise ValueError("disabled activation target")
+            if verify.inner_text()==a["expected"]:raise ValueError("postcondition already true")
+            if kind=="activate":
+                if loc.get_attribute("type")!="button" or not loc.is_visible() or not loc.is_enabled():raise ValueError("keyboard activation requires an explicit visible enabled button")
+                start=perf_counter_ns();loc.press("Enter");dispatch=perf_counter_ns()-start
+            else:
+                start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
+            self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
+            if verify.inner_text()!=a["expected"]:raise RuntimeError("click postcondition failed")
+        else:
+            # APIRequestContext does not use browser routing; require exact origin
+            # again and disable redirects explicitly. No headers or credentials.
+            if not self.allowed_url(a["url"]):raise ValueError("API origin denied")
+            r=self.context.request.get(a["url"],max_redirects=0,timeout=1500)
+            dispatch=perf_counter_ns()-start
+            try:
+                if not r.ok or not self.allowed_url(r.url):raise RuntimeError("API failed or redirected")
+                raw=r.body()
+                if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
+            finally:r.dispose()
+        if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
+        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:])}
