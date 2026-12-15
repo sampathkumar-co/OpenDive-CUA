@@ -51,6 +51,38 @@ try:
             assert b.context.cookies()==[]
             assert not b.page.get_by_test_id("option").is_checked()
             assert b.page.get_by_test_id("choice").input_value()=="b"
+    # Explicit alternative semantics, separate campaign. Keep the original
+    # mouse/actionability benchmark intact; do not silently substitute routes.
+    alternate=[]
+    for trial in range(15):
+        with Browser(allowed) as b:
+            steps=[{"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},
+                   {"type":"read","id":"status","expected":"Ready"},
+                   {"type":"fill","id":"editor","value":f"trial {trial}"},
+                   {"type":"activate","id":"apply","verify_id":"status","expected":"Applied"},
+                   {"type":"read","id":"status","expected":"Applied"},
+                   {"type":"activate","id":"activate","verify_id":"status","expected":"Keyboard"},
+                   {"type":"check_key","id":"option"},
+                   {"type":"uncheck_key","id":"option"},
+                   {"type":"select","id":"choice","value":"b"},
+                   {"type":"api_get","url":allowed+"/api","expected":{"status":"ok"}}]
+            for a in steps:
+                result=b.execute(a,approve)
+                alternate.append(result)
+                print("G3_KEYBOARD_TRIAL",json.dumps({"trial":trial,**result}),flush=True)
+            assert b.page.get_by_test_id("editor").input_value()==f"trial {trial}"
+            assert b.page.get_by_test_id("password").input_value()=="private-fixture"
+            assert b.context.cookies()==[]
+            assert not b.page.get_by_test_id("option").is_checked()
+            assert b.page.get_by_test_id("choice").input_value()=="b"
+    assert len(alternate)==150 and all(r["verified"] for r in alternate)
+    def p95(rows,key):
+        v=sorted(r[key] for r in rows)
+        return v[math.ceil(len(v)*.95)-1]
+    print("G3_ABLATION",json.dumps({
+        "baseline":{"n":len(rows),"dispatch_p95_us":p95(rows,"dispatch_us"),"verified_p95_us":p95(rows,"verified_us")},
+        "keyboard":{"n":len(alternate),"dispatch_p95_us":p95(alternate,"dispatch_us"),"verified_p95_us":p95(alternate,"verified_us")},
+        "scope":"same fixture outcomes, explicit keyboard vs pointer semantics; not interchangeable on arbitrary pages"}),flush=True)
     negatives=[
         ({"type":"navigate","url":outside+"/","expected_title":"OpenDive G3 Fixture"},True),
         ({"type":"api_get","url":outside+"/api","expected":{"status":"ok"}},True),
@@ -59,11 +91,13 @@ try:
         ({"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},False),
         ({"type":"navigate","url":allowed+"/","expected_title":"Wrong"},True),
         ({"type":"fill","id":"password","value":"changed"},True),
+        ({"type":"check_key","id":"password"},True),
+        ({"type":"activate","id":"password","verify_id":"status","expected":"Applied"},True),
         ({"type":"click","id":"missing","verify_id":"status","expected":"Applied"},True),
     ]
     for a,yes in negatives:
         with Browser(allowed) as b:
-            if a["type"] in ("fill","click"):
+            if a["type"] in ("fill","click","activate","check_key"):
                 b.execute({"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},approve)
             before=len(calls["allowed"])
             try:b.execute(a,lambda _:yes)

@@ -115,6 +115,7 @@ class Browser:
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
+                 "check_key":{"type","id"},"uncheck_key":{"type","id"},
                  "activate":{"type","id","verify_id","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
@@ -146,12 +147,15 @@ class Browser:
             if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
             start=perf_counter_ns();loc.fill(a["value"]);dispatch=perf_counter_ns()-start
             if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
-        elif kind in ("check","uncheck"):
+        elif kind in ("check","uncheck","check_key","uncheck_key"):
             loc=self.locator(a["id"])
             if loc.get_attribute("type")!="checkbox" or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
-            target=kind=="check"
+            target=kind in ("check","check_key")
             if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
-            start=perf_counter_ns();loc.set_checked(target);dispatch=perf_counter_ns()-start
+            start=perf_counter_ns()
+            if kind.endswith("_key"):loc.press("Space")
+            else:loc.set_checked(target)
+            dispatch=perf_counter_ns()-start
             if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")
         elif kind=="select":
             loc=self.locator(a["id"])
