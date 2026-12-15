@@ -180,8 +180,42 @@ def pattern_tests():
         results.append(r);print("UEP_PATTERN_TRIAL",json.dumps(r),flush=True)
     print("UEP_PATTERN_RESULT",json.dumps({"planned":len(results),"verified":sum(x["verified"] for x in results),"stale_denials":sum(x.get("stale_denied",False) for x in results)}),flush=True)
     assert all(x["verified"] for x in results)
+def read_pattern_tests():
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    rows=[]
+    for case in ("text","grid","table"):
+        child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"case":case,"verified":False}
+        try:
+            time.sleep(.35)
+            with Session() as s:
+                ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1
+                root=m[0];q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
+                hwnd=u.GetDlgItem(root["handle"],4007 if case=="text" else 4008)
+                match=[n for n in nodes if n["target"] and n["target"].get("native_handle")==hwnd];assert len(match)==1,("native control not discovered",case)
+                n=match[0];assert n["patterns"][case+"_available"],("provider pattern not available",case)
+                result=s.act({"type":"desktop_uia_read_pattern","target":n["target"],"pattern":case})["state"]
+                if case=="text":
+                    buf=C.create_unicode_buffer(3000);count=C.c_size_t()
+                    assert u.SendMessageTimeoutW(hwnd,13,len(buf),C.addressof(buf),3,1000,C.byref(count))
+                    assert count.value==2500 and n["value_omitted"] and not n["set_value"]
+                    assert result["truncated"] and result["text"]==buf.value[:2048]
+                    row.update(verified=True,returned_units=len(result["text"]),native_units=count.value,truncated=True)
+                else:
+                    def native(h,msg):
+                        out=C.c_size_t();assert h and u.SendMessageTimeoutW(h,msg,0,0,3,1000,C.byref(out));return out.value
+                    assert result["rows"]==native(hwnd,0x1004)==3
+                    assert result["columns"]==native(native(hwnd,0x101F),0x1200)==2
+                    row.update(verified=True,state=result)
+        except Exception as e:row["error"]=repr(e)
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_READ_TRIAL",json.dumps(row),flush=True)
+    print("UEP_READ_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
 if a.patterns_only:
-    pattern_tests();raise SystemExit(0)
+    pattern_tests();read_pattern_tests();raise SystemExit(0)
 graph_test()
 rows=[]
 for seed in range(101,101+a.seeds):

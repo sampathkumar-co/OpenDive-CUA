@@ -228,6 +228,11 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(...){return "UIA observation failed or incomplete";}
 }
+// Never confuse an omitted/unavailable value with an observed empty string.
+bool valid_transition_state(const OdNode& n,int op){
+    int flag=op==1?2:op==2?4:op==3?10:op==4?32:(op==5||op==6)?64:0;
+    return !(n.flags&128)&&(n.flags&flag)!=0;
+}
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target) noexcept {
     const char* phase="resolve";
     try{
@@ -241,7 +246,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
         if(!fast_target||!fast_witness){auto current=scan(root,pid,false);if(!fast_target)fresh_from(current,pid,t,*target);if(!fast_witness)fresh_from(current,pid,w,*witness); }
         // Re-read the precondition on the retained element immediately before dispatch.
-        OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true,(op==3?witness:target)->path_len!=0)&&text_eq(now.value,expected),"UIA precondition changed");
+        OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true,(op==3?witness:target)->path_len!=0)&&valid_transition_state(now,op)&&text_eq(now.value,expected),"UIA precondition changed");
         phase="native dispatch";
         auto start=Clock::now();
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
@@ -267,7 +272,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         auto deadline=dispatched+std::chrono::milliseconds(700);
         do{
             OdNode after{};auto& verify=op==3?w:t;
-            if(node(verify.e.Get(),pid,after,true,(op==3?witness:target)->path_len!=0)&&text_eq(after.value,postcondition)){
+            if(node(verify.e.Get(),pid,after,true,(op==3?witness:target)->path_len!=0)&&valid_transition_state(after,op)&&text_eq(after.value,postcondition)){
                 // Text witness name may legitimately change. Its runtime ID,
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;
@@ -367,7 +372,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
         need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
         HWND root=reinterpret_cast<HWND>(h);
         auto parent=path_element(root,pid,path,length);OdNode parent_node{};runtime_id(parent.Get(),parent_node);
-        Bstr parent_name;hr(parent->get_CurrentName(&parent_name.p),"page parent name");copy_bstr(parent_node.name,parent_name.p);
+        Bstr parent_name;hr(parent->get_CurrentName(&parent_name.p),"page parent name");if(!bounded_bstr(parent_node.name,parent_name.p))parent_node.flags|=256;
         if(parent_n)need(parent_node.n==int(parent_n)&&std::equal(parent_id,parent_id+parent_n,parent_node.runtime),"stale page parent");
         auto& u=session().uia;ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"page walker");
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"page first child");
