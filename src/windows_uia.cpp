@@ -1,0 +1,137 @@
+// Typed UIA adapter. Runs only in the supervised desktop worker.
+// No arbitrary selectors, commands, global keyboard, coordinates, or replay.
+#define NOMINMAX
+#include <windows.h>
+#include <UIAutomation.h>
+#include <wrl/client.h>
+#include <vector>
+#include <string>
+#include <algorithm>
+#include <stdexcept>
+#include <chrono>
+#include <cstring>
+#include <cstdint>
+using Microsoft::WRL::ComPtr;
+using Clock=std::chrono::steady_clock;
+extern "C" {
+struct OdNode { int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; };
+}
+static_assert(sizeof(wchar_t)==2,"UTF16 Windows ABI");
+void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
+void hr(HRESULT h,const char* m){need(SUCCEEDED(h),m);}
+struct Session {
+    ComPtr<IUIAutomation> uia;
+    Session(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"UIA COM init failed");
+        try{hr(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
+        catch(...){CoUninitialize();throw;}}
+    ~Session(){uia.Reset();CoUninitialize();}
+};
+Session& session(){static thread_local Session s;return s;}
+template<class T> ComPtr<T> pattern(IUIAutomationElement* e,int id){
+    ComPtr<IUnknown> raw; if(FAILED(e->GetCurrentPattern(id,raw.GetAddressOf()))||!raw)return {};
+    ComPtr<T> out;if(FAILED(raw.As(&out)))return {};return out;
+}
+template<size_t N> void copy_bstr(uint16_t (&out)[N],BSTR v){
+    UINT n=SysStringLen(v);need(n<N,"UIA text budget exceeded");
+    if(n){need(std::find(v,v+n,L'\0')==v+n,"UIA embedded NUL");std::memcpy(out,v,n*2);}
+    out[n]=0;
+}
+struct Bstr{BSTR p=nullptr;~Bstr(){SysFreeString(p);}};
+struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
+bool role_ok(int t){return t==50000||t==50002||t==50004||t==50007||t==50011||t==50019||t==50020;}
+bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value){
+    int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
+    hr(e->get_CurrentProcessId(&p),"UIA PID query");
+    if(DWORD(p)!=pid)return false;
+    hr(e->get_CurrentControlType(&t),"UIA type query");if(!role_ok(t))return false;
+    hr(e->get_CurrentIsPassword(&password),"UIA password query");if(password)return false;
+    hr(e->get_CurrentIsOffscreen(&off),"UIA visibility query");if(off)return false;
+    hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");if(!enabled)return false;
+    n={};n.role=t;n.flags=1;
+    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
+    LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
+    need(hi>=lo&&int64_t(hi)-lo<32,"runtime ID budget");n.n=hi-lo+1;
+    for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
+    Bstr name,id;hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");
+    copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);
+    if(with_value){
+        if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");copy_bstr(n.value,value.p);n.flags|=2;}}}
+        else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
+        else if(t==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
+        if(t==50000||t==50011){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
+    }
+    return true;
+}
+bool identity(const OdNode& a,const OdNode& b){
+    return a.n==b.n&&a.role==b.role&&std::equal(a.runtime,a.runtime+a.n,b.runtime)&&
+        std::memcmp(a.name,b.name,sizeof(a.name))==0&&std::memcmp(a.id,b.id,sizeof(a.id))==0;
+}
+struct Item{ComPtr<IUIAutomationElement> e;OdNode n;};
+std::vector<Item> scan(HWND h,DWORD pid,bool values){
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    need(IsWindow(h)&&IsWindowVisible(h)&&owner==pid,"UIA stale root");
+    auto& u=session().uia;ComPtr<IUIAutomationElement> root;hr(u->ElementFromHandle(h,root.GetAddressOf()),"UIA root");
+    need(bool(root),"UIA missing root");int p=0;hr(root->get_CurrentProcessId(&p),"root PID");need(DWORD(p)==pid,"foreign UIA root");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"UIA walker");
+    std::vector<std::pair<ComPtr<IUIAutomationElement>,int>> queue;queue.push_back({root,0});
+    std::vector<Item> out;
+    for(size_t i=0;i<queue.size();++i){
+        auto current=queue[i].first;int depth=queue[i].second;
+        int cp=0;hr(current->get_CurrentProcessId(&cp),"UIA scope PID");
+        if(DWORD(cp)!=pid)continue; // no foreign-process subtree
+        OdNode n{};if(i&&node(current.Get(),pid,n,values)){need(out.size()<64,"UIA result budget");out.push_back({current,n});}
+        ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(current.Get(),child.GetAddressOf()),"UIA child enumeration");
+        while(child){
+            need(depth<12&&queue.size()<256,"UIA tree incomplete");
+            queue.push_back({child,depth+1});
+            ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"UIA sibling enumeration");child=next;
+        }
+    }
+    return out;
+}
+Item exact(HWND root,DWORD pid,const OdNode& target){
+    auto v=scan(root,pid,false);Item result{};int count=0;
+    for(auto& x:v)if(identity(x.n,target)){result=x;++count;}
+    need(count==1,"UIA target stale or ambiguous");
+    need(node(result.e.Get(),pid,result.n,true)&&identity(result.n,target),"UIA target changed");
+    return result;
+}
+void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
+    auto x=exact(root,pid,target);BOOL same=FALSE;
+    hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"UIA comparison failed");need(same,"UIA target replaced");
+}
+bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret_cast<const wchar_t*>(a),reinterpret_cast<const wchar_t*>(b))==0;}
+extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
+    try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
+    catch(...){return "UIA observation failed or incomplete";}
+}
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const OdNode* witness,uint64_t* dispatch) noexcept {
+    try{
+        HWND root=reinterpret_cast<HWND>(h);auto t=exact(root,pid,*target);
+        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact(root,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
+        else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
+        fresh(root,pid,t,*target);
+        if(op==3)fresh(root,pid,w,*witness);
+        // Re-read the precondition on the retained element immediately before dispatch.
+        OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true)&&text_eq(now.value,expected),"UIA precondition changed");
+        auto start=Clock::now();
+        if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");start=Clock::now();hr(p->SetValue(reinterpret_cast<LPCWSTR>(value)),"set value failed");}
+        else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
+        else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
+        else throw std::runtime_error("invalid op");
+        *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        auto deadline=Clock::now()+std::chrono::milliseconds(700);
+        do{
+            OdNode after{};auto& verify=op==3?w:t;
+            if(node(verify.e.Get(),pid,after,true)&&text_eq(after.value,value)){
+                // Text witness name may legitimately change. Its runtime ID,
+                // role and automation ID must remain unchanged.
+                OdNode key=op==3?*witness:*target;
+                if(op==3&&key.role==50020)std::memcpy(key.name,after.name,sizeof(key.name));
+                fresh(root,pid,verify,key);return nullptr;
+            }
+            Sleep(5);
+        }while(Clock::now()<deadline);
+        return "UIA postcondition failed; outcome uncertain";
+    }catch(...){return "UIA action refused or failed; outcome uncertain";}
+}

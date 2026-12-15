@@ -19,6 +19,10 @@ impl Desktop for NativeDesktop {
                 }
                 Action::DesktopEditControls{window}=>crate::windows_edit::observe(window),
                 Action::DesktopSetText{target,expected,value}=>crate::windows_edit::set_text(target,expected,value),
+                Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),
+                Action::DesktopUiaSetValue{target,expected,value}=>crate::windows_uia::change(target,1,expected,value,None),
+                Action::DesktopUiaToggle{target,expected,value}=>crate::windows_uia::change(target,2,if *expected{"1"}else{"0"},if *value{"1"}else{"0"},None),
+                Action::DesktopUiaInvoke{target,witness,expected,value}=>crate::windows_uia::change(target,3,expected,value,Some(witness)),
                 Action::Launch{app}=>{
                     let _=app;
                     bail!("launch disabled until independent window readiness verification")

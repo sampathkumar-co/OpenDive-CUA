@@ -21,8 +21,8 @@ type H=*mut c_void;
     fn EnumChildWindows(h:H,cb:unsafe extern "system" fn(H,isize)->i32,arg:isize)->i32;
     fn SendMessageTimeoutW(h:H,msg:u32,w:usize,l:isize,flags:u32,ms:u32,out:*mut usize)->isize;
 }
-fn hwnd(v:u64)->Result<H>{ensure!(v>0&&v<=usize::MAX as u64,"invalid HWND");Ok(v as usize as H)}
-fn process(pid:u32)->Result<(OwnedHandle,u64)>{
+pub(crate) fn hwnd(v:u64)->Result<H>{ensure!(v>0&&v<=usize::MAX as u64,"invalid HWND");Ok(v as usize as H)}
+pub(crate) fn process(pid:u32)->Result<(OwnedHandle,u64)>{
     let h=unsafe{OpenProcess(0x00101000,0,pid)};ensure!(!h.is_null(),"open target process denied");
     let p=unsafe{OwnedHandle::from_raw_handle(h)};
     let mut a=FileTime{low:0,high:0};let mut b=FileTime{low:0,high:0};let mut c=FileTime{low:0,high:0};let mut d=FileTime{low:0,high:0};
@@ -42,7 +42,7 @@ fn identify(root:&Window,h:H,created:u64)->Result<EditTarget>{
     let t=EditTarget{root:root.clone(),handle:h as usize as u64,parent,thread,control_id:unsafe{GetDlgCtrlID(h)},process_created:created,multiline:style&4!=0};
     t.validate()?;Ok(t)
 }
-fn root_check(root:&Window)->Result<()>{
+pub(crate) fn root_check(root:&Window)->Result<()>{
     // Only top-level windows returned by the bounded native inventory.
     crate::windows_discovery::inspect()?.exact(root)?;Ok(())
 }

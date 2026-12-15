@@ -62,3 +62,22 @@ impl EditTarget{
         Ok(())
     }
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiaTarget{
+    pub root:Window,pub process_created:u64,pub runtime:Vec<i32>,pub role:i32,
+    pub name:String,pub automation_id:String,
+}
+impl UiaTarget{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
+        ensure!(matches!(self.role,50000|50002|50004|50007|50011|50019|50020),"unsupported UIA control role");
+        ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
+        Ok(())
+    }
+}
+pub fn validate_uia_change(expected:&str,value:&str)->Result<()>{
+    ensure!(expected!=value&&[expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged UIA state");Ok(())
+}

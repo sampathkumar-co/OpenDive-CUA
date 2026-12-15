@@ -55,3 +55,6 @@ On the combined integration branch, the existing bounded, per-action-approved de
 
 ## Increment 14: bounded production classic Edit route
 New approved desktop actions enumerate classic Win32 edit controls under an exact top-level window and set text with explicit expected old text and readback. PID creation time, root, handle, parent, thread, control ID, class and sensitive styles are rechecked. Only classic Edit controls, no general UIA mutation, no arbitrary Win32 messages or automatic replay. Same-process HWND reuse or racing provider state is not atomic; broader Windows task qualification remains open.
+
+## Native COM production route (candidate)
+The supervised Windows worker now offers explicitly approved UIA observation, ValuePattern, TogglePattern and InvokePattern with a separate changed-state witness. Bounded control-view enumeration, exact root and process creation identity, runtime ID, role, name and AutomationId, same-element comparison, visible/enabled/non-password filters, old-state preconditions and postcondition verification are required. Cross-process provider subtrees and unsupported patterns fail closed. No arbitrary UIA script, raw input, or general launch. Provider state is not atomic; a failed verification is uncertain and never replayed. This is not yet a 30-real-application-task qualification.

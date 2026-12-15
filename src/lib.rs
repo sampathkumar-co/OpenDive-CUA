@@ -21,3 +21,5 @@ pub mod controls;
 pub mod browser;
 
 #[cfg(windows)] mod windows_edit;
+
+#[cfg(windows)] mod windows_uia;
