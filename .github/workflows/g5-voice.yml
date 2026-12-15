@@ -29,3 +29,42 @@ jobs:
           name: g5-protocol
           path: protocol.log
           if-no-files-found: error
+  echo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate local Flite speech and measure synthetic pauses
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python -m pip install numpy==2.3.5
+          python tools/windows-g5/flite_fixtures.py
+          mkdir echo
+          for mode in single stress random; do
+            args=()
+            if [[ $mode == stress ]]; then args+=(--stress); fi
+            if [[ $mode == random ]]; then args+=(--random-room --room-seed 402096); fi
+            python tools/windows-g5/barge_in_bench.py --fixtures flite-fixtures --sparse "${args[@]}" | tee "echo/$mode.jsonl"
+          done
+          python - <<'PY'
+          import json, pathlib
+          for name in ('single','stress','random'):
+              rows = [json.loads(s) for s in pathlib.Path(f'echo/{name}.jsonl').read_text().splitlines()]
+              trials = [r for r in rows if r['kind']=='trial']
+              expected = {(v,c,m) for v in range(3) for c in range(4) for m in ('stop','echo_only','ordinary')}
+              if len(trials)!=36 or {(r['voice'],r['case'],r['mode']) for r in trials}!=expected:
+                  raise RuntimeError(f'{name}: incomplete trials')
+              if any(not r['correct'] for r in trials):
+                  raise RuntimeError(f'{name}: synthetic pause regression')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-echo
+          path: echo
+          if-no-files-found: error

@@ -4,8 +4,6 @@ Synthetic fixtures only. Every candidate result and false trigger is retained.
 import argparse, hashlib, json, math, time, wave
 from pathlib import Path
 import numpy as np
-import sherpa_onnx
-import sentencepiece as spm
 
 PHRASES = ("list files","check notes","read notes","show files","stop now","cancel task","stop opendive","stopwatch","can you read the notes","request received review the approval prompt","start now","continue task","do not stop now","the phrase is cancel task")
 ROWS = ((0,4),(1,5),(2,6),(3,4))
@@ -20,10 +18,12 @@ def clip(path):
     return a[:min(len(a),int(idx[-1])+1+160)].astype(np.float32)/32768
 def config(model,keywords,blanks,threshold):
     names={k:next(model.glob(k+'-*.int8.onnx')) for k in ('encoder','decoder','joiner')}
+    import sherpa_onnx
     return sherpa_onnx.KeywordSpotter(tokens=str(model/'tokens.txt'),keywords_file=str(keywords),num_threads=1,
         num_trailing_blanks=blanks,keywords_threshold=threshold,keywords_score=1.0,**{k:str(v) for k,v in names.items()})
 def main():
     p=argparse.ArgumentParser();p.add_argument('--model',type=Path,required=True);p.add_argument('--fixtures',type=Path,required=True);p.add_argument('--blanks',type=int,default=1);p.add_argument('--threshold',type=float,default=.25);p.add_argument('--realtime',action='store_true');p.add_argument('--positives-only',action='store_true');a=p.parse_args()
+    import sentencepiece as spm
     sp=spm.SentencePieceProcessor(model_file=str(a.model/'bpe.model'))
     keys=a.fixtures/'keywords.txt'
     keys.write_text('\n'.join(' '.join(sp.encode(PHRASES[i].upper(),out_type=str))+' @'+PHRASES[i].upper().replace(' ','_') for i in (4,5,6))+'\n',encoding='utf-8')
