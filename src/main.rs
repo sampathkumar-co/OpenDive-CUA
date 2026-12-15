@@ -49,7 +49,7 @@ fn main()->Result<()>{
         else if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
         else{
             ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
-            let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;signal_installed=true;
+            opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
             ensure!(consent(&format!("Send this instruction to OpenAI? {}",serde_json::to_string(i)?),&cancel)?,"network consent denied");
             cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
         }
@@ -57,7 +57,7 @@ fn main()->Result<()>{
     policy.preflight(&plan)?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
-    if !signal_installed{let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;}
+    if !signal_installed{opendive::engine::install_cli_signal_handler(&cancel)?;}
 
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:cancel.clone()};
     engine.run_using(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),

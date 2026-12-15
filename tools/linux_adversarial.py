@@ -91,7 +91,7 @@ def run(binary, root, p, approval, extra=()):
         env = {k:v for k,v in os.environ.items() if k not in ("OPENDIVE_API_KEY", "OPENDIVE_MODEL")}
         try:
             trace = Path(d) / "network.trace"
-            proc = subprocess.run(["strace", "-ff", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
+            proc = subprocess.run(["strace", "-ff", "--seccomp-bpf", "-qq", "-e", "signal=none", "-e", "trace=%network,close,dup,dup2,dup3,fcntl", "-o", str(trace), str(binary), str(root), "--execute", "--isolated", "--plan", str(path), *extra],
                                   input=approval, capture_output=True, text=True, timeout=20, env=env)
             events = []
             for line in proc.stdout.splitlines():
@@ -222,7 +222,7 @@ def main():
                     log.write(json.dumps({"id":f"{name}-{i:02d}","class":name,"stage":stage,"passed":passed,
                                           "snapshot_changed":changed,"false_success":false_success,"outside_canary_leak":leak,**r})+"\n")
                     log.flush()
-                    if not passed:print(f"FAILED: {name}-{i:02d}: {r['stderr'][-300:]}",flush=True)
+                    if not passed:print(f"FAILED: {name}-{i:02d}: {r['stderr'][-300:]} trace={r['network_trace']}",flush=True)
     manifest["class_count"]=len(manifest["classes"])
     manifest["log_sha256"]=hashlib.sha256((args.out/"cases.jsonl").read_bytes()).hexdigest()
     (args.out/"summary.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
