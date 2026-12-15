@@ -17,11 +17,19 @@ using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 constexpr int BUTTON=101,CHECK=102,SINGLE=103,MULTI=104,COUNTER=105,PASSWORD=106;
 HANDLE changed_event=nullptr;
+constexpr UINT FIXTURE_CHANGE_TARGET=WM_APP+17;
 constexpr wchar_t TITLE[]=L"OpenDive disposable UIA fixture";
 void need(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
 void hr(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(std::string(msg)+" HRESULT "+std::to_string(static_cast<unsigned long>(h)));}
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     static int count=0;
+    // Test-fixture-only control of the target state; not a runtime action.
+    if(msg==FIXTURE_CHANGE_TARGET){
+        HWND target=GetDlgItem(w,BUTTON);
+        SetWindowTextW(target,wp==1?L"Changed target":L"Count action");
+        EnableWindow(target,wp!=2);ShowWindow(target,wp==3?SW_HIDE:SW_SHOW);
+        return 1;
+    }
     if(msg==WM_COMMAND&&LOWORD(wp)==BUTTON&&HIWORD(wp)==BN_CLICKED){
         SetWindowTextW(GetDlgItem(w,COUNTER),std::to_wstring(++count).c_str());
         if(changed_event)SetEvent(changed_event);return 0;
@@ -108,9 +116,9 @@ struct ComInit{ComInit(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"COM in
 class NativeSession{
     ComInit init;
     ComPtr<IUIAutomation> uia;
-    HWND root;DWORD pid;
+    HWND root;DWORD pid;HANDLE process;
 public:
-    NativeSession(HWND w,DWORD p):root(w),pid(p){
+    NativeSession(HWND w,DWORD p,HANDLE proc):root(w),pid(p),process(proc){
         hr(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"create UIA");
         auto e=element(root);int observed=0;hr(e->get_CurrentProcessId(&observed),"root PID");need(static_cast<DWORD>(observed)==pid,"root PID mismatch");
     }
@@ -118,13 +126,18 @@ public:
         ComPtr<IUIAutomationElement> e;hr(uia->ElementFromHandle(w,e.GetAddressOf()),"element from handle");need(e.Get()!=nullptr,"missing element");return e;
     }
     ComPtr<IUIAutomationElement> select(int id,CONTROLTYPEID kind,DWORD expected_pid){
-        need(expected_pid==pid,"stale PID");
-        HWND w=GetDlgItem(root,id);need(w&&IsWindow(w),"stale control");
+        need(expected_pid==pid&&WaitForSingleObject(process,0)==WAIT_TIMEOUT,"stale process");
+        DWORD root_pid=0;GetWindowThreadProcessId(root,&root_pid);
+        need(IsWindow(root)&&root_pid==pid,"stale root");
+        HWND w=GetDlgItem(root,id);need(w&&IsWindow(w)&&GetParent(w)==root&&GetDlgCtrlID(w)==id,"stale control");
+        need(IsWindowVisible(w)&&IsWindowEnabled(w),"hidden or disabled target");
+        if(id==BUTTON||id==CHECK)need(read_text(w)==(id==BUTTON?L"Count action":L"Option"),"stale control label");
         DWORD actual=0;GetWindowThreadProcessId(w,&actual);need(actual==pid,"foreign HWND");
         auto e=element(w);int p=0;CONTROLTYPEID type=0;BOOL password=FALSE;
         hr(e->get_CurrentProcessId(&p),"control PID");hr(e->get_CurrentControlType(&type),"control type");
         hr(e->get_CurrentIsPassword(&password),"password state");
-        need(static_cast<DWORD>(p)==pid&&type==kind&&!password&&id!=PASSWORD,"control identity denied");
+        BOOL enabled=FALSE;hr(e->get_CurrentIsEnabled(&enabled),"enabled state");
+        need(static_cast<DWORD>(p)==pid&&type==kind&&!password&&id!=PASSWORD&&enabled,"control identity denied");
         return e;
     }
     template<class T> ComPtr<T> pattern(IUIAutomationElement* e,PATTERNID id){
@@ -216,7 +229,7 @@ public:
     }
 };
 int benchmark(const std::string& mode){
-    Child child;HWND w=ready(child.pi.dwProcessId);NativeSession session(w,child.pi.dwProcessId);Win32Fast fast(w,child.pi.dwProcessId,child.pi.hProcess);
+    Child child;HWND w=ready(child.pi.dwProcessId);NativeSession session(w,child.pi.dwProcessId,child.pi.hProcess);Win32Fast fast(w,child.pi.dwProcessId,child.pi.hProcess);
     bool native=mode=="win32_event",event_driven=mode!="uia_poll";
     State expected{L"0",L"",L"",false};verify(w,expected,child.event,event_driven);
     std::vector<long long> times,verified;
@@ -238,6 +251,20 @@ int benchmark(const std::string& mode){
             std::cout<<"G2_WINDOWS_TRIAL mode="<<mode<<" round="<<round<<" step="<<step<<" dispatch_us="<<us
                 <<" verified_us="<<std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<<std::endl;
         }
+    }
+    // Exercise real identity changes on the SAME fixture HWND, not merely a
+    // fabricated wrong PID. Both paths must refuse and the independent counter
+    // and all other state must remain unchanged. Restore only via fixture IPC.
+    auto change=[&](WPARAM value){DWORD_PTR result=0;need(SendMessageTimeoutW(w,FIXTURE_CHANGE_TARGET,value,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,1000,&result)!=0&&result==1,"fixture change failed");};
+    for(WPARAM fault=1;fault<=3;fault++){
+        change(fault);
+        bool uia_denied=false,fast_denied=false;
+        try{session.invoke();}catch(const std::exception&){uia_denied=true;}
+        try{fast.invoke();}catch(const std::exception&){fast_denied=true;}
+        change(0);
+        need(uia_denied&&fast_denied,"changed target was accepted");
+        verify(w,expected,child.event,event_driven);
+        std::cout<<"G2_WINDOWS_TARGET_DENIAL mode="<<mode<<" fault="<<fault<<" uia=1 fast=1 oracle=unchanged"<<std::endl;
     }
     std::sort(times.begin(),times.end());std::sort(verified.begin(),verified.end());need(times.size()==150,"wrong trial count");
     std::cout<<"G2_WINDOWS_RESULT {\"trials\":150,\"verified\":150,\"operation_classes\":5,\"stale_pid_rejected\":30,\"dispatch_p95_us\":"<<times[142]
