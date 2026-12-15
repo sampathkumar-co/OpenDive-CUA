@@ -1,0 +1,119 @@
+{
+  "measure": "parent SIGINT send to CLI process exit, during approval, stdin open",
+  "trials": [
+    {
+      "trial": 1,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 2,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 3,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 4,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 5,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 6,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 7,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 8,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 9,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 10,
+      "exit_ms": null,
+      "exit_code": null,
+      "timed_out": true,
+      "created": false,
+      "unexpected_success": false
+    }
+  ],
+  "approvals": [
+    {
+      "case": "approve",
+      "exit_code": 0,
+      "created": true,
+      "expected": true,
+      "matches": true
+    },
+    {
+      "case": "denied",
+      "exit_code": 1,
+      "created": false,
+      "expected": false,
+      "matches": true
+    },
+    {
+      "case": "too_long",
+      "exit_code": 0,
+      "created": true,
+      "expected": false,
+      "matches": false
+    },
+    {
+      "case": "eof",
+      "exit_code": 0,
+      "created": true,
+      "expected": false,
+      "matches": false
+    }
+  ],
+  "completed": 0,
+  "timeout_ms": 350,
+  "median_completed_ms": null,
+  "p95_completed_ms": null
+}

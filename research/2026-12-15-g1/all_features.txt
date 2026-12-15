@@ -1,0 +1,49 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src/lib.rs (target/debug/build/opendive/55d489fc6013af85/out/opendive-55d489fc6013af85)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/opendive/286922815d9559c6/out/opendive-286922815d9559c6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/core.rs (target/debug/build/opendive/58bf86c744ab555e/out/core-58bf86c744ab555e)
+
+running 24 tests
+test accept_paths ... ok
+test cancellation_after_verified_step_prevents_next_approval_and_write ... ok
+test denial_prevents_write ... ok
+test cancellation ... ok
+test create_and_verify ... ok
+test cache_rejects_writes_and_reads ... ok
+test link_escape ... ok
+test linux_create_is_exclusive_private_and_rejects_link_parents ... ok
+test cancellation_during_approval_prevents_dispatch ... ok
+test linux_mutations_use_pinned_workspace_root ... ok
+test linux_reads_reject_linked_files_and_directories ... ok
+test linux_reads_remain_bound_to_open_workspace ... ok
+test linux_workspace_does_not_open_fifo_as_stream ... ok
+test native_launch_fails_closed_until_readiness_exists ... ok
+test offline_plans ... ok
+test preflight_blocks_desktop_before_write ... ok
+test reject_empty ... ok
+test reject_extra_field ... ok
+test reject_large ... ok
+test reject_many ... ok
+test reject_paths ... ok
+test reject_unknown_action ... ok
+test stop_on_unverified ... ok
+test cache_is_scoped_and_bounded ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests examples/bench.rs (target/debug/build/opendive/0bedefa949424fca/out/bench-0bedefa949424fca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

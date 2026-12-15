@@ -1,0 +1,279 @@
+{
+  "measure": "parent SIGINT send to CLI process exit, during approval, stdin open",
+  "trials": [
+    {
+      "trial": 1,
+      "exit_ms": 31.756502,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 2,
+      "exit_ms": 31.576157,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 3,
+      "exit_ms": 1.13447,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 4,
+      "exit_ms": 31.660189,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 5,
+      "exit_ms": 1.136513,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 6,
+      "exit_ms": 35.927308,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 7,
+      "exit_ms": 33.881765,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 8,
+      "exit_ms": 32.84163,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 9,
+      "exit_ms": 33.669905,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 10,
+      "exit_ms": 34.779171,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 11,
+      "exit_ms": 17.240323,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 12,
+      "exit_ms": 34.790323,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 13,
+      "exit_ms": 43.330563,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 14,
+      "exit_ms": 31.638478,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 15,
+      "exit_ms": 31.839828,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 16,
+      "exit_ms": 1.127066,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 17,
+      "exit_ms": 1.119722,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 18,
+      "exit_ms": 31.759708,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 19,
+      "exit_ms": 31.824359,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 20,
+      "exit_ms": 31.692654,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 21,
+      "exit_ms": 31.619727,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 22,
+      "exit_ms": 31.89836,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 23,
+      "exit_ms": 43.843535,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 24,
+      "exit_ms": 31.865667,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 25,
+      "exit_ms": 1.174537,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 26,
+      "exit_ms": 1.256749,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 27,
+      "exit_ms": 39.43462,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 28,
+      "exit_ms": 31.747571,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 29,
+      "exit_ms": 31.901896,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    },
+    {
+      "trial": 30,
+      "exit_ms": 31.630509,
+      "exit_code": 1,
+      "timed_out": false,
+      "created": false,
+      "unexpected_success": false
+    }
+  ],
+  "approvals": [
+    {
+      "case": "approve",
+      "exit_code": 0,
+      "created": true,
+      "expected": true,
+      "matches": true
+    },
+    {
+      "case": "denied",
+      "exit_code": 1,
+      "created": false,
+      "expected": false,
+      "matches": true
+    },
+    {
+      "case": "too_long",
+      "exit_code": 1,
+      "created": false,
+      "expected": false,
+      "matches": true
+    },
+    {
+      "case": "eof",
+      "exit_code": 1,
+      "created": false,
+      "expected": false,
+      "matches": true
+    }
+  ],
+  "completed": 30,
+  "timeout_ms": 350,
+  "median_completed_ms": 31.758105,
+  "p95_completed_ms": 43.330563
+}
