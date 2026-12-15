@@ -26,6 +26,8 @@ impl Drop for Running{
     fn drop(&mut self){
         #[cfg(windows)] {self.job.take();}
         if let Some(mut child)=self.child.take(){
+            #[cfg(target_os="linux")]
+            unsafe {libc::kill(-(child.id() as libc::pid_t),libc::SIGKILL);}
             let _=child.kill();
             let until=Instant::now()+REAP_GRACE;
             loop{
@@ -56,6 +58,19 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
     cancel.check()?;
     ensure!(request.len()<=MAX_REQUEST,"worker request exceeds limit");
     let start=Instant::now();
+    #[cfg(target_os="linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        let parent=std::process::id() as libc::pid_t;
+        // Async-signal-safe syscalls only between fork and exec. If the
+        // broker disappears before prctl, the getppid check fails closed.
+        unsafe {command.pre_exec(move||{
+            if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
+            if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
+            Ok(())
+        });}
+    }
     let child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("spawn action worker")?;
     let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
     // A real worker waits for EOF before dispatch. Attach the job before sending IPC.
@@ -122,6 +137,9 @@ fn perform(req:Request)->Result<Value>{
             }
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
+            #[cfg(target_os="linux")]
+            if isolated{workspace.restrict_for_action(plan.steps[0].writes())?;}
+            #[cfg(not(target_os="linux"))]
             if isolated{workspace.restrict()?;}
             let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:Cancel::default()};
             let mut result=None;
@@ -174,5 +192,57 @@ mod tests{
         let mut identity=Workspace::open(d.path()).unwrap().identity().unwrap();identity[1]^=1;
         let req=Request::Action{root:d.path().into(),identity,isolated:false,desktop:false,action:Action::Mkdir{path:"out".into()}};
         assert!(perform(req).is_err());assert!(!d.path().join("out").exists());
+    }
+}
+
+#[cfg(all(test,target_os="linux"))]
+mod linux_io_tests{
+    use super::*;
+    use std::{fs::{self,OpenOptions},path::Path,os::unix::ffi::OsStrExt};
+    #[test]
+    fn blocked_io_child(){
+        let Ok(root)=std::env::var("OPENDIVE_BLOCKED_IO_TEST_ROOT") else{return;};
+        let p=Path::new(&root);
+        let mut f=fs::File::open(p.join("fifo")).unwrap();
+        fs::write(p.join("ready"),std::process::id().to_string()).unwrap();
+        let mut byte=[0u8];
+        f.read_exact(&mut byte).unwrap();
+        panic!("fixture unexpectedly unblocked");
+    }
+    #[test]
+    fn cancel_confirmed_blocking_io(){
+        let mut samples=Vec::new();
+        for _ in 0..30{
+            let d=tempfile::tempdir().unwrap();
+            let fifo=std::ffi::CString::new(d.path().join("fifo").as_os_str().as_bytes()).unwrap();
+            assert_eq!(unsafe{libc::mkfifo(fifo.as_ptr(),0o600)},0);
+            // Keep both FIFO ends open, but send no bytes: a real blocking read.
+            let _keeper=OpenOptions::new().read(true).write(true).open(d.path().join("fifo")).unwrap();
+            let mut cmd=Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact","worker::linux_io_tests::blocked_io_child","--nocapture"]).env("OPENDIVE_BLOCKED_IO_TEST_ROOT",d.path());
+            let cancel=Cancel::default();let signal=cancel.clone();let ready=d.path().join("ready");
+            let t=std::thread::spawn(move||{
+                let start=Instant::now();
+                loop{
+                    if let Ok(s)=fs::read_to_string(&ready){
+                        if let Ok(pid)=s.parse::<libc::pid_t>(){
+                            let sent=Instant::now();signal.stop();return Some((pid,sent));
+                        }
+                    }
+                    if start.elapsed()>Duration::from_secs(3){signal.stop();return None;}
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let result=supervise(cmd,b"",&cancel,Duration::from_secs(5));
+            let stopped=Instant::now();
+            let (pid,sent)=t.join().unwrap().expect("blocked I/O readiness absent");
+            assert!(format!("{:#}",result.unwrap_err()).contains("cancelled"));
+            assert_eq!(unsafe{libc::kill(pid,0)},-1,"worker still exists after cancellation");
+            assert_eq!(std::io::Error::last_os_error().raw_os_error(),Some(libc::ESRCH));
+            samples.push(stopped.saturating_duration_since(sent).as_micros());
+        }
+        samples.sort_unstable();
+        println!("LINUX_BLOCKED_IO_CANCEL samples_us={samples:?} p95_us={}",samples[28]);
+        assert!(samples[28]<=250_000);
     }
 }

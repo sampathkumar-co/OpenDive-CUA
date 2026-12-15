@@ -5,16 +5,24 @@ use std::path::Path;
 
 #[cfg(target_os="linux")]
 pub fn restrict_workspace(root: &Path) -> Result<()> {
+    restrict_workspace_access(root,true)
+}
+#[cfg(target_os="linux")]
+pub fn restrict_workspace_access(root:&Path,write:bool)->Result<()> {
     use anyhow::Context;
     use std::{ffi::CString, os::{fd::{FromRawFd, OwnedFd}, unix::ffi::OsStrExt}};
     let path = CString::new(root.as_os_str().as_bytes())?;
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW) };
     if fd < 0 { return Err(std::io::Error::last_os_error()).context("open workspace root"); }
     let root_fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    restrict_fd(&root_fd)
+    restrict_fd_access(&root_fd,write)
 }
 #[cfg(target_os="linux")]
 pub(crate) fn restrict_fd(root_fd: &std::os::fd::OwnedFd) -> Result<()> {
+    restrict_fd_access(root_fd,true)
+}
+#[cfg(target_os="linux")]
+pub(crate) fn restrict_fd_access(root_fd:&std::os::fd::OwnedFd,write:bool)->Result<()> {
     use anyhow::{ensure, Context};
     use std::os::fd::{FromRawFd, OwnedFd, AsRawFd};
     // Linux UAPI: landlock_create_ruleset, add_rule, restrict_self.
@@ -35,7 +43,8 @@ pub(crate) fn restrict_fd(root_fd: &std::os::fd::OwnedFd) -> Result<()> {
     let rules_fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
     // Read/write ordinary files and create directories only. No execution,
     // delete, link, special-file creation, rename, or network allow rules.
-    let allow = (1u64<<1)|(1<<2)|(1<<3)|(1<<7)|(1<<8);
+    let read = (1u64<<2)|(1<<3);
+    let allow = if write {read|(1<<1)|(1<<7)|(1<<8)} else {read};
     let rule = PathBeneath { allowed_access: allow, parent_fd: root_fd.as_raw_fd() };
     let rc = unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules_fd.as_raw_fd(), PATH_BENEATH, &rule, 0u32) };
     if rc < 0 { return Err(std::io::Error::last_os_error()).context("add workspace rule"); }

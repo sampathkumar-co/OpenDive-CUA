@@ -71,3 +71,24 @@ fn moved_parent_denied_by_kernel(){
     assert!(child.wait().unwrap().success());
     assert!(!outside.join("parent/escaped").exists());
 }
+
+#[test]
+fn read_only_action_cannot_mutate_workspace(){
+    use std::{fs,path::Path};
+    if let Ok(root)=std::env::var("OPENDIVE_READ_ONLY_TEST_ROOT"){
+        let root=Path::new(&root);
+        opendive::isolation::restrict_workspace_access(root,false).unwrap();
+        assert_eq!(fs::read_to_string(root.join("inside")).unwrap(),"original");
+        assert!(fs::OpenOptions::new().write(true).open(root.join("inside")).is_err());
+        assert!(fs::OpenOptions::new().write(true).create_new(true).open(root.join("new")).is_err());
+        assert!(fs::create_dir(root.join("newdir")).is_err());
+        assert!(fs::remove_file(root.join("inside")).is_err());
+        assert!(fs::rename(root.join("inside"),root.join("renamed")).is_err());
+        return;
+    }
+    let root=tempfile::tempdir().unwrap();fs::write(root.path().join("inside"),"original").unwrap();
+    let status=Command::new(std::env::current_exe().unwrap()).args(["--exact","read_only_action_cannot_mutate_workspace","--nocapture"])
+        .env("OPENDIVE_READ_ONLY_TEST_ROOT",root.path()).status().unwrap();
+    assert!(status.success());assert_eq!(fs::read_to_string(root.path().join("inside")).unwrap(),"original");
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(),1);
+}

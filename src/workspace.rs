@@ -198,6 +198,8 @@ impl Workspace {
     pub fn restrict(&self)->Result<()>{
         crate::isolation::restrict_fd(&self.directory)
     }
+    #[cfg(target_os="linux")]
+    pub fn restrict_for_action(&self,write:bool)->Result<()>{crate::isolation::restrict_fd_access(&self.directory,write)}
     #[cfg(not(target_os = "linux"))]
     pub fn restrict(&self)->Result<()>{
         crate::isolation::restrict_workspace(&self.root)
