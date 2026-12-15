@@ -68,8 +68,15 @@ pub fn cli()->Result<()>{
     let origin=origin.context("browser requires --origin")?;validate_origin_mode(&origin,network_fixture)?;
     if network_fixture{
         ensure!(cfg!(target_os="linux")&&!trusted&&transport=="local_http","network fixture requires Linux, local_http, and separate opt-in");
-        #[cfg(target_os="linux")]
-        ensure!(std::fs::read_link("/proc/self/ns/net")?!=std::fs::read_link("/proc/1/ns/net")?,"network fixture requires a separate network namespace");
+        #[cfg(target_os="linux")] {
+            // PID 1 namespace symlinks can be unreadable to an unprivileged
+            // runner. Require no network interface except loopback instead.
+            let dev=std::fs::read_to_string("/proc/net/dev")?;
+            let names:Vec<_>=dev.lines().skip(2).filter_map(|line|line.split_once(':').map(|(n,_)|n.trim())).collect();
+            ensure!(names==["lo"],"network fixture requires loopback-only namespace");
+            let routes=std::fs::read_to_string("/proc/net/route")?;
+            ensure!(routes.lines().skip(1).all(|l|l.split_whitespace().next()==Some("lo")),"non-loopback route denied");
+        }
     }
     ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"),"unknown transport");
     ensure!(!plans.is_empty(),"browser requires --plan");
