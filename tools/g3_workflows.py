@@ -122,7 +122,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5)
     p.add_argument("--reuse",action="store_true",help="use 30 fresh contexts per browser process")
-    p.add_argument("--transport",choices=("local_http","proxy_http","playwright"),default="local_http")
+    p.add_argument("--transport",choices=("local_http","proxy_http","proxy_direct","playwright"),default="local_http")
     p.add_argument("--selectors",choices=("testid","dom"),default="testid")
     a=p.parse_args();assert 1<=a.repetitions<=5
     global outside_url,SELECTORS

@@ -10,7 +10,7 @@ def embedded_main():
     task=0
     seq=0
     launch_start=time.perf_counter_ns()
-    proxy=OriginProxy(sys.argv[1]) if sys.argv[2]=="proxy_http" else None
+    proxy=OriginProxy(sys.argv[1]) if sys.argv[2] in ("proxy_http","proxy_direct") else None
     with sync_playwright() as pw:
         shared=pw.chromium.launch(headless=True,**({"proxy":proxy.config()} if proxy else {}))
         launch_us=(time.perf_counter_ns()-launch_start)//1000

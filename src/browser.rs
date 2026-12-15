@@ -78,7 +78,7 @@ pub fn cli()->Result<()>{
             ensure!(routes.lines().skip(1).all(|l|l.split_whitespace().next()==Some("lo")),"non-loopback route denied");
         }
     }
-    ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"),"unknown transport");
+    ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"|"proxy_direct"),"unknown transport");
     ensure!(!plans.is_empty(),"browser requires --plan");
     let mut batch=Vec::new();let mut total=0usize;
     for path in plans{

@@ -114,7 +114,7 @@ class OriginProxy:
 
 class Browser:
     def __init__(self,allowed_origin,transport="playwright",shared_browser=None,shared_proxy=None):
-        if transport not in ("playwright","local_http","proxy_http"):raise ValueError("unknown transport")
+        if transport not in ("playwright","local_http","proxy_http","proxy_direct"):raise ValueError("unknown transport")
         self.transport=transport
         self.connection=None
         self.route_us=[]
@@ -138,10 +138,10 @@ class Browser:
         try:
             if self.owns_browser:
                 self.pw=sync_playwright().start()
-                if self.transport=="proxy_http":
+                if self.transport in ("proxy_http","proxy_direct"):
                     self.proxy=OriginProxy("http://127.0.0.1:"+str(self.allowed[2]));self.owns_proxy=True
                 self.browser=self.pw.chromium.launch(headless=True,**({"proxy":self.proxy.config()} if self.proxy else {}))
-            if self.transport=="proxy_http" and self.proxy is None:raise RuntimeError("missing origin proxy")
+            if self.transport in ("proxy_http","proxy_direct") and self.proxy is None:raise RuntimeError("missing origin proxy")
             if not self.browser.is_connected() or self.browser.contexts:
                 raise RuntimeError("browser not empty or disconnected before context allocation")
             self.context=self.browser.new_context(service_workers="block",accept_downloads=False)
@@ -158,7 +158,7 @@ class Browser:
                 response=None
                 started=time.perf_counter_ns()
                 try:
-                    if self.transport=="proxy_http":
+                    if self.transport in ("proxy_http","proxy_direct"):
                         # The local proxy independently checks actual wire headers,
                         # exact origin, GET, no redirects, and bounded response.
                         r.continue_();return
@@ -178,7 +178,12 @@ class Browser:
                 finally:
                     if response is not None:response.dispose()
                     self.route_us.append((time.perf_counter_ns()-started)//1000)
-            self.context.route("**/*",route)
+            # The experimental direct route avoids a Python round trip for
+            # approved-origin traffic; the exact-origin proxy still validates
+            # wire requests. All other browser routes remain blocked.
+            if self.transport=="proxy_direct":
+                self.context.route(lambda url:not self.allowed_url(url),route)
+            else:self.context.route("**/*",route)
             # WebSocket traffic is not covered by ordinary request routing.
             def websocket(ws):
                 self.blocked.append("websocket")
@@ -383,7 +388,7 @@ class Browser:
             # APIRequestContext does not use browser routing; require exact origin
             # again and disable redirects explicitly. No headers or credentials.
             if not self.allowed_url(a["url"]):raise ValueError("API origin denied")
-            if self.transport=="proxy_http":
+            if self.transport in ("proxy_http","proxy_direct"):
                 if self.connection is None:self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
                 media,raw=strict_get(self.connection,a["url"],self.allowed)
                 dispatch=perf_counter_ns()-start
