@@ -17,6 +17,8 @@ impl Desktop for NativeDesktop {
                     Ok(serde_json::json!({"verified":!snapshot.truncated,"windows":snapshot.windows,
                         "truncated":snapshot.truncated,"adapter":"win32_read_only"}))
                 }
+                Action::DesktopEditControls{window}=>crate::windows_edit::observe(window),
+                Action::DesktopSetText{target,expected,value}=>crate::windows_edit::set_text(target,expected,value),
                 Action::Launch{app}=>{
                     let _=app;
                     bail!("launch disabled until independent window readiness verification")

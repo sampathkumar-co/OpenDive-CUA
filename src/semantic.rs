@@ -48,3 +48,17 @@ impl Snapshot{
         Ok(())
     }
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditTarget {
+    pub root:Window,pub handle:u64,pub parent:u64,pub thread:u32,
+    pub control_id:i32,pub process_created:u64,pub multiline:bool,
+}
+impl EditTarget{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
+        ensure!(self.handle>0&&self.parent>0&&self.thread>0&&self.process_created>0&&self.handle!=self.root.handle,"invalid edit identity");
+        Ok(())
+    }
+}

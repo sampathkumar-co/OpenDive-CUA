@@ -19,3 +19,5 @@ pub mod controls;
 #[cfg(target_os="linux")] mod linux_atspi;
 
 pub mod browser;
+
+#[cfg(windows)] mod windows_edit;

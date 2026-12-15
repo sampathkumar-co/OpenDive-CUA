@@ -52,3 +52,6 @@ Pin the UIA fixture process lifetime using its existing process handle; confirm 
 
 ## Increment 13: production Windows read-only worker reuse
 On the combined integration branch, the existing bounded, per-action-approved desktop IPC worker supports Windows via the kill-on-close Job Object before work is sent. It reuses the worker for native Win32 read-only inventory; no Windows control-level observation or production UIA mutation is enabled. An explicit hosted desktop CLI test checks two approved observations with the same worker PID and sequential action index, and rejection of the second action when consent is denied. It does not count as a real-world task campaign or G2 qualification. The same-revision G1 cancellation failure remains open.
+
+## Increment 14: bounded production classic Edit route
+New approved desktop actions enumerate classic Win32 edit controls under an exact top-level window and set text with explicit expected old text and readback. PID creation time, root, handle, parent, thread, control ID, class and sensitive styles are rechecked. Only classic Edit controls, no general UIA mutation, no arbitrary Win32 messages or automatic replay. Same-process HWND reuse or racing provider state is not atomic; broader Windows task qualification remains open.
