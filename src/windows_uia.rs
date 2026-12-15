@@ -2,7 +2,7 @@
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use serde_json::{json,Value};
-use crate::semantic::{Window,UiaTarget};
+use crate::semantic::{Window,UiaTarget,HostedScope};
 use crate::windows_edit::{root_check,process,hwnd};
 use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[repr(C)]
@@ -18,17 +18,20 @@ fn text(v:&[u16])->Result<String>{let end=v.iter().position(|x|*x==0).ok_or_else
 fn target_node(t:&UiaTarget)->Result<Node>{t.validate()?;let mut n=empty();n.hwnd=t.native_handle.unwrap_or(0);n.container=t.selection_container_handle.unwrap_or(0);n.n=t.runtime.len() as i32;n.runtime[..t.runtime.len()].copy_from_slice(&t.runtime);n.role=t.role;for (i,x) in t.name.encode_utf16().enumerate(){n.name[i]=x;}for(i,x)in t.automation_id.encode_utf16().enumerate(){n.id[i]=x;}Ok(n)}
 fn check(p:*const c_char)->Result<()>{if !p.is_null(){let m=unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy();anyhow::bail!("{}",m);}Ok(())}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(std::iter::once(0)).collect()}
-pub fn observe(root:&Window)->Result<Value>{
-    root_check(root)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();64];let mut count=0;
+fn scope_check(root:&Window,hosted:Option<&HostedScope>)->Result<()>{if let Some(s)=hosted{ensure!(&s.child==root,"hosted root mismatch");crate::windows_hosted::verify(s)}else{root_check(root)}}
+pub fn observe(root:&Window)->Result<Value>{observe_scoped(root,None)}
+pub fn observe_hosted(scope:&HostedScope)->Result<Value>{observe_scoped(&scope.child,Some(scope))}
+fn observe_scoped(root:&Window,hosted:Option<&HostedScope>)->Result<Value>{
+    scope_check(root,hosted)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();64];let mut count=0;
     check(unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,nodes.as_mut_ptr(),64,&mut count)})?;
     ensure!(count<=64,"UIA node count");let mut out=Vec::new();
     for n in &nodes[..count as usize]{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");
-        let t=UiaTarget{native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
+        let t=UiaTarget{hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         t.validate()?;
         out.push(json!({"target":t,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
-    root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited");
+    scope_check(root,hosted)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited");
     Ok(json!({"verified":true,"adapter":"native_uia","controls":out}))
 }
 pub fn change(t:&UiaTarget,op:i32,expected:&str,value:&str,witness:Option<&UiaTarget>)->Result<Value>{
@@ -36,11 +39,11 @@ pub fn change(t:&UiaTarget,op:i32,expected:&str,value:&str,witness:Option<&UiaTa
 }
 pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postcondition:&str,witness:Option<&UiaTarget>)->Result<Value>{
     crate::semantic::validate_uia_change(expected,postcondition)?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid input");let n=target_node(t)?;
-    root_check(&t.root)?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
-    let witness=witness.map(|w|{ensure!(w.root==t.root&&w.process_created==created&&w.runtime!=t.runtime,"invalid UIA witness");target_node(w)}).transpose()?;
+    scope_check(&t.root,t.hosted.as_ref())?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
+    let witness=witness.map(|w|{ensure!(w.root==t.root&&w.hosted==t.hosted&&w.process_created==created&&w.runtime!=t.runtime,"invalid UIA witness");target_node(w)}).transpose()?;
     let old=wide(expected);let new=wide(value);let after=wide(postcondition);let mut dispatch=0;let mut prepare=0;let mut verify=0;let mut post_target=empty();
     check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target)})?;
-    root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
+    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
     if op==5||op==6{let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
     Ok(result)

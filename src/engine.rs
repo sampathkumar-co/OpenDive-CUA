@@ -18,6 +18,8 @@ pub enum Action {
     DesktopEditControls { window:crate::semantic::Window },
     DesktopSetText { target:crate::semantic::EditTarget, expected:String, value:String },
     DesktopUiaObserve { window:crate::semantic::Window },
+    DesktopHostedDiscover { host:crate::semantic::Window },
+    DesktopHostedObserve { scope:crate::semantic::HostedScope },
     DesktopUiaSetValue { target:crate::semantic::UiaTarget, expected:String, value:String, #[serde(default,skip_serializing_if="Option::is_none")] expected_after:Option<String> },
     DesktopUiaToggle { target:crate::semantic::UiaTarget, expected:bool, value:bool },
     DesktopUiaInvoke { target:crate::semantic::UiaTarget, witness:crate::semantic::UiaTarget, expected:String, value:String },
@@ -37,7 +39,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -57,12 +59,14 @@ impl Plan {
             if let Action::DesktopEditControls{window}=a {crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;}
             if let Action::DesktopSetText{target,expected,value}=a {target.validate()?;ensure!(expected!=value && [expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged text");}
             match a {
+                Action::DesktopHostedDiscover{host}=>{crate::semantic::Snapshot{windows:vec![host.clone()],truncated:false}.validate()?;ensure!(host.class=="ApplicationFrameWindow","not a supported host");},
+                Action::DesktopHostedObserve{scope}=>scope.validate()?,
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>{target.validate()?;crate::semantic::validate_uia_change(expected,expected_after.as_deref().unwrap_or(value))?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid UIA input");},
                 Action::DesktopUiaExpand{target,expected,value,..}=>{target.validate()?;ensure!(target.role==50003&&target.native_handle.is_some()&&expected!=value,"only changed-state combo expansion supported");},
                 Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50029),"not a selection item");},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
-                Action::DesktopUiaInvoke{target,witness,expected,value}=>{target.validate()?;witness.validate()?;ensure!(target.root==witness.root&&target.process_created==witness.process_created&&target.runtime!=witness.runtime,"invalid witness scope");crate::semantic::validate_uia_change(expected,value)?;},
+                Action::DesktopUiaInvoke{target,witness,expected,value}=>{target.validate()?;witness.validate()?;ensure!(target.root==witness.root&&target.hosted==witness.hosted&&target.process_created==witness.process_created&&target.runtime!=witness.runtime,"invalid witness scope");crate::semantic::validate_uia_change(expected,value)?;},
                 _=>{}
             }
         }

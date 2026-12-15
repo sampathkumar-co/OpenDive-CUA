@@ -72,7 +72,7 @@ bool identity(const OdNode& a,const OdNode& b){
 struct Item{ComPtr<IUIAutomationElement> e;OdNode n;};
 bool child_hwnd(HWND root,DWORD pid,HWND h){
     DWORD owner=0;GetWindowThreadProcessId(h,&owner);
-    return IsWindow(h)&&IsChild(root,h)&&GetAncestor(h,GA_ROOT)==root&&owner==pid;
+    return IsWindow(h)&&IsChild(root,h)&&GetAncestor(h,GA_ROOT)==GetAncestor(root,GA_ROOT)&&owner==pid;
 }
 uint64_t physical_handle(HWND root,DWORD pid,IUIAutomationElement* e){
     UIA_HWND native=nullptr;
@@ -163,7 +163,7 @@ bool native_fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
     if(FAILED(old.e->get_CurrentNativeWindowHandle(&native))||!native)return false;
     HWND h=reinterpret_cast<HWND>(native);
     DWORD owner=0;GetWindowThreadProcessId(h,&owner);
-    if(!IsWindow(h)||!IsChild(root,h)||GetAncestor(h,GA_ROOT)!=root||owner!=pid)return false;
+    if(!IsWindow(h)||!IsChild(root,h)||GetAncestor(h,GA_ROOT)!=GetAncestor(root,GA_ROOT)||owner!=pid)return false;
     ComPtr<IUIAutomationElement> current;
     hr(session().uia->ElementFromHandle(h,current.GetAddressOf()),"fresh HWND UIA element");
     need(bool(current),"missing fresh HWND UIA element");

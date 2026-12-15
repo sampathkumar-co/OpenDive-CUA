@@ -66,6 +66,7 @@ impl EditTarget{
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiaTarget{
+    #[serde(default,skip_serializing_if="Option::is_none")] pub hosted:Option<HostedScope>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub native_handle:Option<u64>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub selection_container_handle:Option<u64>,
     pub root:Window,pub process_created:u64,pub runtime:Vec<i32>,pub role:i32,
@@ -75,6 +76,7 @@ impl UiaTarget{
     pub fn validate(&self)->Result<()>{
         Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
         ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
+        if let Some(scope)=&self.hosted{scope.validate()?;ensure!(scope.child==self.root&&scope.child_created==self.process_created,"hosted identity mismatch");}
         ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
         ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
         ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
@@ -84,4 +86,15 @@ impl UiaTarget{
 }
 pub fn validate_uia_change(expected:&str,value:&str)->Result<()>{
     ensure!(expected!=value&&[expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged UIA state");Ok(())
+}
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedScope{pub host:Window,pub host_created:u64,pub child:Window,pub child_created:u64}
+impl HostedScope{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.host.clone(),self.child.clone()],truncated:false}.validate()?;
+        ensure!(self.host.class=="ApplicationFrameWindow"&&self.child.class=="Windows.UI.Core.CoreWindow"&&self.host.pid!=self.child.pid&&self.host_created>0&&self.child_created>0,"invalid hosted application scope");
+        Ok(())
+    }
 }
