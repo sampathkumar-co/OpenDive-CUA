@@ -89,3 +89,6 @@ Character Map expansion changed the UIA name after native dispatch, so the initi
 
 ## Opt-in native combo dispatch experiment
 The approved combo action may explicitly request `native_fast:true`. It requires a same-root physical standard ComboBox (CBS_DROPDOWN or CBS_DROPDOWNLIST), exact prior UIA identity and state, native CB_GETDROPPEDSTATE precondition, a single bounded CB_SHOWDROPDOWN, and both UIA identity/state and native postcondition. No arbitrary messages, replay, font changes or default route switch. Compare full dispatch and verification on fresh instances. Existing default UIA expansion remains unchanged.
+
+## Legacy application compatibility probe
+Notepad, Calculator and Paint have explicit fixed-system-executable scoped-launch variants, restricted to deliberately opted-in disposable Windows CI because packaged launchers may delegate outside the job. The original same-PID window verification and fail-stop semantics remain, including rejection of pre-existing processes, process exit and delegated launch. No arbitrary path or shell, no probing user Notepad/Calculator/Paint sessions. Hosted readiness budget is 10 seconds within the existing 15-second action deadline; readiness is not native dispatch latency. Unsupported apps are failures, not successful launches.

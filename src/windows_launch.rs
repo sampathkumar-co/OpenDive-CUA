@@ -34,7 +34,14 @@ impl Drop for OwnedApp{fn drop(&mut self){let _=self.0.kill();}}
 thread_local!{static APPS:RefCell<Vec<OwnedApp>>=const{RefCell::new(Vec::new())};}
 pub fn launch(app:ScopedApp)->Result<Value>{
     in_job(unsafe{GetCurrentProcess()})?;
-    let name=match app{ScopedApp::CharacterMap=>"charmap.exe",ScopedApp::WindowsVersion=>"winver.exe"};
+    let name=match app{ScopedApp::CharacterMap=>"charmap.exe",ScopedApp::WindowsVersion=>"winver.exe",ScopedApp::Notepad=>"notepad.exe",ScopedApp::Calculator=>"calc.exe",ScopedApp::Paint=>"mspaint.exe"};
+    // Legacy launchers can delegate to existing packaged applications. Only
+    // disposable CI may probe these until activation ownership is verified.
+    if matches!(app,ScopedApp::Notepad|ScopedApp::Calculator|ScopedApp::Paint){
+        ensure!(std::env::var("GITHUB_ACTIONS").as_deref()==Ok("true")&&std::env::var("OPENDIVE_DISPOSABLE_WINDOWS_G2").as_deref()==Ok("1"),"legacy application probe requires disposable CI");
+        let alternative=match app{ScopedApp::Calculator=>Some("CalculatorApp.exe"),ScopedApp::Paint=>Some("PaintApp.exe"),_=>None};
+        if let Some(n)=alternative{ensure!(!existing(n)?,"existing packaged application instance");}
+    }
     ensure!(!existing(name)?,"existing application instance; refusing to activate or reuse");
     let mut buf=[0u16;32768];let n=unsafe{GetSystemDirectoryW(buf.as_mut_ptr(),buf.len() as u32)};
     ensure!(n>0&&(n as usize)<buf.len(),"system directory unavailable");
@@ -46,7 +53,9 @@ pub fn launch(app:ScopedApp)->Result<Value>{
     in_job(owned.0.as_raw_handle())?;
     let dispatch=start.elapsed().as_micros();
     let pid=owned.0.id();
-    let deadline=Instant::now()+Duration::from_secs(5);
+    // Allow a slow hosted desktop to become ready; still bounded by the
+    // existing 15-second worker action deadline. No dispatch timer change.
+    let deadline=Instant::now()+Duration::from_secs(10);
     loop{
         ensure!(owned.0.try_wait()?.is_none(),"application exited or delegated launch; no success");
         let snapshot=crate::windows_discovery::inspect()?;ensure!(!snapshot.truncated,"incomplete postlaunch inventory");
@@ -59,7 +68,7 @@ pub fn launch(app:ScopedApp)->Result<Value>{
             return Ok(json!({"verified":true,"adapter":"scoped_system_launch","window":window,"process_created":created,"dispatch_us":dispatch,"ready_us":start.elapsed().as_micros(),"lifetime":"supervised plan only"}));
         }
         ensure!(matches.len()<=1,"ambiguous application window");
-        ensure!(Instant::now()<deadline,"application window not ready");
+        ensure!(Instant::now()<deadline,"application window not ready after 10 seconds; same-PID visible window required");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
