@@ -113,7 +113,9 @@ class Browser:
         kind=a.get("type")
         schemas={"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
-                 "api_get":{"type","url","expected"}}
+                 "api_get":{"type","url","expected"}, "select":{"type","id","value"},
+                 "check":{"type","id"},"uncheck":{"type","id"},
+                 "activate":{"type","id","verify_id","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
             if k=="expected" and kind=="api_get":
@@ -126,7 +128,8 @@ class Browser:
         if approve(json.loads(json.dumps(a))) is not True:raise PermissionError("action denied")
         self.steps+=1
         from time import perf_counter_ns
-        start=perf_counter_ns()
+        overall=perf_counter_ns()
+        start=overall
         if kind=="navigate":
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
             if response is None or not response.ok or not self.allowed_url(self.page.url):raise RuntimeError("navigation failed")
@@ -134,7 +137,8 @@ class Browser:
             if self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
         elif kind=="read":
             loc=self.locator(a["id"]);start=perf_counter_ns()
-            actual=loc.inner_text();dispatch=perf_counter_ns()-start
+            if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
+            start=perf_counter_ns();actual=loc.inner_text();dispatch=perf_counter_ns()-start
             if actual!=a["expected"]:raise RuntimeError("text postcondition failed")
         elif kind=="fill":
             loc=self.locator(a["id"])
@@ -142,10 +146,26 @@ class Browser:
             if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
             start=perf_counter_ns();loc.fill(a["value"]);dispatch=perf_counter_ns()-start
             if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
-        elif kind=="click":
+        elif kind in ("check","uncheck"):
+            loc=self.locator(a["id"])
+            if loc.get_attribute("type")!="checkbox" or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
+            target=kind=="check"
+            if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
+            start=perf_counter_ns();loc.set_checked(target);dispatch=perf_counter_ns()-start
+            if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")
+        elif kind=="select":
+            loc=self.locator(a["id"])
+            if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe select control")
+            start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch=perf_counter_ns()-start
+            if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
+        elif kind in ("click","activate"):
             loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
             if verify.inner_text()==a["expected"]:raise ValueError("postcondition already true")
-            start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
+            if kind=="activate":
+                if loc.get_attribute("type")!="button" or not loc.is_visible() or not loc.is_enabled():raise ValueError("keyboard activation requires an explicit visible enabled button")
+                start=perf_counter_ns();loc.press("Enter");dispatch=perf_counter_ns()-start
+            else:
+                start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
             if self.locator(a["verify_id"]).inner_text()!=a["expected"]:raise RuntimeError("click postcondition failed")
         else:
             # APIRequestContext does not use browser routing; require exact origin
@@ -159,4 +179,4 @@ class Browser:
                 if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
             finally:r.dispose()
         if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
-        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000}
+        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000}

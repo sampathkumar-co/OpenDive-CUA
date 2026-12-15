@@ -1,12 +1,15 @@
 """Real Chromium test against two independently observed loopback HTTP servers."""
-import json,threading,statistics,math
+import json,threading,statistics,math,subprocess,tempfile,pathlib,sys
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from g3_browser import Browser
 calls={"allowed":[],"outside":[]}
 PAGE="""<!doctype html><title>OpenDive G3 Fixture</title>
 <p data-testid="status">Ready</p><input data-testid="editor">
 <input data-testid="password" type="password" value="private-fixture">
-<button data-testid="apply" onclick="document.querySelector('[data-testid=status]').textContent='Applied'">Apply</button>
+<input type="checkbox" data-testid="option">
+<select data-testid="choice"><option value="a">A</option><option value="b">B</option></select>
+<button type="button" data-testid="activate" onclick="document.querySelector('[data-testid=status]').textContent='Keyboard'">Keyboard</button>
+<button type="button" data-testid="apply" onclick="document.querySelector('[data-testid=status]').textContent='Applied'">Apply</button>
 """
 def handler(bucket):
     class H(BaseHTTPRequestHandler):
@@ -27,13 +30,17 @@ t,outside=launch("outside")
 def approve(_):return True
 rows=[]
 try:
-    for trial in range(5):
+    for trial in range(15):
         with Browser(allowed) as b:
             steps=[{"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},
                    {"type":"read","id":"status","expected":"Ready"},
                    {"type":"fill","id":"editor","value":f"trial {trial}"},
                    {"type":"click","id":"apply","verify_id":"status","expected":"Applied"},
                    {"type":"read","id":"status","expected":"Applied"},
+                   {"type":"activate","id":"activate","verify_id":"status","expected":"Keyboard"},
+                   {"type":"check","id":"option"},
+                   {"type":"uncheck","id":"option"},
+                   {"type":"select","id":"choice","value":"b"},
                    {"type":"api_get","url":allowed+"/api","expected":{"status":"ok"}}]
             for a in steps:
                 result=b.execute(a,approve)
@@ -42,6 +49,8 @@ try:
             assert b.page.get_by_test_id("editor").input_value()==f"trial {trial}"
             assert b.page.get_by_test_id("password").input_value()=="private-fixture"
             assert b.context.cookies()==[]
+            assert not b.page.get_by_test_id("option").is_checked()
+            assert b.page.get_by_test_id("choice").input_value()=="b"
     negatives=[
         ({"type":"navigate","url":outside+"/","expected_title":"OpenDive G3 Fixture"},True),
         ({"type":"api_get","url":outside+"/api","expected":{"status":"ok"}},True),
@@ -64,11 +73,31 @@ try:
             else:raise AssertionError("negative unexpectedly succeeded")
             if not yes:assert len(calls["allowed"])==before
     assert not calls["outside"],calls
-    assert len(rows)==30 and all(r["verified"] for r in rows)
+    assert len(rows)==150 and all(r["verified"] for r in rows)
     times=sorted(r["dispatch_us"] for r in rows)
-    print("G3_RESULT",json.dumps({"trials":len(rows),"verified":len(rows),"operation_classes":5,
+    by_kind={}
+    for kind in sorted({r["type"] for r in rows}):
+        values=sorted(r["dispatch_us"] for r in rows if r["type"]==kind)
+        by_kind[kind]={"n":len(values),"p95_us":values[math.ceil(len(values)*.95)-1]}
+    print("G3_RESULT",json.dumps({"trials":len(rows),"verified":len(rows),"operation_classes":len(by_kind),"by_kind":by_kind,
           "negative_trials":len(negatives),"outside_server_requests":len(calls["outside"]),
-          "fresh_contexts":5,"dispatch_p95_us":times[math.ceil(len(times)*.95)-1],
+          "fresh_contexts":15,"dispatch_p95_us":times[math.ceil(len(times)*.95)-1],
           "scope":"local Chromium/API fixture only; not G3 qualification"}))
+    # Verify actual broker CLI approvals and persistent process identity.
+    with tempfile.TemporaryDirectory() as tmp:
+        plan=pathlib.Path(tmp)/"plan.json"
+        plan.write_text(json.dumps({"version":1,"steps":[{"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},{"type":"fill","id":"editor","value":"broker"}]}))
+        cmd=[sys.executable,"tools/g3_broker.py","--origin",allowed,"--plan",str(plan),"--execute"]
+        denied=subprocess.run(cmd,input="y\nn\n",capture_output=True,text=True,timeout=25)
+        assert denied.returncode!=0 and "action declined" in denied.stderr,denied.stderr
+        assert len(denied.stdout.splitlines())==1
+        ok=subprocess.run(cmd,input="y\ny\n",capture_output=True,text=True,timeout=25)
+        assert ok.returncode==0,ok.stderr
+        replies=[json.loads(x) for x in ok.stdout.splitlines()]
+        assert len(replies)==2 and replies[0]["worker_pid"]==replies[1]["worker_pid"]
+        assert [r["sequence"] for r in replies]==[1,2]
+        assert all(r["ok"] for r in replies)
+        print("G3_BROKER_RESULT",json.dumps({"persistent_worker":True,"second_action_denial":True,"verified":2}))
+    assert not calls["outside"],calls
 finally:
     s.shutdown();t.shutdown();s.server_close();t.server_close()
