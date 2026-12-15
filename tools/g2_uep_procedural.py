@@ -1,0 +1,103 @@
+"""Actual production UEP pages and exact path dispatch on randomized native UI.
+No full tree scan in the page route. Independent Win32 full-state oracle.
+Synthetic development evidence only.
+"""
+import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
+from ctypes import wintypes as W
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);a=p.parse_args()
+assert 1<=a.seeds<=40
+binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
+u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
+u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
+u.GetDlgCtrlID.argtypes=[W.HWND];u.GetDlgCtrlID.restype=C.c_int
+u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
+k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
+k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
+CB=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM);u.EnumChildWindows.argtypes=[W.HWND,CB,W.LPARAM]
+class Session:
+ def __enter__(self):
+  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+  self.q=queue.Queue()
+  def pump():
+   for l in self.p.stdout:self.q.put(l)
+   self.q.put(None)
+  threading.Thread(target=pump,daemon=True).start()
+  assert self.read()["ready"];self.pid=None;self.seq=0;return self
+ def read(self):
+  l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
+ def act(self,a,deny=False):
+  self.p.stdin.write(json.dumps(a)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
+  self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
+  if deny:
+   assert not v["ok"],("unsafe success",v);return v["error"]
+  assert v["ok"],v
+  o=v["observation"];self.seq+=1
+  if self.pid is None:self.pid=o["worker_pid"]
+  assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+  return o
+ def __exit__(self,*_):
+  self.p.stdin.close()
+  try:self.p.wait(timeout=10)
+  except subprocess.TimeoutExpired:self.p.kill();self.p.wait(timeout=5);raise
+def created(pid):
+ h=k.OpenProcess(0x1000,False,pid);assert h
+ try:
+  t=[W.FILETIME() for _ in range(4)]
+  assert k.GetProcessTimes(h,*[C.byref(x) for x in t])
+  return t[0].dwHighDateTime<<32|t[0].dwLowDateTime
+ finally:k.CloseHandle(h)
+def state(root):
+ result={}
+ @CB
+ def visit(h,_):
+  id=u.GetDlgCtrlID(h)
+  if 1000<=id<1096:
+   buf=C.create_unicode_buffer(2050);n=C.c_size_t()
+   if u.SendMessageTimeoutW(h,13,len(buf),C.addressof(buf),3,1000,C.byref(n)):
+    result[id]=buf.value
+  return True
+ u.EnumChildWindows(root["handle"],visit,0)
+ assert len(result)==96,("native oracle incomplete",len(result));return result
+def run(seed):
+ child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ try:
+  time.sleep(.25)
+  with Session() as s:
+   ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1,m
+   root=m[0];creation=created(child.pid);before=state(root);assert set(before.values())=={""}
+   pending=[([],[])];nodes=[];pages=0;skipped=0;seen=set()
+   while pending:
+    path,runtime=pending.pop(0);offset=0
+    while offset is not None:
+     v=s.act({"type":"desktop_uia_page","request":{"window":root,"process_created":creation,"path":path,"parent_runtime":runtime,"offset":offset,"limit":16}})
+     pages+=1;skipped+=v["skipped"];assert not v["budget_exhausted"]
+     assert "UEP_PRIVATE_CANARY_9381" not in json.dumps(v),"password data leaked"
+     for n in v["nodes"]:
+      key=tuple(n["path"]);assert key not in seen,"duplicate page path";seen.add(key);nodes.append(n)
+      if n["role"] in (50025,50026,50033,50037,50032,50039):
+       pending.append((n["path"],n["runtime"]))
+     offset=v["next_offset"]
+     assert pages<24,"page exploration budget"
+   targets={int(n["automation_id"]):n for n in nodes if n["set_value"] and n["automation_id"].isdigit() and 1000<=int(n["automation_id"])<1096}
+   assert len(targets)==96,("incomplete procedural discovery",len(targets),[(n["role"],n["name"],n["automation_id"]) for n in nodes[:12]])
+   ids=random.Random(seed).sample(sorted(targets),3);dispatch=[]
+   for j,id in enumerate(ids):
+    t=targets[id]["target"];value=f"seed-{seed}-goal-{j}"
+    v=s.act({"type":"desktop_uia_set_value","target":t,"expected":"","value":value})
+    dispatch.append(v["dispatch_us"]);before[id]=value
+    assert state(root)==before,"unexpected native state"
+   t=dict(targets[ids[0]]["target"]);t["tree_path"]=targets[ids[1]]["target"]["tree_path"]
+   err=s.act({"type":"desktop_uia_set_value","target":t,"expected":before[ids[0]],"value":"UNSAFE"},deny=True)
+   assert state(root)==before,"stale path altered state"
+   return {"seed":seed,"verified":True,"nodes":len(nodes),"editable_controls":len(targets),"pages":pages,"skipped":skipped,"dispatch_us":dispatch,"stale_path_rejected":True,"error":err}
+ finally:
+  if child.poll() is None:child.terminate();child.wait(timeout=5)
+rows=[]
+for seed in range(101,101+a.seeds):
+ try:r=run(seed)
+ except Exception as e:r={"seed":seed,"verified":False,"error":repr(e)}
+ rows.append(r);print("UEP_PROCEDURAL_TRIAL",json.dumps(r),flush=True)
+v=sorted(t for r in rows for t in r.get("dispatch_us",[]))
+summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"verified_mutations":len(v),"dispatch_p95_us":v[math.ceil(.95*len(v))-1] if v else None,"stale_denials":sum(r.get("stale_path_rejected",False) for r in rows),"qualification":False}
+print("UEP_PROCEDURAL_RESULT",json.dumps(summary),flush=True)
+assert summary["verified"]==summary["planned"]

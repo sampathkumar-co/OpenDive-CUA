@@ -1,0 +1,39 @@
+// Procedural Win32 fixture. No application-specific executor logic.
+#define UNICODE
+#define _UNICODE
+#define NOMINMAX
+#include <windows.h>
+#include <algorithm>
+#include <numeric>
+#include <random>
+#include <vector>
+#include <cstdlib>
+#include <string>
+LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
+ unsigned seed=std::wcstoul(cmd,nullptr,10);std::mt19937 rng(seed);
+ WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"ODProceduralFixture";c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
+ if(!RegisterClassW(&c))return 1;
+ HWND root=CreateWindowExW(0,c.lpszClassName,L"UEP procedural test",WS_OVERLAPPEDWINDOW,40,40,980,620,nullptr,nullptr,instance,nullptr);
+ if(!root)return 2;
+ std::vector<int> ids(96);std::iota(ids.begin(),ids.end(),1000);std::shuffle(ids.begin(),ids.end(),rng);
+ bool nested=(seed%2)==0;
+ for(int i=0;i<96;i++){
+    HWND parent=root;int x=12+(i%8)*116,y=15+(i/8)*42;
+    // In alternate seeds, distribute controls into four native group boxes.
+    static HWND groups[4]{};
+    if(nested){int g=i/24;if(!groups[g]){
+        groups[g]=CreateWindowExW(WS_EX_CONTROLPARENT,L"BUTTON",(L"Group "+std::to_wstring(g)).c_str(),WS_CHILD|WS_VISIBLE|BS_GROUPBOX,8+(g%2)*470,8+(g/2)*268,460,258,root,(HMENU)(INT_PTR)(2000+g),instance,nullptr);
+        if(!groups[g])return 3;
+    }parent=groups[g];int j=i%24;x=10+(j%4)*112;y=24+(j/4)*35;}
+    HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL|WS_TABSTOP,x,y,104,25,parent,(HMENU)(INT_PTR)ids[i],instance,nullptr);
+    if(!edit)return 4;
+ }
+ HWND pass=CreateWindowExW(0,L"EDIT",L"UEP_PRIVATE_CANARY_9381",WS_CHILD|WS_VISIBLE|ES_PASSWORD|WS_BORDER,12,548,110,25,root,(HMENU)(INT_PTR)3000,instance,nullptr);
+ if(!pass)return 5;
+ ShowWindow(root,SW_SHOW);UpdateWindow(root);
+ MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+ return 0;
+}
