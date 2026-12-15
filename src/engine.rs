@@ -14,6 +14,7 @@ pub enum Action {
     Mkdir { path: String },
     Create { path: String, text: String },
     DesktopInspect,
+    DesktopObserve { pid:u32, samples:u8 },
     Launch { app: App },
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub enum App { Notepad, Calculator }
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::Launch{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -40,6 +41,7 @@ impl Plan {
         for a in &self.steps {
             if let Some(path) = a.path() { crate::workspace::validate_path(path)?; }
             if let Action::Create{text,..} = a { ensure!(text.len() <= 65536, "payload exceeds limit"); }
+            if let Action::DesktopObserve{pid,samples}=a {ensure!(*pid>0&&(1..=crate::controls::MAX_SAMPLES).contains(samples),"invalid desktop observation scope");}
         }
         ensure!(serde_json::to_vec(self)?.len() <= 262144, "plan exceeds limit");
         Ok(())

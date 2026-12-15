@@ -4,7 +4,12 @@ use serde_json::Value;
 pub struct NativeDesktop;
 impl Desktop for NativeDesktop {
     fn execute(&mut self,action:&Action)->Result<Value>{
-        #[cfg(not(windows))] {let _=action;bail!("desktop adapter requires Windows");}
+        #[cfg(target_os="linux")] {match action{
+            Action::DesktopInspect=>crate::linux_atspi::inventory(),
+            Action::DesktopObserve{pid,samples}=>crate::linux_atspi::observe(*pid,*samples),
+            _=>bail!("desktop mutation or unsupported action disabled"),
+        }}
+        #[cfg(not(any(windows,target_os="linux")))] {let _=action;bail!("desktop adapter unavailable");}
         #[cfg(windows)] {
             match action{
                 Action::DesktopInspect=>{

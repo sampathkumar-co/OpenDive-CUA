@@ -12,3 +12,10 @@ Limitations: EnumWindows is not UI Automation COM. No persistent native worker, 
 Unchanged G2 contract: 30 distinct Windows tasks, 150 trials, >=95% independently verified success, p95 native dispatch <=10 ms, zero unsafe stale-selector actions, persistent native worker, zero false success. G1 must pass before G2 can qualify.
 
 Next: persistent COM worker and UI Automation control snapshots; deterministic fixture applications with independently observable postconditions; explicit per-action consent; verified control invocation and value changes; Linux AT-SPI adapter; interactive Windows tests at home. Do not enable launch or mutation simply to pass smoke tests.
+
+## Increment 2: native Linux read-only semantic observation
+Native libatspi loaded on demand through its C ABI, using the existing libc dependency. A supervised action observes a user-approved application PID for 1–4 snapshots, reusing one accessibility session. No arbitrary D-Bus method execution or mutation. A separate inventory action lists application PIDs. Tree budgets: 64 nodes, depth 8, bounded labels, no text/value interfaces or password labels. Object paths are observation-local ordinal paths, not globally stable identities. A new shared model rejects incomplete frames, duplicates, stale labels, wrong PID and non-fresh sequence. The worker remains persistent only for the approved bounded observation series; cross-action persistence and Windows COM remain unimplemented.
+
+Real GTK fixture CI under Xvfb and a private D-Bus session checks explicit denial, three observed frames, actual button role/name and absence of a password canary. Native observation timings are not G2 dispatch latency. No Windows security fixes or gate contract changes. No user laptop used.
+
+References: https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/ ; https://gnome.pages.gitlab.gnome.org/at-spi2-core/devel-docs/doc-org.a11y.atspi.Accessible.html
