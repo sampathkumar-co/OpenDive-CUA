@@ -73,7 +73,7 @@ impl UiaTarget{
     pub fn validate(&self)->Result<()>{
         Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
         ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
-        ensure!(matches!(self.role,50000|50002|50004|50007|50011|50019|50020),"unsupported UIA control role");
+        ensure!(matches!(self.role,50000|50002|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
         ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
         Ok(())
     }

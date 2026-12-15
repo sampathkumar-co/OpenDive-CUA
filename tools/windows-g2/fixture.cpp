@@ -44,7 +44,7 @@ int fixture(const wchar_t* event_name){
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=inst;wc.lpszClassName=L"OpenDiveUIAFixtureClass";
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
     need(RegisterClassW(&wc)!=0,"fixture class");
-    HWND w=CreateWindowExW(0,wc.lpszClassName,TITLE,WS_OVERLAPPEDWINDOW,100,100,480,360,nullptr,nullptr,inst,nullptr);
+    HWND w=CreateWindowExW(0,wc.lpszClassName,TITLE,WS_OVERLAPPEDWINDOW,100,100,480,465,nullptr,nullptr,inst,nullptr);
     need(w!=nullptr,"fixture window");
     auto add=[&](const wchar_t* cls,const wchar_t* txt,DWORD style,int id,int y,int h){
         auto child=CreateWindowExW(0,cls,txt,WS_CHILD|WS_VISIBLE|style,20,y,400,h,w,
@@ -57,6 +57,10 @@ int fixture(const wchar_t* event_name){
     add(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL,MULTI,115,80);
     add(L"STATIC",L"0",SS_LEFT,COUNTER,200,30);
     add(L"EDIT",L"PRIVATE_WINDOWS_FIXTURE",WS_BORDER|ES_PASSWORD,PASSWORD,235,30);
+    HWND list=add(L"LISTBOX",L"",WS_BORDER|WS_TABSTOP|LBS_NOTIFY,107,275,100);
+    SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Alpha"));
+    SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Beta"));
+    SendMessageW(list,LB_SETCURSEL,0,0);
     ShowWindow(w,SW_SHOW);UpdateWindow(w);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     CloseHandle(changed_event);return 0;

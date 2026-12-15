@@ -21,17 +21,22 @@ pub enum Action {
     DesktopUiaSetValue { target:crate::semantic::UiaTarget, expected:String, value:String },
     DesktopUiaToggle { target:crate::semantic::UiaTarget, expected:bool, value:bool },
     DesktopUiaInvoke { target:crate::semantic::UiaTarget, witness:crate::semantic::UiaTarget, expected:String, value:String },
+    DesktopUiaSelect { target:crate::semantic::UiaTarget },
+    DesktopLaunchScoped { app:ScopedApp },
     Launch { app: App },
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all="snake_case")]
 pub enum App { Notepad, Calculator }
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+pub enum ScopedApp{CharacterMap,WindowsVersion}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
-    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}) }
+    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaSelect{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -53,6 +58,7 @@ impl Plan {
             match a {
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopUiaSetValue{target,expected,value}=>{target.validate()?;crate::semantic::validate_uia_change(expected,value)?;},
+                Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50029),"not a selection item");},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
                 Action::DesktopUiaInvoke{target,witness,expected,value}=>{target.validate()?;witness.validate()?;ensure!(target.root==witness.root&&target.process_created==witness.process_created&&target.runtime!=witness.runtime,"invalid witness scope");crate::semantic::validate_uia_change(expected,value)?;},
                 _=>{}
