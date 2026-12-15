@@ -270,21 +270,28 @@ class Browser:
                     if self.pw:self.pw.stop()
                 finally:
                     if self.owns_proxy and self.proxy:self.proxy.close();self.proxy=None
+    @staticmethod
+    def selector(s):
+        if not isinstance(s,str):raise ValueError("invalid selector")
+        attr,value="data-testid",s
+        if s.startswith("dom_id:"):attr,value="id",s[7:]
+        elif s.startswith("name:"):attr,value="name",s[5:]
+        if not 1<=len(value)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in value):
+            raise ValueError("invalid exact attribute selector")
+        return attr,value
     def locator(self,s):
-        # Stable fixture-local IDs; no arbitrary selectors, XPath, script or regex.
-        if not isinstance(s,str) or not 1<=len(s)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in s):
-            raise ValueError("invalid test ID")
-        # Retain an actual DOM node rather than a locator which can silently
-        # resolve a different node after the safety checks.
-        nodes=self.page.query_selector_all('[data-testid="'+s+'"]')
+        # Only fixed attributes with bounded ASCII identifiers. No CSS/XPath
+        # from a caller; retain the actual node and require unique resolution.
+        attr,value=self.selector(s)
+        nodes=self.page.query_selector_all('['+attr+'="'+value+'"]')
         if len(nodes)!=1:
             for node in nodes:node.dispose()
             raise ValueError("missing or ambiguous target")
         return nodes[0]
     def revalidate(self,node,s):
         if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
-        # Fixed internal predicate; no caller-supplied script or selector.
-        if not node.evaluate('(el,id) => el.isConnected && el.ownerDocument === document && el.getAttribute("data-testid") === id && document.querySelectorAll("[data-testid]") && Array.from(document.querySelectorAll("[data-testid]")).filter(n => n.getAttribute("data-testid") === id).length === 1',s):
+        attr,value=self.selector(s)
+        if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
             raise ValueError("stale or ambiguous DOM target")
         if node.get_attribute("type") in ("password","hidden","file") or not node.is_visible():raise ValueError("unsafe DOM target")
     def execute(self,action,approve):

@@ -87,6 +87,11 @@ jobs:
           New-Item -ItemType Directory -Force g3-windows-evidence | Out-Null
           python tools/g3_workflows.py --binary target/release/opendive.exe --reuse 2>&1 | Tee-Object g3-windows-evidence/workflows.txt
           exit $LASTEXITCODE
+      - name: Exact DOM id/name workflows without test IDs
+        shell: pwsh
+        run: |
+          python tools/g3_workflows.py --binary target/release/opendive.exe --reuse --selectors dom 2>&1 | Tee-Object g3-windows-evidence/dom-selectors.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

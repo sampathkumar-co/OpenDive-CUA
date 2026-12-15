@@ -26,7 +26,10 @@ fn validate_origin(s:&str)->Result<()>{
     let p=port.parse::<u16>()?;
     ensure!(p>=1024&&port==p.to_string(),"invalid explicit port");Ok(())
 }
-fn id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')}
+fn id(s:&str)->bool{
+    let name=s.strip_prefix("dom_id:").or_else(||s.strip_prefix("name:")).unwrap_or(s);
+    !name.is_empty()&&name.len()<=64&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')
+}
 fn validate_url(s:&str,origin:&str)->Result<()>{
     let rest=s.strip_prefix(origin).context("origin denied")?;
     ensure!(rest.starts_with('/')&&!rest.starts_with("//")&&!rest.contains('\\')&&!rest.contains('#')&&s.len()<=2048&&s.bytes().all(|b|(33..=126).contains(&b)),"invalid local URL");
@@ -188,6 +191,10 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn exact_attribute_selectors(){
+        for good in ["editor","dom_id:editor","name:field_1"]{assert!(id(good));}
+        for bad in ["dom_id:","name:x\\\"","css:input","name:foo bar","dom_id:a:b","[id=x]"]{assert!(!id(bad));}
+    }
     #[test] fn strict_origin_and_plan(){
         let o="http://127.0.0.1:8080";
         assert!(validate_origin(o).is_ok());

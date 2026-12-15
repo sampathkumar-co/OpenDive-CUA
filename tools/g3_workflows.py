@@ -3,7 +3,7 @@ Executes the real Rust CLI, with a disposable Chromium profile per trial.
 The server independently records navigation and the browser's actual UI events.
 Not external application tasks or an official gate qualification.
 """
-import argparse,html,json,math,os,pathlib,socket,subprocess,sys,tempfile,threading,time
+import argparse,html,json,math,os,pathlib,socket,subprocess,sys,tempfile,threading,time,re
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 # Fixed before evaluation. Six different miniature application domains,
@@ -25,18 +25,18 @@ def page(app,token):
     esc=html.escape
     # The synchronous audit is deliberately restricted to this disposable
     # local test app. It records actual DOM events, not a predicted action.
-    return f"""<!doctype html><meta charset="utf-8"><title>{esc(title)}</title>
-<h1>{esc(title)}</h1><p data-testid="summary">{esc(summary)}</p>
-<label>Value <input data-testid="editor"></label>
-<label>{esc(toggle)} <input type="checkbox" data-testid="option"></label>
-<label>Category <select data-testid="choice"><option value="Default">Default</option><option>{esc(choice)}</option></select></label>
-<input type="password" data-testid="password" value="PRIVATE_FIXTURE">
-<button type="button" data-testid="apply">Apply</button><p data-testid="status">Ready</p>
+    markup=f"""<!doctype html><meta charset="utf-8"><title>{esc(title)}</title>
+<h1>{esc(title)}</h1><p id="summary" name="summary" data-testid="summary">{esc(summary)}</p>
+<label>Value <input id="editor" name="editor" data-testid="editor"></label>
+<label>{esc(toggle)} <input type="checkbox" id="option" name="option" data-testid="option"></label>
+<label>Category <select id="choice" name="choice" data-testid="choice"><option value="Default">Default</option><option>{esc(choice)}</option></select></label>
+<input type="password" id="password" name="password" data-testid="password" value="PRIVATE_FIXTURE">
+<button type="button" id="apply" name="apply" data-testid="apply">Apply</button><p id="status" name="status" data-testid="status">Ready</p>
 <script>
 const token={json.dumps(token)};
 const prior=localStorage.getItem("opendive-fixture-canary");
 localStorage.setItem("opendive-fixture-canary",token);
-const get=id=>document.querySelector('[data-testid="'+id+'"]');
+const get=id=>document.getElementById(id);
 function report(kind,value) {{
  const x=new XMLHttpRequest();
  x.open("GET","/audit?token="+encodeURIComponent(token)+"&kind="+encodeURIComponent(kind)+"&value="+encodeURIComponent(value),false);
@@ -52,6 +52,8 @@ get("apply").addEventListener("click",()=>{{
  get("status").textContent="Saved: "+v;
 }});
 </script>"""
+    if SELECTORS=="dom":markup=re.sub(r' data-testid="[a-z]+"' ,"",markup)
+    return markup
 def handler(outside=False):
     class H(BaseHTTPRequestHandler):
         protocol_version="HTTP/1.1"
@@ -108,6 +110,10 @@ def build(case,app,goal,token,base):
                       {"type":"read","id":"status","expected":"Saved: "+field}])
         expected.append(["applied",field])
     steps.append({"type":"api_get","url":base+"/state?token="+token,"expected":{"events":expected}})
+    if SELECTORS=="dom":
+        for step in steps:
+            if "id" in step:step["id"]=("dom_id:" if step["type"]=="read" else "name:")+step["id"]
+            if "verify_id" in step:step["verify_id"]="dom_id:"+step["verify_id"]
     return steps,expected
 def p95(v):
     if not v:return None
@@ -117,8 +123,10 @@ def main():
     p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5)
     p.add_argument("--reuse",action="store_true",help="use 30 fresh contexts per browser process")
     p.add_argument("--transport",choices=("local_http","proxy_http","playwright"),default="local_http")
+    p.add_argument("--selectors",choices=("testid","dom"),default="testid")
     a=p.parse_args();assert 1<=a.repetitions<=5
-    global outside_url
+    global outside_url,SELECTORS
+    SELECTORS=a.selectors
     outside,outside_url=launch(True)
     server,base=launch()
     rows=[];dispatch=[];verified=[];broker=[];task_times=[]
@@ -219,7 +227,7 @@ def main():
             assert not outside_requests
     finally:
         server.shutdown();outside.shutdown();server.server_close();outside.server_close()
-    result={"transport":a.transport,"distinct_fixture_goals":len(CASES),"trials":len(rows),"verified":sum(r["verified"] for r in rows),
+    result={"transport":a.transport,"selectors":a.selectors,"distinct_fixture_goals":len(CASES),"trials":len(rows),"verified":sum(r["verified"] for r in rows),
             "success_pct":100*sum(r["verified"] for r in rows)/len(rows),"completed_operations":len(dispatch),
             "dispatch_p95_us":p95(dispatch),"verified_p95_us":p95(verified),"broker_p95_us":p95(broker),
             "task_p95_us":p95(task_times),"outside_server_requests":len(outside_requests),
