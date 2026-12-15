@@ -29,6 +29,11 @@ jobs:
         run: |
           cargo test --locked --offline --test g2_windows_persistent -- --ignored --nocapture 2>&1 | Tee-Object -FilePath g2-windows-evidence/persistent.txt
           exit $LASTEXITCODE
+      - name: Production Rust edit actions with independent native readback
+        shell: pwsh
+        run: |
+          python tools/g2_production_edit.py --binary target/debug/opendive.exe --fixture build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object g2-windows-evidence/production-edit.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
