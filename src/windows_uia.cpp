@@ -188,7 +188,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         if((!target->hwnd&&!target->container)||(op==3&&witness&&!witness->hwnd&&!witness->container))initial=scan(root,pid,false);
         auto t=(target->hwnd||target->container)?exact(root,pid,*target):exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=(witness->hwnd||witness->container)?exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
-        else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32))||(op==5&&(t.n.flags&64)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
+        else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32))||((op==5||op==6)&&(t.n.flags&64)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
         phase="pre-dispatch revalidation";
         const bool fast_target=native_fresh(root,pid,t,*target);
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
@@ -200,7 +200,18 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
         else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");need(!multi,"multi-select unsupported");start=Clock::now();hr(p->Select(),"select failed");}
-        else if(op==5){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
+        else if(op==5||op==6){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");if(op==5){start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
+            else{
+                need(target->hwnd,"physical combo fast path required");
+                HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
+                wchar_t cls[64]{};need(child_hwnd(root,pid,combo)&&IsWindowVisible(combo)&&IsWindowEnabled(combo)&&GetClassNameW(combo,cls,64)>0&&_wcsicmp(cls,L"ComboBox")==0,"not a standard native combo");
+                const auto style=GetWindowLongPtrW(combo,GWL_STYLE)&3;need(style==CBS_DROPDOWN||style==CBS_DROPDOWNLIST,"unsupported native combo style");
+                DWORD_PTR old=0,out=0;
+                need(SendMessageTimeoutW(combo,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&old)!=0&&bool(old)==(expected[0]=='1'),"native combo precondition");
+                start=Clock::now();
+                need(SendMessageTimeoutW(combo,CB_SHOWDROPDOWN,value[0]=='1',0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&out)!=0&&out!=0,"native combo dispatch failed");
+            }
+        }
         else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
         else throw std::runtime_error("invalid op");
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
@@ -218,8 +229,10 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 // Only AFTER dispatch, bind the new name to the same physical
                 // HWND, runtime ID, role and AutomationId. No additional action
                 // is authorized. Return the new exact selector for fresh consent.
-                if(op==5){need(key.hwnd&&key.role==50003,"physical combo required");std::memcpy(key.name,after.name,sizeof(key.name));}
-                fresh(root,pid,verify,key);*post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
+                if(op==5||op==6){need(key.hwnd&&key.role==50003,"physical combo required");std::memcpy(key.name,after.name,sizeof(key.name));}
+                fresh(root,pid,verify,key);
+                if(op==6){DWORD_PTR state=0;HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd));need(SendMessageTimeoutW(combo,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&state)!=0&&bool(state)==(postcondition[0]=='1'),"native combo readback mismatch");}
+                *post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
             }
             Sleep(5);
         }while(Clock::now()<deadline);

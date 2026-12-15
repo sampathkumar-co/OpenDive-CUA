@@ -22,7 +22,7 @@ pub enum Action {
     DesktopUiaToggle { target:crate::semantic::UiaTarget, expected:bool, value:bool },
     DesktopUiaInvoke { target:crate::semantic::UiaTarget, witness:crate::semantic::UiaTarget, expected:String, value:String },
     DesktopUiaSelect { target:crate::semantic::UiaTarget },
-    DesktopUiaExpand { target:crate::semantic::UiaTarget, expected:bool, value:bool },
+    DesktopUiaExpand { target:crate::semantic::UiaTarget, expected:bool, value:bool, #[serde(default,skip_serializing_if="Option::is_none")] native_fast:Option<bool> },
     DesktopLaunchScoped { app:ScopedApp },
     Launch { app: App },
 }
@@ -59,7 +59,7 @@ impl Plan {
             match a {
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>{target.validate()?;crate::semantic::validate_uia_change(expected,expected_after.as_deref().unwrap_or(value))?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid UIA input");},
-                Action::DesktopUiaExpand{target,expected,value}=>{target.validate()?;ensure!(target.role==50003&&target.native_handle.is_some()&&expected!=value,"only changed-state combo expansion supported");},
+                Action::DesktopUiaExpand{target,expected,value,..}=>{target.validate()?;ensure!(target.role==50003&&target.native_handle.is_some()&&expected!=value,"only changed-state combo expansion supported");},
                 Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50029),"not a selection item");},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
                 Action::DesktopUiaInvoke{target,witness,expected,value}=>{target.validate()?;witness.validate()?;ensure!(target.root==witness.root&&target.process_created==witness.process_created&&target.runtime!=witness.runtime,"invalid witness scope");crate::semantic::validate_uia_change(expected,value)?;},

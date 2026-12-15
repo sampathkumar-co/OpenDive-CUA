@@ -42,6 +42,6 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target)})?;
     root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
-    if op==5{let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
+    if op==5||op==6{let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
     Ok(result)
 }
