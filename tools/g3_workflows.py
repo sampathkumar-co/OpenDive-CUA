@@ -34,6 +34,8 @@ def page(app,token):
 <button type="button" data-testid="apply">Apply</button><p data-testid="status">Ready</p>
 <script>
 const token={json.dumps(token)};
+const prior=localStorage.getItem("opendive-fixture-canary");
+localStorage.setItem("opendive-fixture-canary",token);
 const get=id=>document.querySelector('[data-testid="'+id+'"]');
 function report(kind,value) {{
  const x=new XMLHttpRequest();
@@ -41,6 +43,7 @@ function report(kind,value) {{
  x.send();
  if(x.status!==200)throw new Error("audit failed");
 }}
+report("context_prior",prior===null?"empty":"present");
 get("option").addEventListener("change",e=>report("checked",String(e.target.checked)));
 get("choice").addEventListener("change",e=>report("selected",e.target.value));
 get("apply").addEventListener("click",()=>{{
@@ -75,7 +78,9 @@ def handler(outside=False):
                     rec["navigations"]+=1;body=page(rec["app"],token);kind="text/html"
                 elif u.path=="/audit":
                     k=q.get("kind",[""])[0];v=q.get("value",[""])[0]
-                    rec["events"].append([k,v]);body="{}";kind="application/json"
+                    if k=="context_prior":rec.setdefault("context_prior",[]).append(v)
+                    else:rec["events"].append([k,v])
+                    body="{}";kind="application/json"
                 elif u.path=="/state":
                     rec["state_reads"]+=1;body=json.dumps({"events":rec["events"]});kind="application/json"
                 else:
@@ -110,6 +115,7 @@ def p95(v):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5)
+    p.add_argument("--reuse",action="store_true",help="use 30 fresh contexts per browser process")
     a=p.parse_args();assert 1<=a.repetitions<=5
     global outside_url
     outside,outside_url=launch(True)
@@ -124,29 +130,67 @@ def main():
                 cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport",transport,"--plan",str(plan)]
                 if execute:cmd.extend(["--execute","--trusted-local-browser"])
                 return subprocess.run(cmd,input=approvals if approvals is not None else "y\n"*len(steps),capture_output=True,text=True,timeout=45)
-            for rep in range(a.repetitions):
-                for case,app,goal in CASES:
-                    token=f"{rep}-{case}"
-                    with lock:records[token]={"app":app,"events":[],"navigations":0,"state_reads":0}
-                    steps,expected=build(case,app,goal,token,base)
-                    start=time.perf_counter_ns();error=None;events=[]
+            if a.reuse:
+                for rep in range(a.repetitions):
+                    cases=[]
+                    for case,app,goal in CASES:
+                        token=f"reuse-{rep}-{case}"
+                        with lock:records[token]={"app":app,"events":[],"navigations":0,"state_reads":0}
+                        steps,expected=build(case,app,goal,token,base)
+                        path=pathlib.Path(td)/(case+".json")
+                        path.write_text(json.dumps({"version":1,"steps":steps}),encoding="utf-8")
+                        cases.append((case,token,steps,expected,path))
+                    cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport","local_http","--execute","--trusted-local-browser"]
+                    for _,_,_,_,path in cases:cmd.extend(["--plan",str(path)])
+                    started=time.perf_counter_ns()
+                    result=None;parsed=[];batch_error=None
                     try:
-                        result=invoke(steps)
-                        events=[e for line in result.stdout.splitlines() if (e:=json.loads(line)).get("route")=="browser"]
+                        result=subprocess.run(cmd,input="y\n"*sum(len(x[2]) for x in cases),capture_output=True,text=True,timeout=150)
+                        parsed=[json.loads(line) for line in result.stdout.splitlines()]
+                    except Exception as exc:batch_error=f"{type(exc).__name__}: {exc}"
+                    batch_us=(time.perf_counter_ns()-started)//1000
+                    pids={e.get("worker_pid") for e in parsed if e.get("route")=="browser"}
+                    for idx,(case,token,steps,expected,_) in enumerate(cases,1):
+                        events=[e for e in parsed if e.get("route")=="browser" and e.get("task")==idx]
+                        done=[e for e in parsed if e.get("route")=="browser_task" and e.get("task")==idx]
                         with lock:
-                            oracle=(records[token]["events"]==expected and records[token]["navigations"]==1 and records[token]["state_reads"]==1)
-                        if result.returncode!=0 or len(events)!=len(steps) or not oracle or len({e["worker_pid"] for e in events})!=1:
-                            error=f"exit={result.returncode}; oracle={oracle}; steps={len(events)}/{len(steps)}; {result.stderr[-500:]}"
-                    except Exception as exc:
-                        error=f"{type(exc).__name__}: {exc}"
-                    elapsed=(time.perf_counter_ns()-start)//1000
-                    task_times.append(elapsed)
-                    for e in events:
-                        dispatch.append(e["observation"]["dispatch_us"])
-                        verified.append(e["observation"]["verified_us"])
-                        broker.append(e["broker_us"])
-                    row={"case":case,"rep":rep,"verified":error is None,"planned_steps":len(steps),"completed_steps":len(events),"task_us":elapsed,"error":error}
-                    rows.append(row);print("G3_WORKFLOW_TRIAL",json.dumps(row),flush=True)
+                            oracle=(records[token]["events"]==expected and records[token]["navigations"]==1 and records[token]["state_reads"]==1 and records[token].get("context_prior")==["empty"])
+                        ok=bool(not batch_error and len(pids)==1 and len(events)==len(steps) and len(done)==1 and done[0].get("verified") is True and events[-1].get("context_closed") is True and oracle)
+                        elapsed=done[0]["task_us"] if len(done)==1 else None
+                        row={"case":case,"rep":rep,"task_index":idx,"verified":ok,"planned_steps":len(steps),"completed_steps":len(events),"task_us":elapsed,"error":None if ok else (batch_error or f"exit={result.returncode}; oracle={oracle}; {result.stderr[-300:]}")}
+                        rows.append(row);print("G3_REUSE_TRIAL",json.dumps(row),flush=True)
+                        if elapsed is not None:task_times.append(elapsed)
+                        for e in events:
+                            dispatch.append(e["observation"]["dispatch_us"]);verified.append(e["observation"]["verified_us"]);broker.append(e["broker_us"])
+                            print("G3_REUSE_OPERATION",json.dumps({"case":case,"rep":rep,**e}),flush=True)
+                    print("G3_REUSE_BATCH",json.dumps({"rep":rep,"tasks":len(cases),"worker_pids":sorted(pids),"batch_us":batch_us,"returncode":result.returncode if result else None}),flush=True)
+                    if result is None or result.returncode!=0:
+                        if all(r["verified"] for r in rows[-len(cases):]):
+                            rows[-1]["verified"]=False;rows[-1]["error"]="nonzero batch exit"
+            else:
+                for rep in range(a.repetitions):
+                    for case,app,goal in CASES:
+                        token=f"{rep}-{case}"
+                        with lock:records[token]={"app":app,"events":[],"navigations":0,"state_reads":0}
+                        steps,expected=build(case,app,goal,token,base)
+                        start=time.perf_counter_ns();error=None;events=[]
+                        try:
+                            result=invoke(steps)
+                            events=[e for line in result.stdout.splitlines() if (e:=json.loads(line)).get("route")=="browser"]
+                            with lock:
+                                oracle=(records[token]["events"]==expected and records[token]["navigations"]==1 and records[token]["state_reads"]==1 and records[token].get("context_prior")==["empty"])
+                            if result.returncode!=0 or len(events)!=len(steps) or not oracle or len({e["worker_pid"] for e in events})!=1:
+                                error=f"exit={result.returncode}; oracle={oracle}; steps={len(events)}/{len(steps)}; {result.stderr[-500:]}"
+                        except Exception as exc:
+                            error=f"{type(exc).__name__}: {exc}"
+                        elapsed=(time.perf_counter_ns()-start)//1000
+                        task_times.append(elapsed)
+                        for e in events:
+                            dispatch.append(e["observation"]["dispatch_us"])
+                            verified.append(e["observation"]["verified_us"])
+                            broker.append(e["broker_us"])
+                        row={"case":case,"rep":rep,"verified":error is None,"planned_steps":len(steps),"completed_steps":len(events),"task_us":elapsed,"error":error}
+                        rows.append(row);print("G3_WORKFLOW_TRIAL",json.dumps(row),flush=True)
             # Exact origin validation, deny before launch, and second-action denial.
             app=APPS[0];token="denial"
             with lock:records[token]={"app":app,"events":[],"navigations":0,"state_reads":0}
@@ -156,6 +200,20 @@ def main():
             deny=invoke(steps,approvals="y\nn\n");assert deny.returncode!=0 and records[token]["navigations"]==1 and not records[token]["events"]
             bad=invoke([{"type":"navigate","url":outside_url+"/","expected_title":"No"}]);assert bad.returncode!=0
             bad=invoke([{"type":"navigate","url":base+"/redirect","expected_title":"No"}]);assert bad.returncode!=0
+            if a.reuse:
+                tokens=["batch-deny-first","batch-deny-second"]
+                files=[];counts=[]
+                for token in tokens:
+                    with lock:records[token]={"app":app,"events":[],"navigations":0,"state_reads":0}
+                    steps,_=build("denial",app,"inspect",token,base)
+                    path=pathlib.Path(td)/(token+".json")
+                    path.write_text(json.dumps({"version":1,"steps":steps}))
+                    files.append(path);counts.append(len(steps))
+                cmd=[binary,"browser","--origin",base,"--python",sys.executable,"--transport","local_http","--execute","--trusted-local-browser"]
+                for path in files:cmd.extend(["--plan",str(path)])
+                result=subprocess.run(cmd,input="y\n"*counts[0]+"n\n",capture_output=True,text=True,timeout=45)
+                assert result.returncode!=0 and records[tokens[0]]["navigations"]==1 and records[tokens[1]]["navigations"]==0
+                print("G3_REUSE_DENIAL",json.dumps({"second_task_denied":True}),flush=True)
             assert not outside_requests
     finally:
         server.shutdown();outside.shutdown();server.server_close();outside.server_close()
@@ -164,6 +222,10 @@ def main():
             "dispatch_p95_us":p95(dispatch),"verified_p95_us":p95(verified),"broker_p95_us":p95(broker),
             "task_p95_us":p95(task_times),"outside_server_requests":len(outside_requests),
             "scope":"synthetic local app workflows through Rust CLI; failures retained; not official qualification"}
-    print("G3_WORKFLOW_RESULT",json.dumps(result),flush=True)
+    if a.reuse:
+        result["cold_task_p95_us"]=p95([r["task_us"] for r in rows if r.get("task_index")==1 and r["task_us"] is not None])
+        result["warm_task_p95_us"]=p95([r["task_us"] for r in rows if r.get("task_index",0)>1 and r["task_us"] is not None])
+        result["browser_batches"]=a.repetitions
+    print("G3_REUSE_RESULT" if a.reuse else "G3_WORKFLOW_RESULT",json.dumps(result),flush=True)
     if not all(r["verified"] for r in rows):sys.exit(1)
 if __name__=="__main__":main()

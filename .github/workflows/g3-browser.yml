@@ -42,6 +42,11 @@ jobs:
           mkdir -p g3-workflow-evidence
           set -o pipefail
           python tools/g3_workflows.py --binary target/release/opendive 2>&1 | tee g3-workflow-evidence/workflows.txt
+      - name: Compare reused browser process with isolated contexts
+        shell: bash
+        run: |
+          set -o pipefail
+          python tools/g3_workflows.py --binary target/release/opendive --reuse 2>&1 | tee g3-workflow-evidence/reuse.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
