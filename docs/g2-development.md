@@ -75,3 +75,6 @@ Discovery emits an optional native_handle only if the live UIA element maps exac
 
 ## Local performance evidence and remaining limits
 On the Sampath laptop, 513d9ef (bounded shared scan with HWND revalidation) verified six real-app goals x five and 60 fixture list selections. Real dispatch/prepare/verify p95 5.055/55.786/9.261 ms; selection dispatch p95 12.505 ms. 0a3a9b2 (direct physical identity) repeated the same 30 real and 60 fixture trials with all verified. Real dispatch/prepare/verify p95 13.309/10.997/10.444 ms; selection dispatch p95 17.188 ms. Different runs and workload variation; not a controlled speedup claim for native dispatch. Keep all results; cold selection and broad 30-distinct-task coverage remain open. Add swapped HWND and stale runtime ID denials with independent full-state oracle. No contract change.
+
+## Scoped virtual selection identity optimization
+Discovery records a selection container HWND only if the live SelectionItem provider reports a same-process container mapping exactly to a physical descendant of the approved root. Subsequent virtual selection lookups enumerate only that bounded container subtree and recheck its physical mapping, exact item identity, same-element comparison, state and single-selection semantics. Unscoped virtual elements retain the full bounded root scan. No selection replay or dispatch timer change.
