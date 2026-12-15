@@ -1,6 +1,26 @@
 use anyhow::{ensure,Result};
 use opendive::{desktop::NativeDesktop,engine::{Cancel,Engine,Plan},memory::{Memory,BUDGET},planner,workspace::Workspace};
-use std::{env,io::{self,Write},path::PathBuf};
+use std::{env,io::{self,BufRead,Read,Write},path::PathBuf,sync::mpsc,time::Duration};
+// The main thread must be able to stop even if the user never presses Enter.
+fn read_approval(cancel: &Cancel) -> Result<bool> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::Builder::new().name("opendive-approval-input".into()).spawn(move || {
+        let mut line = Vec::new();
+        let result = io::stdin().lock().take(64).read_until(b'\n', &mut line).map(|_| {
+            line.ends_with(b"\n") && std::str::from_utf8(&line).is_ok_and(|s| s.trim() == "y")
+        });
+        let _ = tx.send(result);
+    })?;
+    loop {
+        cancel.check()?;
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(answer) => { cancel.check()?; return Ok(answer?); }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!("approval input unavailable"),
+        }
+    }
+}
+
 fn main()->Result<()>{
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
@@ -31,10 +51,11 @@ fn main()->Result<()>{
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
     let cancel=Cancel::default();let c=cancel.clone();ctrlc::set_handler(move||c.stop())?;
+    let approval_cancel = cancel.clone();
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel};
     engine.run(&plan,|a|{
         eprintln!("Approve exact action? {} [y/N]",serde_json::to_string(a)?);io::stderr().flush()?;
-        let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(s.trim()=="y")
+        read_approval(&approval_cancel)
     },|e|println!("{}",serde_json::to_string(&e).expect("serializable event")))?;
     if let (Some(m),Some(i))=(memory.as_ref(),intent.as_deref()){
         let stored=m.remember_verified(i,engine.workspace.root(),&plan)?;

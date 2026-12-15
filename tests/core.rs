@@ -96,3 +96,63 @@ fn linux_workspace_does_not_open_fifo_as_stream() {
     assert!(ws.read("queue").is_err());
     assert!(ws.exists("queue").is_err());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_mutations_use_pinned_workspace_root() {
+    let top = tempfile::tempdir().unwrap();
+    let original = top.path().join("ws");
+    let moved = top.path().join("moved");
+    std::fs::create_dir(&original).unwrap();
+    let w = Workspace::open(&original).unwrap();
+    std::fs::rename(&original, &moved).unwrap();
+    std::fs::create_dir(&original).unwrap();
+    w.mkdir("private").unwrap();
+    w.create("private/note", "new").unwrap();
+    assert_eq!(std::fs::read_to_string(moved.join("private/note")).unwrap(), "new");
+    assert!(!original.join("private").exists());
+    assert!(w.mkdir("private/nested").is_err());
+    assert!(!moved.join("private/nested").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_create_is_exclusive_private_and_rejects_link_parents() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let ws = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let w = Workspace::open(ws.path()).unwrap();
+    w.create("existing", "keep").unwrap();
+    assert!(w.create("existing", "overwrite").is_err());
+    assert_eq!(w.read("existing").unwrap(), "keep");
+    let meta = std::fs::metadata(ws.path().join("existing")).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o077, 0);
+    symlink(other.path(), ws.path().join("linked")).unwrap();
+    assert!(w.create("linked/fixture", "unwanted").is_err());
+    assert!(!other.path().join("fixture").exists());
+}
+
+#[test]
+fn cancellation_after_verified_step_prevents_next_approval_and_write() {
+    let root = tempfile::tempdir().unwrap();
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let mut engine = Engine {
+        workspace: Workspace::open(root.path()).unwrap(),
+        desktop: Fake(true), allow_desktop: false, cancel,
+    };
+    let p = plan(vec![
+        Action::Create { path: "first".into(), text: "kept".into() },
+        Action::Create { path: "second".into(), text: "never".into() },
+    ]);
+    let mut approvals = 0;
+    let mut events = 0;
+    assert!(engine.run(&p, |_| { approvals += 1; Ok(true) }, |event| {
+        assert!(event.ok);
+        events += 1;
+        stop.stop();
+    }).is_err());
+    assert_eq!((approvals, events), (1, 1));
+    assert_eq!(std::fs::read_to_string(root.path().join("first")).unwrap(), "kept");
+    assert!(!root.path().join("second").exists());
+}

@@ -1,5 +1,7 @@
 use anyhow::{ensure, Result};
-use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
+use std::{fs, io::{Read,Write}, path::{Path,PathBuf}};
+#[cfg(not(target_os = "linux"))]
+use std::fs::OpenOptions;
 const MAX_READ: u64=32768;
 pub fn validate_path(s:&str)->Result<()> {
     ensure!(!s.is_empty() && s.len()<=512 && !s.contains(['\\',':']) && !s.chars().any(char::is_control), "invalid relative path");
@@ -53,6 +55,7 @@ impl Workspace {
         })
     }
     pub fn root(&self)->&Path{&self.root}
+    #[cfg(not(target_os = "linux"))]
     fn resolve(&self,s:&str,new:bool)->Result<PathBuf>{
         validate_path(s)?;
         if s=="."{ensure!(!new,"cannot create root");return Ok(self.root.clone());}
@@ -142,10 +145,56 @@ impl Workspace {
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
         Ok(String::from_utf8(b)?)
     }
+    #[cfg(target_os = "linux")]
+    pub fn mkdir(&self, s: &str) -> Result<()> {
+        use rustix::fs::{mkdirat, FileType, Mode, OFlags};
+        validate_path(s)?;
+        // There is no mkdirat2 with resolution constraints. Limit this action
+        // to a single entry of the pinned root, not a movable nested parent.
+        ensure!(s != "." && !s.contains('/'), "Linux mkdir requires a direct child of the workspace");
+        mkdirat(&self.directory, s, Mode::RUSR | Mode::WUSR | Mode::XUSR)?;
+        let fd = self.linux_open(s, OFlags::PATH | OFlags::DIRECTORY)?;
+        ensure!(checked_linux_metadata(&fd)? == FileType::Directory, "directory verification failed");
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
     pub fn mkdir(&self,s:&str)->Result<()>{
         let p=self.resolve(s,true)?;fs::create_dir(&p)?;
         ensure!(self.resolve(s,false)?.is_dir(),"directory verification failed");Ok(())
     }
+    #[cfg(target_os = "linux")]
+    pub fn create(&self, s: &str, text: &str) -> Result<()> {
+        use rustix::fs::{fstat, openat2, FileType, Mode, OFlags, ResolveFlags};
+        use std::io::{Seek, SeekFrom};
+        validate_path(s)?;
+        ensure!(s != ".", "cannot create root");
+        ensure!(text.len() <= 65536, "payload exceeds limit");
+        // Resolve and exclusively create in one kernel operation. Never
+        // truncate an existing name or open a re-resolved pathname for writing.
+        let fd = openat2(&self.directory, s,
+            OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV)?;
+        ensure!(checked_linux_metadata(&fd)? == FileType::RegularFile, "unexpected created file type");
+        let mut file = fs::File::from(fd);
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        file.seek(SeekFrom::Start(0))?;
+        let mut actual = Vec::new();
+        (&mut file).take(65537).read_to_end(&mut actual)?;
+        ensure!(actual == text.as_bytes(), "content verification failed");
+
+        let visible = self.linux_open(s, OFlags::PATH)?;
+        let written = fstat(&file)?;
+        let named = fstat(&visible)?;
+        ensure!(checked_linux_metadata(&visible)? == FileType::RegularFile
+            && (written.st_dev, written.st_ino) == (named.st_dev, named.st_ino),
+            "created entry changed before verification");
+        // On failure never delete by name: that name may now refer to a
+        // different entry. The caller must treat the operation as failed.
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         ensure!(text.len()<=65536,"payload exceeds limit");
         let p=self.resolve(s,true)?;
