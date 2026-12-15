@@ -2,6 +2,8 @@
 import sys,os
 MAX_TASKS=32
 def embedded_main():
+    # Wait for the supervised broker after OS process-tree containment is attached.
+    if sys.stdin.buffer.readline(64)!=b"OPENDIVE_BROWSER_START_V1\n":return
     active=None
     task=0
     seq=0

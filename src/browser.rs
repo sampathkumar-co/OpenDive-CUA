@@ -74,14 +74,18 @@ pub fn cli()->Result<()>{
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(target_os="linux")] {run(&python,&origin,&transport,&batch,&cancel)}
-    #[cfg(not(target_os="linux"))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI currently Linux-only")}
+    #[cfg(any(target_os="linux",windows))] {run(&python,&origin,&transport,&batch,&cancel)}
+    #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},os::unix::process::CommandExt,sync::mpsc,time::{Instant,Duration}};
-    struct Running(Child);
+    use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
+    #[cfg(target_os="linux")]
+    use std::os::unix::process::CommandExt;
+    struct Running(Child, #[cfg(windows)] Option<crate::windows_job::Job>);
     impl Drop for Running{fn drop(&mut self){
+        #[cfg(windows)] {self.1.take();}
+        #[cfg(target_os="linux")]
         unsafe{libc::kill(-(self.0.id() as libc::pid_t),libc::SIGKILL);}
         let _=self.0.kill();
         let deadline=Instant::now()+Duration::from_millis(100);
@@ -98,17 +102,24 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             // Embedded audited source, not a script resolved from the workspace.
             let source=concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"));
             let mut command=Command::new(python);
-            command.args(["-I","-c",source,origin,transport]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
+            command.args(["-I","-c",source,origin,transport]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             // Trusted interpreter/environment is required; -I ignores PYTHONPATH.
+            #[cfg(target_os="linux")] {
+            command.process_group(0);
             let parent=std::process::id() as libc::pid_t;
             unsafe{command.pre_exec(move||{
                 if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
                 if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
                 Ok(())
             });}
-            let mut child=Running(command.spawn()?);
+            }
+            let mut child=Running(command.spawn()?, #[cfg(windows)] None);
+            #[cfg(windows)] {child.1=Some(crate::windows_job::Job::attach(&child.0)?);}
+            cancel.check()?;
             let mut input=child.0.stdin.take().context("worker stdin")?;
             let output=child.0.stdout.take().context("worker stdout")?;
+            // The embedded worker cannot start Chromium before job attachment.
+            input.write_all(b"OPENDIVE_BROWSER_START_V1\n")?;input.flush()?;
             let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(1);
             std::thread::spawn(move||{while let Ok(bytes)=rx.recv(){if input.write_all(&bytes).and_then(|_|input.flush()).is_err(){break;}}});
             let (reply_tx,reply_rx)=mpsc::sync_channel::<Result<Vec<u8>>>(1);

@@ -35,3 +35,6 @@ Retain a concrete DOM node rather than a locator that can silently resolve a rep
 
 ## Increment 10: private network namespace campaign
 Combined G0–G3 branch adds a distinct Linux CI run of all 150 reused-context workflows inside a new OS network namespace with only loopback enabled and no default routes. The workload runs as the unprivileged runner user, preserving exact origin validation, independent second-server monitoring, fresh context canaries and all existing latency samples. Namespace setup failure is a visible failure, not a fallback. This proves a fixture deployment cannot route outside its namespace if the campaign succeeds; it does not enforce per-port origin policy at the OS layer or enable general external browsing. Original contracts unchanged.
+
+## Increment 11: Windows loopback browser execution
+Enable the same typed browser CLI on Windows using the existing kill-on-close Job Object. The embedded worker waits for a fixed startup frame before launching Chromium, so the broker attaches containment first. Linux parent-death and process-group controls remain. Add 30 goals x five repetitions on Windows CI, retaining all existing Linux campaigns. This is a trusted local-origin browser deployment, not general external-origin access or OS network sandboxing on Windows. No gate status changed.
