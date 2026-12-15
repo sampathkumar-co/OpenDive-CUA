@@ -7,7 +7,7 @@ fn kernel_boundary_child() {
         let outside=std::path::Path::new(&root).parent().unwrap().join("outside");
         opendive::isolation::restrict_workspace(std::path::Path::new(&root)).expect("Landlock ABI 4+ required for this test");
         assert_eq!(std::fs::read_to_string(std::path::Path::new(&root).join("inside")).unwrap(),"inside");
-        std::fs::write(std::path::Path::new(&root).join("created"),"ok").unwrap();
+        std::fs::OpenOptions::new().write(true).create_new(true).open(std::path::Path::new(&root).join("created")).unwrap().write_all(b"ok").unwrap();
         assert!(std::fs::read_to_string(outside.join("secret")).is_err());
         assert!(std::fs::write(outside.join("escape"),"bad").is_err());
         assert!(std::fs::read_to_string(std::path::Path::new(&root).join("escape/secret")).is_err());
