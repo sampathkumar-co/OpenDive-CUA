@@ -34,6 +34,11 @@ jobs:
         run: |
           set -o pipefail
           dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 OPENDIVE_G2_ORACLE_ONLY=1 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi-oracle.txt
+      - name: Compare retained text interfaces with fresh identity validation
+        shell: bash
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 OPENDIVE_G2_PREPARED=1 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi-prepared.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

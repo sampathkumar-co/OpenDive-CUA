@@ -269,6 +269,65 @@ mod fixture_tests{
     }
     // These text operations are test-only, bound to a fixture we launched.
     // The production adapter never reads Text or invokes EditableText.
+    // Fixture-only retained text interfaces. A fresh complete path/PID/role/
+    // name check against the retained proxy is required before every mutation.
+    type FixtureSetText=unsafe extern "C" fn(Obj,*const c_char,*mut ErrPtr)->c_int;
+    type FixtureGetText=unsafe extern "C" fn(Obj,c_int,c_int,*mut ErrPtr)->*mut c_char;
+    struct PreparedText<'a>{
+        target:Owned<'a>,edit:Owned<'a>,text:Owned<'a>,
+        set:FixtureSetText,read:FixtureGetText,
+    }
+    fn resolve_prepared_text<'a>(api:&'a Api,app:&Owned<'a>,pid:u32,path:&[u32],name:&str)->Result<Owned<'a>>{
+        ensure!(!path.is_empty()&&path.len()<=MAX_DEPTH,"invalid text path");
+        let mut current=None;
+        for &i in path{
+            let parent=current.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);
+            ensure!((i as usize)<api.children(parent)?,"stale text path");
+            current=Some(api.child(parent,i as usize)?);
+        }
+        let target=current.ok_or_else(||anyhow::anyhow!("missing text target"))?;
+        unsafe{(api.clear)(target.p);}
+        let role=api.string(target.p,api.role,128)?;
+        ensure!(matches!(role.as_str(),"text"|"entry"),"not a permitted text role");
+        ensure!(api.pid(target.p)?==pid&&api.string(target.p,api.name,512)?==name,"stale text identity");
+        Ok(target)
+    }
+    fn prepare_text<'a>(api:&'a Api,app:&Owned<'a>,pid:u32,path:&[u32],name:&str)->Result<PreparedText<'a>>{
+        type GetIface=unsafe extern "C" fn(Obj)->Obj;
+        macro_rules! sym {($n:literal,$t:ty)=>{{
+            let p=unsafe{libc::dlsym(api._lib,concat!($n,"\0").as_ptr().cast())};
+            ensure!(!p.is_null(),"missing fixture text ABI: {}",$n);
+            unsafe{std::mem::transmute::<*mut c_void,$t>(p)}
+        }};}
+        let target=resolve_prepared_text(api,app,pid,path,name)?;
+        let get_edit=sym!("atspi_accessible_get_editable_text_iface",GetIface);
+        let get_read=sym!("atspi_accessible_get_text_iface",GetIface);
+        let edit=unsafe{get_edit(target.p)};ensure!(!edit.is_null(),"EditableText missing");
+        let edit=Owned{api,p:edit};
+        let text=unsafe{get_read(target.p)};ensure!(!text.is_null(),"Text missing");
+        let text=Owned{api,p:text};
+        Ok(PreparedText{target,edit,text,set:sym!("atspi_editable_text_set_text_contents",FixtureSetText),read:sym!("atspi_text_get_text",FixtureGetText)})
+    }
+    fn fixture_text_prepared(api:&Api,app:&Owned<'_>,pid:u32,path:&[u32],name:&str,value:&str,prepared:&PreparedText<'_>)->Result<u128>{
+        ensure!(value.len()<=256,"fixture value too large");
+        let value_c=std::ffi::CString::new(value)?;
+        let phase=Instant::now();
+        let fresh=resolve_prepared_text(api,app,pid,path,name)?;
+        ensure!(fresh.p==prepared.target.p,"retained text target replaced");
+        let revalidate_us=phase.elapsed().as_micros();
+        let mut e=null_mut();let start=Instant::now();
+        let ok=unsafe{(prepared.set)(prepared.edit.p,value_c.as_ptr(),&mut e)};
+        let elapsed=start.elapsed().as_micros();api.error(e)?;ensure!(ok!=0,"text set failed");
+        let read_start=Instant::now();e=null_mut();
+        let raw=unsafe{(prepared.read)(prepared.text.p,0,-1,&mut e)};
+        let result=api.error(e).and_then(|_|{
+            ensure!(!raw.is_null(),"text verification missing");
+            ensure!(unsafe{CStr::from_ptr(raw)}.to_str()?==value,"text readback mismatch");Ok(())
+        });
+        if !raw.is_null(){unsafe{(api.free)(raw.cast())}}result?;
+        println!("G2_TEXT_PHASE {}",serde_json::json!({"name":name,"resolve_us":0,"interface_us":0,"revalidate_us":revalidate_us,"dispatch_us":elapsed,"readback_us":read_start.elapsed().as_micros(),"oracle_only":false,"prepared":true}));
+        Ok(elapsed)
+    }
     fn fixture_text(api:&Api,app:&Owned<'_>,pid:u32,path:&[u32],name:&str,value:&str,oracle_only:bool)->Result<u128>{
         type GetIface=unsafe extern "C" fn(Obj)->Obj;
         type SetText=unsafe extern "C" fn(Obj,*const c_char,*mut ErrPtr)->c_int;
@@ -328,6 +387,8 @@ mod fixture_tests{
     fn native_multi_control_fixture(){
         use std::io::Write;
         let oracle_only=std::env::var("OPENDIVE_G2_ORACLE_ONLY").as_deref()==Ok("1");
+        let prepared_mode=std::env::var("OPENDIVE_G2_PREPARED").as_deref()==Ok("1");
+        assert!(!(oracle_only&&prepared_mode));
         let mut child=Fixture(Command::new("/usr/bin/python3").arg("tools/g2_multi_fixture.py")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
         let pid=child.0.id();let out=child.0.stdout.take().unwrap();let mut input=child.0.stdin.take().unwrap();
@@ -381,7 +442,14 @@ mod fixture_tests{
             let raw=unsafe{read(text.p,0,-1,&mut e)};api.error(e).unwrap();assert!(!raw.is_null());
             assert_eq!(unsafe{CStr::from_ptr(raw)}.to_bytes(),b"");unsafe{(api.free)(raw.cast());}
         }
+        let prepared=if prepared_mode{Some((prepare_text(api,&app,pid,single,"Single line").unwrap(),prepare_text(api,&app,pid,multi,"Multi line").unwrap()))}else{None};
         let text_prepare_us=prepare_start.elapsed().as_micros();
+        let edit_text=|path:&[u32],name:&str,value:&str|->Result<u128>{
+            if let Some((a,b))=prepared.as_ref(){
+                let retained=if path==single.as_slice(){a}else{ensure!(path==multi.as_slice(),"unapproved text path");b};
+                fixture_text_prepared(api,&app,pid,path,name,value,retained)
+            }else{fixture_text(api,&app,pid,path,name,value,oracle_only)}
+        };
         println!("G2_COLD_PROFILE {}",serde_json::json!({"initial_frame_us":initial_frame_us,"read_only_text_prepare_us":text_prepare_us}));
         let mut expected=serde_json::json!({"count":0,"checked":false,"single":"","multi":"","password":"PRIVATE_MULTI_CANARY"});
         let mut times=Vec::new();let mut verified_us=Vec::new();let mut per_class=std::collections::BTreeMap::new();
@@ -406,13 +474,13 @@ mod fixture_tests{
                         expected["checked"]=serde_json::json!(kind=="check_on");t
                     }
                     "single"=>{
-                        let negative_start=Instant::now();assert!(fixture_text(api,&app,pid,single,"wrong control",&value,oracle_only).is_err());
+                        let negative_start=Instant::now();assert!(edit_text(single,"wrong control",&value).is_err());
                         assert_eq!(state(&mut input),expected);negative_us=negative_start.elapsed().as_micros();
-                        let t=fixture_text(api,&app,pid,single,"Single line",&value,oracle_only).unwrap();
+                        let t=edit_text(single,"Single line",&value).unwrap();
                         expected["single"]=serde_json::json!(value);t
                     }
                     "multi"=>{
-                        let t=fixture_text(api,&app,pid,multi,"Multi line",&value,oracle_only).unwrap();
+                        let t=edit_text(multi,"Multi line",&value).unwrap();
                         expected["multi"]=serde_json::json!(value);t
                     }
                     _=>unreachable!()
@@ -426,7 +494,7 @@ mod fixture_tests{
         let mut sorted=times.clone();sorted.sort_unstable();
         assert_eq!(times.len(),150);
         println!("G2_MULTI_RESULT {}",serde_json::json!({"trials":150,"verified":150,"task_classes":5,
-            "per_class":per_class,"oracle_only":oracle_only,"stale_selectors_rejected":60,"unexpected_state_changes":0,
+            "per_class":per_class,"oracle_only":oracle_only,"prepared":prepared_mode,"stale_selectors_rejected":60,"unexpected_state_changes":0,
             "session_initializations":1,"fixture_launch_verified":true,"initial_frame_us":initial_frame_us,"text_prepare_us":text_prepare_us,"dispatch_us":times,
             "dispatch_p95_us":sorted[142],"verified_us":verified_us,"scope":"single disposable GTK application; no production mutation or G2 qualification"}));
     }
