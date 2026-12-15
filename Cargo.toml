@@ -1,0 +1,20 @@
+[package]
+name = "opendive"
+version = "0.1.0"
+edition = "2021"
+description = "Permission-governed hybrid computer-use agent"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ctrlc = "3"
+ureq = { version = "2", features = ["json"], optional = true }
+
+[features]
+default = ["model"]
+model = ["dep:ureq"]
+
+[dev-dependencies]
+tempfile = "3"

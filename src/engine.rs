@@ -1,0 +1,102 @@
+use anyhow::{ensure, bail, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
+use crate::workspace::Workspace;
+
+pub const MAX_STEPS: usize = 32;
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag="type", rename_all="snake_case", deny_unknown_fields)]
+pub enum Action {
+    List { path: String },
+    Read { path: String },
+    Exists { path: String },
+    Mkdir { path: String },
+    Create { path: String, text: String },
+    DesktopInspect,
+    Launch { app: App },
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all="snake_case")]
+pub enum App { Notepad, Calculator }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Plan { pub version: u8, pub steps: Vec<Action> }
+impl Action {
+    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::Launch{..}) }
+    pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Self::List{path}|Self::Read{path}|Self::Exists{path}|Self::Mkdir{path}|Self::Create{path,..} => Some(path),
+            _ => None,
+        }
+    }
+}
+impl Plan {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.version == 1, "unsupported version");
+        ensure!((1..=MAX_STEPS).contains(&self.steps.len()), "invalid action count");
+        for a in &self.steps {
+            if let Some(path) = a.path() { crate::workspace::validate_path(path)?; }
+            if let Action::Create{text,..} = a { ensure!(text.len() <= 65536, "payload exceeds limit"); }
+        }
+        ensure!(serde_json::to_vec(self)?.len() <= 262144, "plan exceeds limit");
+        Ok(())
+    }
+    pub fn reusable(&self) -> bool { self.steps.iter().all(Action::reusable) }
+}
+#[derive(Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+impl Cancel {
+    pub fn stop(&self) { self.0.store(true, Ordering::SeqCst); }
+    pub fn check(&self) -> Result<()> { ensure!(!self.0.load(Ordering::SeqCst), "cancelled"); Ok(()) }
+}
+#[derive(Debug, Serialize)]
+pub struct Event {
+    pub step: usize,
+    pub route: &'static str,
+    pub micros: u128,
+    pub ok: bool,
+    pub observation: Value,
+}
+pub trait Desktop {
+    fn execute(&mut self, action: &Action) -> Result<Value>;
+}
+pub struct Engine<D> { pub workspace: Workspace, pub desktop: D, pub allow_desktop: bool, pub cancel: Cancel }
+impl<D: Desktop> Engine<D> {
+    pub fn run(&mut self, plan: &Plan, mut approve: impl FnMut(&Action)->Result<bool>, mut emit: impl FnMut(Event)) -> Result<()> {
+        plan.validate()?;
+        for a in &plan.steps { ensure!(!a.desktop() || self.allow_desktop, "desktop disabled"); }
+        for (i,a) in plan.steps.iter().enumerate() {
+            self.cancel.check()?;
+            if a.writes() { ensure!(approve(a)?, "action declined"); }
+            self.cancel.check()?;
+            let t = Instant::now();
+            let result = self.dispatch(a);
+            let route = if a.desktop() {"desktop"} else {"filesystem"};
+            match result {
+                Ok(v) => emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:true,observation:v}),
+                Err(e) => {
+                    emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:false,observation:json!({"error":e.to_string()})});
+                    bail!("step {} failed; no automatic replay: {}",i+1,e)
+                }
+            }
+        }
+        Ok(())
+    }
+    fn dispatch(&mut self, a:&Action) -> Result<Value> {
+        Ok(match a {
+            Action::List{path} => json!({"entries":self.workspace.list(path)?}),
+            Action::Read{path} => json!({"text":self.workspace.read(path)?}),
+            Action::Exists{path} => {self.workspace.exists(path)?;json!({"exists":true})},
+            Action::Mkdir{path} => {self.workspace.mkdir(path)?;json!({"created":path})},
+            Action::Create{path,text} => {self.workspace.create(path,text)?;json!({"created":path,"bytes":text.len()})},
+            _ => {
+                let v = self.desktop.execute(a)?;
+                ensure!(v.get("verified").and_then(Value::as_bool)==Some(true),"desktop did not verify outcome");
+                v
+            }
+        })
+    }
+}
