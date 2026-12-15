@@ -1,0 +1,33 @@
+--- barge_in_bench.py
++++ adaptive.py
+@@ -82,7 +82,11 @@
+                         if len(self.rooms) > 8:
+                             del self.rooms[next(iter(self.rooms))]
+         rms = float(np.sqrt(np.mean(best**2)))
+-        self.run = self.run + 1 if rms >= .018 else 0
++        if not hasattr(self, "noise"):
++            self.noise = .009
++        if rms < self.noise * 1.5:
++            self.noise = .9 * self.noise + .1 * rms
++        self.run = self.run + 1 if rms >= max(.012, self.noise * 1.7) else 0
+         self.latched |= self.run >= 3
+         return self.latched, rms
+ 
+@@ -123,7 +127,7 @@
+                 if a.random_room:
+                     for offset,level in paths:
+                         mic[offset:offset+len(reply)]+=reply*level
+-                mic[onset:onset+len(speech)]+=speech*.7
++                mic[onset:onset+len(speech)]+=speech*.25
+                 ref=np.pad(render,(HISTORY,0))
+                 gate=SparsePauseGate() if a.sparse else PauseGate();det=None;cpu=[];max_rms=0
+                 # Arm from the beginning of output; do not ignore echo before onset.
+@@ -141,7 +145,7 @@
+                     if hit:
+                         det=((now-epoch) if a.paced else (i+FRAME)/SR)*1000
+                         break
+-                active=np.flatnonzero(np.abs(speech)>.018/.7)
++                active=np.flatnonzero(np.abs(speech)>.018/.25)
+                 actual_onset=(onset+int(active[0]))/SR*1000 if len(active) else None
+                 lag=det-actual_onset if det is not None and actual_onset is not None else None
+                 correct=(det is None) if mode=='echo_only' else (lag is not None and 0<=lag<=250)
