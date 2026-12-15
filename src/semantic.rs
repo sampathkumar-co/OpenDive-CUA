@@ -168,3 +168,19 @@ impl UiaTransition{
         Self::ExpandCollapse{expected,value}=>(4,expected as u8 as f64,value as u8 as f64),
     }}
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiaWatchRequest{
+    pub window:Window,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub hosted:Option<HostedScope>,
+    pub process_created:u64,pub duration_ms:u16,
+}
+impl UiaWatchRequest{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&(100..=1500).contains(&self.duration_ms),"invalid event watch budget");
+        if let Some(s)=&self.hosted{s.validate()?;ensure!(s.child==self.window&&s.child_created==self.process_created,"event watch scope mismatch");}
+        Ok(())
+    }
+}

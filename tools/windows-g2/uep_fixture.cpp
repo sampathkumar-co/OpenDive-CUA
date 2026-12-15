@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string>
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(m==WM_APP+81){NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,w,OBJID_CLIENT,CHILDID_SELF);return 1;}
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){

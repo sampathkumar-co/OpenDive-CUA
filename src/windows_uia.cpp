@@ -421,3 +421,50 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA generic transition (%s): %.180s",phase,e.what());return msg;}
     catch(...){return "generic transition failed; outcome uncertain";}
 }
+
+// Short-lived, read-only WinEvent invalidation subscription. No global hook,
+// text, keystroke or screen capture. Events are hints, never target identity.
+extern "C" struct OdWatch {uint32_t seen,root_events,other_events,structure,state,overflow;};
+struct WatchScope {HWND root;DWORD pid;OdWatch result{};};
+static thread_local WatchScope* active_watch=nullptr;
+void CALLBACK watch_callback(HWINEVENTHOOK,DWORD event,HWND hwnd,LONG,LONG,DWORD,DWORD){
+    auto* s=active_watch;if(!s)return;
+    auto& r=s->result;if(r.seen>=4096){r.overflow=1;return;}++r.seen;
+    DWORD owner=0;if(hwnd)GetWindowThreadProcessId(hwnd,&owner);
+    if(owner==s->pid&&(hwnd==s->root||IsChild(s->root,hwnd)))++r.root_events;
+    else ++r.other_events; // destroyed/moved/other process-owned window: unknown
+    if(event==EVENT_OBJECT_CREATE||event==EVENT_OBJECT_DESTROY||event==EVENT_OBJECT_SHOW||event==EVENT_OBJECT_HIDE||event==EVENT_OBJECT_REORDER)++r.structure;
+    else ++r.state;
+}
+struct WatchGuard{
+    HWINEVENTHOOK hook=nullptr;
+    ~WatchGuard(){active_watch=nullptr;if(hook)UnhookWinEvent(hook);}
+};
+extern "C" const char* od_uia_watch(uintptr_t h,uint32_t pid,uint32_t duration,OdWatch* out) noexcept{
+    try{
+        need(duration>=100&&duration<=1500&&!active_watch,"invalid event watch");
+        HWND root=reinterpret_cast<HWND>(h);DWORD owner=0;GetWindowThreadProcessId(root,&owner);
+        need(IsWindow(root)&&owner==pid,"watch root stale");
+        WatchScope scope{root,pid};WatchGuard guard;
+        // Ensure the current worker thread has a message queue before hooking.
+        MSG msg{};PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
+        active_watch=&scope;
+        guard.hook=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_VALUECHANGE,nullptr,watch_callback,pid,0,WINEVENT_OUTOFCONTEXT);
+        need(guard.hook!=nullptr,"event subscription unavailable");
+        auto end=Clock::now()+std::chrono::milliseconds(duration);
+        while(Clock::now()<end&&!scope.result.overflow){
+            unsigned pumped=0;
+            while(pumped++<128&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                need(msg.message!=WM_QUIT,"event worker quitting");TranslateMessage(&msg);DispatchMessageW(&msg);
+                if(Clock::now()>=end||scope.result.overflow)break;
+            }
+            if(Clock::now()>=end)break;
+            auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(end-Clock::now()).count();
+            MsgWaitForMultipleObjectsEx(0,nullptr,static_cast<DWORD>(std::max<int64_t>(1,std::min<int64_t>(remaining,25))),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        }
+        *out=scope.result;
+        GetWindowThreadProcessId(root,&owner);need(IsWindow(root)&&owner==pid,"watch root lost");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"event watch failed: %.190s",e.what());return msg;}
+    catch(...){return "event watch failed";}
+}

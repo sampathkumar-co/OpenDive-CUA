@@ -18,3 +18,6 @@ RangeValue, horizontal/vertical Scroll and ExpandCollapse are discovered by live
 
 ## Candidate proposal primitive
 `desktop_uia_find_page` uses provider capability as a hard filter, optional exact automation ID and parent label, normalized Unicode token evidence and optional role hint. Results expose evidence and ties; the page is explicitly incomplete relative to the whole tree. No automatic action, no inferred global uniqueness, no benchmark-specific scoring weights. The caller must explore relevant pages, review ambiguity and separately approve the exact target. Pure resolver tests cover order permutations and tie handling; they are not native environments or evidence of generalization.
+
+## Bounded event invalidation
+`desktop_uia_watch` subscribes to native WinEvents only for an explicitly approved process and window identity, for 100–1500 ms. It counts structural/state events without reading event payloads, marks unknown scope conservatively, bounds events to 4096, and unhooks on exit. A signal invalidates cached observation; absence of a signal does not establish unchanged state. This is an event transport/invalidation primitive, not a persistent complete UIA subscription, atomic cache, or verification substitute.

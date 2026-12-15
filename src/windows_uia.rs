@@ -2,13 +2,17 @@
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use serde_json::{json,Value};
-use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest,UiaTransition};
+use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest,UiaTransition,UiaWatchRequest};
 use crate::windows_edit::{root_check,process,hwnd};
 use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[repr(C)]
 #[derive(Clone)]
 struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049],path:[u32;24],path_len:u32,capabilities:u32,range_value:f64,range_min:f64,range_max:f64,scroll_h:f64,scroll_v:f64,expand_state:f64}
+#[repr(C)]
+#[derive(Default)]
+struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state:u32,overflow:u32}
 extern "C"{
+    fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,parent_out:*mut Node)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
@@ -94,4 +98,14 @@ pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"generic target exited; outcome uncertain");
     let mut next=t.clone();next.name=text(&post.name)?;next.validate()?;
     Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
+}
+
+pub fn watch(req:&UiaWatchRequest)->Result<Value>{
+    req.validate()?;scope_check(&req.window,req.hosted.as_ref())?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale watch process");
+    let mut r=WatchResult::default();
+    check(unsafe{od_uia_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms as u32,&mut r)})?;
+    scope_check(&req.window,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"watch target exited");
+    ensure!(r.seen<=4096&&r.root_events+r.other_events==r.seen&&r.structure+r.state==r.seen,"invalid event count");
+    Ok(json!({"verified":true,"adapter":"win32_event_watch","seen":r.seen,"root_events":r.root_events,"other_or_unknown":r.other_events,"structure_events":r.structure,"state_events":r.state,"overflow":r.overflow!=0,"invalidate":r.seen>0||r.overflow!=0,"absence_proves_unchanged":false,"authorization":"observation_only"}))
 }

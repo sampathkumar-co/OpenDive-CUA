@@ -108,6 +108,16 @@ def graph_test():
    u.GetWindow.argtypes=[W.HWND,W.UINT];u.GetWindow.restype=W.HWND
    assert owned["observed_owner"]==root["window"]["handle"]==u.GetWindow(owned["window"]["handle"],4)
    print("UEP_WINDOW_GRAPH_RESULT",json.dumps({"verified":True,"windows":len(ws),"pinned_processes":len(ps),"owner_verified":True,"observation_us":v["observation_us"],"global_complete":v["graph_complete"]}),flush=True)
+   # Native event transport is exercised by a test-owned window event,
+   # not a production mutation or a claim of complete UIA event coverage.
+   def emit_event():
+    time.sleep(.3);n=C.c_size_t()
+    u.SendMessageTimeoutW(root["window"]["handle"],0x8000+81,0,0,3,1000,C.byref(n))
+   worker=threading.Thread(target=emit_event);worker.start()
+   watch=s.act({"type":"desktop_uia_watch","request":{"window":root["window"],"process_created":ps[0]["process_created"],"duration_ms":900}})
+   worker.join(timeout=2);assert not worker.is_alive()
+   assert watch["seen"]>0 and watch["root_events"]>0 and watch["invalidate"] and not watch["overflow"]
+   print("UEP_EVENT_RESULT",json.dumps(watch),flush=True)
  finally:
   if child.poll() is None:child.terminate();child.wait(timeout=5)
 def pattern_tests():
