@@ -1,0 +1,39 @@
+name: G5 recorded speech audit A
+on:
+  push:
+    branches: [development/g5-voice]
+    paths:
+      - '.github/workflows/g5-holdout.yml'
+      - 'tools/windows-g5/g5_holdout.py'
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fixed evaluation protocol
+        run: |
+          python -m pip install numpy==2.3.5
+          python tools/windows-g5/test_g5_holdout.py
+      - name: Fetch public speech corpus
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+          sha256sum mini.zip
+      - name: Measure both frozen variants on matched recordings
+        run: python tools/windows-g5/g5_holdout.py mini.zip audit-a
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-audit-a
+          path: audit-a
+          if-no-files-found: error
