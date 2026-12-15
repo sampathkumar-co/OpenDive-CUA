@@ -1,0 +1,89 @@
+use std::{io::Write,process::{Command,Stdio,Output},path::Path,time::Instant};
+use opendive::{engine::{Action,Plan,Cancel,Desktop,Engine},workspace::Workspace};
+use anyhow::Result;
+use serde_json::Value;
+fn cli(root:&Path,args:&[&str],input:&str)->Output{
+    let mut child=Command::new(env!("CARGO_BIN_EXE_opendive"))
+        .arg(root).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+#[test]
+fn execution_requires_explicit_mode(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--execute","--intent","mkdir out"],"y\n");
+    assert!(!o.status.success());assert!(!d.path().join("out").exists());
+}
+#[test]
+fn dry_run_does_not_create_cache(){
+    let d=tempfile::tempdir().unwrap();
+    let cache=d.path().join("cache");
+    let o=cli(d.path(),&["--cache",cache.to_str().unwrap(),"--intent","unknown intent"],"");
+    assert!(!o.status.success());assert!(!cache.exists());
+}
+#[test]
+fn dry_run_never_executes_write(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--intent","mkdir out"],"y\n");
+    assert!(o.status.success());assert!(!d.path().join("out").exists());
+}
+#[test]
+fn isolated_rejects_cloud_before_planning(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--isolated","--cloud","--execute","--intent","unknown intent"],"y\n");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("isolated mode forbids"));
+}
+#[test]
+fn cloud_opt_in_still_requires_exact_consent(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--cloud","--intent","unknown intent"],"n\n");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("network consent denied"));
+}
+#[test]
+fn cli_read_denied_no_payload(){
+    let d=tempfile::tempdir().unwrap();std::fs::write(d.path().join("secret"),"unique-private-value").unwrap();
+    let o=cli(d.path(),&["--execute","--trusted-workspace","--intent","read secret"],"n\n");
+    assert!(!o.status.success());
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("unique-private-value"));
+}
+#[test]
+fn cli_write_approved_and_verified(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--execute","--trusted-workspace","--intent","mkdir out"],"y\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert!(d.path().join("out").is_dir());
+    let line=String::from_utf8_lossy(&o.stdout).lines().last().unwrap().to_owned();
+    let event:Value=serde_json::from_str(&line).unwrap();
+    assert_eq!(event["ok"],true);
+}
+#[cfg(target_os="linux")]
+#[test]
+fn isolated_cli_can_create_verified_directory(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--execute","--isolated","--intent","mkdir out"],"y\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert!(d.path().join("out").is_dir());
+}
+struct NoDesktop;
+impl Desktop for NoDesktop {fn execute(&mut self,_:&Action)->Result<Value>{panic!("unexpected desktop")}}
+#[test]
+fn boundary_cancellation_latency_sample(){
+    let d=tempfile::tempdir().unwrap();
+    let mut samples=Vec::new();
+    for _ in 0..100 {
+        let c=Cancel::default();let signal=c.clone();
+        let mut engine=Engine{workspace:Workspace::open(d.path()).unwrap(),desktop:NoDesktop,allow_desktop:false,cancel:c};
+        let p=Plan{version:1,steps:vec![Action::Mkdir{path:"out".into()}]};
+        let mut start=None;
+        assert!(engine.run(&p,|_|{start=Some(Instant::now());signal.stop();Ok(true)},|_|{}).is_err());
+        samples.push(start.unwrap().elapsed().as_micros());
+        assert!(!d.path().join("out").exists());
+    }
+    samples.sort_unstable();
+    println!("G1 boundary-only cancellation: n={} p50_us={} p95_us={} max_us={}",samples.len(),samples[50],samples[94],samples[99]);
+    // This is not an in-flight OS-call deadline or the full G1 latency metric.
+    assert!(samples[94]<=250_000);
+}
