@@ -67,6 +67,31 @@ jobs:
           name: g3-rust-workflows
           path: g3-workflow-evidence
 
+  kernel-origin-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - run: command -v nft || (sudo apt-get update && sudo apt-get install -y nftables)
+      - name: Verify exact kernel IP and port guard in a disposable namespace
+        run: |
+          set -o pipefail
+          mkdir -p g3-kernel-evidence
+          sudo --preserve-env=GITHUB_ACTIONS unshare --net -- bash -c 'set -eu; ip link set lo up; exec "$2" tools/g3_kernel_origin.py --user "$1" --python "$2" --binary "$3"' _ "$(id -un)" "$(command -v python)" "$PWD/target/release/opendive" 2>&1 | tee g3-kernel-evidence/origin.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-kernel-origin
+          path: g3-kernel-evidence
   windows-browser-workflows:
     runs-on: windows-latest
     timeout-minutes: 20

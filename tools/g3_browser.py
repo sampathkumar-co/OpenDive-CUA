@@ -17,10 +17,10 @@ def origin(url):
     if not isinstance(url,str) or len(url)>2048 or any(ord(c)<33 or ord(c)>126 for c in url) or "\\" in url:
         raise ValueError("invalid URL")
     u=urlsplit(url)
-    if u.scheme!="http" or u.hostname!="127.0.0.1" or u.username is not None or u.password is not None:
+    if u.scheme!="http" or u.hostname not in ("127.0.0.1","192.0.2.1") or u.username is not None or u.password is not None:
         raise ValueError("only explicit local IPv4 HTTP fixture origins supported")
     port=u.port
-    if port is None or not 1024<=port<=65535 or u.netloc!=f"127.0.0.1:{port}":
+    if port is None or not 1024<=port<=65535 or u.netloc!=f"{u.hostname}:{port}":
         raise ValueError("invalid explicit fixture port")
     return (u.scheme,u.hostname,port)
 

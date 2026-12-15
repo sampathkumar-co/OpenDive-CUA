@@ -21,8 +21,10 @@ enum Action{
 #[derive(Debug,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
 struct Plan{version:u8,steps:Vec<Action>}
-fn validate_origin(s:&str)->Result<()>{
-    let port=s.strip_prefix("http://127.0.0.1:").context("only explicit loopback origin allowed")?;
+fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
+fn validate_origin_mode(s:&str,network_fixture:bool)->Result<()>{
+    let prefix=if network_fixture{"http://192.0.2.1:"}else{"http://127.0.0.1:"};
+    let port=s.strip_prefix(prefix).context("origin outside selected deployment scope")?;
     let p=port.parse::<u16>()?;
     ensure!(p>=1024&&port==p.to_string(),"invalid explicit port");Ok(())
 }
@@ -53,16 +55,22 @@ impl Plan{
 }
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
-    let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();
+    let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;
     while let Some(a)=args.next(){match a.as_str(){
         "--origin"=>{ensure!(origin.is_none(),"duplicate origin");origin=Some(args.next().context("missing origin")?);},
         "--python"=>{ensure!(python.is_none(),"duplicate python");python=Some(PathBuf::from(args.next().context("missing python")?));},
         "--plan"=>{ensure!(plans.len()<32,"maximum 32 workflows per browser lifetime");plans.push(PathBuf::from(args.next().context("missing plan")?));},
         "--execute"=>execute=true,"--trusted-local-browser"=>trusted=true,
+        "--trusted-network-fixture"=>network_fixture=true,
         "--transport"=>transport=args.next().context("missing transport")?,
         _=>bail!("unknown browser option: {a}")
     }}
-    let origin=origin.context("browser requires --origin")?;validate_origin(&origin)?;
+    let origin=origin.context("browser requires --origin")?;validate_origin_mode(&origin,network_fixture)?;
+    if network_fixture{
+        ensure!(cfg!(target_os="linux")&&!trusted&&transport=="local_http","network fixture requires Linux, local_http, and separate opt-in");
+        #[cfg(target_os="linux")]
+        ensure!(std::fs::read_link("/proc/self/ns/net")?!=std::fs::read_link("/proc/1/ns/net")?,"network fixture requires a separate network namespace");
+    }
     ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"),"unknown transport");
     ensure!(!plans.is_empty(),"browser requires --plan");
     let mut batch=Vec::new();let mut total=0usize;
@@ -71,7 +79,7 @@ pub fn cli()->Result<()>{
         total+=data.len();ensure!(data.len()<=MAX_PLAN&&total<=1048576,"browser plan exceeds budget");
         let plan:Plan=serde_json::from_slice(&data)?;plan.validate(&origin)?;batch.push(plan);
     }
-    ensure!(!execute||trusted,"execution requires --trusted-local-browser");
+    ensure!(!execute||trusted||network_fixture,"execution requires explicit trusted browser scope");
     println!("{}",serde_json::json!({"execute":execute,"origin":origin,"transport":transport,"plans":batch}));
     if !execute{return Ok(());}
     let python=python.context("explicit trusted --python interpreter path required")?;

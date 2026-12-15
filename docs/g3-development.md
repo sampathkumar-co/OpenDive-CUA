@@ -47,3 +47,6 @@ Opt-in proxy_http retains the same local origin and explicit approval, uses brow
 
 ## Exact DOM attribute selectors
 Existing test-ID syntax remains. A bounded `dom_id:` or `name:` prefix resolves actual HTML id/name attributes, without accepting arbitrary CSS, XPath or script. All target uniqueness, password/visibility, retained-node identity and revalidation controls remain. The optional `--selectors dom` campaign serves pages with no data-testid attributes and runs the same 30 goals against actual id/name attributes. External origin access remains disabled.
+
+## Kernel destination confinement experiment
+A separate opt-in Linux documentation-address fixture (`192.0.2.1`, never a public Internet host) runs inside a disposable network namespace with no default route, only loopback, and an nftables output default-deny guard allowing new TCP connections solely to the exact approved IP and port. Independent same-port/different-IP and same-IP/different-port endpoints must respond before the guard, then receive no requests after it. Production Rust CLI and browser worker run unprivileged. This validates a network-layer destination boundary, not arbitrary public HTTPS origin access, DNS, multi-origin web apps or Windows confinement. No general external origin option is enabled.
