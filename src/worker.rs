@@ -139,6 +139,9 @@ fn perform(req:Request)->Result<Value>{
                 let rc=unsafe{libc::syscall(libc::SYS_close_range,3u32,u32::MAX,0u32)};
                 if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
             }
+            #[cfg(windows)]
+            let workspace=if isolated{Workspace::open_container_root(&root,identity)?}else{Workspace::open(&root)?};
+            #[cfg(not(windows))]
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
             #[cfg(target_os="linux")]

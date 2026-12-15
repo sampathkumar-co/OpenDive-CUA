@@ -238,7 +238,10 @@ mod tests{
         let identity:[u64;2]=serde_json::from_value(data["identity"].clone()).unwrap();
         let write=data["write"].as_bool().unwrap();
         verify_current(identity,write).unwrap();
-        assert_eq!(Workspace::open(&root).unwrap().identity().unwrap(),identity);
+        let ws=Workspace::open_container_root(&root,identity).expect("pin authorized root directly under container token");
+        assert_eq!(ws.identity().unwrap(),identity);
+        assert_eq!(ws.read("inside").expect("relative authorized file read"),"authorized");
+        drop(ws);
         assert_eq!(std::fs::read_to_string(root.join("inside")).unwrap(),"authorized");
         assert!(std::fs::read_to_string(outside.join("secret")).is_err(),"outside file read escaped AppContainer");
         assert!(std::fs::OpenOptions::new().write(true).create_new(true).open(outside.join("escaped")).is_err(),"outside file write escaped AppContainer");

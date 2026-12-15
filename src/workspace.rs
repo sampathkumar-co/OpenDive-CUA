@@ -61,6 +61,19 @@ impl Workspace {
             windows_root,
         })
     }
+    // A sandboxed child receives the already selected absolute root and its
+    // object identity from the trusted launcher. Canonicalizing the name may
+    // require inspecting ancestors outside the child's ACL. Do not widen ACLs
+    // for that purpose. The root itself is opened no-follow and every later
+    // operation is relative to this pinned handle.
+    #[cfg(windows)]
+    pub(crate) fn open_container_root(root:&Path,identity:[u64;2])->Result<Self>{
+        use anyhow::Context;
+        ensure!(root.is_absolute(),"container root must be absolute");
+        let windows_root=crate::windows_fs::pin(root,Some(true)).context("open authorized container root handle")?;
+        ensure!(crate::windows_fs::identity(&windows_root)?==identity,"container root object changed");
+        Ok(Self{root:root.to_owned(),windows_root})
+    }
     pub fn root(&self)->&Path{&self.root}
     #[cfg(target_os="linux")]
     pub fn identity(&self)->Result<[u64;2]>{
