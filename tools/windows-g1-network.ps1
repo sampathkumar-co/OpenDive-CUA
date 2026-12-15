@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $PWD 'windows-g1-evidence'
 New-Item -ItemType Directory -Force $dir | Out-Null
+$capture = Join-Path $env:RUNNER_TEMP ('opendive-wfp-' + [guid]::NewGuid() + '.cab')
+$captureStarted = $false
+$captureDir = $capture + '.expanded'
 $backup = Join-Path $env:RUNNER_TEMP ('opendive-audit-' + [guid]::NewGuid() + '.csv')
 function Audit([string[]]$Arguments) {
     & auditpol.exe @Arguments
@@ -11,11 +14,51 @@ Audit @('/backup',"/file:$backup")
 try {
     Audit @('/set','/subcategory:Filtering Platform Connection','/failure:enable')
     Audit @('/set','/subcategory:Filtering Platform Packet Drop','/failure:enable')
+    # Microsoft recommends live WFP diagnostics for AppContainer loopback:
+    # capture both classify-drop records and filter state at reproduction.
+    & netsh.exe wfp capture start cab=on "file=$capture"
+    if ($LASTEXITCODE -ne 0) { throw "cannot start WFP live capture" }
+    $captureStarted = $true
     $start = Get-Date
     # Fail if tests or the audit itself are unavailable. The Rust result alone
     # is deliberately provisional for timeout-based TCP denial.
     cargo test --lib --locked --offline direct_container_boundaries -- --ignored --nocapture 2>&1 | Tee-Object (Join-Path $dir 'kernel.txt')
-    if ($LASTEXITCODE -ne 0) { throw "kernel probe failed" }
+    $testExit = $LASTEXITCODE
+    & netsh.exe wfp capture stop
+    if ($LASTEXITCODE -ne 0) { throw "cannot stop WFP live capture" }
+    $captureStarted = $false
+    if ($testExit -ne 0) { throw "kernel probe failed" }
+    # Capture uses the documented cabinet output. Do not treat missing
+    # diagnostics as a pass; record native netevents as a second source.
+    New-Item -ItemType Directory -Force $captureDir | Out-Null
+    if (Test-Path $capture) {
+        & expand.exe '-F:*' $capture $captureDir
+        if ($LASTEXITCODE -ne 0) { throw "cannot expand WFP capture" }
+    }
+    $eventsFile = Join-Path $captureDir 'netevents.xml'
+    & netsh.exe wfp show netevents "file=$eventsFile" protocol=6 remoteaddr=127.0.0.1 timewindow=120
+    if ($LASTEXITCODE -ne 0) { throw "cannot query WFP netevents" }
+    $stateFile = Join-Path $captureDir 'wfpstate.xml'
+    & netsh.exe wfp show state "file=$stateFile"
+    if ($LASTEXITCODE -ne 0) { throw "cannot query WFP filter state" }
+    $nativeEvents = @()
+    $nativeFilters = @{}
+    foreach ($file in @(Get-ChildItem $captureDir -Filter '*.xml' -Recurse)) {
+        [xml]$doc = Get-Content -LiteralPath $file.FullName -Raw
+        foreach ($node in $doc.SelectNodes("//*[local-name()='item'][*[local-name()='header'] and *[local-name()='type']='FWPM_NET_EVENT_TYPE_CLASSIFY_DROP']")) {
+            $h = $node.SelectSingleNode("*[local-name()='header']")
+            $drop = $node.SelectSingleNode("*[local-name()='classifyDrop']")
+            if ($null -eq $drop) { continue }
+            $nativeEvents += [pscustomobject]@{source=$file.Name; package=[string]$h.packageSid; remote=[string]$h.remoteAddrV4; local=[string]$h.localAddrV4; port=[string]$h.remotePort; localport=[string]$h.localPort; protocol=[string]$h.ipProtocol; timestamp=[string]$h.timeStamp; filter=[string]$drop.filterId; direction=[string]$drop.msFwpDirection; loopback=[string]$drop.isLoopback; xml=$node.OuterXml}
+        }
+        foreach ($node in $doc.SelectNodes("//*[local-name()='item'][*[local-name()='filterId'] and *[local-name()='displayData'] and *[local-name()='action']]")) {
+            $filterId = [string]$node.filterId
+            if ($filterId -and [string]$node.action.type -eq 'FWP_ACTION_BLOCK') {
+                $nativeFilters[$filterId] = [pscustomobject]@{source=$file.Name; name=[string]$node.displayData.name; layer=[string]$node.layerKey; xml=$node.OuterXml}
+            }
+        }
+    }
+    Write-Host ("G1_NATIVE_WFP_CAPTURE events=" + $nativeEvents.Count + " block_filters=" + $nativeFilters.Count)
     $lines = Get-Content (Join-Path $dir 'kernel.txt')
     $probes = @($lines | ForEach-Object {
         if ($_ -match 'G1_TCP_PROBE (\{.*\})') { $Matches[1] | ConvertFrom-Json }
@@ -45,9 +88,17 @@ try {
                 elseif ($id -match '^\d+$') { $parsed = [long]$id }
                 $parsed -eq $p.pid -and $f['Protocol'] -eq '6' -and $f['DestPort'] -eq [string]$p.port -and $f['DestAddress'] -in @('127.0.0.1','::ffff:127.0.0.1')
             })
+            # Low-level WFP diagnostics often identify the package SID rather
+            # than process ID. Require the exact disposable SID, unique TCP
+            # destination port, loopback address, time window and real drop.
+            $native = @($nativeEvents | Where-Object {
+                $stamp = [datetimeoffset]::MinValue
+                $validTime = [datetimeoffset]::TryParse($_.timestamp,[ref]$stamp)
+                $validTime -and $stamp -ge [datetimeoffset]$start -and $_.package -eq $p.package_sid -and $_.protocol -eq '6' -and $_.remote -eq '127.0.0.1' -and $_.port -eq [string]$p.port -and $_.filter -and $_.filter -ne '0'
+            })
             # Explicit WSAEACCES with successful before/after controls is
             # sufficient; a timeout additionally needs a matching WFP event.
-            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); verified=($control.Count -eq 1 -and ($p.explicit_denial -or ($p.timed_out -and $matching.Count -gt 0)))}
+            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); package_sid=$p.package_sid; native_drop_filters=@($native | ForEach-Object { $_.filter } | Select-Object -Unique); verified=($control.Count -eq 1 -and ($p.explicit_denial -or ($p.timed_out -and ($matching.Count -gt 0 -or $native.Count -gt 0))))}
         })
         if (@($rows | Where-Object { -not $_.verified }).Count -eq 0) { break }
         Start-Sleep -Milliseconds 500
@@ -55,10 +106,24 @@ try {
     # Keep exact matching XML, not unrelated Security log records.
     $ids = @($rows | ForEach-Object { $_.matching_wfp_events })
     @($events | Where-Object { $_.record -in $ids }) | ConvertTo-Json -Depth 7 | Set-Content (Join-Path $dir 'wfp-events.json')
+    $relevantNative = @($nativeEvents | Where-Object {
+        $n = $_
+        @($rows | Where-Object { $_.package_sid -eq $n.package -and [string]$_.port -eq $n.port -and $n.filter -in $_.native_drop_filters }).Count -gt 0
+    })
+    ConvertTo-Json -InputObject $relevantNative -Depth 6 | Set-Content (Join-Path $dir 'wfp-native-drops.json')
+    $filterIds = @($rows | ForEach-Object { $_.native_drop_filters } | Select-Object -Unique)
+    $relevantFilters = @($filterIds | ForEach-Object { if ($nativeFilters.ContainsKey([string]$_)) { $nativeFilters[[string]$_] } })
+    ConvertTo-Json -InputObject $relevantFilters -Depth 6 | Set-Content (Join-Path $dir 'wfp-native-filters.json')
     $rows | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $dir 'network-result.json')
     Write-Host ('G1_WFP_RESULT ' + (ConvertTo-Json -InputObject $rows -Depth 6 -Compress))
     if (@($rows | Where-Object { -not $_.verified }).Count -ne 0) { throw "network confinement unconfirmed: timeout lacks attributable Windows firewall evidence" }
-} finally {
-    Audit @('/restore',"/file:$backup")
-    Remove-Item $backup -Force
+ } finally {
+    try {
+        if ($captureStarted) { & netsh.exe wfp capture stop; if ($LASTEXITCODE -ne 0) { throw "WFP capture cleanup failed" } }
+    } finally {
+        Audit @('/restore',"/file:$backup")
+        Remove-Item $backup -Force
+        if (Test-Path $capture) { Remove-Item $capture -Force }
+        if (Test-Path $captureDir) { Remove-Item $captureDir -Recurse -Force }
+    }
 }

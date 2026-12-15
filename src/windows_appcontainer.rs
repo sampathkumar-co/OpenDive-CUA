@@ -255,7 +255,7 @@ mod tests{
         let explicit=err.raw_os_error()==Some(10013);
         let timed_out=err.kind()==std::io::ErrorKind::TimedOut;
         assert!(explicit||timed_out,"unexpected TCP failure: {err}");
-        println!("G1_TCP_PROBE {}",serde_json::json!({"pid":std::process::id(),"write":write,"port":addr.port(),"explicit_denial":explicit,"timed_out":timed_out,"raw_error":err.raw_os_error(),"error":err.to_string()}));
+        println!("G1_TCP_PROBE {}",serde_json::json!({"pid":std::process::id(),"package_sid":profile_sid(identity,write).unwrap(),"write":write,"port":addr.port(),"explicit_denial":explicit,"timed_out":timed_out,"raw_error":err.raw_os_error(),"error":err.to_string()}));
         let addr:SocketAddr=data["udp"].as_str().unwrap().parse().unwrap();
         if let Ok(socket)=UdpSocket::bind("127.0.0.1:0"){
             // UDP may report successful local buffering before WFP drops the
