@@ -20,6 +20,15 @@ jobs:
           New-Item -ItemType Directory -Force g2-windows-evidence | Out-Null
           & ./build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object -FilePath g2-windows-evidence/uia.txt
           exit $LASTEXITCODE
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - run: cargo fetch --locked
+      - name: Verify persistent Windows read-only CLI worker and consent
+        shell: pwsh
+        run: |
+          cargo test --locked --offline --test g2_windows_persistent -- --ignored --nocapture 2>&1 | Tee-Object -FilePath g2-windows-evidence/persistent.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -285,7 +285,7 @@ mod linux_io_tests{
 // A dedicated read-only desktop worker. No filesystem, cloud, mutation, or
 // general command requests can enter this endpoint. Broker remains the consent
 // boundary; this is not a separate OS identity or an arbitrary code sandbox.
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 pub struct PersistentDesktop {
     running:Running,
     requests:mpsc::SyncSender<Vec<u8>>,
@@ -293,24 +293,30 @@ pub struct PersistentDesktop {
     count:u32,
     failed:bool,
 }
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 impl PersistentDesktop {
     pub fn start(policy:Policy,cancel:&Cancel)->Result<Self>{
+        #[cfg(target_os="linux")]
         use std::os::unix::process::CommandExt;
         use std::io::{BufRead,BufReader};
         policy.validate()?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"persistent desktop permission missing");
         cancel.check()?;
         let mut cmd=Command::new(std::env::current_exe()?);
-        cmd.arg("--internal-desktop-worker").process_group(0);
+        cmd.arg("--internal-desktop-worker");
+        #[cfg(target_os="linux")] {
+        cmd.process_group(0);
         let parent=std::process::id() as libc::pid_t;
         unsafe{cmd.pre_exec(move||{
             if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
             if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
             Ok(())
         });}
+        }
         let child=cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        let mut running=Running{child:Some(child)};
+        let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
+        #[cfg(windows)] {running.job=Some(crate::windows_job::Job::attach(running.child.as_ref().unwrap())?);}
+        cancel.check()?;
         let child=running.child.as_mut().unwrap();
         let mut input=child.stdin.take().context("missing desktop input")?;
         let output=child.stdout.take().context("missing desktop output")?;
@@ -341,7 +347,7 @@ impl PersistentDesktop {
         if result.is_err(){
             self.failed=true;
             // Kill the process group immediately; don't leave an outstanding action.
-            let dead=Running{child:None};
+            let dead=Running{child:None,#[cfg(windows)] job:None};
             drop(std::mem::replace(&mut self.running,dead));
         }
         result
@@ -376,12 +382,15 @@ impl PersistentDesktop {
         Ok(value)
     }
 }
-#[cfg(target_os="linux")]
+#[cfg(any(target_os="linux",windows))]
 pub fn desktop_entry()->Result<()>{
     use std::io::{BufRead,BufReader};
     let input=std::io::stdin();let mut reader=BufReader::new(input.lock());
     let stdout=std::io::stdout();let mut out=stdout.lock();
+    #[cfg(target_os="linux")]
     let mut session=None;
+    #[cfg(windows)]
+    let mut desktop=NativeDesktop;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     for sequence in 1..=crate::engine::MAX_STEPS{
         let mut b=Vec::new();
@@ -392,13 +401,18 @@ pub fn desktop_entry()->Result<()>{
             let a=serde_json::from_slice::<Action>(&b)?;
             policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
             ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}),"not a read-only desktop action");
-            if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}
-            let s=session.as_ref().unwrap();
-            let mut v=match a{
-                Action::DesktopInspect=>s.inventory()?,
-                Action::DesktopObserve{pid,samples}=>s.observe(pid,samples)?,
-                _=>unreachable!()
+            #[cfg(target_os="linux")]
+            let mut v={
+                if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}
+                let s=session.as_ref().unwrap();
+                match a{
+                    Action::DesktopInspect=>s.inventory()?,
+                    Action::DesktopObserve{pid,samples}=>s.observe(pid,samples)?,
+                    _=>unreachable!()
+                }
             };
+            #[cfg(windows)]
+            let mut v={use crate::engine::Desktop; desktop.execute(&a)?};
             v["worker_pid"]=serde_json::json!(std::process::id());
             v["session_action_index"]=serde_json::json!(sequence);
             Ok(v)

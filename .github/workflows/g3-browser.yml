@@ -47,6 +47,20 @@ jobs:
         run: |
           set -o pipefail
           python tools/g3_workflows.py --binary target/release/opendive --reuse 2>&1 | tee g3-workflow-evidence/reuse.txt
+      - name: Repeat reused-context campaign in private network namespace
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo unshare --net -- bash -c '
+            set -eu
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            echo "G3_NET_NAMESPACE loopback_only=true"
+            ip -brief link
+            exec sudo -u "$1" -- "$2" tools/g3_workflows.py --binary target/release/opendive --reuse
+          ' _ "$(id -un)" "$(command -v python)" 2>&1 | tee g3-workflow-evidence/network-namespace.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
