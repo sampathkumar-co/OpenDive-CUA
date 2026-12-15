@@ -6,10 +6,8 @@ impl Desktop for NativeDesktop {
     fn execute(&mut self,action:&Action)->Result<Value>{
         #[cfg(not(windows))] {let _=action;bail!("desktop adapter requires Windows");}
         #[cfg(windows)] {
-            use crate::engine::App;
             use anyhow::ensure;
             use std::process::Command;
-            use serde_json::json;
             match action{
                 Action::DesktopInspect=>{
                     // Fixed script, no user/model-controlled shell interpolation.
@@ -20,10 +18,8 @@ impl Desktop for NativeDesktop {
                     Ok(serde_json::from_slice(&out.stdout)?)
                 }
                 Action::Launch{app}=>{
-                    let exe=match app{App::Notepad=>"notepad.exe",App::Calculator=>"calc.exe"};
-                    let child=Command::new(exe).spawn()?;
-                    // Process creation is the only verified postcondition, not window readiness.
-                    Ok(json!({"verified":true,"process_created":true,"pid":child.id()}))
+                    let _=app;
+                    bail!("launch disabled until independent window readiness verification")
                 }
                 _=>bail!("unsupported desktop action")
             }
