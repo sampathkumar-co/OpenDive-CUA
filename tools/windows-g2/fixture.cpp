@@ -16,18 +16,22 @@
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 constexpr int BUTTON=101,CHECK=102,SINGLE=103,MULTI=104,COUNTER=105,PASSWORD=106;
+HANDLE changed_event=nullptr;
 constexpr wchar_t TITLE[]=L"OpenDive disposable UIA fixture";
 void need(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
 void hr(HRESULT h,const char* msg){if(FAILED(h))throw std::runtime_error(std::string(msg)+" HRESULT "+std::to_string(static_cast<unsigned long>(h)));}
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     static int count=0;
     if(msg==WM_COMMAND&&LOWORD(wp)==BUTTON&&HIWORD(wp)==BN_CLICKED){
-        SetWindowTextW(GetDlgItem(w,COUNTER),std::to_wstring(++count).c_str());return 0;
+        SetWindowTextW(GetDlgItem(w,COUNTER),std::to_wstring(++count).c_str());
+        if(changed_event)SetEvent(changed_event);return 0;
     }
+    if(msg==WM_COMMAND&&changed_event&&((LOWORD(wp)==CHECK&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==SINGLE||LOWORD(wp)==MULTI)&&HIWORD(wp)==EN_CHANGE)))SetEvent(changed_event);
     if(msg==WM_DESTROY){PostQuitMessage(0);return 0;}
     return DefWindowProcW(w,msg,wp,lp);
 }
-int fixture(){
+int fixture(const wchar_t* event_name){
+    changed_event=OpenEventW(EVENT_MODIFY_STATE,FALSE,event_name);need(changed_event!=nullptr,"open change event");
     HINSTANCE inst=GetModuleHandleW(nullptr);
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=inst;wc.lpszClassName=L"OpenDiveUIAFixtureClass";
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
@@ -47,17 +51,20 @@ int fixture(){
     add(L"EDIT",L"PRIVATE_WINDOWS_FIXTURE",WS_BORDER|ES_PASSWORD,PASSWORD,235,30);
     ShowWindow(w,SW_SHOW);UpdateWindow(w);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
-    return 0;
+    CloseHandle(changed_event);return 0;
 }
 struct Child{
     PROCESS_INFORMATION pi{};
+    HANDLE event=nullptr;
     Child(){
+        std::wstring event_name=L"Local\\OpenDiveG2-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
+        event=CreateEventW(nullptr,FALSE,FALSE,event_name.c_str());need(event&&GetLastError()!=ERROR_ALREADY_EXISTS,"create unique change event");
         wchar_t exe[32768];DWORD n=GetModuleFileNameW(nullptr,exe,32768);need(n>0&&n<32768,"fixture exe");
-        std::wstring cmd=L"\""+std::wstring(exe,n)+L"\" --fixture";
+        std::wstring cmd=L"\""+std::wstring(exe,n)+L"\" --fixture "+event_name;
         STARTUPINFOW si{};si.cb=sizeof(si);
         need(CreateProcessW(exe,cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)!=0,"spawn fixture");
     }
-    ~Child(){if(pi.hProcess){TerminateProcess(pi.hProcess,0);WaitForSingleObject(pi.hProcess,3000);CloseHandle(pi.hProcess);}if(pi.hThread)CloseHandle(pi.hThread);}
+    ~Child(){if(pi.hProcess){TerminateProcess(pi.hProcess,0);WaitForSingleObject(pi.hProcess,3000);CloseHandle(pi.hProcess);}if(pi.hThread)CloseHandle(pi.hThread);if(event)CloseHandle(event);}
 };
 struct Search{DWORD pid;HWND hwnd;};
 BOOL CALLBACK search(HWND w,LPARAM p){
@@ -80,8 +87,21 @@ bool read_check(HWND w){
 struct State{std::wstring count,single,multi;bool checked;};
 State state(HWND w){return {read_text(GetDlgItem(w,COUNTER)),read_text(GetDlgItem(w,SINGLE)),read_text(GetDlgItem(w,MULTI)),read_check(GetDlgItem(w,CHECK))};}
 bool equal(const State& a,const State& b){return a.count==b.count&&a.single==b.single&&a.multi==b.multi&&a.checked==b.checked;}
-void verify(HWND w,const State& expected){
-    for(int i=0;i<100;i++){if(equal(state(w),expected))return;Sleep(10);}
+void verify(HWND w,const State& expected,HANDLE event,bool event_driven){
+    if(!event_driven){
+        for(int i=0;i<100;i++){if(equal(state(w),expected))return;Sleep(10);}
+    }else{
+        auto deadline=Clock::now()+std::chrono::seconds(1);
+        while(true){
+            if(equal(state(w),expected))return;
+            auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
+            if(left<=0)break;
+            DWORD result=WaitForSingleObject(event,static_cast<DWORD>(left));
+            if(result==WAIT_TIMEOUT)break;
+            need(result==WAIT_OBJECT_0,"change event wait failed");
+        }
+        if(equal(state(w),expected))return;
+    }
     throw std::runtime_error("independent fixture state mismatch");
 }
 struct ComInit{ComInit(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"COM init");}~ComInit(){CoUninitialize();}};
@@ -138,34 +158,93 @@ public:
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
     }
 };
-int benchmark(){
-    Child child;HWND w=ready(child.pi.dwProcessId);NativeSession session(w,child.pi.dwProcessId);
-    State expected{L"0",L"",L"",false};verify(w,expected);
-    std::vector<long long> times;
+// Fixture-only optimization: exact known classic Win32 controls, never arbitrary
+// windows or raw caller-supplied messages. No fallback/replay after dispatch.
+class Win32Fast {
+    HWND root;DWORD pid;HANDLE process;
+    HWND handles[4]{};
+    int ids[4]{BUTTON,CHECK,SINGLE,MULTI};
+    HWND validate(int id,DWORD expected_pid){
+        need(expected_pid==pid&&WaitForSingleObject(process,0)==WAIT_TIMEOUT,"stale process");
+        int index=-1;for(int i=0;i<4;i++)if(ids[i]==id)index=i;
+        need(index>=0,"unapproved control id");
+        DWORD owner=0;GetWindowThreadProcessId(root,&owner);need(owner==pid&&IsWindow(root),"stale root");
+        HWND w=GetDlgItem(root,id);
+        need(w&&w==handles[index]&&IsWindow(w)&&GetParent(w)==root&&GetDlgCtrlID(w)==id,"stale control handle");
+        GetWindowThreadProcessId(w,&owner);need(owner==pid,"foreign control");
+        wchar_t cls[64]{};need(GetClassNameW(w,cls,64)>0,"class missing");
+        LONG_PTR style=GetWindowLongPtrW(w,GWL_STYLE);
+        need(IsWindowVisible(w)&&IsWindowEnabled(w),"disabled or hidden control");
+        if(id==BUTTON||id==CHECK){
+            need(std::wstring(cls)==L"Button"||std::wstring(cls)==L"BUTTON","unexpected button class");
+            need((style&BS_TYPEMASK)==(id==BUTTON?BS_PUSHBUTTON:BS_AUTOCHECKBOX),"unexpected button style");
+            need(read_text(w)==(id==BUTTON?L"Count action":L"Option"),"unexpected button label");
+        }else{
+            need(std::wstring(cls)==L"Edit"||std::wstring(cls)==L"EDIT","unexpected edit class");
+            need(!(style&(ES_PASSWORD|ES_READONLY)),"protected edit");
+            need(bool(style&ES_MULTILINE)==(id==MULTI),"unexpected edit style");
+        }
+        return w;
+    }
+    long long send(HWND w,UINT msg,LPARAM value){
+        DWORD_PTR result=0;auto start=Clock::now();
+        need(SendMessageTimeoutW(w,msg,0,value,SMTO_ABORTIFHUNG|SMTO_BLOCK,1000,&result)!=0,"native dispatch uncertain");
+        auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        if(msg==WM_SETTEXT)need(result!=0,"text dispatch failed");
+        return elapsed;
+    }
+public:
+    Win32Fast(HWND w,DWORD p,HANDLE proc):root(w),pid(p),process(proc){
+        for(int i=0;i<4;i++)handles[i]=GetDlgItem(root,ids[i]);
+        for(int i=0;i<4;i++)validate(ids[i],pid);
+    }
+    void reject_stale(){
+        bool rejected=false;try{validate(BUTTON,pid^1);}catch(const std::exception&){rejected=true;}
+        need(rejected,"stale PID accepted");
+        rejected=false;try{validate(PASSWORD,pid);}catch(const std::exception&){rejected=true;}
+        need(rejected,"password target accepted");
+    }
+    long long invoke(){return send(validate(BUTTON,pid),BM_CLICK,0);}
+    long long toggle(bool expected){
+        HWND w=validate(CHECK,pid);need(read_check(w)!=expected,"toggle precondition");
+        need(validate(CHECK,pid)==w,"stale checkbox");
+        return send(w,BM_CLICK,0);
+    }
+    long long set(int id,const std::wstring& text){
+        need((id==SINGLE||id==MULTI)&&text.size()<=256,"unapproved text");
+        return send(validate(id,pid),WM_SETTEXT,reinterpret_cast<LPARAM>(text.c_str()));
+    }
+};
+int benchmark(const std::string& mode){
+    Child child;HWND w=ready(child.pi.dwProcessId);NativeSession session(w,child.pi.dwProcessId);Win32Fast fast(w,child.pi.dwProcessId,child.pi.hProcess);
+    bool native=mode=="win32_event",event_driven=mode!="uia_poll";
+    State expected{L"0",L"",L"",false};verify(w,expected,child.event,event_driven);
+    std::vector<long long> times,verified;
     for(int round=0;round<30;round++){
-        session.reject_stale();verify(w,expected);
+        session.reject_stale();fast.reject_stale();verify(w,expected,child.event,event_driven);
         for(int step=0;step<5;step++){
-            long long us=0;auto start=Clock::now();
+            ResetEvent(child.event);long long us=0;auto start=Clock::now();
             try{
-                if(step==0){us=session.invoke();expected.count=std::to_wstring(round+1);}
-                if(step==1){us=session.toggle(true);expected.checked=true;}
-                if(step==2){expected.single=L"row-"+std::to_wstring(round);us=session.set(SINGLE,expected.single);}
-                if(step==3){expected.multi=L"first "+std::to_wstring(round)+L"\r\nsecond";us=session.set(MULTI,expected.multi);}
-                if(step==4){us=session.toggle(false);expected.checked=false;}
-                verify(w,expected);
+                if(step==0){us=native?fast.invoke():session.invoke();expected.count=std::to_wstring(round+1);}
+                if(step==1){us=native?fast.toggle(true):session.toggle(true);expected.checked=true;}
+                if(step==2){expected.single=L"row-"+std::to_wstring(round);us=native?fast.set(SINGLE,expected.single):session.set(SINGLE,expected.single);}
+                if(step==3){expected.multi=L"first "+std::to_wstring(round)+L"\r\nsecond";us=native?fast.set(MULTI,expected.multi):session.set(MULTI,expected.multi);}
+                if(step==4){us=native?fast.toggle(false):session.toggle(false);expected.checked=false;}
+                verify(w,expected,child.event,event_driven);
             }catch(const std::exception& e){
                 std::cerr<<"G2_WINDOWS_FAILURE round="<<round<<" step="<<step<<" "<<e.what()<<std::endl;throw;
             }
-            times.push_back(us);
-            std::cout<<"G2_WINDOWS_TRIAL round="<<round<<" step="<<step<<" dispatch_us="<<us
+            times.push_back(us);verified.push_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
+            std::cout<<"G2_WINDOWS_TRIAL mode="<<mode<<" round="<<round<<" step="<<step<<" dispatch_us="<<us
                 <<" verified_us="<<std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()<<std::endl;
         }
     }
-    std::sort(times.begin(),times.end());need(times.size()==150,"wrong trial count");
+    std::sort(times.begin(),times.end());std::sort(verified.begin(),verified.end());need(times.size()==150,"wrong trial count");
     std::cout<<"G2_WINDOWS_RESULT {\"trials\":150,\"verified\":150,\"operation_classes\":5,\"stale_pid_rejected\":30,\"dispatch_p95_us\":"<<times[142]
-        <<",\"persistent_uia_session\":true,\"scope\":\"disposable Win32 fixture only\"}"<<std::endl;return 0;
+        <<",\"verified_p95_us\":"<<verified[142]<<",\"mode\":\""<<mode<<"\",\"persistent_uia_session\":true,\"scope\":\"disposable Win32 fixture only\"}"<<std::endl;return 0;
 }
 int wmain(int argc,wchar_t** argv){
-    try{return argc==2&&std::wstring(argv[1])==L"--fixture"?fixture():benchmark();}
+    try{if(argc==3&&std::wstring(argv[1])==L"--fixture")return fixture(argv[2]);
+        for(const auto* mode:{"uia_poll","uia_event","win32_event"})benchmark(mode);return 0;}
     catch(const std::exception& e){std::cerr<<"G2_WINDOWS_ERROR "<<e.what()<<std::endl;return 1;}
 }
