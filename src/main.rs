@@ -14,7 +14,8 @@ fn main()->Result<()>{
     }}
     ensure!(intent.is_some()!=plan_path.is_some(),"choose exactly one input");
     let workspace=Workspace::open(&root)?;
-    let memory=cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()?;
+    let direct=intent.as_deref().and_then(planner::offline);
+    let memory=if direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };
     let mut source="explicit";
     let plan=if let Some(path)=plan_path{
         use std::io::Read;
@@ -22,8 +23,8 @@ fn main()->Result<()>{
         ensure!(b.len()<=262144,"plan file too large");serde_json::from_slice::<Plan>(&b)?
     }else{
         let i=intent.as_deref().unwrap();
-        if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
-        else if let Some(p)=planner::offline(i){source="offline";p}
+        if let Some(p)=direct{source="offline";p}
+        else if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
         else{ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");source="cloud";planner::cloud(i)?}
     };
     plan.validate()?;
