@@ -64,3 +64,5 @@ Explicit desktop_launch_scoped accepts only Character Map and Windows Version, r
 
 ## Interactive desktop broker and shared snapshot optimization
 `desktop-session --execute --trusted-desktop-session` supports at most 32 incremental typed actions, explicit approval after echo of each exact action, one supervised worker, bounded stdin frames and cancellation-aware input deadlines. This enables discovered target identities from a newly launched scoped app to be used in the same session. No cloud, filesystem actions or automatic replay. UIA Invoke now resolves target and witness in one bounded initial scan and one bounded fresh scan, retaining independent identity checks and postcondition readback. Preparation, dispatch and verification timing are recorded separately; no dispatch timing boundary changed.
+
+ValuePattern providers may expose an exact readback different from the input (e.g. a RichEdit trailing carriage return). Optional explicit `expected_after` is part of the approved action and is checked verbatim; default remains exact input equality. No normalization or silent success. Preserve the failed first Character Map edit as evidence.

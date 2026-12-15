@@ -108,7 +108,7 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(...){return "UIA observation failed or incomplete";}
 }
-extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
@@ -128,7 +128,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         auto deadline=dispatched+std::chrono::milliseconds(700);
         do{
             OdNode after{};auto& verify=op==3?w:t;
-            if(node(verify.e.Get(),pid,after,true)&&text_eq(after.value,value)){
+            if(node(verify.e.Get(),pid,after,true)&&text_eq(after.value,postcondition)){
                 // Text witness name may legitimately change. Its runtime ID,
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;
