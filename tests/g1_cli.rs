@@ -163,5 +163,5 @@ fn windows_isolated_mode_fails_closed(){
     let d=tempfile::tempdir().unwrap();
     let o=cli(d.path(),&["--execute","--isolated","--intent","mkdir out"],"y\n");
     assert!(!o.status.success());assert!(!d.path().join("out").exists());
-    assert!(String::from_utf8_lossy(&o.stderr).contains("hostile-workspace isolation is not implemented"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("hostile-workspace isolation requires a provisioned AppContainer"));
 }

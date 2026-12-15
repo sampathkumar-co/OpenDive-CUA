@@ -5,6 +5,16 @@ use opendive::approval::consent;
 
 fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-appcontainer-launcher")){return opendive::worker::windows_launcher_entry();}
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("isolation-profile")){
+        let root=PathBuf::from(env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("usage: opendive isolation-profile WORKSPACE"))?);
+        ensure!(env::args_os().nth(3).is_none(),"unexpected profile argument");
+        let identity=Workspace::open(&root)?.identity()?;
+        println!("{}",serde_json::json!({"read":{"name":opendive::windows_appcontainer::profile_name(identity,false),"sid":opendive::windows_appcontainer::profile_sid(identity,false)?},"create":{"name":opendive::windows_appcontainer::profile_name(identity,true),"sid":opendive::windows_appcontainer::profile_sid(identity,true)?}}));
+        return Ok(());
+    }
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
     let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
