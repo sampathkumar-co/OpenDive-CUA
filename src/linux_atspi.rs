@@ -162,7 +162,7 @@ mod fixture_tests{
         f.validate()?;ensure!(f.complete,"incomplete fixture frame");Ok(f)
     }
     fn select<'a>(api:&'a Api,app:&Owned<'a>,expected:&Control)->Result<Owned<'a>>{
-        ensure!(matches!(expected.role.as_str(),"button"|"push button")&&expected.label.is_some()&&!expected.path.is_empty(),"not an approved fixture button");
+        ensure!(matches!(expected.role.as_str(),"button"|"push button"|"check box"|"toggle button")&&expected.label.is_some()&&!expected.path.is_empty(),"not an approved fixture action control");
         let mut current=None;
         for &i in &expected.path{
             let parent=current.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);
@@ -249,4 +249,139 @@ mod fixture_tests{
             "stale_selectors_rejected":20,"unexpected_clicks":0,"dispatch_us":times,
             "dispatch_p95_us":sorted[18],"verified_us":verified,"scope":"single disposable GTK button; not gate qualification"}));
     }
+    // These text operations are test-only, bound to a fixture we launched.
+    // The production adapter never reads Text or invokes EditableText.
+    fn fixture_text(api:&Api,app:&Owned<'_>,pid:u32,path:&[u32],name:&str,value:&str)->Result<u128>{
+        type GetIface=unsafe extern "C" fn(Obj)->Obj;
+        type SetText=unsafe extern "C" fn(Obj,*const c_char,*mut ErrPtr)->c_int;
+        type GetText=unsafe extern "C" fn(Obj,c_int,c_int,*mut ErrPtr)->*mut c_char;
+        macro_rules! sym {($n:literal,$t:ty)=>{{
+            let p=unsafe{libc::dlsym(api._lib,concat!($n,"\0").as_ptr().cast())};
+            ensure!(!p.is_null(),"missing fixture text ABI: {}",$n);
+            unsafe{std::mem::transmute::<*mut c_void,$t>(p)}
+        }};}
+        let resolve=||->Result<Owned<'_>>{
+            ensure!(!path.is_empty()&&path.len()<=MAX_DEPTH,"invalid path");
+            let mut current=None;
+            for &i in path{
+                let parent=current.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);
+                ensure!((i as usize)<api.children(parent)?,"stale text path");
+                current=Some(api.child(parent,i as usize)?);
+            }
+            let target=current.ok_or_else(||anyhow::anyhow!("missing text target"))?;
+            unsafe{(api.clear)(target.p);}
+            let role=api.string(target.p,api.role,128)?;
+            ensure!(matches!(role.as_str(),"text"|"entry"),"not a permitted text role: {role}");
+            ensure!(api.pid(target.p)?==pid&&api.string(target.p,api.name,512)?==name,"stale text identity");
+            Ok(target)
+        };
+        ensure!(value.len()<=256,"fixture value too large");
+        let target=resolve()?;
+        let get_edit=sym!("atspi_accessible_get_editable_text_iface",GetIface);
+        let get_read=sym!("atspi_accessible_get_text_iface",GetIface);
+        let set=sym!("atspi_editable_text_set_text_contents",SetText);
+        let read=sym!("atspi_text_get_text",GetText);
+        let edit=unsafe{get_edit(target.p)};ensure!(!edit.is_null(),"EditableText missing");
+        let edit=Owned{api,p:edit};
+        let text=unsafe{get_read(target.p)};ensure!(!text.is_null(),"Text missing");
+        let text=Owned{api,p:text};
+        let fresh=resolve()?;ensure!(fresh.p==target.p,"text target replaced");
+        let value_c=std::ffi::CString::new(value)?;
+        let mut e=null_mut();let start=Instant::now();
+        let ok=unsafe{set(edit.p,value_c.as_ptr(),&mut e)};
+        let elapsed=start.elapsed().as_micros();api.error(e)?;ensure!(ok!=0,"text set failed");
+        e=null_mut();let raw=unsafe{read(text.p,0,-1,&mut e)};
+        let result=api.error(e).and_then(|_|{
+            ensure!(!raw.is_null(),"text verification missing");
+            ensure!(unsafe{CStr::from_ptr(raw)}.to_str()?==value,"text readback mismatch");Ok(())
+        });
+        if !raw.is_null(){unsafe{(api.free)(raw.cast())}}result?;
+        Ok(elapsed)
+    }
+    #[test]
+    #[ignore="real private GTK fixture required; explicitly invoked in CI"]
+    fn native_multi_control_fixture(){
+        use std::io::Write;
+        let mut child=Fixture(Command::new("/usr/bin/python3").arg("tools/g2_multi_fixture.py")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
+        let pid=child.0.id();let out=child.0.stdout.take().unwrap();let mut input=child.0.stdin.take().unwrap();
+        let (tx,rx)=mpsc::channel();
+        std::thread::spawn(move||{for line in BufReader::new(out).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break;}},Err(_)=>break}}});
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(),"READY");
+        let _guard=SESSION.lock().unwrap();let session=Session::start().unwrap();let api=&session.api;
+        let started=Instant::now();
+        let app=loop{
+            match application(api,pid){Ok(a)=>break a,Err(e)=>{assert!(started.elapsed()<Duration::from_secs(8),"{e:#}");std::thread::sleep(Duration::from_millis(100));}}
+        };
+        let f=frame(api,&app,pid,1).unwrap();
+        assert!(f.nodes.iter().any(|n|n.role=="frame"&&n.label.as_deref()==Some("OpenDive multi fixture")),"launch readiness missing");
+        let choose=|name:&str|->Control{
+            let m:Vec<_>=f.nodes.iter().filter(|n|n.label.as_deref()==Some(name)).collect();
+            assert_eq!(m.len(),1,"ambiguous control {name}");m[0].clone()
+        };
+        let button=choose("Count action");
+        let check=choose("Option");
+        // Enumerate only the launched fixture's non-password text candidates.
+        let text_candidates:Vec<_>=f.nodes.iter().filter(|n|matches!(n.role.as_str(),"text"|"entry")).collect();
+        assert_eq!(text_candidates.len(),2,"expected two non-password text controls: {f:?}");
+        let mut paths=std::collections::HashMap::new();
+        for n in text_candidates{
+            let mut p=None;
+            for &i in &n.path{
+                let parent=p.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);
+                p=Some(api.child(parent,i as usize).unwrap());
+            }
+            let p=p.unwrap();
+            paths.insert(api.string(p.p,api.name,512).unwrap(),n.path.clone());
+        }
+        let single=paths.get("Single line").expect("entry missing");
+        let multi=paths.get("Multi line").expect("text area missing");
+        let mut expected=serde_json::json!({"count":0,"checked":false,"single":"","multi":"","password":"PRIVATE_MULTI_CANARY"});
+        let mut times=Vec::new();let mut verified_us=Vec::new();let mut per_class=std::collections::BTreeMap::new();
+        let state=|input:&mut std::process::ChildStdin|->serde_json::Value{
+            input.write_all(b"STATE\n").unwrap();input.flush().unwrap();
+            serde_json::from_str(&rx.recv_timeout(Duration::from_secs(3)).unwrap()).unwrap()
+        };
+        assert_eq!(state(&mut input),expected);
+        for round in 0..30u32{
+            for (kind,value) in [("button",String::new()),("check_on",String::new()),("single",format!("row-{round}-é")),("multi",format!("first {round}\nsecond λ")),("check_off",String::new())]{
+                let start=Instant::now();
+                let us=match kind{
+                    "button"=>{
+                        let mut stale=button.clone();stale.label=Some("not present".into());
+                        assert!(invoke_fixture_button(api,&app,pid,&stale).is_err());
+                        assert_eq!(state(&mut input),expected);
+                        let t=invoke_fixture_button(api,&app,pid,&button).unwrap();
+                        expected["count"]=serde_json::json!(round+1);t
+                    }
+                    "check_on"|"check_off"=>{
+                        let t=invoke_fixture_button(api,&app,pid,&check).unwrap();
+                        expected["checked"]=serde_json::json!(kind=="check_on");t
+                    }
+                    "single"=>{
+                        assert!(fixture_text(api,&app,pid,single,"wrong control",&value).is_err());
+                        assert_eq!(state(&mut input),expected);
+                        let t=fixture_text(api,&app,pid,single,"Single line",&value).unwrap();
+                        expected["single"]=serde_json::json!(value);t
+                    }
+                    "multi"=>{
+                        let t=fixture_text(api,&app,pid,multi,"Multi line",&value).unwrap();
+                        expected["multi"]=serde_json::json!(value);t
+                    }
+                    _=>unreachable!()
+                };
+                assert_eq!(state(&mut input),expected,"independent state mismatch in {kind}");
+                times.push(us);verified_us.push(start.elapsed().as_micros());
+                *per_class.entry(kind).or_insert(0u32)+=1;
+                println!("G2_MULTI_TRIAL {}",serde_json::json!({"round":round,"class":kind,"dispatch_us":us,"verified":true}));
+            }
+        }
+        let mut sorted=times.clone();sorted.sort_unstable();
+        assert_eq!(times.len(),150);
+        println!("G2_MULTI_RESULT {}",serde_json::json!({"trials":150,"verified":150,"task_classes":5,
+            "per_class":per_class,"stale_selectors_rejected":60,"unexpected_state_changes":0,
+            "session_initializations":1,"fixture_launch_verified":true,"dispatch_us":times,
+            "dispatch_p95_us":sorted[142],"verified_us":verified_us,"scope":"single disposable GTK application; no production mutation or G2 qualification"}));
+    }
+
 }

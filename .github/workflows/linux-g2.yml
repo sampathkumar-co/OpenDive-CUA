@@ -24,6 +24,11 @@ jobs:
           mkdir -p g2-linux-evidence
           set -o pipefail
           dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 cargo test --lib --locked --offline native_fixture_invocation -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-invocation.txt
+      - name: Run 150 independently verified native multi-control trials
+        shell: bash
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
