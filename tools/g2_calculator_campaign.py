@@ -19,7 +19,7 @@ CASES={
 if a.binary_operations:
     CASES={
       "addition":[("num8Button","8"),("plusButton","Expression is 8 + ","appear"),("num2Button","2"),("equalButton","10")],
-      "subtraction":[("num8Button","8"),("minusButton","Expression is 8 \u2212 ","appear"),("num2Button","2"),("equalButton","6")],
+      "subtraction":[("num8Button","8"),("minusButton","Expression is 8 Minus ( ","appear"),("num2Button","2"),("equalButton","6")],
       "multiplication":[("num8Button","8"),("multiplyButton","Expression is 8 × ","appear"),("num2Button","2"),("equalButton","16")],
       "division":[("num8Button","8"),("divideButton","Expression is 8 ÷ ","appear"),("num2Button","2"),("equalButton","4")],
     }
@@ -34,7 +34,7 @@ k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
 k.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];k.WaitForSingleObject.restype=W.DWORD
 k.CloseHandle.argtypes=[W.HANDLE]
 def ps(s):
-    r=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",s],capture_output=True,text=True,encoding="utf-8",timeout=12)
+    r=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command","[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "+s],capture_output=True,text=True,encoding="utf-8",timeout=12)
     assert r.returncode==0,r.stderr
     return r.stdout.strip()
 def calc_pids():
