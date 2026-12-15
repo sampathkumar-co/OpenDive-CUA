@@ -6,14 +6,18 @@ fn cli(root:&Path,args:&[&str],input:&str)->Output{
     let mut child=Command::new(env!("CARGO_BIN_EXE_opendive"))
         .arg(root).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let mut stdin=child.stdin.take().unwrap();
+    if !input.is_empty() { stdin.write_all(input.as_bytes()).unwrap(); }
+    drop(stdin);
     child.wait_with_output().unwrap()
 }
 #[test]
 fn execution_requires_explicit_mode(){
     let d=tempfile::tempdir().unwrap();
-    let o=cli(d.path(),&["--execute","--intent","mkdir out"],"y\n");
-    assert!(!o.status.success());assert!(!d.path().join("out").exists());
+    let o=cli(d.path(),&["--execute","--intent","mkdir out"],"");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("execution requires"));
+    assert!(!d.path().join("out").exists());
 }
 #[test]
 fn dry_run_does_not_create_cache(){
@@ -25,13 +29,13 @@ fn dry_run_does_not_create_cache(){
 #[test]
 fn dry_run_never_executes_write(){
     let d=tempfile::tempdir().unwrap();
-    let o=cli(d.path(),&["--intent","mkdir out"],"y\n");
+    let o=cli(d.path(),&["--intent","mkdir out"],"");
     assert!(o.status.success());assert!(!d.path().join("out").exists());
 }
 #[test]
 fn isolated_rejects_cloud_before_planning(){
     let d=tempfile::tempdir().unwrap();
-    let o=cli(d.path(),&["--isolated","--cloud","--execute","--intent","unknown intent"],"y\n");
+    let o=cli(d.path(),&["--isolated","--cloud","--execute","--intent","unknown intent"],"");
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("isolated mode forbids"));
 }
@@ -101,4 +105,45 @@ fn isolated_cli_reads_and_creates_verified_content() {
     let o=cli(d.path(),&["--execute","--isolated","--plan",plan.path().to_str().unwrap()],"y\n");
     assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
     assert_eq!(std::fs::read_to_string(d.path().join("out")).unwrap(),"verified");
+}
+
+#[test]
+fn multi_step_approvals_do_not_reuse_input() {
+    let d=tempfile::tempdir().unwrap();let plan=tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(plan.path(),r#"{"version":1,"steps":[{"type":"mkdir","path":"first"},{"type":"mkdir","path":"second"}]}"#).unwrap();
+    let o=cli(d.path(),&["--execute","--trusted-workspace","--plan",plan.path().to_str().unwrap()],"y\nn\n");
+    assert!(!o.status.success());assert!(d.path().join("first").is_dir());assert!(!d.path().join("second").exists());
+}
+#[cfg(target_os="linux")]
+#[test]
+fn sigint_during_blocked_approval_stops_process() {
+    use std::{io::{BufRead,BufReader},sync::mpsc,time::Duration};
+    let d=tempfile::tempdir().unwrap();let mut samples=Vec::new();
+    for _ in 0..20 {
+        let mut child=Command::new(env!("CARGO_BIN_EXE_opendive")).arg(d.path())
+            .args(["--execute","--isolated","--intent","mkdir out"])
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+        let stderr=child.stderr.take().unwrap();let (tx,rx)=mpsc::channel();
+        std::thread::spawn(move||{
+            let mut r=BufReader::new(stderr);let mut line=String::new();
+            while r.read_line(&mut line).unwrap_or(0)>0 {
+                if line.contains("Approve exact action?"){let _=tx.send(());break;}
+                line.clear();
+            }
+            // Drain stderr so child cannot receive a broken pipe when reporting cancellation.
+            let mut rest=String::new();while r.read_line(&mut rest).unwrap_or(0)>0 {rest.clear();}
+        });
+        if rx.recv_timeout(Duration::from_secs(5)).is_err(){let _=child.kill();let _=child.wait();panic!("approval prompt absent");}
+        let t=Instant::now();
+        assert_eq!(unsafe{libc::kill(child.id() as libc::pid_t,libc::SIGINT)},0);
+        loop {
+            if let Some(status)=child.try_wait().unwrap(){assert!(!status.success());break;}
+            if t.elapsed()>Duration::from_secs(2){let _=child.kill();let _=child.wait();panic!("cancellation deadline exceeded");}
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        samples.push(t.elapsed().as_micros());assert!(!d.path().join("out").exists());
+    }
+    samples.sort_unstable();
+    println!("G1 blocked approval SIGINT: n=20 p50_us={} p95_us={} max_us={}",samples[10],samples[18],samples[19]);
+    assert!(samples[18]<=250_000);
 }

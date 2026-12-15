@@ -5,3 +5,4 @@ pub mod planner;
 pub mod desktop;
 pub mod isolation;
 pub mod policy;
+pub mod approval;

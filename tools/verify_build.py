@@ -74,6 +74,8 @@ def main():
                   "path": log.name, "sha256": sha(log)}
         info["commands"].append(record)
         print(f"{label}: exit={status}, {record['seconds']:.3f}s", flush=True)
+        if status != 0:
+            print(log.read_text(encoding="utf-8", errors="replace")[-16000:], flush=True)
         (out / "manifest.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     return 0 if all(c["exit_code"] == 0 for c in info["commands"]) else 1
 
