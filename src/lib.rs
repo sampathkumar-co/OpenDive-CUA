@@ -25,3 +25,5 @@ pub mod browser;
 #[cfg(windows)] mod windows_uia;
 
 #[cfg(windows)] mod windows_launch;
+
+#[cfg(windows)] pub mod desktop_session;

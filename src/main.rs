@@ -17,6 +17,8 @@ fn main()->Result<()>{
     }
     #[cfg(any(target_os="linux",windows))]
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-desktop-worker")){return opendive::worker::desktop_entry();}
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);

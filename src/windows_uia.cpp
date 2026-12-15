@@ -90,29 +90,31 @@ std::vector<Item> scan(HWND h,DWORD pid,bool values){
     }
     return out;
 }
-Item exact(HWND root,DWORD pid,const OdNode& target){
-    auto v=scan(root,pid,false);Item result{};int count=0;
+Item exact_from(const std::vector<Item>& v,DWORD pid,const OdNode& target){
+    Item result{};int count=0;
     for(auto& x:v)if(identity(x.n,target)){result=x;++count;}
     need(count==1,"UIA target stale or ambiguous");
     need(node(result.e.Get(),pid,result.n,true)&&identity(result.n,target),"UIA target changed");
     return result;
 }
-void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
-    auto x=exact(root,pid,target);BOOL same=FALSE;
+Item exact(HWND root,DWORD pid,const OdNode& target){return exact_from(scan(root,pid,false),pid,target);}
+void fresh_from(const std::vector<Item>& v,DWORD pid,const Item& old,const OdNode& target){
+    auto x=exact_from(v,pid,target);BOOL same=FALSE;
     hr(session().uia->CompareElements(old.e.Get(),x.e.Get(),&same),"UIA comparison failed");need(same,"UIA target replaced");
 }
+void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){fresh_from(scan(root,pid,false),pid,old,target);}
 bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret_cast<const wchar_t*>(a),reinterpret_cast<const wchar_t*>(b))==0;}
 extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(...){return "UIA observation failed or incomplete";}
 }
-extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const OdNode* witness,uint64_t* dispatch) noexcept {
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     try{
-        HWND root=reinterpret_cast<HWND>(h);auto t=exact(root,pid,*target);
-        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact(root,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
+        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
+        Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
-        fresh(root,pid,t,*target);
-        if(op==3)fresh(root,pid,w,*witness);
+        auto current=scan(root,pid,false);fresh_from(current,pid,t,*target);
+        if(op==3)fresh_from(current,pid,w,*witness);
         // Re-read the precondition on the retained element immediately before dispatch.
         OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true)&&text_eq(now.value,expected),"UIA precondition changed");
         auto start=Clock::now();
@@ -122,7 +124,8 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
         else throw std::runtime_error("invalid op");
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
-        auto deadline=Clock::now()+std::chrono::milliseconds(700);
+        auto dispatched=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        auto deadline=dispatched+std::chrono::milliseconds(700);
         do{
             OdNode after{};auto& verify=op==3?w:t;
             if(node(verify.e.Get(),pid,after,true)&&text_eq(after.value,value)){
@@ -130,7 +133,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;
                 if(op==3&&key.role==50020)std::memcpy(key.name,after.name,sizeof(key.name));
-                fresh(root,pid,verify,key);return nullptr;
+                fresh(root,pid,verify,key);*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
             }
             Sleep(5);
         }while(Clock::now()<deadline);
