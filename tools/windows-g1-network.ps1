@@ -33,8 +33,16 @@ try {
     # Recent netevents are an independent second diagnostic source.
     Write-Host ("G1_CAPTURE_FILES " + ((Get-ChildItem $captureDir -File | Select-Object -ExpandProperty Name) -join ","))
     $eventsFile = Join-Path $captureDir 'netevents.xml'
-    & netsh.exe wfp show netevents "file=$eventsFile" protocol=6 remoteaddr=127.0.0.1 timewindow=120
-    if ($LASTEXITCODE -ne 0) { throw "cannot query WFP netevents" }
+    # The hosted Windows WFP service rejected an explicit timewindow
+    # (FWP_E_INVALID_INTERVAL). Query without it; the XML matching code
+    # already enforces the recorded reproduction start timestamp.
+    & netsh.exe wfp show netevents "file=$eventsFile" protocol=6 remoteaddr=127.0.0.1
+    $recentEventsExit = $LASTEXITCODE
+    if ($recentEventsExit -ne 0) {
+        Write-Warning "Supplementary recent WFP event export failed: exit=$recentEventsExit; live capture remains required"
+        if (Test-Path $eventsFile) { Remove-Item $eventsFile -Force }
+    }
+    if (@(Get-ChildItem $captureDir -Filter 'wfpdiag.xml' -File).Count -ne 1) { throw "missing native live WFP capture XML" }
     $stateFile = Join-Path $captureDir 'wfpstate.xml'
     & netsh.exe wfp show state "file=$stateFile"
     if ($LASTEXITCODE -ne 0) { throw "cannot query WFP filter state" }
@@ -55,7 +63,7 @@ try {
             }
         }
     }
-    Write-Host ("G1_NATIVE_WFP_CAPTURE events=" + $nativeEvents.Count + " block_filters=" + $nativeFilters.Count)
+    Write-Host ("G1_NATIVE_WFP_CAPTURE events=" + $nativeEvents.Count + " block_filters=" + $nativeFilters.Count + " recent_export_exit=" + $recentEventsExit)
     $lines = Get-Content (Join-Path $dir 'kernel.txt')
     $probes = @($lines | ForEach-Object {
         if ($_ -match 'G1_TCP_PROBE (\{.*\})') { $Matches[1] | ConvertFrom-Json }
@@ -103,7 +111,7 @@ try {
             # relying on a particular Windows audit event implementation.
             # Explicit WSAEACCES with successful before/after controls is
             # sufficient; a timeout additionally needs a matching WFP event.
-            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); package_sid=$p.package_sid; native_drop_filters=@($native | ForEach-Object { $_.filter } | Select-Object -Unique); differential_verified=($causal.Count -eq 1); verified=($control.Count -eq 1 -and $causal.Count -eq 1 -and ($p.explicit_denial -or $p.timed_out))}
+            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); package_sid=$p.package_sid; native_drop_filters=@($native | ForEach-Object { $_.filter } | Select-Object -Unique); differential_verified=($causal.Count -eq 1); recent_wfp_export_exit=$recentEventsExit; verified=($control.Count -eq 1 -and $causal.Count -eq 1 -and ($p.explicit_denial -or $p.timed_out))}
         })
         if (@($rows | Where-Object { -not $_.verified }).Count -eq 0) { break }
         Start-Sleep -Milliseconds 500
