@@ -1,0 +1,62 @@
+name: G2 frozen generalization holdout v1
+on:
+  push:
+    branches: [research/g2-generalization-holdout-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Verify frozen executor and contract
+        shell: pwsh
+        run: |
+          git diff --exit-code 270ffa2628f2de647d36fcb238ba4e38f35e792d -- src Cargo.toml Cargo.lock build.rs gates
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git rev-parse HEAD
+          Get-FileHash research/g2-holdout-v1/manifest.json -Algorithm SHA256
+      - run: cargo build --release --locked --no-default-features
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen-executor
+          path: target/release/opendive.exe
+  holdout:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        app: [wordpad, sevenzip, powershell_ise, task_manager, resource_monitor, event_viewer, services, system_configuration, odbc_admin, internet_options]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: frozen-executor
+          path: frozen-bin
+      - name: Run five predeclared goals
+        env:
+          OPENDIVE_DISPOSABLE_HOLDOUT: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force holdout-evidence | Out-Null
+          Get-FileHash frozen-bin/opendive.exe -Algorithm SHA256
+          python research/g2-holdout-v1/run.py --binary frozen-bin/opendive.exe --manifest research/g2-holdout-v1/manifest.json --app ${{ matrix.app }} --out holdout-evidence 2>&1 | Tee-Object holdout-evidence/log.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: holdout-${{ matrix.app }}
+          path: holdout-evidence
