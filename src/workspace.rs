@@ -74,13 +74,27 @@ impl Workspace {
     #[cfg(windows)]
     fn windows_parents(&self,s:&str)->Result<Vec<fs::File>>{
         validate_path(s)?;
-        let root=crate::windows_fs::pin(&self.root,Some(true))?;
-        ensure!(crate::windows_fs::identity(&root)?==self.identity()?,"workspace root changed");
-        let mut pins=vec![root];let mut path=self.root.clone();
+        // Retain each ancestor handle until the operation and verification
+        // finish. A renamed absolute-path ancestor cannot redirect traversal.
+        let mut pins=vec![self.windows_root.try_clone()?];
         if let Some((parent,_))=s.rsplit_once('/'){
-            for p in parent.split('/'){path.push(p);pins.push(crate::windows_fs::pin(&path,Some(true))?);}
+            for p in parent.split('/'){
+                let next=crate::windows_fs::relative_pin(pins.last().unwrap(),p,Some(true))?;
+                pins.push(next);
+            }
         }
         Ok(pins)
+    }
+    #[cfg(windows)]
+    fn windows_target(&self,s:&str,directory:Option<bool>)->Result<(Vec<fs::File>,fs::File)>{
+        let pins=self.windows_parents(s)?;
+        let target=if s=="."{
+            let f=self.windows_root.try_clone()?;
+            crate::windows_fs::check(&f,directory)?;f
+        }else{
+            crate::windows_fs::relative_pin(pins.last().unwrap(),s.rsplit('/').next().unwrap(),directory)?
+        };
+        Ok((pins,target))
     }
     #[cfg(not(any(target_os = "linux",windows)))]
     fn resolve(&self,s:&str,new:bool)->Result<PathBuf>{
@@ -118,7 +132,7 @@ impl Workspace {
         #[cfg(not(any(target_os = "linux",windows)))]
         self.resolve(s, false)?;
         #[cfg(windows)]
-        {let _pins=self.windows_parents(s)?;crate::windows_fs::pin(&self.root.join(s),None)?;}
+        {let (_pins,_target)=self.windows_target(s,None)?;}
         Ok(())
     }
     #[cfg(target_os = "linux")]
@@ -138,13 +152,8 @@ impl Workspace {
     }
     #[cfg(windows)]
     pub fn list(&self,s:&str)->Result<Vec<String>>{
-        let _pins=self.windows_parents(s)?;
-        let p=self.root.join(s);let _dir=crate::windows_fs::pin(&p,Some(true))?;
-        let mut out=Vec::new();
-        for e in fs::read_dir(p)?{
-            ensure!(out.len()<1024,"directory exceeds entry limit");out.push(e?.file_name().to_string_lossy().into_owned());
-        }
-        out.sort();Ok(out)
+        let (_pins,dir)=self.windows_target(s,Some(true))?;
+        crate::windows_fs::list_handle(&dir)
     }
     #[cfg(not(any(target_os = "linux",windows)))]
     pub fn list(&self,s:&str)->Result<Vec<String>>{
@@ -177,8 +186,7 @@ impl Workspace {
     }
     #[cfg(windows)]
     pub fn read(&self,s:&str)->Result<String>{
-        let _pins=self.windows_parents(s)?;
-        let file=crate::windows_fs::read(&self.root.join(s))?;
+        let (_pins,file)=self.windows_target(s,Some(false))?;
         let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");Ok(String::from_utf8(b)?)
     }
@@ -241,15 +249,14 @@ impl Workspace {
     #[cfg(windows)]
     pub fn mkdir(&self,s:&str)->Result<()>{
         let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
-        let p=self.root.join(s);fs::create_dir(&p)?;
-        let _created=crate::windows_fs::pin(&p,Some(true))?;Ok(())
+        let _created=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),true)?;Ok(())
     }
     #[cfg(windows)]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         use std::io::{Seek,SeekFrom};
         ensure!(text.len()<=65536,"payload exceeds limit");
         let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
-        let mut f=crate::windows_fs::create(&self.root.join(s))?;
+        let mut f=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),false)?;
         f.write_all(text.as_bytes())?;f.sync_all()?;f.seek(SeekFrom::Start(0))?;
         let mut b=Vec::new();(&mut f).take(65537).read_to_end(&mut b)?;
         ensure!(b==text.as_bytes(),"content verification failed");Ok(())
