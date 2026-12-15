@@ -246,3 +246,133 @@ mod linux_io_tests{
         assert!(samples[28]<=250_000);
     }
 }
+
+// A dedicated read-only desktop worker. No filesystem, cloud, mutation, or
+// general command requests can enter this endpoint. Broker remains the consent
+// boundary; this is not a separate OS identity or an arbitrary code sandbox.
+#[cfg(target_os="linux")]
+pub struct PersistentDesktop {
+    running:Running,
+    requests:mpsc::SyncSender<Vec<u8>>,
+    replies:mpsc::Receiver<Result<Vec<u8>>>,
+    count:u32,
+    failed:bool,
+}
+#[cfg(target_os="linux")]
+impl PersistentDesktop {
+    pub fn start(policy:Policy,cancel:&Cancel)->Result<Self>{
+        use std::os::unix::process::CommandExt;
+        use std::io::{BufRead,BufReader};
+        policy.validate()?;
+        ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"persistent desktop permission missing");
+        cancel.check()?;
+        let mut cmd=Command::new(std::env::current_exe()?);
+        cmd.arg("--internal-desktop-worker").process_group(0);
+        let parent=std::process::id() as libc::pid_t;
+        unsafe{cmd.pre_exec(move||{
+            if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
+            if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
+            Ok(())
+        });}
+        let child=cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut running=Running{child:Some(child)};
+        let child=running.child.as_mut().unwrap();
+        let mut input=child.stdin.take().context("missing desktop input")?;
+        let output=child.stdout.take().context("missing desktop output")?;
+        let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(1);
+        std::thread::Builder::new().name("desktop-input".into()).spawn(move||{
+            while let Ok(b)=rx.recv(){if input.write_all(&b).and_then(|_|input.flush()).is_err(){break;}}
+        })?;
+        let (rtx,rrx)=mpsc::sync_channel(1);
+        std::thread::Builder::new().name("desktop-output".into()).spawn(move||{
+            let mut reader=BufReader::new(output);
+            loop{
+                let mut b=Vec::new();
+                let r=reader.by_ref().take((MAX_REPLY+1) as u64).read_until(b'\n',&mut b);
+                let result=(||->Result<Vec<u8>>{
+                    ensure!(r?>0,"desktop worker closed");
+                    ensure!(b.len()<=MAX_REPLY&&b.last()==Some(&b'\n'),"invalid desktop reply frame");
+                    Ok(b)
+                })();
+                let bad=result.is_err();
+                if rtx.send(result).is_err()||bad{break;}
+            }
+        })?;
+        Ok(Self{running,requests:tx,replies:rrx,count:0,failed:false})
+    }
+    pub fn action(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
+        ensure!(!self.failed,"persistent desktop worker is poisoned; no replay");
+        let result=self.action_inner(a,policy,cancel);
+        if result.is_err(){
+            self.failed=true;
+            // Kill the process group immediately; don't leave an outstanding action.
+            let dead=Running{child:None};
+            drop(std::mem::replace(&mut self.running,dead));
+        }
+        result
+    }
+    fn action_inner(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
+        policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
+        ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"desktop permission missing");
+        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}),"unsupported persistent action");
+        ensure!(self.count<crate::engine::MAX_STEPS as u32,"desktop session limit reached");
+        cancel.check()?;
+        let mut b=serde_json::to_vec(a)?;b.push(b'\n');
+        ensure!(b.len()<=MAX_REQUEST,"desktop request too large");
+        self.requests.try_send(b).map_err(|_|anyhow::anyhow!("desktop request channel unavailable"))?;
+        let start=Instant::now();
+        let bytes=loop{
+            cancel.check().context("persistent desktop cancelled")?;
+            let left=Duration::from_secs(15).saturating_sub(start.elapsed());
+            ensure!(!left.is_zero(),"desktop worker deadline exceeded");
+            match self.replies.recv_timeout(left.min(POLL)){
+                Ok(v)=>{cancel.check()?;break v?;},
+                Err(mpsc::RecvTimeoutError::Timeout)=>{},
+                Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("desktop reply disconnected"),
+            }
+        };
+        let value=match serde_json::from_slice::<Reply>(&bytes)?{
+            Reply::Value{value}=>value,
+            Reply::Error{message}=>bail!("{message}"),
+        };
+        self.count+=1;
+        let expected_pid=self.running.child.as_ref().context("missing desktop worker")?.id();
+        ensure!(value["verified"].as_bool()==Some(true)&&value["worker_pid"].as_u64()==Some(expected_pid as u64)&&value["session_action_index"].as_u64()==Some(self.count as u64),"desktop response identity mismatch");
+        Ok(value)
+    }
+}
+#[cfg(target_os="linux")]
+pub fn desktop_entry()->Result<()>{
+    use std::io::{BufRead,BufReader};
+    let input=std::io::stdin();let mut reader=BufReader::new(input.lock());
+    let stdout=std::io::stdout();let mut out=stdout.lock();
+    let mut session=None;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    for sequence in 1..=crate::engine::MAX_STEPS{
+        let mut b=Vec::new();
+        let n=reader.by_ref().take((MAX_REQUEST+1) as u64).read_until(b'\n',&mut b)?;
+        if n==0{return Ok(());}
+        ensure!(b.len()<=MAX_REQUEST&&b.last()==Some(&b'\n'),"invalid desktop request frame");
+        let result=(||->Result<Value>{
+            let a=serde_json::from_slice::<Action>(&b)?;
+            policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
+            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}),"not a read-only desktop action");
+            if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}
+            let s=session.as_ref().unwrap();
+            let mut v=match a{
+                Action::DesktopInspect=>s.inventory()?,
+                Action::DesktopObserve{pid,samples}=>s.observe(pid,samples)?,
+                _=>unreachable!()
+            };
+            v["worker_pid"]=serde_json::json!(std::process::id());
+            v["session_action_index"]=serde_json::json!(sequence);
+            Ok(v)
+        })();
+        let failed=result.is_err();
+        let reply=match result{Ok(value)=>Reply::Value{value},Err(e)=>Reply::Error{message:e.to_string()}};
+        let mut data=serde_json::to_vec(&reply)?;data.push(b'\n');
+        ensure!(data.len()<=MAX_REPLY,"desktop reply too large");out.write_all(&data)?;out.flush()?;
+        if failed{return Ok(());}
+    }
+    Ok(())
+}

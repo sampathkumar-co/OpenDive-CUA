@@ -5,6 +5,8 @@ use opendive::approval::consent;
 
 fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
+    #[cfg(target_os="linux")]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-desktop-worker")){return opendive::worker::desktop_entry();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
     let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
@@ -48,8 +50,19 @@ fn main()->Result<()>{
     if !execute{return Ok(());}
 
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:cancel.clone()};
+    #[cfg(target_os="linux")]
+    let mut persistent:Option<opendive::worker::PersistentDesktop>=None;
     engine.run_using(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),
-        |e,a|opendive::worker::action(&e.workspace,policy,a,&e.cancel))?;
+        |e,a|{
+            #[cfg(target_os="linux")]
+            if a.desktop(){
+                if persistent.is_none(){persistent=Some(opendive::worker::PersistentDesktop::start(policy,&e.cancel)?);}
+                return persistent.as_mut().unwrap().action(a,policy,&e.cancel);
+            }
+            opendive::worker::action(&e.workspace,policy,a,&e.cancel)
+        })?;
+    #[cfg(target_os="linux")]
+    drop(persistent);
     if let (Some(m),Some(i))=(memory.as_ref(),intent.as_deref()){
         let stored=m.remember_verified(i,engine.workspace.root(),&plan)?;
         let (entries,bytes)=m.stats()?;println!("{}",serde_json::json!({"learned":stored,"entries":entries,"bytes":bytes}));

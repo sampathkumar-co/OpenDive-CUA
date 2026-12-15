@@ -103,9 +103,17 @@ fn walk(api:&Api,p:Obj,path:Vec<u32>,nodes:&mut Vec<Control>,complete:&mut bool)
     }
     Ok(())
 }
-pub fn inventory()->Result<serde_json::Value>{
-    let _lock=SESSION.lock().map_err(|_|anyhow::anyhow!("AT-SPI session poisoned"))?;
-    let s=Session::start()?;let api=&s.api;let root=api.root()?;
+pub(crate) struct ReadSession {
+    session:Session,
+    _lock:std::sync::MutexGuard<'static,()>,
+}
+impl ReadSession {
+    pub(crate) fn start()->Result<Self>{
+        let lock=SESSION.lock().map_err(|_|anyhow::anyhow!("AT-SPI session poisoned"))?;
+        Ok(Self{session:Session::start()?,_lock:lock})
+    }
+pub(crate) fn inventory(&self)->Result<serde_json::Value>{
+    let api=&self.session.api;let root=api.root()?;
     let n=api.children(root.p)?;ensure!(n<=128,"application inventory truncated");
     let mut applications=Vec::new();
     for i in 0..n{
@@ -114,10 +122,9 @@ pub fn inventory()->Result<serde_json::Value>{
     }
     Ok(serde_json::json!({"verified":true,"adapter":"linux_atspi_read_only","applications":applications}))
 }
-pub fn observe(pid:u32,samples:u8)->Result<serde_json::Value>{
+pub(crate) fn observe(&self,pid:u32,samples:u8)->Result<serde_json::Value>{
     ensure!(pid>0&&(1..=MAX_SAMPLES).contains(&samples),"invalid observation scope");
-    let _lock=SESSION.lock().map_err(|_|anyhow::anyhow!("AT-SPI session poisoned"))?;
-    let s=Session::start()?;let api=&s.api;
+    let api=&self.session.api;
     let mut frames=Vec::new();let mut timings=Vec::new();
     for seq in 1..=samples{
         let start=Instant::now();let root=api.root()?;
@@ -138,6 +145,10 @@ pub fn observe(pid:u32,samples:u8)->Result<serde_json::Value>{
     Ok(serde_json::json!({"verified":true,"adapter":"linux_atspi_read_only","session_initializations":1,
         "frames":frames,"observation_us":timings}))
 }
+
+}
+pub fn inventory()->Result<serde_json::Value>{ReadSession::start()?.inventory()}
+pub fn observe(pid:u32,samples:u8)->Result<serde_json::Value>{ReadSession::start()?.observe(pid,samples)}
 
 #[cfg(test)]
 mod fixture_tests{
