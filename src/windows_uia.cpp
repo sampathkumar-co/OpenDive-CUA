@@ -128,7 +128,12 @@ Item physical_exact(HWND root,DWORD pid,const OdNode& target){
     need(child_hwnd(root,pid,h),"stale physical HWND scope");
     Item result{};
     hr(session().uia->ElementFromHandle(h,result.e.GetAddressOf()),"physical HWND UIA lookup");
-    need(bool(result.e)&&node(result.e.Get(),pid,result.n,true)&&identity(result.n,target),"stale physical UIA identity");
+    need(bool(result.e),"missing physical UIA element");
+    need(node(result.e.Get(),pid,result.n,true),"physical UIA element not actionable");
+    need(result.n.n==target.n&&std::equal(result.n.runtime,result.n.runtime+result.n.n,target.runtime),"stale physical UIA runtime");
+    need(result.n.role==target.role,"stale physical UIA role");
+    need(std::memcmp(result.n.id,target.id,sizeof(target.id))==0,"stale physical UIA automation ID");
+    need(std::memcmp(result.n.name,target.name,sizeof(target.name))==0,"stale physical UIA name");
     need(physical_handle(root,pid,result.e.Get())==target.hwnd,"physical UIA mapping changed");
     result.n.hwnd=target.hwnd;return result;
 }
@@ -177,17 +182,20 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
     catch(...){return "UIA observation failed or incomplete";}
 }
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+    const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();std::vector<Item> initial;
         if((!target->hwnd&&!target->container)||(op==3&&witness&&!witness->hwnd&&!witness->container))initial=scan(root,pid,false);
         auto t=(target->hwnd||target->container)?exact(root,pid,*target):exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=(witness->hwnd||witness->container)?exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32))||(op==5&&(t.n.flags&64)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
+        phase="pre-dispatch revalidation";
         const bool fast_target=native_fresh(root,pid,t,*target);
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
         if(!fast_target||!fast_witness){auto current=scan(root,pid,false);if(!fast_target)fresh_from(current,pid,t,*target);if(!fast_witness)fresh_from(current,pid,w,*witness); }
         // Re-read the precondition on the retained element immediately before dispatch.
         OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true)&&text_eq(now.value,expected),"UIA precondition changed");
+        phase="native dispatch";
         auto start=Clock::now();
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
@@ -196,6 +204,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
         else throw std::runtime_error("invalid op");
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        phase="post-dispatch verification";
         auto dispatched=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
         auto deadline=dispatched+std::chrono::milliseconds(700);
         do{
@@ -210,6 +219,6 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
             Sleep(5);
         }while(Clock::now()<deadline);
         return "UIA postcondition failed; outcome uncertain";
-    }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA action refused or failed; outcome uncertain: %.180s",e.what());return message;}
+    }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA action refused or failed; outcome uncertain (%s): %.150s",phase,e.what());return message;}
     catch(...){return "UIA action refused or failed; outcome uncertain";}
 }
