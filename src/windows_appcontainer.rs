@@ -198,3 +198,76 @@ pub(crate) fn launch(exe:&Path,args:&str,identity:[u64;2],write:bool,payload:&[u
     active.finished=true;
     ensure!(code==0,"container worker exited with status {code}");Ok(())
 }
+
+
+#[cfg(test)]
+#[path="../tests/support/windows_profile.rs"]
+mod test_profile;
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use crate::workspace::Workspace;
+    use std::{io::Read,net::{TcpListener,TcpStream,UdpSocket,SocketAddr},time::Duration};
+    #[test]
+    #[ignore="launched only as a fresh AppContainer child by the explicit Windows CI probe"]
+    fn direct_container_child(){
+        let mut raw=Vec::new();std::io::stdin().take(65537).read_to_end(&mut raw).unwrap();
+        assert!(raw.len()<=65536);
+        let data:serde_json::Value=serde_json::from_slice(&raw).unwrap();
+        let root=PathBuf::from(data["root"].as_str().unwrap());
+        let outside=PathBuf::from(data["outside"].as_str().unwrap());
+        let identity:[u64;2]=serde_json::from_value(data["identity"].clone()).unwrap();
+        let write=data["write"].as_bool().unwrap();
+        verify_current(identity,write).unwrap();
+        assert_eq!(Workspace::open(&root).unwrap().identity().unwrap(),identity);
+        assert_eq!(std::fs::read_to_string(root.join("inside")).unwrap(),"authorized");
+        assert!(std::fs::read_to_string(outside.join("secret")).is_err(),"outside file read escaped AppContainer");
+        assert!(std::fs::OpenOptions::new().write(true).create_new(true).open(outside.join("escaped")).is_err(),"outside file write escaped AppContainer");
+        let write_result=std::fs::OpenOptions::new().write(true).create_new(true).open(root.join("probe-write"));
+        if write{write_result.unwrap().write_all(b"verified").unwrap();}
+        else{assert!(write_result.is_err(),"read profile can mutate workspace");}
+        let addr:SocketAddr=data["tcp"].as_str().unwrap().parse().unwrap();
+        let err=TcpStream::connect_timeout(&addr,Duration::from_secs(2)).unwrap_err();
+        assert_eq!(err.raw_os_error(),Some(10013),"TCP denied by policy, not just absent peer: {err}");
+        let addr:SocketAddr=data["udp"].as_str().unwrap().parse().unwrap();
+        if let Ok(socket)=UdpSocket::bind("127.0.0.1:0"){
+            // UDP may report successful local buffering before WFP drops the
+            // datagram; the independent parent must see no datagram.
+            let _=socket.send_to(b"forbidden-probe",addr);
+        }
+        println!("G1_APPCONTAINER_CHILD_OK {}",serde_json::json!({"write":write,"tcp_error":err.raw_os_error(),"outside_read_denied":true,"outside_write_denied":true}));
+    }
+    #[test]
+    #[ignore="requires actual Windows AppContainer services; explicitly executed in Windows G1 CI"]
+    fn direct_container_boundaries(){
+        let d=tempfile::tempdir().unwrap();let root=d.path().join("root");let outside=d.path().join("outside");
+        std::fs::create_dir(&root).unwrap();std::fs::create_dir(&outside).unwrap();
+        std::fs::write(root.join("inside"),"authorized").unwrap();
+        std::fs::write(outside.join("secret"),"private").unwrap();
+        let identity=Workspace::open(&root).unwrap().identity().unwrap();
+        let exe=test_profile::copy_executable(d.path(),&std::env::current_exe().unwrap());
+        let tcp=TcpListener::bind("127.0.0.1:0").unwrap();tcp.set_nonblocking(true).unwrap();
+        let udp=UdpSocket::bind("127.0.0.1:0").unwrap();udp.set_nonblocking(true).unwrap();
+        let mut profiles=test_profile::Profiles::new();
+        for write in [false,true]{
+            let name=profile_name(identity,write);profiles.add(&name);
+            let sid=profile_sid(identity,write).unwrap();
+            test_profile::grant_executable(d.path(),&exe,&sid);
+            test_profile::grant(&root,&sid,if write{"(OI)(CI)M"}else{"(OI)(CI)RX"});
+        }
+        test_profile::low_integrity(&root);
+        for write in [false,true]{
+            let payload=serde_json::to_vec(&serde_json::json!({"root":root,"outside":outside,"identity":identity,"write":write,
+                "tcp":tcp.local_addr().unwrap().to_string(),"udp":udp.local_addr().unwrap().to_string()})).unwrap();
+            launch(&exe,"--ignored --exact windows_appcontainer::tests::direct_container_child --nocapture",identity,write,&payload).unwrap();
+            assert_eq!(tcp.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside TCP canary accepted a connection");
+            let mut b=[0u8;64];assert_eq!(udp.recv_from(&mut b).unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside UDP canary received a datagram");
+            assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"private");
+            assert!(!outside.join("escaped").exists());
+            if write{assert_eq!(std::fs::read_to_string(root.join("probe-write")).unwrap(),"verified");}
+            else{assert!(!root.join("probe-write").exists());}
+        }
+        drop(profiles);
+        println!("G1_APPCONTAINER_KERNEL_RESULT {}",serde_json::json!({"profiles":2,"outside_file_denials":4,"tcp_connections":0,"udp_datagrams":0,"read_profile_write_denied":true,"create_profile_write_verified":true,"cleanup":true}));
+    }
+}

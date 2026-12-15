@@ -1,0 +1,30 @@
+name: Windows G1 AppContainer evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows-isolation:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo fetch --locked
+      - name: Direct AppContainer filesystem and network probes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force windows-g1-evidence | Out-Null
+          cargo test --lib --locked --offline direct_container_boundaries -- --ignored --nocapture 2>&1 | Tee-Object windows-g1-evidence/kernel.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run Windows isolated CLI campaign
+        shell: pwsh
+        run: |
+          cargo test --test g1_appcontainer --locked --offline -- --ignored --nocapture 2>&1 | Tee-Object windows-g1-evidence/campaign.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-g1-appcontainer
+          path: windows-g1-evidence
