@@ -26,7 +26,7 @@ pub fn observe(root:&Window)->Result<Value>{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");
         let t=UiaTarget{native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         t.validate()?;
-        out.push(json!({"target":t,"value":if n.flags&46!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0}));
+        out.push(json!({"target":t,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited");
     Ok(json!({"verified":true,"adapter":"native_uia","controls":out}))

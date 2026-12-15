@@ -77,7 +77,7 @@ impl UiaTarget{
         ensure!(self.process_created>0&&(1..=32).contains(&self.runtime.len()),"invalid UIA identity");
         ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
         ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
-        ensure!(matches!(self.role,50000|50002|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
+        ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
         ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
         Ok(())
     }

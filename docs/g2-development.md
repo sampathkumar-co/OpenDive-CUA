@@ -81,3 +81,6 @@ Discovery records a selection container HWND only if the live SelectionItem prov
 
 ## Cross-version fixture diagnostics
 Revision cf518fe Windows production UIA passed 150/150 at 3.641 ms p95 but the real application campaign failed after three goals on missing native Character Map label ID 501. Linux multi-control also failed a stale text identity. Preserve both. The Character Map oracle now derives the exact expected printable glyph from a unique live selected-codepoint UIA label, independent of the label HWND, and verifies the actual native edit buffer; missing/ambiguous labels still fail. GTK fixture state replies are deferred until low-priority idle; fixture-only AT-SPI method timeout becomes 1000 ms (production stays 250 ms), error domain/code and identity mismatch dimensions recorded. No mutation retries or relaxed identity checks. Reproduction pending.
+
+## Combo expansion/collapse
+Native ExpandCollapsePattern supports explicit changed-state requests on combo boxes only, exact provider precondition, identity verification, and exact postcondition. Partial expansion, leaf nodes, unsupported patterns and arbitrary menu activation are rejected. No automatic selection or text mutation. Real application validation pending.
