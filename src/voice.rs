@@ -83,3 +83,20 @@ mod tests {
         assert!(timings[94]<=250000);
     }
 }
+
+#[cfg(test)]
+pub(crate) fn inject_stop(cancel: Cancel) {
+    // Fail if the parser needs EOF or a protocol error to stop.
+    struct StillOpen;
+    impl Read for StillOpen {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("STOP must terminate without waiting for EOF");
+        }
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    let bytes = &b"INTENT list\r\nSTOP\r\n"[..];
+    events(BufReader::new(bytes.chain(StillOpen)), tx, cancel.clone());
+    assert!(cancel.check().is_err());
+    assert_eq!(rx.recv().unwrap(), "list");
+    assert!(rx.try_recv().is_err());
+}

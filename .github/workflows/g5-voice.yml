@@ -1,0 +1,31 @@
+name: G5 voice development
+on:
+  push:
+    branches: [development/g5-voice]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo fetch --locked
+      - name: Exercise parser and supervised worker exit
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline voice::tests -- --nocapture
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::voice_stop_active_container --nocapture 2>&1 | Tee-Object protocol.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (@(Select-String -Path protocol.log -Pattern 'G5_PROTOCOL_ACTIVE_TRIAL ').Count -ne 100) {throw 'Missing active trials'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-protocol
+          path: protocol.log
+          if-no-files-found: error
