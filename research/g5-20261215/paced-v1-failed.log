@@ -1,0 +1,13 @@
+PACED_TRIAL 1 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 2 intent=NONE expected=exists notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 3 intent=NONE expected=read notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 4 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 5 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 6 intent=NONE expected=exists notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 7 intent=NONE expected=read notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 8 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 9 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 10 intent=NONE expected=exists notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 11 intent=NONE expected=read notes.txt response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_TRIAL 12 intent=NONE expected=list response_ms=NaN stop_event_ms=NaN output_quiet_ms=NaN output_cancelled=0 overlap=0 after_stop_events=0 pass=0
+PACED_SUMMARY trials=12 passed=0 scope=paced_pcm_streams_no_physical_endpoints

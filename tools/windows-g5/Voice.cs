@@ -9,7 +9,7 @@ using System.Speech.Synthesis;
 using System.Threading;
 
 // Local SAPI only. A fixed grammar cannot supply paths, code, approvals or network destinations.
-internal static class Voice {
+internal static partial class Voice {
     static readonly string[,] Phrases = {
         {"list files","list"}, {"show files","list"}, {"list the files","list"},
         {"show the directory","list"}, {"list directory","list"},
@@ -37,37 +37,43 @@ internal static class Voice {
         return engine;
     }
     static void Emit(string line) { Console.WriteLine(line); Console.Out.Flush(); }
-    static int Live() {
-        using(var engine=Recognizer())
-        using(var synth=new SpeechSynthesizer())
+    // One shared callback path for microphone operation and paced stream tests.
+    static int Duplex(SpeechRecognitionEngine engine, SpeechSynthesizer synth,
+                      Action<string> emit, TimeSpan timeout, Action<SpeechSynthesizer> afterStop) {
         using(var done=new ManualResetEvent(false)) {
             int stopped=0, delivered=0;
             var mutex=new object();
-            engine.SetInputToDefaultAudioDevice(); // only explicit --live-local-mic
-            synth.SetOutputToDefaultAudioDevice();
             engine.SpeechRecognized += delegate(object sender, SpeechRecognizedEventArgs e) {
                 string intent=Map(e.Result);
                 if(intent==null) return;
                 lock(mutex) {
                     if(stopped!=0) return;
                     if(intent=="STOP") {
-                        stopped=1; Emit("STOP"); done.Set(); return;
+                        stopped=1; emit("STOP"); done.Set(); return;
                     }
                     if(delivered!=0) return;
                     delivered=1;
-                    Emit("INTENT "+intent);
+                    emit("INTENT "+intent);
                     synth.SpeakAsync("Request received. Review the approval prompt.");
                 }
             };
-            engine.RecognizeCompleted += delegate { lock(mutex){ if(stopped==0){stopped=1;Emit("STOP");} done.Set(); } };
+            engine.RecognizeCompleted += delegate { lock(mutex){ if(stopped==0){stopped=1;emit("STOP");done.Set();} } };
             engine.RecognizeAsync(RecognizeMode.Multiple);
-            // No ambient listening after 120 seconds; the parent may terminate earlier.
-            done.WaitOne(TimeSpan.FromSeconds(120));
-            lock(mutex){if(stopped==0){stopped=1;Emit("STOP");}}
+            done.WaitOne(timeout);
+            lock(mutex){if(stopped==0){stopped=1;emit("STOP");}}
             synth.SpeakAsyncCancelAll();
+            if(afterStop!=null) afterStop(synth);
             engine.RecognizeAsyncCancel();
         }
         return 0;
+    }
+    static int Live() {
+        using(var engine=Recognizer())
+        using(var synth=new SpeechSynthesizer()) {
+            engine.SetInputToDefaultAudioDevice(); // only explicit --live-local-mic
+            synth.SetOutputToDefaultAudioDevice();
+            return Duplex(engine,synth,Emit,TimeSpan.FromSeconds(120),null);
+        }
     }
     static int Bench() {
         int trial=0, success=0;
@@ -101,6 +107,8 @@ internal static class Voice {
             if(args.Length!=1) return 2;
             if(args[0]=="--live-local-mic") return Live();
             if(args[0]=="--synthetic-bench") return Bench();
+            if(args[0]=="--paced-bench") return PacedBench(12);
+            if(args[0]=="--paced-probe") return PacedBench(4);
             return 2;
         } catch(Exception e) {Console.Error.WriteLine(e.GetType().Name+": "+e.Message);return 1;}
     }

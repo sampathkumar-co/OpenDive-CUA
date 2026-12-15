@@ -1,0 +1,1 @@
+PACED_TRIAL 1 intent=list expected=list response_ms=520.505 stop_event_ms=468.724 output_quiet_ms=1033.029 output_cancelled=1 overlap=1 heard_stop=1 recognizer_error=none read_calls=86 max_read=3040 after_stop_events=0 pass=0
