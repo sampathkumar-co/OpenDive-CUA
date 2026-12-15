@@ -341,7 +341,7 @@ mod tests{
                 assert!(e.raw_os_error()==Some(10013)||e.kind()==std::io::ErrorKind::TimedOut,"unexpected TCP error: {e}");
             }
         }
-        let udp_result=UdpSocket::bind("127.0.0.1:0").and_then(|s|s.send_to(nonce,udp));
+        let udp_result=UdpSocket::bind(if udp.is_ipv4(){"127.0.0.1:0"}else{"[::1]:0"}).and_then(|s|s.send_to(nonce,udp));
         println!("G1_DIFFERENTIAL_CHILD {}",serde_json::json!({"pid":std::process::id(),"package_sid":profile_sid(identity,write).unwrap(),"write":write,"allow":expected,"tcp_connected":tcp_ok,"udp_send_returned_ok":udp_result.is_ok(),"elapsed_ms":start.elapsed().as_millis()}));
         assert_eq!(tcp_ok,expected,"differential TCP did not match expected profile policy");
         if expected{assert_eq!(udp_result.unwrap(),nonce.len());}
@@ -505,8 +505,12 @@ mod tests{
                 std::thread::sleep(Duration::from_millis(5));
             }
             udp.set_nonblocking(false).unwrap();udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();control();
+            // Only disposable CI may change the temporary profile exemption.
+            // The laptop executes the non-invasive endpoint controls above.
+            let causal=std::env::var("GITHUB_ACTIONS").as_deref()==Ok("true")&&std::env::var("OPENDIVE_DISPOSABLE_WINDOWS_G1").as_deref()==Ok("1");
+            if causal{udp.set_nonblocking(true).unwrap();differential_control(&exe,identity,write,&tcp,&udp);udp.set_nonblocking(false).unwrap();udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();control();}
             assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"private");assert!(!outside.join("escaped").exists());
-            println!("G1_IPV6_BOUNDARY {}",serde_json::json!({"write":write,"tcp_connections":0,"udp_datagrams":0,"positive_before_after":true,"outside_unchanged":true,"scope":"independent IPv6 loopback endpoints, no exemption; timeout is provisional without causal or WFP corroboration"}));
+            println!("G1_IPV6_BOUNDARY {}",serde_json::json!({"write":write,"tcp_connections":0,"udp_datagrams":0,"positive_before_after":true,"outside_unchanged":true,"causal_verified":causal,"scope":"independent IPv6 loopback endpoints; CI optionally applies and removes test-only exemption"}));
         }
         drop(profiles);
     }

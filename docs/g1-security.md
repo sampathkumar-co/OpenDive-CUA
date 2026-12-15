@@ -93,3 +93,6 @@ On disposable GitHub Windows runners only, save and restore system audit policy,
 
 ## Increment 22: direct IPv6 boundary probe
 Exercise both zero-capability profiles against independent IPv6 TCP/UDP loopback endpoints with exact payload positive controls before/after; no firewall policy changes or loopback exemptions. Check no received traffic and no outside file mutation. Timeout remains provisional without matched OS audit or same-family causal intervention. This extends endpoint coverage, not comprehensive syscall proof.
+
+## Increment 23: same-family causal IPv6 experiment
+Run the original strict A/B/A causal experiment on IPv6 endpoints on explicitly enabled disposable GitHub runners. The differential child binds a socket of the correct address family; the production launcher must reject the exempted disposable profile, exact nonce payloads must arrive in B, both negative A phases must deny, and exemption cleanup must be confirmed. On a personal machine with no disposable-CI authorization, only the non-invasive endpoint probe is executed and its timeout remains provisional. No production network permissions changed.
