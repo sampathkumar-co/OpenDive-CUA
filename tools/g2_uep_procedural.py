@@ -125,7 +125,7 @@ def pattern_tests():
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
     def native(hwnd,msg):
         n=C.c_size_t();assert hwnd and u.SendMessageTimeoutW(hwnd,msg,0,0,3,1000,C.byref(n));return n.value
-    cases=[("range",4001,"range_value",0x400,70),("expand",4002,"expand_collapse",0x157,True),("scroll",4003,"vertical_scroll",0x18E,100.0)]
+    cases=[("range",4001,"range_value",0x400,70),("expand",4002,"expand_collapse",0x157,True),("scroll",4003,"vertical_scroll",0x18E,100.0),("toggle",4004,"toggle",0xF0,True),("select",4003,"select_item",0x188,True)]
     results=[]
     for case,id,key,msg,value in cases:
         child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -140,13 +140,19 @@ def pattern_tests():
                 h=u.GetDlgItem(root["handle"],id)
                 matches=[n for n in nodes if n["target"] and n["target"].get("native_handle")==h]
                 assert len(matches)==1,("control identity",id,[(n["role"],n["automation_id"],n["patterns"]) for n in nodes])
-                node=matches[0];observed=node["patterns"][key];assert observed is not None,("unsupported provider pattern",key)
+                node=matches[0]
+                if case=="select":
+                    q.update(path=node["path"],parent_runtime=node["runtime"])
+                    items=s.act({"type":"desktop_uia_page","request":q})["nodes"]
+                    node=next(n for n in items if n["name"]=="Row 1")
+                observed=node["patterns"][key];assert observed is not None,("unsupported provider pattern",key)
                 expected=observed["value"] if case=="range" else observed
                 before=native(h,msg)
-                assert (before==expected if case!="scroll" else before==0),"oracle precondition"
+                if case=="select":assert before==C.c_size_t(-1).value and expected is False,"native selection precondition"
+                else:assert (before==expected if case!="scroll" else before==0),"oracle precondition"
                 v=s.act({"type":"desktop_uia_transition","target":node["target"],"change":{"pattern":key,"expected":expected,"value":value}})
                 after=native(h,msg)
-                assert (after==value if case!="scroll" else after>90),("native oracle mismatch",after)
+                assert (after==1 if case=="select" else (after==value if case!="scroll" else after>90)),("native oracle mismatch",after)
                 r.update(verified=True,dispatch_us=v["dispatch_us"],before=before,after=after)
                 # The old precondition must not authorize the same transition.
                 err=s.act({"type":"desktop_uia_transition","target":v["post_target"],"change":{"pattern":key,"expected":expected,"value":value}},deny=True)

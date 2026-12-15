@@ -21,3 +21,6 @@ RangeValue, horizontal/vertical Scroll and ExpandCollapse are discovered by live
 
 ## Bounded event invalidation
 `desktop_uia_watch` subscribes to native WinEvents only for an explicitly approved process and window identity, for 100–1500 ms. It counts structural/state events without reading event payloads, marks unknown scope conservatively, bounds events to 4096, and unhooks on exit. A signal invalidates cached observation; absence of a signal does not establish unchanged state. This is an event transport/invalidation primitive, not a persistent complete UIA subscription, atomic cache, or verification substitute.
+
+## Generic single selection and toggle
+The generic transition primitive now advertises binary Toggle and single SelectionItem patterns independently of role, including TreeItem/DataItem providers where supported. A selection container must be a same-process ControlView descendant (or the root), must expose single-selection semantics, and must retain its identity after mutation. Unsupported multi-select, indeterminate state and foreign containers fail. This does not add application-specific behavior or grant permission from a proposed match.

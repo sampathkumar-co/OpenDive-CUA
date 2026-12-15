@@ -35,7 +35,7 @@ fn supports(n:&Value,c:Capability)->bool{
     let yes=|k:&str|n.get(k).and_then(Value::as_bool)==Some(true);
     let pattern=|k:&str|n.get("patterns").and_then(|p|p.get(k)).is_some_and(|p|!p.is_null());
     match c{
-        Capability::SetValue=>yes("set_value"),Capability::Toggle=>yes("toggle"),Capability::Invoke=>yes("invoke"),Capability::Select=>yes("select"),
+        Capability::SetValue=>yes("set_value"),Capability::Toggle=>pattern("toggle"),Capability::Invoke=>yes("invoke"),Capability::Select=>pattern("select_item"),
         Capability::ExpandCollapse=>pattern("expand_collapse"),Capability::RangeValue=>pattern("range_value"),
         Capability::HorizontalScroll=>pattern("horizontal_scroll"),Capability::VerticalScroll=>pattern("vertical_scroll"),
         Capability::Read=>n.get("value").is_some_and(|v|!v.is_null()),

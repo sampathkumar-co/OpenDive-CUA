@@ -151,6 +151,8 @@ pub enum UiaTransition{
     HorizontalScroll{expected:UiaNumber,value:UiaNumber},
     VerticalScroll{expected:UiaNumber,value:UiaNumber},
     ExpandCollapse{expected:bool,value:bool},
+    Toggle{expected:bool,value:bool},
+    SelectItem{expected:bool,value:bool},
 }
 impl UiaTransition{
     pub fn validate(&self,target:&UiaTarget)->Result<()>{
@@ -158,7 +160,8 @@ impl UiaTransition{
         match self{
             Self::RangeValue{expected,value}=>ensure!(expected!=value,"invalid range transition"),
             Self::HorizontalScroll{expected,value}|Self::VerticalScroll{expected,value}=>ensure!((0.0..=100.0).contains(&expected.0)&&(0.0..=100.0).contains(&value.0)&&expected!=value,"invalid scroll transition"),
-            Self::ExpandCollapse{expected,value}=>ensure!(expected!=value,"unchanged expand state"),
+            Self::ExpandCollapse{expected,value}|Self::Toggle{expected,value}=>ensure!(expected!=value,"unchanged boolean state"),
+            Self::SelectItem{expected,value}=>ensure!(!expected&&*value,"only explicit single-item selection supported"),
         }Ok(())
     }
     pub fn native(&self)->(i32,f64,f64){match *self{
@@ -166,6 +169,8 @@ impl UiaTransition{
         Self::HorizontalScroll{expected,value}=>(2,expected.0,value.0),
         Self::VerticalScroll{expected,value}=>(3,expected.0,value.0),
         Self::ExpandCollapse{expected,value}=>(4,expected as u8 as f64,value as u8 as f64),
+        Self::Toggle{expected,value}=>(5,expected as u8 as f64,value as u8 as f64),
+        Self::SelectItem{expected,value}=>(6,expected as u8 as f64,value as u8 as f64),
     }}
 }
 
