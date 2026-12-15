@@ -87,3 +87,18 @@ fn boundary_cancellation_latency_sample(){
     // This is not an in-flight OS-call deadline or the full G1 latency metric.
     assert!(samples[94]<=250_000);
 }
+
+#[cfg(target_os="linux")]
+#[test]
+fn isolated_cli_reads_and_creates_verified_content() {
+    let d=tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("inside"),"original").unwrap();
+    let o=cli(d.path(),&["--execute","--isolated","--intent","read inside"],"y\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("original"));
+    let plan=tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(plan.path(),r#"{"version":1,"steps":[{"type":"create","path":"out","text":"verified"}]}"#).unwrap();
+    let o=cli(d.path(),&["--execute","--isolated","--plan",plan.path().to_str().unwrap()],"y\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(d.path().join("out")).unwrap(),"verified");
+}
