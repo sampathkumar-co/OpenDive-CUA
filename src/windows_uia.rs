@@ -2,7 +2,7 @@
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use serde_json::{json,Value};
-use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest,UiaTransition,UiaWatchRequest};
+use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest,UiaTransition,UiaWatchRequest,UiaReadPattern};
 use crate::windows_edit::{root_check,process,hwnd};
 use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[repr(C)]
@@ -11,7 +11,10 @@ struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,nam
 #[repr(C)]
 #[derive(Default)]
 struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state:u32,overflow:u32}
+#[repr(C)]
+struct ReadResult{dimensions:[i32;4],truncated:u32,text:[u16;2049]}
 extern "C"{
+    fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,parent_out:*mut Node)->*const c_char;
@@ -52,7 +55,7 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
-    if op==5||op==6{let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
+    if op==5||op==6||(op==1&&t.tree_path.is_some()){let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
     Ok(result)
 }
 
@@ -83,7 +86,7 @@ pub fn page(req:&UiaPageRequest)->Result<Value>{
             let t=UiaTarget{tree_path:Some(path.clone()),hosted:req.hosted.clone(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
             t.validate()?;target=Some(t);
         }
-        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None}}),"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None},"text_available":n.capabilities&256!=0,"grid_available":n.capabilities&512!=0,"grid_item_available":n.capabilities&1024!=0,"table_available":n.capabilities&2048!=0,"scroll_item_available":n.capabilities&4096!=0,"item_container_available":n.capabilities&8192!=0,"virtualized_item_available":n.capabilities&16384!=0,"legacy_accessible_available":n.capabilities&32768!=0}),"value_omitted":n.flags&128!=0,"label_omitted":n.flags&256!=0,"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     scope_check(root,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"page target exited");
     Ok(json!({"verified":true,"adapter":"native_uia_page","nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"parent_name":text(&parent.name)?,"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"whole_tree_complete":false}))
@@ -108,4 +111,18 @@ pub fn watch(req:&UiaWatchRequest)->Result<Value>{
     scope_check(&req.window,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"watch target exited");
     ensure!(r.seen<=4096&&r.root_events+r.other_events==r.seen&&r.structure+r.state==r.seen,"invalid event count");
     Ok(json!({"verified":true,"adapter":"win32_event_watch","seen":r.seen,"root_events":r.root_events,"other_or_unknown":r.other_events,"structure_events":r.structure,"state_events":r.state,"overflow":r.overflow!=0,"invalidate":r.seen>0||r.overflow!=0,"absence_proves_unchanged":false,"authorization":"observation_only"}))
+}
+
+pub fn read_pattern(t:&UiaTarget,kind:UiaReadPattern)->Result<Value>{
+    t.validate()?;ensure!(t.tree_path.is_some(),"pattern read requires discovered path");
+    scope_check(&t.root,t.hosted.as_ref())?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale pattern read process");
+    let n=target_node(t)?;let mut out=ReadResult{dimensions:[0;4],truncated:0,text:[0;2049]};
+    check(unsafe{od_uia_read_pattern(hwnd(t.root.handle)? as usize,t.root.pid,&n,kind.native(),&mut out)})?;
+    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"pattern read target exited");
+    let state=match kind{
+        UiaReadPattern::Text=>json!({"text":text(&out.text)?,"truncated":out.truncated!=0}),
+        UiaReadPattern::Grid=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1]}),
+        UiaReadPattern::GridItem=>json!({"row":out.dimensions[0],"column":out.dimensions[1],"row_span":out.dimensions[2],"column_span":out.dimensions[3]}),
+        UiaReadPattern::Table=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1],"row_or_column_major":out.dimensions[2]}),
+    };Ok(json!({"verified":true,"adapter":"native_uia_pattern_read","pattern":kind,"state":state,"authorization":"observation_only"}))
 }

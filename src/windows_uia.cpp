@@ -39,6 +39,14 @@ template<size_t N> void copy_bstr(uint16_t (&out)[N],BSTR v){
     out[n]=0;
 }
 struct Bstr{BSTR p=nullptr;~Bstr(){SysFreeString(p);}};
+template<size_t N> bool bounded_bstr(uint16_t (&out)[N],BSTR v){
+    UINT n=SysStringLen(v);if(n>=N||(n&&std::find(v,v+n,L'\0')!=v+n))return false;
+    copy_bstr(out,v);return true;
+}
+bool value_string(OdNode& n,BSTR v,bool generic){
+    if(generic&&!bounded_bstr(n.value,v)){n.flags|=128;return false;}
+    if(!generic)copy_bstr(n.value,v);return true;
+}
 struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
 void runtime_id(IUIAutomationElement* e,OdNode& n){
     Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
@@ -58,14 +66,15 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool gener
     n={};n.role=t;n.flags=1;
     runtime_id(e,n);
     Bstr name,id;hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");
-    copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);
+    if(generic){if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p))return false;}else{copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);}
     if(with_value){
-        if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");copy_bstr(n.value,value.p);n.flags|=2;}}}
+        if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");if(value_string(n,value.p,generic))n.flags|=2;}}}
         else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
         else if(t==50003){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}}
         else if(t==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
         if(t==50007||t==50013||t==50019||t==50029){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE;hr(p->get_CurrentIsSelected(&selected),"selection state");n.value[0]=selected?'1':'0';n.flags|=32;}}
-        if(t==50000||t==50011){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
+        if(t==50000||t==50011||generic){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
+        if(generic&&!(n.flags&(2|4|8|32|64|128))){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;Bstr value;if(SUCCEEDED(v->get_CurrentIsReadOnly(&ro))&&SUCCEEDED(v->get_CurrentValue(&value.p))&&value_string(n,value.p,true))n.flags|=ro?8:2;}}
     }
     return true;
 }
@@ -232,7 +241,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
         if(!fast_target||!fast_witness){auto current=scan(root,pid,false);if(!fast_target)fresh_from(current,pid,t,*target);if(!fast_witness)fresh_from(current,pid,w,*witness); }
         // Re-read the precondition on the retained element immediately before dispatch.
-        OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true)&&text_eq(now.value,expected),"UIA precondition changed");
+        OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true,(op==3?witness:target)->path_len!=0)&&text_eq(now.value,expected),"UIA precondition changed");
         phase="native dispatch";
         auto start=Clock::now();
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
@@ -258,11 +267,11 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         auto deadline=dispatched+std::chrono::milliseconds(700);
         do{
             OdNode after{};auto& verify=op==3?w:t;
-            if(node(verify.e.Get(),pid,after,true)&&text_eq(after.value,postcondition)){
+            if(node(verify.e.Get(),pid,after,true,(op==3?witness:target)->path_len!=0)&&text_eq(after.value,postcondition)){
                 // Text witness name may legitimately change. Its runtime ID,
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;
-                if(op==3&&key.role==50020)std::memcpy(key.name,after.name,sizeof(key.name));
+                if((op==3&&(key.role==50020||key.path_len))||(op==1&&key.path_len))std::memcpy(key.name,after.name,sizeof(key.name));
                 // Expansion can legitimately change the combo provider name.
                 // Only AFTER dispatch, bind the new name to the same physical
                 // HWND, runtime ID, role and AutomationId. No additional action
@@ -311,7 +320,20 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
 
 // Pattern-specific state is separate from the legacy string value. A generic
 // capability is advertised only when the corresponding provider state is valid.
+bool available(IUIAutomationElement* e,PROPERTYID id){
+    VARIANT v;VariantInit(&v);HRESULT h=e->GetCurrentPropertyValue(id,&v);bool yes=SUCCEEDED(h)&&v.vt==VT_BOOL&&v.boolVal==VARIANT_TRUE;VariantClear(&v);return yes;
+}
 void extended_patterns(IUIAutomationElement* e,OdNode& n,uint32_t mask=0xffffffffu){
+    if(mask&0xff00u){
+        if(available(e,UIA_IsTextPatternAvailablePropertyId))n.capabilities|=256;
+        if(available(e,UIA_IsGridPatternAvailablePropertyId))n.capabilities|=512;
+        if(available(e,UIA_IsGridItemPatternAvailablePropertyId))n.capabilities|=1024;
+        if(available(e,UIA_IsTablePatternAvailablePropertyId))n.capabilities|=2048;
+        if(available(e,UIA_IsScrollItemPatternAvailablePropertyId))n.capabilities|=4096;
+        if(available(e,UIA_IsItemContainerPatternAvailablePropertyId))n.capabilities|=8192;
+        if(available(e,UIA_IsVirtualizedItemPatternAvailablePropertyId))n.capabilities|=16384;
+        if(available(e,UIA_IsLegacyIAccessiblePatternAvailablePropertyId))n.capabilities|=32768;
+    }
     if(mask&1){auto r=pattern<IUIAutomationRangeValuePattern>(e,UIA_RangeValuePatternId);
     if(r){BOOL ro=TRUE;double v=0,lo=0,hi=0;
         if(SUCCEEDED(r->get_CurrentIsReadOnly(&ro))&&!ro&&SUCCEEDED(r->get_CurrentValue(&v))&&SUCCEEDED(r->get_CurrentMinimum(&lo))&&SUCCEEDED(r->get_CurrentMaximum(&hi))&&std::isfinite(v)&&std::isfinite(lo)&&std::isfinite(hi)&&lo<=v&&v<=hi&&lo<hi){
@@ -364,9 +386,9 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                 }else{
                     // Structural metadata only. No Value or Text pattern read
                     // on unknown/disabled roles and no password labels.
-                    hr(child->get_CurrentControlType(&n.role),"page role");runtime_id(child.Get(),n);
+                    n={};hr(child->get_CurrentControlType(&n.role),"page role");runtime_id(child.Get(),n);
                     Bstr name,id;hr(child->get_CurrentName(&name.p),"page name");hr(child->get_CurrentAutomationId(&id.p),"page ID");
-                    copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);
+                    if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){n.flags|=256;std::memset(n.name,0,sizeof(n.name));std::memset(n.id,0,sizeof(n.id));}
                 }
                 n.path_len=length+1;std::copy(path,path+length,n.path);n.path[length]=i;
                 out[(*count)++]=n;
@@ -510,4 +532,38 @@ extern "C" const char* od_uia_watch(uintptr_t h,uint32_t pid,uint32_t duration,O
         return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"event watch failed: %.190s",e.what());return msg;}
     catch(...){return "event watch failed";}
+}
+
+extern "C" struct OdRead{int32_t dimensions[4];uint32_t truncated;uint16_t text[2049];};
+extern "C" const char* od_uia_read_pattern(uintptr_t h,uint32_t pid,const OdNode* target,int op,OdRead* out) noexcept{
+    try{
+        need(target->path_len>0,"read requires a discovered path");HWND root=reinterpret_cast<HWND>(h);
+        auto t=path_exact(root,pid,*target);*out={};
+        if(op==1){
+            auto p=pattern<IUIAutomationTextPattern>(t.e.Get(),UIA_TextPatternId);need(bool(p),"TextPattern unavailable");
+            ComPtr<IUIAutomationTextRange> range;hr(p->get_DocumentRange(range.GetAddressOf()),"document range");need(bool(range),"document range absent");
+            Bstr text;hr(range->GetText(2049,&text.p),"bounded text read");
+            UINT n=SysStringLen(text.p);need(n<=2049,"provider exceeded bounded text request");
+            out->truncated=n>2048;UINT take=std::min<UINT>(n,2048);
+            if(take&&take<n&&text.p[take-1]>=0xD800&&text.p[take-1]<=0xDBFF)--take;
+            if(take){need(std::find(text.p,text.p+take,L'\0')==text.p+take,"embedded NUL in text");std::memcpy(out->text,text.p,take*2);}
+        }else if(op==2||op==4){
+            auto p=pattern<IUIAutomationGridPattern>(t.e.Get(),UIA_GridPatternId);need(bool(p),"GridPattern unavailable");
+            int rows=0,cols=0;hr(p->get_CurrentRowCount(&rows),"grid rows");hr(p->get_CurrentColumnCount(&cols),"grid columns");need(rows>=0&&cols>=0,"invalid grid dimensions");
+            out->dimensions[0]=rows;out->dimensions[1]=cols;
+            if(op==4){
+                auto table=pattern<IUIAutomationTablePattern>(t.e.Get(),UIA_TablePatternId);need(bool(table),"TablePattern unavailable");
+                RowOrColumnMajor order;hr(table->get_CurrentRowOrColumnMajor(&order),"table orientation");out->dimensions[2]=static_cast<int32_t>(order);
+            }
+        }else if(op==3){
+            auto p=pattern<IUIAutomationGridItemPattern>(t.e.Get(),UIA_GridItemPatternId);need(bool(p),"GridItemPattern unavailable");
+            int row=0,col=0,rs=0,cs=0;
+            hr(p->get_CurrentRow(&row),"item row");hr(p->get_CurrentColumn(&col),"item column");hr(p->get_CurrentRowSpan(&rs),"item rowspan");hr(p->get_CurrentColumnSpan(&cs),"item colspan");
+            need(row>=0&&col>=0&&rs>0&&cs>0,"invalid grid item coordinates");
+            ComPtr<IUIAutomationElement> grid;hr(p->get_CurrentContainingGrid(grid.GetAddressOf()),"containing grid");need(grid&&within_root(root,pid,grid.Get()),"grid item outside approved root");
+            out->dimensions[0]=row;out->dimensions[1]=col;out->dimensions[2]=rs;out->dimensions[3]=cs;
+        }else throw std::runtime_error("unsupported read pattern");
+        auto fresh=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(t.e.Get(),fresh.e.Get(),&same),"read identity comparison");need(same,"read target replaced");return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA bounded pattern read: %.190s",e.what());return msg;}
+    catch(...){return "UIA bounded pattern read failed";}
 }

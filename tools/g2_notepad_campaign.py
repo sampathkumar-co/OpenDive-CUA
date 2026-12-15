@@ -52,7 +52,7 @@ class Session:
         try:self.p.wait(timeout=10)
         except subprocess.TimeoutExpired:self.p.kill();self.p.wait(timeout=5);raise
 def run_goal(case,values,rep):
-    h=None;times=[]
+    h=None;times=[];row={"case":case,"rep":rep,"verified":False,"dispatch_us":times}
     try:
         with Session() as s:
             w=s.act({"type":"desktop_launch_scoped","app":"notepad"})["window"]
@@ -66,15 +66,23 @@ def run_goal(case,values,rep):
                 before=read(t)
                 v=s.act({"type":"desktop_set_text","target":t,"expected":before,"value":value})
                 times.append(v["dispatch_us"]);assert read(t)==value,"native document oracle mismatch"
-        assert k.WaitForSingleObject(h,5000)==0,"scoped Notepad survived"
-        return {"case":case,"rep":rep,"verified":True,"dispatch_us":times}
+        row["verified"]=True
+    except Exception as exc:
+        row["error"]=repr(exc)
     finally:
-        if h:k.CloseHandle(h)
-rows=[]
+        if h:
+            cleanup=k.WaitForSingleObject(h,5000)==0;k.CloseHandle(h)
+            row["owned_process_cleanup"]=cleanup
+            if not cleanup:row["verified"]=False;row["cleanup_error"]="owned process did not exit within 5 seconds"
+    return row
+rows=[];cleanup_failed=False
 for rep in range(a.repetitions):
     for case,values in CASES.items():
-        try:row=run_goal(case,values,rep)
-        except Exception as exc:row={"case":case,"rep":rep,"verified":False,"error":repr(exc)}
+        if cleanup_failed:row={"case":case,"rep":rep,"verified":False,"error":"prior owned-process cleanup unverified; no further activation"}
+        else:
+            try:row=run_goal(case,values,rep)
+            except Exception as exc:row={"case":case,"rep":rep,"verified":False,"error":repr(exc)}
+            cleanup_failed=row.get("owned_process_cleanup") is False
         rows.append(row);print("G2_NOTEPAD_TRIAL",json.dumps(row),flush=True)
 # Report launch capability separately from actual goals, without calling a
 # delegated launcher success. Only disposable runner may execute these probes.

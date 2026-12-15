@@ -189,3 +189,8 @@ impl UiaWatchRequest{
         Ok(())
     }
 }
+
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum UiaReadPattern{Text,Grid,GridItem,Table}
+impl UiaReadPattern{pub fn native(self)->i32{match self{Self::Text=>1,Self::Grid=>2,Self::GridItem=>3,Self::Table=>4}}}
