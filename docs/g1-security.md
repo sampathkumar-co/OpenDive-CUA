@@ -1,0 +1,21 @@
+# G1 implementation increment 1
+
+## Controls
+- Explicit mode selection: `--isolated` or `--trusted-workspace` is required for execution; isolation rejects cloud, desktop and cache.
+- In Linux isolated mode, Landlock ABI >=4 confines the process before execution to a workspace with read/create-only file rights and no TCP bind/connect. Failure to install the ruleset aborts execution; Windows isolated mode refuses to run.
+- Every action, including reads, is approved interactively in the CLI. Plans cannot modify permissions. Desktop launch is disabled pending window-readiness verification.
+- No cache initialization or eviction in dry-run mode. Explicit cloud request consent before sending the instruction. Local console output may contain user data; it is not a safe persistent audit log.
+- Reject common Windows device aliases and multiply linked files on Unix; existing symlink/reparse path checks remain.
+- Fail-stop on verification failure, no automatic replay, cancellation checked before and after approval.
+
+## Validation
+`cargo test --all-targets --all-features`
+`cargo test --test g1_policy -- --nocapture`
+`cargo test --test g1_kernel -- --nocapture` (Linux with Landlock ABI >=4; failure is not skipped).
+
+G1 policy suite includes 240 distinct invalid path inputs across six attack classes, isolated capability combinations, read consent, cancellation during approval, fail-stop, malformed permission fields and hardlink tests. Kernel test independently attempts file access outside the authorized root and TCP bind/connect. These tests are not a full adversarial campaign.
+
+## Remaining blockers and threat boundaries
+Landlock is not a complete hostile-process sandbox. The path selected as the root and its ancestors must be trusted at launch; existing inherited descriptors, metadata-only access, hostile directory renames, mount boundaries, non-TCP network transports, filesystem races and resource denial need additional controls and tests. Trusted mode is intentionally NOT hostile-workspace isolation and must not be certified as such. Windows kernel-enforced isolation, absolute deadlines for blocking operations, independent review, and measured p95 cancellation are outstanding. Model or desktop adapters cannot run inside isolated mode; later gated adapters need their own boundaries.
+
+No G1 pass is claimed. Do not change the frozen requirements to accommodate these limitations.
