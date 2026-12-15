@@ -7,14 +7,15 @@ pub fn validate_path(s:&str)->Result<()> {
     for p in s.split('/') {
         ensure!(!p.is_empty() && p!="." && p!=".." && !p.ends_with(['.',' ']), "unsafe path component");
         ensure!(!p.contains(['<','>','"','|','?','*']), "invalid filename");
-        let stem=p.split('.').next().unwrap_or("").to_ascii_uppercase();
-        ensure!(!matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"COM1"|"COM2"|"COM3"|"COM4"|"COM5"|"COM6"|"COM7"|"COM8"|"COM9"|"LPT1"|"LPT2"|"LPT3"|"LPT4"|"LPT5"|"LPT6"|"LPT7"|"LPT8"|"LPT9"),"reserved filename");
+        let stem=p.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase().replace('¹', "1").replace('²', "2").replace('³', "3");
+        ensure!(!matches!(stem.as_str(),"CON"|"CONIN$"|"CONOUT$"|"PRN"|"AUX"|"NUL"|"COM1"|"COM2"|"COM3"|"COM4"|"COM5"|"COM6"|"COM7"|"COM8"|"COM9"|"LPT1"|"LPT2"|"LPT3"|"LPT4"|"LPT5"|"LPT6"|"LPT7"|"LPT8"|"LPT9"),"reserved filename");
     }
     Ok(())
 }
 fn ordinary(m:&fs::Metadata)->bool {
     if m.file_type().is_symlink(){return false;}
     #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if m.file_attributes() & 0x400 !=0{return false;} }
+    #[cfg(unix)] { use std::os::unix::fs::MetadataExt; if m.is_file() && m.nlink()!=1{return false;} }
     m.is_file()||m.is_dir()
 }
 pub struct Workspace { root: PathBuf }
@@ -59,7 +60,10 @@ impl Workspace {
         let p=self.resolve(s,false)?;
         ensure!(fs::metadata(&p)?.is_file(),"not a file");
         let mut b=Vec::new();
-        fs::File::open(p)?.take(MAX_READ+1).read_to_end(&mut b)?;
+        let file=fs::File::open(p)?;
+        let m=file.metadata()?;
+        ensure!(ordinary(&m)&&m.is_file(),"unsafe opened file");
+        file.take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
         Ok(String::from_utf8(b)?)
     }
