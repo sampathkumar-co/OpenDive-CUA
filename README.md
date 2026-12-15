@@ -7,11 +7,11 @@ Install stable Rust. Use an existing test directory, never a sensitive folder.
 
     cargo test --all-targets
     cargo run -- ./sandbox --intent "list"
-    cargo run -- ./sandbox --execute --intent "list"
+    cargo run -- ./sandbox --execute --trusted-workspace --intent "list"
     cargo run -- ./sandbox --execute --intent "mkdir notes"
-    cargo run -- ./sandbox --execute --desktop --intent "inspect desktop"
+    cargo run -- ./sandbox --execute --trusted-workspace --desktop --intent "inspect desktop"
 
-Dry run is default. Write actions need interactive confirmation. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
+Dry run is default. Every action needs interactive confirmation. Execution requires either --isolated (Linux Landlock ABI 4+, no cloud/desktop/cache) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
 
 ## Implemented in source
 - Typed action schema, strict preflight, deterministic routing, per-step verification and fail-stop execution.
@@ -23,4 +23,4 @@ Dry run is default. Write actions need interactive confirmation. Desktop access 
 - Regression tests and comparative local microbenchmark.
 
 ## Evidence and limits
-This is an early implementation, not a certified Skydive replacement. Linux and Windows CI must pass. No interactive Windows desktop, live visual model, browser engine, voice, continuous autonomous planning, or installer is implemented here. See docs/architecture.md and docs/benchmark.md. The workspace checks are not a hostile-process sandbox; use a dedicated directory and do not share it with untrusted writers. No automatic rollback, concurrent cache writers, or background agent.
+This is an early implementation, not a certified Skydive replacement. Linux and Windows CI must pass. No interactive Windows desktop, live visual model, browser engine, voice, continuous autonomous planning, or installer is implemented here. See docs/architecture.md, docs/benchmark.md and docs/g1-security.md. The workspace checks are not a hostile-process sandbox; use a dedicated directory and do not share it with untrusted writers. No automatic rollback, concurrent cache writers, or background agent.
