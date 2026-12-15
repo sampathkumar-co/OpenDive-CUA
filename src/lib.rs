@@ -10,3 +10,5 @@ pub mod worker;
 #[cfg(windows)] mod windows_job;
 #[cfg(windows)] mod windows_fs;
 #[cfg(windows)] mod windows_token;
+
+pub mod browser;

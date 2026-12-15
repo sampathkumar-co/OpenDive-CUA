@@ -1,11 +1,11 @@
-"""Experimental G3 local-origin browser/API executor. Not wired into production CLI.
+"""Experimental G3 local-origin browser/API executor. Opt-in loopback-only CLI backend.
 
 A trusted caller supplies a fixed loopback origin and an explicit approval
 callback. The browser is disposable; no imported cookies, profiles or secrets.
 Browser interception is not a general OS-level network sandbox.
 """
 from urllib.parse import urlsplit
-import json,http.client,time
+import json,http.client,time,socket
 from playwright.sync_api import sync_playwright
 
 MAX_STEPS=32
@@ -22,6 +22,11 @@ def origin(url):
     if port is None or not 1024<=port<=65535 or u.netloc!=f"127.0.0.1:{port}":
         raise ValueError("invalid explicit fixture port")
     return (u.scheme,u.hostname,port)
+
+class LowLatencyHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        self.sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
 
 class Browser:
     def __init__(self,allowed_origin,transport="playwright"):
@@ -113,7 +118,7 @@ class Browser:
             r.abort()
             return
         if self.connection is None:
-            self.connection=http.client.HTTPConnection(self.allowed[1],self.allowed[2],timeout=1.5)
+            self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
         # Do not retry a failed request. No response is cached or synthesized.
         self.connection.request("GET",target,headers={"Accept-Encoding":"identity"})
         response=self.connection.getresponse()
