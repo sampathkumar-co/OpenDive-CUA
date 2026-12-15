@@ -1,0 +1,5 @@
+# G5.1 development replay
+
+Use retired audit A only, 360 matched two-second inputs. Rebuild exactly and verify hashes and onset labels. No tuning against reserved speakers. No live helper, device, command interpretation or worker changes. The WebRTC desktop canceller replaces the sparse fit, retaining the same three consecutive 20 ms blocks at RMS 0.018. Feed 10 ms render then capture packets at zero reported device buffering, cold state per input. Never provide simulated path delay or onset to the filter. No noise suppression or automatic gain. Compare raw input, archived sparse, archived sensitive and WebRTC. Record every failure. The negative reduction metric measures total background power reduction, including noise.
+
+Before viewing results, require fewer playback false pauses, no decrease in timely stops or ordinary speech pauses versus sparse overall and no regression in either room type before considering independent evaluation. Do not claim qualification. Never modify G5 metrics. Use the workflow in .github/workflows/g51.yml to reproduce. Green CI indicates completion of measurement only.
