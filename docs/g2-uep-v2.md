@@ -12,3 +12,6 @@ Baseline executor 270ffa2628f2de647d36fcb238ba4e38f35e792d. Frozen holdout v1 df
 
 ## Window identity graph
 A separately approved, read-only window graph returns visible top-level windows, pinned process creation identities, observed process-parent relations when both endpoints are in scope, and observed native owner-window relations. Unresolved or changing identities are explicit; no graph edge implies delegated activation ownership or mutation permission. It is a bounded point-in-time observation, not a live event-driven desktop graph. Root targeting and hosted scopes still revalidate independently.
+
+## Generic pattern transitions (increment 1)
+RangeValue, horizontal/vertical Scroll and ExpandCollapse are discovered by live provider capability rather than application names or control role. Separate state fields avoid conflating text/selection/range values. Typed transitions require an exact path and pinned identity, observed precondition and bounded provider values; a single native call and exact postcondition readback are mandatory. Scroll verifies the other scrollable axis is unchanged. Expansion may return a new exact name only after verification. Remaining patterns (Text, Grid, ItemContainer, VirtualizedItem, legacy accessibility, etc.) are not implemented by this increment. No generic launcher or global input authority added.

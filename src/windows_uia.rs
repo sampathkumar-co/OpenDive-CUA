@@ -2,20 +2,21 @@
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use serde_json::{json,Value};
-use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest};
+use crate::semantic::{Window,UiaTarget,HostedScope,UiaPageRequest,UiaTransition};
 use crate::windows_edit::{root_check,process,hwnd};
 use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[repr(C)]
 #[derive(Clone)]
-struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049],path:[u32;24],path_len:u32}
+struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049],path:[u32;24],path_len:u32,capabilities:u32,range_value:f64,range_min:f64,range_max:f64,scroll_h:f64,scroll_v:f64,expand_state:f64}
 extern "C"{
+    fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,parent_out:*mut Node)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{fn WaitForSingleObject(h:*mut std::ffi::c_void,ms:u32)->u32;}
-fn empty()->Node{Node{hwnd:0,container:0,runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049],path:[0;24],path_len:0}}
+fn empty()->Node{Node{hwnd:0,container:0,runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049],path:[0;24],path_len:0,capabilities:0,range_value:0.0,range_min:0.0,range_max:0.0,scroll_h:0.0,scroll_v:0.0,expand_state:0.0}}
 fn text(v:&[u16])->Result<String>{let end=v.iter().position(|x|*x==0).ok_or_else(||anyhow::anyhow!("UIA unterminated text"))?;Ok(String::from_utf16(&v[..end])?)}
 fn target_node(t:&UiaTarget)->Result<Node>{t.validate()?;let mut n=empty();n.hwnd=t.native_handle.unwrap_or(0);n.container=t.selection_container_handle.unwrap_or(0);n.n=t.runtime.len() as i32;n.runtime[..t.runtime.len()].copy_from_slice(&t.runtime);n.role=t.role;if let Some(path)=&t.tree_path{n.path_len=path.len() as u32;n.path[..path.len()].copy_from_slice(path);}for (i,x) in t.name.encode_utf16().enumerate(){n.name[i]=x;}for(i,x)in t.automation_id.encode_utf16().enumerate(){n.id[i]=x;}Ok(n)}
 fn check(p:*const c_char)->Result<()>{if !p.is_null(){let m=unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy();anyhow::bail!("{}",m);}Ok(())}
@@ -78,8 +79,19 @@ pub fn page(req:&UiaPageRequest)->Result<Value>{
             let t=UiaTarget{tree_path:Some(path.clone()),hosted:req.hosted.clone(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
             t.validate()?;target=Some(t);
         }
-        out.push(json!({"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None}}),"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     scope_check(root,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"page target exited");
     Ok(json!({"verified":true,"adapter":"native_uia_page","nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"whole_tree_complete":false}))
+}
+
+pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
+    change.validate(t)?;scope_check(&t.root,t.hosted.as_ref())?;
+    let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale generic target process");
+    let n=target_node(t)?;let(op,expected,value)=change.native();
+    let(mut dispatch,mut prepare,mut verify)=(0,0,0);let mut post=empty();
+    check(unsafe{od_uia_transition(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,expected,value,&mut dispatch,&mut prepare,&mut verify,&mut post)})?;
+    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"generic target exited; outcome uncertain");
+    let mut next=t.clone();next.name=text(&post.name)?;next.validate()?;
+    Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
 }

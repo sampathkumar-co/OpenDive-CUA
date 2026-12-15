@@ -81,7 +81,7 @@ impl UiaTarget{
         if let Some(scope)=&self.hosted{scope.validate()?;ensure!(scope.child==self.root&&scope.child_created==self.process_created,"hosted identity mismatch");}
         ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
         ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
-        ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50029),"unsupported UIA control role");
+        ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50029)||self.tree_path.is_some()&&(50000..=50040).contains(&self.role),"unsupported UIA control role");
         ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
         Ok(())
     }
@@ -129,4 +129,29 @@ impl UiaPageRequest{
         ensure!(self.parent_runtime.len()<=32&&(self.path.is_empty()||!self.parent_runtime.is_empty()),"nonroot page requires parent runtime ID");
         Ok(())
     }
+}
+
+#[derive(Debug,Clone,Copy,PartialEq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case",tag="pattern",deny_unknown_fields)]
+pub enum UiaTransition{
+    RangeValue{expected:f64,value:f64},
+    HorizontalScroll{expected:f64,value:f64},
+    VerticalScroll{expected:f64,value:f64},
+    ExpandCollapse{expected:bool,value:bool},
+}
+impl UiaTransition{
+    pub fn validate(&self,target:&UiaTarget)->Result<()>{
+        target.validate()?;ensure!(target.tree_path.is_some(),"generic transition requires exact discovered tree path");
+        match self{
+            Self::RangeValue{expected,value}=>ensure!(expected.is_finite()&&value.is_finite()&&expected!=value,"invalid range transition"),
+            Self::HorizontalScroll{expected,value}|Self::VerticalScroll{expected,value}=>ensure!((0.0..=100.0).contains(expected)&&(0.0..=100.0).contains(value)&&expected!=value,"invalid scroll transition"),
+            Self::ExpandCollapse{expected,value}=>ensure!(expected!=value,"unchanged expand state"),
+        }Ok(())
+    }
+    pub fn native(&self)->(i32,f64,f64){match *self{
+        Self::RangeValue{expected,value}=>(1,expected,value),
+        Self::HorizontalScroll{expected,value}=>(2,expected,value),
+        Self::VerticalScroll{expected,value}=>(3,expected,value),
+        Self::ExpandCollapse{expected,value}=>(4,expected as u8 as f64,value as u8 as f64),
+    }}
 }

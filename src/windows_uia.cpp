@@ -12,10 +12,11 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
+#include <cmath>
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 extern "C" {
-struct OdNode { uint64_t hwnd,container; int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; uint32_t path[24],path_len; };
+struct OdNode { uint64_t hwnd,container; int32_t runtime[32],n,role,flags; uint16_t name[257],id[257],value[2049]; uint32_t path[24],path_len; uint32_t capabilities; double range_value,range_min,range_max,scroll_h,scroll_v,expand_state; };
 }
 static_assert(sizeof(wchar_t)==2,"UTF16 Windows ABI");
 void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
@@ -46,11 +47,11 @@ void runtime_id(IUIAutomationElement* e,OdNode& n){
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
 bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50029;}
-bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value){
+bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
     hr(e->get_CurrentProcessId(&p),"UIA PID query");
     if(DWORD(p)!=pid)return false;
-    hr(e->get_CurrentControlType(&t),"UIA type query");if(!role_ok(t))return false;
+    hr(e->get_CurrentControlType(&t),"UIA type query");if(!role_ok(t)&&!(generic&&t>=50000&&t<=50040))return false;
     hr(e->get_CurrentIsPassword(&password),"UIA password query");if(password)return false;
     hr(e->get_CurrentIsOffscreen(&off),"UIA visibility query");if(off)return false;
     hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");if(!enabled)return false;
@@ -174,7 +175,7 @@ ComPtr<IUIAutomationElement> path_element(HWND root,DWORD pid,const uint32_t* pa
 Item path_exact(HWND root,DWORD pid,const OdNode& target){
     need(target.path_len>0,"empty action path");
     Item x{};x.e=path_element(root,pid,target.path,target.path_len);
-    need(node(x.e.Get(),pid,x.n,true)&&identity(x.n,target),"stale path identity");
+    need(node(x.e.Get(),pid,x.n,true,true)&&identity(x.n,target),"stale path identity");
     if(target.hwnd)need(physical_handle(root,pid,x.e.Get())==target.hwnd,"path physical mapping changed");
     if(target.container)need(selection_container(root,pid,x.e.Get())==target.container,"path selection container changed");
     x.n.path_len=target.path_len;std::copy(target.path,target.path+target.path_len,x.n.path);
@@ -307,6 +308,25 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
     catch(...){return "UIA appearance failed; outcome uncertain";}
 }
 
+
+// Pattern-specific state is separate from the legacy string value. A generic
+// capability is advertised only when the corresponding provider state is valid.
+void extended_patterns(IUIAutomationElement* e,OdNode& n){
+    auto r=pattern<IUIAutomationRangeValuePattern>(e,UIA_RangeValuePatternId);
+    if(r){BOOL ro=TRUE;double v=0,lo=0,hi=0;
+        if(SUCCEEDED(r->get_CurrentIsReadOnly(&ro))&&!ro&&SUCCEEDED(r->get_CurrentValue(&v))&&SUCCEEDED(r->get_CurrentMinimum(&lo))&&SUCCEEDED(r->get_CurrentMaximum(&hi))&&std::isfinite(v)&&std::isfinite(lo)&&std::isfinite(hi)&&lo<=v&&v<=hi&&lo<hi){
+            n.capabilities|=1;n.range_value=v;n.range_min=lo;n.range_max=hi;
+        }
+    }
+    auto s=pattern<IUIAutomationScrollPattern>(e,UIA_ScrollPatternId);
+    if(s){BOOL h=FALSE,v=FALSE;double hp=-1,vp=-1;
+        if(SUCCEEDED(s->get_CurrentHorizontallyScrollable(&h))&&h&&SUCCEEDED(s->get_CurrentHorizontalScrollPercent(&hp))&&std::isfinite(hp)&&hp>=0&&hp<=100){n.capabilities|=2;n.scroll_h=hp;}
+        if(SUCCEEDED(s->get_CurrentVerticallyScrollable(&v))&&v&&SUCCEEDED(s->get_CurrentVerticalScrollPercent(&vp))&&std::isfinite(vp)&&vp>=0&&vp<=100){n.capabilities|=4;n.scroll_v=vp;}
+    }
+    auto x=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);
+    if(x){ExpandCollapseState st;if(SUCCEEDED(x->get_CurrentExpandCollapseState(&st))&&(st==ExpandCollapseState_Collapsed||st==ExpandCollapseState_Expanded)){n.capabilities|=8;n.expand_state=st==ExpandCollapseState_Expanded?1:0;}}
+}
+
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
@@ -327,7 +347,8 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
             if(DWORD(cp)==pid){hr(child->get_CurrentIsPassword(&password),"page password");hr(child->get_CurrentIsOffscreen(&off),"page visibility");}
             if(DWORD(cp)==pid&&!password&&!off){
                 OdNode n{};
-                if(node(child.Get(),pid,n,true)){
+                if(node(child.Get(),pid,n,true,true)){
+                    extended_patterns(child.Get(),n);
                     n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
                 }else{
                     // Structural metadata only. No Value or Text pattern read
@@ -348,4 +369,54 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
         return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA page refused or incomplete: %.190s",e.what());return msg;}
     catch(...){return "UIA page failed or incomplete";}
+}
+
+bool close_number(double a,double b){return std::isfinite(a)&&std::isfinite(b)&&std::fabs(a-b)<=1e-7;}
+double extended_value(const OdNode& n,int op){
+    need(op>=1&&op<=4&&(n.capabilities&(1u<<(op-1))),"generic pattern unavailable");
+    if(op==1)return n.range_value;if(op==2)return n.scroll_h;if(op==3)return n.scroll_v;return n.expand_state;
+}
+extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* target,int op,double expected,double value,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify,OdNode* post_target) noexcept{
+    const char* phase="resolve";
+    try{
+        auto overall=Clock::now();HWND root=reinterpret_cast<HWND>(h);
+        need(target->path_len&&std::isfinite(expected)&&std::isfinite(value)&&!close_number(expected,value),"invalid generic transition");
+        auto first=path_exact(root,pid,*target);extended_patterns(first.e.Get(),first.n);
+        need(close_number(extended_value(first.n,op),expected),"generic precondition mismatch");
+        auto live=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(first.e.Get(),live.e.Get(),&same),"generic identity comparison");need(same,"generic target replaced");
+        extended_patterns(live.e.Get(),live.n);need(close_number(extended_value(live.n,op),expected),"generic precondition changed");
+        phase="dispatch";auto start=Clock::now();
+        if(op==1){
+            need(value>=live.n.range_min&&value<=live.n.range_max,"range outside provider bounds");
+            auto p=pattern<IUIAutomationRangeValuePattern>(live.e.Get(),UIA_RangeValuePatternId);need(bool(p),"range unavailable");
+            start=Clock::now();hr(p->SetValue(value),"range set failed");
+        }else if(op==2||op==3){
+            need(value>=0&&value<=100,"scroll outside percentage range");
+            auto p=pattern<IUIAutomationScrollPattern>(live.e.Get(),UIA_ScrollPatternId);need(bool(p),"scroll unavailable");
+            start=Clock::now();hr(p->SetScrollPercent(op==2?value:-1.0,op==3?value:-1.0),"scroll set failed");
+        }else if(op==4){
+            need(value==0||value==1,"invalid expand state");
+            auto p=pattern<IUIAutomationExpandCollapsePattern>(live.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand unavailable");
+            start=Clock::now();if(value==1)hr(p->Expand(),"generic expand failed");else hr(p->Collapse(),"generic collapse failed");
+        }else throw std::runtime_error("invalid generic pattern");
+        auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        phase="verify";
+        do{
+            OdNode state{};
+            if(node(live.e.Get(),pid,state,false,true)){
+                extended_patterns(live.e.Get(),state);
+                if(close_number(extended_value(state,op),value)){
+                    OdNode key=*target;if(op==4)std::memcpy(key.name,state.name,sizeof(key.name));
+                    auto after=path_exact(root,pid,key);BOOL same_after=FALSE;hr(session().uia->CompareElements(live.e.Get(),after.e.Get(),&same_after),"generic post comparison");need(same_after,"generic target replaced after dispatch");
+                    extended_patterns(after.e.Get(),after.n);need(close_number(extended_value(after.n,op),value),"generic state changed");
+                    if(op==2&&(live.n.capabilities&4))need((after.n.capabilities&4)&&close_number(after.n.scroll_v,live.n.scroll_v),"vertical scroll side effect");
+                    if(op==3&&(live.n.capabilities&2))need((after.n.capabilities&2)&&close_number(after.n.scroll_h,live.n.scroll_h),"horizontal scroll side effect");
+                    *post_target=key;*verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
+                }
+            }
+            Sleep(5);
+        }while(Clock::now()<done+std::chrono::milliseconds(700));
+        return "generic postcondition failed; outcome uncertain";
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA generic transition (%s): %.180s",phase,e.what());return msg;}
+    catch(...){return "generic transition failed; outcome uncertain";}
 }

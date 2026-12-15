@@ -25,6 +25,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaSelect{target}=>crate::windows_uia::change(target,4,"0","1",None),
                 Action::DesktopHostedDiscover{host}=>crate::windows_hosted::discover(host),
                 Action::DesktopHostedObserve{scope}=>crate::windows_uia::observe_hosted(scope),
+                Action::DesktopUiaTransition{target,change}=>crate::windows_uia::transition(target,change),
                 Action::DesktopUiaPage{request}=>crate::windows_uia::page(request),
                 Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>crate::windows_uia::change_verified(target,1,expected,value,expected_after.as_deref().unwrap_or(value),None),
