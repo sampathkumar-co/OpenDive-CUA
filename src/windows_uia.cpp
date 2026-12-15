@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <chrono>
 #include <cstring>
+#include <cstdio>
 #include <cstdint>
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
@@ -209,5 +210,6 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
             Sleep(5);
         }while(Clock::now()<deadline);
         return "UIA postcondition failed; outcome uncertain";
-    }catch(...){return "UIA action refused or failed; outcome uncertain";}
+    }catch(const std::exception& e){static thread_local char message[256];std::snprintf(message,sizeof(message),"UIA action refused or failed; outcome uncertain: %.180s",e.what());return message;}
+    catch(...){return "UIA action refused or failed; outcome uncertain";}
 }
