@@ -27,6 +27,12 @@ jobs:
           OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
         shell: pwsh
         run: ./tools/windows-g1-cli-audit.ps1
+      - name: Verify actual AppContainer IPv6 endpoints without firewall changes
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline -- --ignored --exact windows_appcontainer::tests::direct_ipv6_boundaries --nocapture 2>&1 | Tee-Object windows-g1-evidence/ipv6.txt
+          exit $LASTEXITCODE
       - name: Confirm live AppContainer child cancellation and kernel exit
         if: ${{ !cancelled() }}
         shell: pwsh

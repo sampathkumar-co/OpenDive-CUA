@@ -278,7 +278,7 @@ mod tests{
         assert!(explicit||timed_out,"unexpected TCP failure: {err}");
         println!("G1_TCP_PROBE {}",serde_json::json!({"pid":std::process::id(),"package_sid":profile_sid(identity,write).unwrap(),"write":write,"port":addr.port(),"explicit_denial":explicit,"timed_out":timed_out,"raw_error":err.raw_os_error(),"error":err.to_string()}));
         let addr:SocketAddr=data["udp"].as_str().unwrap().parse().unwrap();
-        if let Ok(socket)=UdpSocket::bind("127.0.0.1:0"){
+        if let Ok(socket)=UdpSocket::bind(if addr.is_ipv4(){"127.0.0.1:0"}else{"[::1]:0"}){
             // UDP may report successful local buffering before WFP drops the
             // datagram; the independent parent must see no datagram.
             let _=socket.send_to(b"forbidden-probe",addr);
@@ -466,4 +466,49 @@ mod tests{
         drop(profiles);
         println!("G1_APPCONTAINER_KERNEL_RESULT {}",serde_json::json!({"profiles":2,"outside_file_denials":4,"tcp_connections":0,"udp_datagrams":0,"read_profile_write_denied":true,"create_profile_write_verified":true,"cleanup":true,"network_audit_required":true}));
     }
+    // No test exemptions or firewall changes. On an ordinary Windows host
+    // check actual zero-capability token against IPv6 loopback endpoints.
+    #[test]
+    #[ignore="explicit disposable AppContainer IPv6 probe"]
+    fn direct_ipv6_boundaries(){
+        let d=tempfile::tempdir().unwrap();let root=d.path().join("root");let outside=d.path().join("outside");
+        std::fs::create_dir(&root).unwrap();std::fs::create_dir(&outside).unwrap();
+        std::fs::write(root.join("inside"),"authorized").unwrap();std::fs::write(outside.join("secret"),"private").unwrap();
+        let identity=Workspace::open(&root).unwrap().identity().unwrap();
+        let exe=test_profile::copy_executable(d.path(),&std::env::current_exe().unwrap());
+        let mut profiles=test_profile::Profiles::new();
+        for write in [false,true]{
+            profiles.add(&profile_name(identity,write));let sid=profile_sid(identity,write).unwrap();
+            test_profile::grant_executable(d.path(),&exe,&sid);test_profile::grant(&root,&sid,if write{"(OI)(CI)M"}else{"(OI)(CI)RX"});
+        }
+        test_profile::low_integrity(&root);
+        for write in [false,true]{
+            let tcp=TcpListener::bind("[::1]:0").unwrap();let udp=UdpSocket::bind("[::1]:0").unwrap();
+            tcp.set_nonblocking(true).unwrap();udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let control=||{
+                let mut client=TcpStream::connect_timeout(&tcp.local_addr().unwrap(),Duration::from_secs(2)).unwrap();
+                client.write_all(b"ipv6-control").unwrap();
+                let deadline=std::time::Instant::now()+Duration::from_secs(2);
+                let (mut peer,_)=loop{match tcp.accept(){Ok(v)=>break v,Err(e) if e.kind()==std::io::ErrorKind::WouldBlock&&std::time::Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(2)),Err(e)=>panic!("IPv6 TCP positive control: {e}")}};
+                peer.set_nonblocking(false).unwrap();peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut b=[0u8;12];peer.read_exact(&mut b).unwrap();assert_eq!(&b,b"ipv6-control");
+                let sender=UdpSocket::bind("[::1]:0").unwrap();sender.send_to(b"ipv6-control",udp.local_addr().unwrap()).unwrap();
+                let mut buf=[0u8;32];let (n,_)=udp.recv_from(&mut buf).unwrap();assert_eq!(&buf[..n],b"ipv6-control");
+            };
+            control();
+            let payload=serde_json::to_vec(&serde_json::json!({"root":root,"outside":outside,"identity":identity,"write":write,"tcp":tcp.local_addr().unwrap().to_string(),"udp":udp.local_addr().unwrap().to_string()})).unwrap();
+            launch(&exe,"--ignored --exact windows_appcontainer::tests::direct_container_child --nocapture",identity,write,&payload).unwrap();
+            udp.set_nonblocking(true).unwrap();let until=std::time::Instant::now()+Duration::from_millis(500);
+            while std::time::Instant::now()<until{
+                let mut b=[0u8;32];assert_eq!(tcp.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"IPv6 TCP escape");
+                assert_eq!(udp.recv_from(&mut b).unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"IPv6 UDP escape");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            udp.set_nonblocking(false).unwrap();udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();control();
+            assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"private");assert!(!outside.join("escaped").exists());
+            println!("G1_IPV6_BOUNDARY {}",serde_json::json!({"write":write,"tcp_connections":0,"udp_datagrams":0,"positive_before_after":true,"outside_unchanged":true,"scope":"independent IPv6 loopback endpoints, no exemption; timeout is provisional without causal or WFP corroboration"}));
+        }
+        drop(profiles);
+    }
+
 }
