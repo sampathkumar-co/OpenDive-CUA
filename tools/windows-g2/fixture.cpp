@@ -132,7 +132,9 @@ public:
     long long set(int id,const std::wstring& text){
         auto e=select(id,UIA_EditControlTypeId,pid);auto p=pattern<IUIAutomationValuePattern>(e.Get(),UIA_ValuePatternId);
         BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly control");
-        same(e.Get(),id,UIA_EditControlTypeId);auto start=Clock::now();hr(p->SetValue(text.c_str()),"set value");
+        same(e.Get(),id,UIA_EditControlTypeId);
+        struct ValueString{BSTR value;explicit ValueString(const std::wstring& s):value(SysAllocStringLen(s.data(),static_cast<UINT>(s.size()))){need(value!=nullptr,"allocate BSTR");}~ValueString(){SysFreeString(value);}} value(text);
+        auto start=Clock::now();hr(p->SetValue(value.value),"set value");
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
     }
 };

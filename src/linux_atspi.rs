@@ -49,9 +49,16 @@ impl Api{
         let p=unsafe{(self.desktop)(0)};ensure!(!p.is_null(),"accessible desktop unavailable");Ok(Owned{api:self,p})
     }
     fn children(&self,p:Obj)->Result<usize>{
-        unsafe{(self.clear)(p);}
-        let mut e=null_mut();let n=unsafe{(self.count)(p,&mut e)};self.error(e)?;
-        ensure!(n>=0,"invalid accessibility child count");Ok(n as usize)
+        // Only retry a read-only, transient negative count. Never retry a
+        // mutation, a remote error, or an uncertain dispatch outcome.
+        for attempt in 0..3{
+            unsafe{(self.clear)(p);}
+            let mut e=null_mut();let n=unsafe{(self.count)(p,&mut e)};self.error(e)?;
+            if n>=0{return Ok(n as usize);}
+            eprintln!("AT-SPI negative child count before dispatch: attempt {}",attempt+1);
+            if attempt<2{std::thread::sleep(std::time::Duration::from_millis(10));}
+        }
+        bail!("invalid accessibility child count after bounded observation retries")
     }
     fn child(&self,p:Obj,i:usize)->Result<Owned<'_>>{
         let mut e=null_mut();let q=unsafe{(self.child)(p,i as c_int,&mut e)};
