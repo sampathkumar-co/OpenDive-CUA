@@ -1,0 +1,5 @@
+    Updating crates.io index
+     Locking 102 packages to highest compatible versions
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+      Adding ureq v2.12.1 (available: v3.6.0)

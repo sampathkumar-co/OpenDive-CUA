@@ -1,0 +1,5 @@
+   Compiling opendive v0.1.0 (<workspace>/workspace-hardening)
+    Finished `release` profile [optimized] target(s) in 0.38s
+     Running `<workspace>/src/target/release/examples/bench`
+offline planner p50=61ns p95=71ns
+disk cache p50=2734ns p95=2885ns

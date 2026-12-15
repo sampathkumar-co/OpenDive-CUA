@@ -1,0 +1,2 @@
+{"execute":true,"plan":{"steps":[{"path":"test.txt","type":"read"}],"version":1},"source":"offline"}
+{"step":1,"route":"filesystem","micros":29,"ok":true,"observation":{"text":"cloud-only fixture\n"}}

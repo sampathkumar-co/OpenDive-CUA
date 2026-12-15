@@ -1,0 +1,50 @@
+{
+  "all_features.txt": {
+    "raw_sha256": "de8dc8cb1a48b059d460f3896a1af98b37514a063dde873138549676d19e730b",
+    "published_sha256": "de8dc8cb1a48b059d460f3896a1af98b37514a063dde873138549676d19e730b"
+  },
+  "bench_01.txt": {
+    "raw_sha256": "870b3833327584dcd9fb4adc03b0b8dcfbeaff525efb3716919344d6e632e8dd",
+    "published_sha256": "870b3833327584dcd9fb4adc03b0b8dcfbeaff525efb3716919344d6e632e8dd"
+  },
+  "bench_02.txt": {
+    "raw_sha256": "0496d92a0e078f70c24529a009007bb765fd1fcf9dadc9f3cd6a0d41ad7be511",
+    "published_sha256": "0496d92a0e078f70c24529a009007bb765fd1fcf9dadc9f3cd6a0d41ad7be511"
+  },
+  "bench_03.txt": {
+    "raw_sha256": "eb79428257494a479f0f78dd9c8be693f51f26d0e5bca6c56f787283e4721e19",
+    "published_sha256": "eb79428257494a479f0f78dd9c8be693f51f26d0e5bca6c56f787283e4721e19"
+  },
+  "bench_04.txt": {
+    "raw_sha256": "33c558b97ef5c9d03ef07638fff743d172f1b144f9d1efca271df6860a602069",
+    "published_sha256": "33c558b97ef5c9d03ef07638fff743d172f1b144f9d1efca271df6860a602069"
+  },
+  "bench_05.txt": {
+    "raw_sha256": "4f39606db90988375bc6dcf3188938afd69341fc781ebad4ceb6a39853daa58c",
+    "published_sha256": "4f39606db90988375bc6dcf3188938afd69341fc781ebad4ceb6a39853daa58c"
+  },
+  "cargo.txt": {
+    "raw_sha256": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+    "published_sha256": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889"
+  },
+  "gatechecker.txt": {
+    "raw_sha256": "5c3dfe26a838a677cec8900c79dad0fa6a23a9ea7e346b07bab2460f9855ce98",
+    "published_sha256": "5c3dfe26a838a677cec8900c79dad0fa6a23a9ea7e346b07bab2460f9855ce98"
+  },
+  "manifest.json": {
+    "raw_sha256": "7c8faac5f8417003770e7b3b4dcc26e2e97814f7a4779599e54cf25f6a5e38fe",
+    "published_sha256": "7c8faac5f8417003770e7b3b4dcc26e2e97814f7a4779599e54cf25f6a5e38fe"
+  },
+  "no_model.txt": {
+    "raw_sha256": "82fb296ea126bf0c751e5ab7c5f712f718cd42884f7f257851a2fb3682c246bc",
+    "published_sha256": "d24eb5761f4b6bdc5b3f6a793e42fe36380f578db1c3dc271b63e97f4ee085a6"
+  },
+  "release.txt": {
+    "raw_sha256": "14b5b3b07aa6787a92d3ea4ef4540d8fd0f23835b78d356722a051822e85536a",
+    "published_sha256": "5945028a8e315700ade0d47143807f6a9e44959d7e77d105d6eefbb89734652d"
+  },
+  "rustc.txt": {
+    "raw_sha256": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+    "published_sha256": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d"
+  }
+}

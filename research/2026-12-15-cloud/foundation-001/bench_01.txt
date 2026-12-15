@@ -1,0 +1,8 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 3.69s
+     Running `target/release/examples/bench`
+offline planner p50=80ns p95=91ns
+disk cache p50=5400ns p95=5741ns

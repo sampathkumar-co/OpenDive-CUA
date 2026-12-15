@@ -1,0 +1,4 @@
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `target/release/examples/bench`
+offline planner p50=61ns p95=71ns
+disk cache p50=2745ns p95=2925ns

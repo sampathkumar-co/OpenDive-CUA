@@ -1,0 +1,2 @@
+   Compiling opendive v0.1.0 (<workspace>/workspace-hardening)
+    Finished `release` profile [optimized] target(s) in 2.19s
