@@ -9,3 +9,6 @@ Baseline executor 270ffa2628f2de647d36fcb238ba4e38f35e792d. Frozen holdout v1 df
 - Legacy flat observation remains supported. No application-specific execution rules added.
 - A page is not atomic or an event-driven cache. Provider churn may invalidate paths; fail closed. Depth/sibling bounds and provider errors are explicit coverage limits. The first stage does not add arbitrary delegated launch, unsupported action patterns, global visual/input fallback, or a universal planner.
 - Test with random layouts and adversarial stale targets, then a separately authored new real-app holdout after executor freeze. A synthetic pass cannot substitute for real generalization or G2 qualification.
+
+## Window identity graph
+A separately approved, read-only window graph returns visible top-level windows, pinned process creation identities, observed process-parent relations when both endpoints are in scope, and observed native owner-window relations. Unresolved or changing identities are explicit; no graph edge implies delegated activation ownership or mutation permission. It is a bounded point-in-time observation, not a live event-driven desktop graph. Root targeting and hosted scopes still revalidate independently.

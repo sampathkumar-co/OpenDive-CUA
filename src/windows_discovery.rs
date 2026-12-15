@@ -46,3 +46,59 @@ pub fn inspect()->Result<Snapshot>{
     ctx.snapshot.validate()?;
     Ok(ctx.snapshot)
 }
+
+// A bounded read-only graph of visible windows and their process identities.
+// Process-parent and owner edges are observations, never activation ownership
+// or permission to dispatch into another process.
+pub fn graph()->Result<serde_json::Value>{
+    use std::{collections::{BTreeMap,BTreeSet},os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle}};
+    use serde_json::json;
+    #[repr(C)] struct ProcEntry{size:u32,usage:u32,pid:u32,heap:usize,module:u32,threads:u32,parent:u32,priority:i32,flags:u32,name:[u16;260]}
+    #[link(name="kernel32")]extern "system"{
+        fn CreateToolhelp32Snapshot(flags:u32,pid:u32)->Hwnd;
+        fn Process32FirstW(h:Hwnd,p:*mut ProcEntry)->i32;
+        fn Process32NextW(h:Hwnd,p:*mut ProcEntry)->i32;
+    }
+    #[link(name="user32")]extern "system"{fn GetWindow(h:Hwnd,cmd:u32)->Hwnd;}
+    let started=std::time::Instant::now();
+    let snapshot=inspect()?;let pids:BTreeSet<_>=snapshot.windows.iter().map(|w|w.pid).collect();
+    let mut pinned=BTreeMap::new();let mut unresolved=Vec::new();
+    for pid in &pids{match crate::windows_edit::process(*pid){Ok((handle,created))=>{pinned.insert(*pid,(handle,created));},Err(_)=>unresolved.push(*pid)}}
+    let raw=unsafe{CreateToolhelp32Snapshot(2,0)};
+    ensure!(!raw.is_null()&&raw as isize!=-1,"process graph snapshot unavailable");
+    let handle=unsafe{OwnedHandle::from_raw_handle(raw)};
+    let mut row:ProcEntry=unsafe{std::mem::zeroed()};row.size=std::mem::size_of::<ProcEntry>() as u32;
+    ensure!(unsafe{Process32FirstW(handle.as_raw_handle(),&mut row)}!=0,"process graph inventory unavailable");
+    let mut parents=BTreeMap::new();let mut enumerated=0u32;
+    loop{
+        enumerated+=1;ensure!(enumerated<=65536,"process graph inventory budget");
+        if pinned.contains_key(&row.pid){
+            let n=row.name.iter().position(|x|*x==0).unwrap_or(260);
+            parents.insert(row.pid,(row.parent,String::from_utf16_lossy(&row.name[..n])));
+        }
+        if unsafe{Process32NextW(handle.as_raw_handle(),&mut row)}==0{
+            ensure!(std::io::Error::last_os_error().raw_os_error()==Some(18),"process graph enumeration incomplete");break
+        }
+    }
+    let mut processes=Vec::new();
+    for (pid,(_,created)) in &pinned{
+        if let Some((parent,name))=parents.get(pid){
+            let parent=pinned.get(parent).filter(|(_,pc)|*pc<*created).map(|(_,pc)|json!({"pid":parent,"process_created":pc}));
+            processes.push(json!({"pid":pid,"process_created":created,"image_name":name,"observed_parent":parent}));
+        }else{unresolved.push(*pid);}
+    }
+    let mut windows=Vec::new();let handles:BTreeSet<_>=snapshot.windows.iter().map(|w|w.handle).collect();
+    for window in &snapshot.windows{
+        if let Some((_,created))=pinned.get(&window.pid){
+            let owner=unsafe{GetWindow(window.handle as usize as Hwnd,4)} as usize as u64;
+            windows.push(json!({"window":window,"process_created":created,"observed_owner":if handles.contains(&owner){Some(owner)}else{None},"owner_unresolved":owner!=0&&!handles.contains(&owner)}));
+        }
+    }
+    let fresh=inspect()?;
+    let stable=!snapshot.truncated&&!fresh.truncated&&snapshot.windows.len()==fresh.windows.len()&&snapshot.windows.iter().all(|w|fresh.windows.contains(w));
+    for (pid,(_,created)) in &pinned{
+        if crate::windows_edit::process(*pid).map(|(_,x)|x).ok()!=Some(*created){unresolved.push(*pid);}
+    }
+    unresolved.sort_unstable();unresolved.dedup();
+    Ok(json!({"verified":true,"adapter":"win32_window_graph","windows":windows,"processes":processes,"unresolved_pids":unresolved,"snapshot_stable":stable,"graph_complete":stable&&unresolved.is_empty(),"authorization":"observation_only","observation_us":started.elapsed().as_micros()}))
+}
