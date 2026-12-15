@@ -8,6 +8,7 @@ use std::{ffi::CStr,ptr::null_mut,sync::Mutex,time::Instant};
 use crate::controls::{Control,ControlFrame,MAX_NODES,MAX_DEPTH,MAX_SAMPLES};
 type Obj=*mut c_void;
 type ErrPtr=*mut c_void;
+#[repr(C)] struct GErrorHeader{domain:u32,code:c_int,message:*const c_char}
 type GetInt=unsafe extern "C" fn(Obj,*mut ErrPtr)->c_int;
 type GetString=unsafe extern "C" fn(Obj,*mut ErrPtr)->*mut c_char;
 type GetChild=unsafe extern "C" fn(Obj,c_int,*mut ErrPtr)->Obj;
@@ -43,7 +44,7 @@ impl Api{
             unref:sym!("g_object_unref",Free),free:sym!("g_free",Free),error_free:sym!("g_error_free",Free)})
     }
     fn error(&self,e:ErrPtr)->Result<()>{
-        if !e.is_null(){unsafe{(self.error_free)(e)};bail!("AT-SPI remote method failed");}Ok(())
+        if !e.is_null(){let (domain,code)=unsafe{let p=&*e.cast::<GErrorHeader>();(p.domain,p.code)};unsafe{(self.error_free)(e)};bail!("AT-SPI remote method failed (domain {domain}, code {code})");}Ok(())
     }
     fn root(&self)->Result<Owned<'_>>{
         let p=unsafe{(self.desktop)(0)};ensure!(!p.is_null(),"accessible desktop unavailable");Ok(Owned{api:self,p})
@@ -83,11 +84,12 @@ struct Owned<'a>{api:&'a Api,p:Obj}
 impl Drop for Owned<'_>{fn drop(&mut self){unsafe{(self.api.unref)(self.p)}}}
 struct Session{api:Api}
 impl Session{
-    fn start()->Result<Self>{
+    fn start()->Result<Self>{Self::start_with_timeout(250,500)}
+    fn start_with_timeout(timeout:c_int,startup:c_int)->Result<Self>{
         ensure!(std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some(),"no explicit desktop session bus");
         let api=Api::load()?;
         let status=unsafe{(api.init)()};ensure!(status==0||status==1,"AT-SPI initialization failed: {status}");
-        unsafe{(api.timeout)(250,500)};
+        unsafe{(api.timeout)(timeout,startup)};
         Ok(Self{api})
     }
 }
@@ -236,7 +238,7 @@ mod fixture_tests{
         let (tx,rx)=mpsc::channel();
         std::thread::spawn(move||{for line in BufReader::new(out).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break;}},Err(_)=>break}}});
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(),"READY");
-        let _guard=SESSION.lock().unwrap();let session=Session::start().unwrap();let api=&session.api;
+        let _guard=SESSION.lock().unwrap();let session=Session::start_with_timeout(1000,1000).unwrap();let api=&session.api;
         let started=Instant::now();
         let app=loop{
             match application(api,pid){Ok(a)=>break a,Err(e)=>{assert!(started.elapsed()<Duration::from_secs(8),"{e:#}");std::thread::sleep(Duration::from_millis(100));}}
@@ -289,7 +291,8 @@ mod fixture_tests{
         unsafe{(api.clear)(target.p);}
         let role=api.string(target.p,api.role,128)?;
         ensure!(matches!(role.as_str(),"text"|"entry"),"not a permitted text role");
-        ensure!(api.pid(target.p)?==pid&&api.string(target.p,api.name,512)?==name,"stale text identity");
+        let actual_pid=api.pid(target.p)?;let actual_name=api.string(target.p,api.name,512)?;
+        ensure!(actual_pid==pid&&actual_name==name,"stale text identity: pid_match={}, name_match={}",actual_pid==pid,actual_name==name);
         Ok(target)
     }
     fn prepare_text<'a>(api:&'a Api,app:&Owned<'a>,pid:u32,path:&[u32],name:&str)->Result<PreparedText<'a>>{
@@ -349,7 +352,8 @@ mod fixture_tests{
             unsafe{(api.clear)(target.p);}
             let role=api.string(target.p,api.role,128)?;
             ensure!(matches!(role.as_str(),"text"|"entry"),"not a permitted text role: {role}");
-            ensure!(api.pid(target.p)?==pid&&api.string(target.p,api.name,512)?==name,"stale text identity");
+            let actual_pid=api.pid(target.p)?;let actual_name=api.string(target.p,api.name,512)?;
+            ensure!(actual_pid==pid&&actual_name==name,"stale text identity: pid_match={}, name_match={}",actual_pid==pid,actual_name==name);
             Ok(target)
         };
         ensure!(value.len()<=256,"fixture value too large");
@@ -395,7 +399,7 @@ mod fixture_tests{
         let (tx,rx)=mpsc::channel();
         std::thread::spawn(move||{for line in BufReader::new(out).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break;}},Err(_)=>break}}});
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(),"READY");
-        let _guard=SESSION.lock().unwrap();let session=Session::start().unwrap();let api=&session.api;
+        let _guard=SESSION.lock().unwrap();let session=Session::start_with_timeout(1000,1000).unwrap();let api=&session.api;
         let started=Instant::now();
         let app=loop{
             match application(api,pid){Ok(a)=>break a,Err(e)=>{assert!(started.elapsed()<Duration::from_secs(8),"{e:#}");std::thread::sleep(Duration::from_millis(100));}}

@@ -18,7 +18,8 @@ u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
 u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
 u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
 def send(hwnd,msg,w=0,l=0):
-    n=C.c_size_t();assert hwnd and u.SendMessageTimeoutW(hwnd,msg,w,l,3,1000,C.byref(n))
+    n=C.c_size_t();assert hwnd,("missing native oracle HWND",msg)
+    assert u.SendMessageTimeoutW(hwnd,msg,w,l,3,1000,C.byref(n)),("native oracle message failed",msg,C.get_last_error())
     return n.value
 def text(root,id):
     buf=C.create_unicode_buffer(2050);n=send(u.GetDlgItem(root,id),13,len(buf),C.addressof(buf))
@@ -83,11 +84,19 @@ def real(rep):
             # The selected glyph is independently read from the native label.
             # Exercise app-specific Select only for the deterministic default
             # exclamation-mark character; other locale/font defaults fail.
-            label=text(w["handle"],501)
-            assert label.startswith("U+0021"),"unexpected default glyph"
+            # Different Windows releases expose the selected glyph label
+            # through different controls. Derive the explicit approved value
+            # from the live read-only UIA label; independently verify the
+            # actual native edit buffer after dispatch. No guessing glyphs.
+            import re
+            labels=[re.match(r"^U\+([0-9A-Fa-f]{4,6}):",x["target"]["name"]) for x in cs if x["target"]["role"]==50020]
+            codes={int(m.group(1),16) for m in labels if m}
+            assert len(codes)==1,("selected glyph label unavailable or ambiguous",sorted(codes))
+            glyph=chr(codes.pop());assert glyph.isprintable() and not glyph.isspace(),"unsupported default glyph"
             target=lookup(cs,103);witness=lookup(cs,104)
-            v=s.action({"type":"desktop_uia_invoke","target":target["target"],"witness":witness["target"],"expected":"\r","value":"!\r"})
-            assert text(w["handle"],104)=="!"
+            assert text(w["handle"],104)==""
+            v=s.action({"type":"desktop_uia_invoke","target":target["target"],"witness":witness["target"],"expected":"\r","value":glyph+"\r"})
+            assert text(w["handle"],104)==glyph
             record("real","append_selected_glyph",rep,v)
         assert k.WaitForSingleObject(h,5000)==0,"charmap survived session"
     finally:
@@ -132,7 +141,7 @@ try:
     for rep in range(a.real_repetitions):real(rep)
     for rep in range(a.selection_repetitions):select_campaign(rep)
 except Exception as exc:
-    failure=str(exc)
+    failure=repr(exc)
     print("G2_SESSION_FAILURE",json.dumps({"verified_before_failure":len(rows),"error":failure}),flush=True)
     raise
 finally:

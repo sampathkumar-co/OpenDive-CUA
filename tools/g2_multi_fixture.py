@@ -28,10 +28,15 @@ def query(source,condition):
     line=sys.stdin.readline()
     if not line:return False
     if line.strip()!="STATE":return False
-    b=multi.get_buffer()
-    print(json.dumps({"count":count,"checked":check.get_active(),"single":single.get_text(),
-                      "multi":b.get_text(b.get_start_iter(),b.get_end_iter(),True),
-                      "password":password.get_text()},ensure_ascii=False),flush=True)
+    # Observe at low-priority idle after queued GTK/accessibility events,
+    # rather than racing a pending accessibility notification. Read only.
+    def snapshot():
+        b=multi.get_buffer()
+        print(json.dumps({"count":count,"checked":check.get_active(),"single":single.get_text(),
+                          "multi":b.get_text(b.get_start_iter(),b.get_end_iter(),True),
+                          "password":password.get_text()},ensure_ascii=False),flush=True)
+        return False
+    GLib.idle_add(snapshot,priority=GLib.PRIORITY_LOW)
     return True
 GLib.io_add_watch(sys.stdin,GLib.IO_IN|GLib.IO_HUP,query)
 window.connect("destroy",Gtk.main_quit)
