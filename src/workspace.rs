@@ -17,12 +17,40 @@ fn ordinary(m:&fs::Metadata)->bool {
     #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if m.file_attributes() & 0x400 !=0{return false;} }
     m.is_file()||m.is_dir()
 }
-pub struct Workspace { root: PathBuf }
+pub struct Workspace {
+    root: PathBuf,
+    #[cfg(target_os = "linux")]
+    directory: std::os::fd::OwnedFd,
+}
+#[cfg(target_os = "linux")]
+fn checked_linux_metadata(fd: &std::os::fd::OwnedFd) -> Result<rustix::fs::FileType> {
+    use rustix::fs::{fstat, FileType};
+    let stat = fstat(fd)?;
+    let kind = FileType::from_raw_mode(stat.st_mode);
+    ensure!(matches!(kind, FileType::RegularFile | FileType::Directory), "not an ordinary file or directory");
+    // An internal path to an external inode is not a workspace-local file.
+    ensure!(kind != FileType::RegularFile || stat.st_nlink == 1, "hard-linked files are not allowed");
+    Ok(kind)
+}
 impl Workspace {
     pub fn open(root:&Path)->Result<Self>{
         let m=fs::symlink_metadata(root)?;
         ensure!(ordinary(&m)&&m.is_dir(),"workspace must be a real directory");
-        Ok(Self{root:fs::canonicalize(root)?})
+        let root = fs::canonicalize(root)?;
+        #[cfg(target_os = "linux")]
+        let directory = {
+            use rustix::fs::{fstat, open, Mode, OFlags};
+            use std::os::unix::fs::MetadataExt;
+            let directory = open(&root, OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?;
+            let stat = fstat(&directory)?;
+            ensure!((m.dev(), m.ino()) == (stat.st_dev, stat.st_ino), "workspace changed while opening");
+            directory
+        };
+        Ok(Self{
+            root,
+            #[cfg(target_os = "linux")]
+            directory,
+        })
     }
     pub fn root(&self)->&Path{&self.root}
     fn resolve(&self,s:&str,new:bool)->Result<PathBuf>{
@@ -45,7 +73,38 @@ impl Workspace {
         }
         Ok(p)
     }
-    pub fn exists(&self,s:&str)->Result<()>{self.resolve(s,false)?;Ok(())}
+    #[cfg(target_os = "linux")]
+    fn linux_open(&self, s: &str, flags: rustix::fs::OFlags) -> Result<std::os::fd::OwnedFd> {
+        use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
+        validate_path(s)?;
+        // Resolve from the pinned workspace root in one kernel operation.
+        // If the kernel cannot enforce these flags, return its error; never fall back.
+        Ok(openat2(&self.directory, s, flags | OFlags::CLOEXEC, Mode::empty(),
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV)?)
+    }
+    pub fn exists(&self, s: &str) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        checked_linux_metadata(&self.linux_open(s, rustix::fs::OFlags::PATH)?)?;
+        #[cfg(not(target_os = "linux"))]
+        self.resolve(s, false)?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    pub fn list(&self, s: &str) -> Result<Vec<String>> {
+        use rustix::fs::{Dir, OFlags};
+        let fd = self.linux_open(s, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NONBLOCK)?;
+        let mut out = Vec::new();
+        for entry in Dir::read_from(fd)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b"..") { continue; }
+            ensure!(out.len()<1024,"directory exceeds entry limit");
+            out.push(name.to_string_lossy().into_owned());
+        }
+        out.sort();
+        Ok(out)
+    }
+    #[cfg(not(target_os = "linux"))]
     pub fn list(&self,s:&str)->Result<Vec<String>>{
         let p=self.resolve(s,false)?;
         let mut out=Vec::new();
@@ -55,6 +114,26 @@ impl Workspace {
         }
         out.sort();Ok(out)
     }
+    #[cfg(target_os = "linux")]
+    pub fn read(&self, s: &str) -> Result<String> {
+        use rustix::fs::{fstat, open, FileType, Mode, OFlags};
+        use std::os::fd::AsRawFd;
+        // Metadata-only first: do not open a FIFO or device as a data stream.
+        let fd = self.linux_open(s, OFlags::PATH)?;
+        ensure!(checked_linux_metadata(&fd)? == FileType::RegularFile, "not a file");
+        let before = fstat(&fd)?;
+        // Re-open the pinned inode, not the workspace path; unavailable procfs fails closed.
+        let data = open(format!("/proc/self/fd/{}", fd.as_raw_fd()),
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty())?;
+        let after = fstat(&data)?;
+        ensure!((before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+            && checked_linux_metadata(&data)? == FileType::RegularFile, "file changed while opening");
+        let mut b = Vec::new();
+        fs::File::from(data).take(MAX_READ+1).read_to_end(&mut b)?;
+        ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
+        Ok(String::from_utf8(b)?)
+    }
+    #[cfg(not(target_os = "linux"))]
     pub fn read(&self,s:&str)->Result<String>{
         let p=self.resolve(s,false)?;
         ensure!(fs::metadata(&p)?.is_file(),"not a file");

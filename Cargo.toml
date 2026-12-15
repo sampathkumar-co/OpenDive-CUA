@@ -16,5 +16,8 @@ ureq = { version = "2", features = ["json"], optional = true }
 default = ["model"]
 model = ["dep:ureq"]
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 tempfile = "3"

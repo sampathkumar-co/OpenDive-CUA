@@ -11,7 +11,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --all-targets --all-features
-      - run: cargo test --no-default-features
-      - run: cargo run --release --example bench
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Populate locked dependency cache
+        run: cargo fetch --locked
+      - name: Collect locked, offline build and test evidence
+        run: python tools/verify_build.py --out evidence-${{ runner.os }}
+      - name: Preserve raw evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-evidence-${{ runner.os }}
+          path: evidence-${{ runner.os }}

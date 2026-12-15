@@ -21,3 +21,78 @@ fn plan(steps:Vec<Action>)->Plan{Plan{version:1,steps}}
 #[test]fn offline_plans(){assert!(planner::offline("list").unwrap().validate().is_ok());assert!(planner::offline("run arbitrary code").is_none());}
 #[cfg(unix)]
 #[test]fn link_escape(){let d=tempfile::tempdir().unwrap();let other=tempfile::tempdir().unwrap();std::os::unix::fs::symlink(other.path(),d.path().join("link")).unwrap();let w=Workspace::open(d.path()).unwrap();assert!(w.create("link/x","x").is_err());}
+
+#[test]
+fn native_launch_fails_closed_until_readiness_exists() {
+    use opendive::{desktop::NativeDesktop, engine::App};
+    // On Windows this also exercises the production adapter; on Linux it is unsupported.
+    let action = Action::Launch { app: App::Notepad };
+    let ws = tempfile::tempdir().unwrap();
+    let mut engine = Engine { workspace: Workspace::open(ws.path()).unwrap(), desktop: NativeDesktop,
+        allow_desktop: true, cancel: Cancel::default() };
+    let mut events = Vec::new();
+    assert!(engine.run(&plan(vec![action, Action::Mkdir { path: "unexpected".into() }]),
+        |_| Ok(true), |e| events.push(e)).is_err());
+    assert_eq!(events.len(), 1);
+    assert!(!events[0].ok);
+    assert!(!ws.path().join("unexpected").exists());
+}
+
+#[test]
+fn cancellation_during_approval_prevents_dispatch() {
+    let ws = tempfile::tempdir().unwrap();
+    let cancel = Cancel::default();
+    let signal = cancel.clone();
+    let mut engine = Engine { workspace: Workspace::open(ws.path()).unwrap(), desktop: Fake(true),
+        allow_desktop: false, cancel };
+    let mut calls = 0;
+    let result = engine.run(&plan(vec![Action::Mkdir { path: "cancelled".into() }]),
+        |_| { signal.stop(); Ok(true) }, |_| calls += 1);
+    assert!(result.is_err());
+    assert_eq!(calls, 0);
+    assert!(!ws.path().join("cancelled").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_reads_remain_bound_to_open_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("note"), "original").unwrap();
+    let ws = Workspace::open(&path).unwrap();
+    std::fs::rename(&path, dir.path().join("saved")).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("note"), "replacement").unwrap();
+    std::fs::write(path.join("other"), "replacement").unwrap();
+    assert_eq!(ws.read("note").unwrap(), "original");
+    assert_eq!(ws.list(".").unwrap(), vec!["note"]);
+    assert!(ws.exists("other").is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_reads_reject_linked_files_and_directories() {
+    use std::os::unix::fs::symlink;
+    let ws_dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    std::fs::write(other.path().join("fixture"), "outside").unwrap();
+    std::fs::hard_link(other.path().join("fixture"), ws_dir.path().join("hard")).unwrap();
+    symlink(other.path(), ws_dir.path().join("link")).unwrap();
+    let ws = Workspace::open(ws_dir.path()).unwrap();
+    assert!(ws.read("hard").is_err());
+    assert!(ws.exists("hard").is_err());
+    assert!(ws.read("link/fixture").is_err());
+    assert!(ws.list("link").is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_workspace_does_not_open_fifo_as_stream() {
+    use rustix::fs::{mknodat, FileType, Mode, CWD};
+    let ws_dir = tempfile::tempdir().unwrap();
+    mknodat(CWD, ws_dir.path().join("queue"), FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+    let ws = Workspace::open(ws_dir.path()).unwrap();
+    assert!(ws.read("queue").is_err());
+    assert!(ws.exists("queue").is_err());
+}
