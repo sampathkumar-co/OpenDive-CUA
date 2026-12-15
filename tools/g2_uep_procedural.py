@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -110,6 +110,45 @@ def graph_test():
    print("UEP_WINDOW_GRAPH_RESULT",json.dumps({"verified":True,"windows":len(ws),"pinned_processes":len(ps),"owner_verified":True,"observation_us":v["observation_us"],"global_complete":v["graph_complete"]}),flush=True)
  finally:
   if child.poll() is None:child.terminate();child.wait(timeout=5)
+def pattern_tests():
+    # Independent native Win32 state; not the provider's own UIA readback.
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    def native(hwnd,msg):
+        n=C.c_size_t();assert hwnd and u.SendMessageTimeoutW(hwnd,msg,0,0,3,1000,C.byref(n));return n.value
+    cases=[("range",4001,"range_value",0x400,70),("expand",4002,"expand_collapse",0x157,True),("scroll",4003,"vertical_scroll",0x18E,100.0)]
+    results=[]
+    for case,id,key,msg,value in cases:
+        child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"case":case,"verified":False}
+        try:
+            time.sleep(.35)
+            with Session() as s:
+                ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1
+                root=m[0];creation=created(child.pid)
+                q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
+                h=u.GetDlgItem(root["handle"],id)
+                matches=[n for n in nodes if n["target"] and n["target"].get("native_handle")==h]
+                assert len(matches)==1,("control identity",id,[(n["role"],n["automation_id"],n["patterns"]) for n in nodes])
+                node=matches[0];observed=node["patterns"][key];assert observed is not None,("unsupported provider pattern",key)
+                expected=observed["value"] if case=="range" else observed
+                before=native(h,msg)
+                assert (before==expected if case!="scroll" else before==0),"oracle precondition"
+                v=s.act({"type":"desktop_uia_transition","target":node["target"],"change":{"pattern":key,"expected":expected,"value":value}})
+                after=native(h,msg)
+                assert (after==value if case!="scroll" else after>90),("native oracle mismatch",after)
+                r.update(verified=True,dispatch_us=v["dispatch_us"],before=before,after=after)
+                # The old precondition must not authorize the same transition.
+                err=s.act({"type":"desktop_uia_transition","target":v["post_target"],"change":{"pattern":key,"expected":expected,"value":value}},deny=True)
+                assert native(h,msg)==after,"stale transition changed state";r["stale_denied"]=True
+        except Exception as e:r.update(verified=False,error=repr(e))
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        results.append(r);print("UEP_PATTERN_TRIAL",json.dumps(r),flush=True)
+    print("UEP_PATTERN_RESULT",json.dumps({"planned":len(results),"verified":sum(x["verified"] for x in results),"stale_denials":sum(x.get("stale_denied",False) for x in results)}),flush=True)
+    assert all(x["verified"] for x in results)
+if a.patterns_only:
+    pattern_tests();raise SystemExit(0)
 graph_test()
 rows=[]
 for seed in range(101,101+a.seeds):
