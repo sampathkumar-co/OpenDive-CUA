@@ -109,6 +109,7 @@ internal static partial class Voice {
             if(args[0]=="--synthetic-bench") return Bench();
             if(args[0]=="--paced-bench") return PacedBench(12);
             if(args[0]=="--paced-probe") return PacedBench(4);
+            if(args[0]=="--paced-fast-endpoint") return PacedBench(12,true);
             return 2;
         } catch(Exception e) {Console.Error.WriteLine(e.GetType().Name+": "+e.Message);return 1;}
     }

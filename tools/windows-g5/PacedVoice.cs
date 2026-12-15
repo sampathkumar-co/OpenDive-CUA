@@ -76,7 +76,7 @@ internal static partial class Voice {
             lock(gate)last=Now();
         }
     }
-    static int PacedBench(int trials){
+    static int PacedBench(int trials,bool fastEndpoint=false){
         var rows=new string[,]{{"list files","list","stop now"},{"check notes","exists notes.txt","cancel task"},{"read notes","read notes.txt","stop opendive"},{"show files","list","stop now"}};
         int passed=0;
         using(var source=new SpeechSynthesizer()){
@@ -94,6 +94,12 @@ internal static partial class Voice {
                 using(var completed=new ManualResetEvent(false)){
                     string intent=null;double stopEvent=double.NaN,outputComplete=double.NaN;bool cancelled=false;
                     int count=0,after=0;bool heardStop=false;string recognitionError="none";double hypothesis=double.NaN,secondDetection=double.NaN;float hypothesisConfidence=0;int detected=0;
+                    if(fastEndpoint){
+                        recognizer.EndSilenceTimeout=TimeSpan.FromMilliseconds(50);
+                        recognizer.EndSilenceTimeoutAmbiguous=TimeSpan.FromMilliseconds(80);
+                        recognizer.UpdateRecognizerSetting("ResponseSpeed",40);
+                        recognizer.UpdateRecognizerSetting("ComplexResponseSpeed",80);
+                    }
                     recognizer.SetInputToAudioStream(input,PcmFormat);
                     recognizer.SpeechDetected+=delegate {detected++;if(detected==2)secondDetection=Now();};
                     recognizer.SpeechHypothesized+=delegate(object sender,SpeechHypothesizedEventArgs e){
@@ -116,7 +122,7 @@ internal static partial class Voice {
                     Console.WriteLine("PACED_TRIAL "+(i+1)+" intent="+(intent??"NONE")+" expected="+rows[j,1]+" response_ms="+F(response)+" stop_event_ms="+F(interruption)+" output_quiet_ms="+F(quiet)+" output_cancelled="+(cancelled?1:0)+" overlap="+(overlap?1:0)+" stop_hypothesis_ms="+F(hypothesis-input.StopEnd)+" hypothesis_confidence="+hypothesisConfidence.ToString("F3",CultureInfo.InvariantCulture)+" second_detection_ms="+F(secondDetection-input.StopEnd)+" detected="+detected+" heard_stop="+(heardStop?1:0)+" recognizer_error="+recognitionError+" read_calls="+input.ReadCalls+" max_read="+input.MaxRead+" after_stop_events="+after+" pass="+(pass?1:0));Console.Out.Flush();
                 }
             }
-            Console.WriteLine("PACED_SUMMARY trials="+trials+" passed="+passed+" scope=paced_pcm_streams_no_physical_endpoints");
+            Console.WriteLine("PACED_SUMMARY trials="+trials+" passed="+passed+" fast_endpoint="+(fastEndpoint?1:0)+" scope=paced_pcm_streams_no_physical_endpoints");
         }
         return passed==trials?0:3;
     }

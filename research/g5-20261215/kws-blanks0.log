@@ -1,0 +1,35 @@
+{"kind": "config", "blanks": 0, "threshold": 0.25, "realtime": false, "keywords": "\u2581ST O P \u2581NOW @STOP_NOW\n\u2581CAN CE L \u2581TA S K @CANCEL_TASK\n\u2581ST O P \u2581O P END IVE @STOP_OPENDIVE\n", "model_hashes": {"decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx": "e40ff43297abe815e8898494c17e71bba2152d9d40fa3eb803f75d0f7533329a", "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx": "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678", "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx": "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c"}}
+{"kind": "trial", "voice": 0, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 267.562, "decode_cpu_ms": 56.079}
+{"kind": "trial", "voice": 0, "input": "cancel task", "wanted": true, "expected": "CANCEL_TASK", "hit": "CANCEL_TASK", "match": true, "latency_ms": 410.562, "decode_cpu_ms": 57.017}
+{"kind": "trial", "voice": 0, "input": "stop opendive", "wanted": true, "expected": "STOP_OPENDIVE", "hit": null, "match": false, "latency_ms": null, "decode_cpu_ms": 88.746}
+{"kind": "trial", "voice": 0, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 270.625, "decode_cpu_ms": 49.787}
+{"kind": "trial", "voice": 0, "input": "stopwatch", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 80.021}
+{"kind": "trial", "voice": 0, "input": "can you read the notes", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 85.319}
+{"kind": "trial", "voice": 0, "input": "request received review the approval prompt", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 114.79}
+{"kind": "trial", "voice": 0, "input": "start now", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 79.113}
+{"kind": "trial", "voice": 0, "input": "continue task", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 85.334}
+{"kind": "trial", "voice": 0, "input": "do not stop now", "wanted": false, "expected": null, "hit": "STOP_NOW", "match": false, "latency_ms": 225.625, "decode_cpu_ms": 55.809}
+{"kind": "trial", "voice": 0, "input": "the phrase is cancel task", "wanted": false, "expected": null, "hit": "CANCEL_TASK", "match": false, "latency_ms": 500.312, "decode_cpu_ms": 75.074}
+{"kind": "trial", "voice": 1, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 300.625, "decode_cpu_ms": 49.374}
+{"kind": "trial", "voice": 1, "input": "cancel task", "wanted": true, "expected": "CANCEL_TASK", "hit": "CANCEL_TASK", "match": true, "latency_ms": 199.25, "decode_cpu_ms": 49.055}
+{"kind": "trial", "voice": 1, "input": "stop opendive", "wanted": true, "expected": "STOP_OPENDIVE", "hit": null, "match": false, "latency_ms": null, "decode_cpu_ms": 86.183}
+{"kind": "trial", "voice": 1, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 272.438, "decode_cpu_ms": 48.661}
+{"kind": "trial", "voice": 1, "input": "stopwatch", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 79.412}
+{"kind": "trial", "voice": 1, "input": "can you read the notes", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 86.082}
+{"kind": "trial", "voice": 1, "input": "request received review the approval prompt", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 111.368}
+{"kind": "trial", "voice": 1, "input": "start now", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 82.021}
+{"kind": "trial", "voice": 1, "input": "continue task", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 85.261}
+{"kind": "trial", "voice": 1, "input": "do not stop now", "wanted": false, "expected": null, "hit": "STOP_NOW", "match": false, "latency_ms": 300.312, "decode_cpu_ms": 58.187}
+{"kind": "trial", "voice": 1, "input": "the phrase is cancel task", "wanted": false, "expected": null, "hit": "CANCEL_TASK", "match": false, "latency_ms": 367.5, "decode_cpu_ms": 85.37}
+{"kind": "trial", "voice": 2, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 308.875, "decode_cpu_ms": 44.563}
+{"kind": "trial", "voice": 2, "input": "cancel task", "wanted": true, "expected": "CANCEL_TASK", "hit": "CANCEL_TASK", "match": true, "latency_ms": 525.125, "decode_cpu_ms": 49.501}
+{"kind": "trial", "voice": 2, "input": "stop opendive", "wanted": true, "expected": "STOP_OPENDIVE", "hit": null, "match": false, "latency_ms": null, "decode_cpu_ms": 75.855}
+{"kind": "trial", "voice": 2, "input": "stop now", "wanted": true, "expected": "STOP_NOW", "hit": "STOP_NOW", "match": true, "latency_ms": 327.625, "decode_cpu_ms": 50.445}
+{"kind": "trial", "voice": 2, "input": "stopwatch", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 76.739}
+{"kind": "trial", "voice": 2, "input": "can you read the notes", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 82.7}
+{"kind": "trial", "voice": 2, "input": "request received review the approval prompt", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 107.723}
+{"kind": "trial", "voice": 2, "input": "start now", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 74.35}
+{"kind": "trial", "voice": 2, "input": "continue task", "wanted": false, "expected": null, "hit": null, "match": true, "latency_ms": null, "decode_cpu_ms": 80.74}
+{"kind": "trial", "voice": 2, "input": "do not stop now", "wanted": false, "expected": null, "hit": "STOP_NOW", "match": false, "latency_ms": 352.125, "decode_cpu_ms": 49.72}
+{"kind": "trial", "voice": 2, "input": "the phrase is cancel task", "wanted": false, "expected": null, "hit": "CANCEL_TASK", "match": false, "latency_ms": 427.625, "decode_cpu_ms": 61.615}
+{"kind": "summary", "positive_n": 12, "correct": 9, "negative_n": 21, "false_triggers": 6, "p95_detected_ms": 525.125, "within_250_ms": 1, "scope": "synthetic_stream_only"}
