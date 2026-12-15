@@ -158,13 +158,14 @@ mod tests{
             let t=std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(80));let now=Instant::now();signal.stop();now});
             let result=supervise(fixture(),b"",&c,Duration::from_secs(5));
             let stopped=Instant::now();let signal_time=t.join().unwrap();
-            assert!(result.is_err());samples.push(stopped.saturating_duration_since(signal_time).as_micros());
+            assert!(format!("{:#}",result.unwrap_err()).contains("cancelled"),"fixture must reach active cancellation, not fail early");samples.push(stopped.saturating_duration_since(signal_time).as_micros());
         }
         samples.sort_unstable();
         println!("worker supervisor fixture cancellation: n=20 p50_us={} p95_us={} max_us={}",samples[10],samples[18],samples[19]);
         assert!(samples[18]<=250_000);
         let start=Instant::now();
-        assert!(supervise(fixture(),b"",&Cancel::default(),Duration::from_millis(100)).is_err());
+        let err=supervise(fixture(),b"",&Cancel::default(),Duration::from_millis(100)).unwrap_err();
+        assert!(format!("{err:#}").contains("deadline exceeded"));
         assert!(start.elapsed()<Duration::from_secs(2));
     }
     #[test]

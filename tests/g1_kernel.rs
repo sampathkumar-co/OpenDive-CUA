@@ -12,6 +12,8 @@ fn kernel_boundary_child() {
         assert!(std::fs::write(outside.join("escape"),"bad").is_err());
         assert!(std::fs::read_to_string(std::path::Path::new(&root).join("escape/secret")).is_err());
         assert!(std::net::TcpListener::bind("127.0.0.1:0").is_err());
+        assert_eq!(std::net::UdpSocket::bind("127.0.0.1:0").unwrap_err().kind(),std::io::ErrorKind::PermissionDenied);
+        assert_eq!(std::os::unix::net::UnixStream::pair().unwrap_err().kind(),std::io::ErrorKind::PermissionDenied);
         // Parent has a listening socket: denial cannot be explained by refusal.
         let addr=std::env::var("OPENDIVE_LANDLOCK_TEST_ADDR").unwrap();
         let err=std::net::TcpStream::connect(addr).unwrap_err();
@@ -36,4 +38,36 @@ fn kernel_boundary_child() {
     assert!(!outside.join("escape").exists());
     assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"secret");
     assert_eq!(std::fs::read_to_string(root.join("created")).unwrap(),"ok");
+}
+
+#[test]
+fn moved_parent_denied_by_kernel(){
+    use std::{path::Path,time::{Duration,Instant},fs};
+    use rustix::fs::{open,Mode,OFlags,mkdirat};
+    fn await_path(p:&Path){
+        let start=Instant::now();
+        while !p.exists(){assert!(start.elapsed()<Duration::from_secs(5),"fixture handshake timed out");std::thread::sleep(Duration::from_millis(2));}
+    }
+    if let Ok(root)=std::env::var("OPENDIVE_MOVED_PARENT_TEST_ROOT"){
+        let root=Path::new(&root);
+        let parent=open(root.join("parent"),OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,Mode::empty()).unwrap();
+        opendive::isolation::restrict_workspace(root).unwrap();
+        fs::OpenOptions::new().write(true).create_new(true).open(root.join("ready")).unwrap();
+        await_path(&root.join("go"));
+        assert!(mkdirat(&parent,"escaped",Mode::RUSR|Mode::WUSR|Mode::XUSR).is_err(),"kernel allowed write through relocated parent");
+        return;
+    }
+    let base=tempfile::tempdir().unwrap();let root=base.path().join("root");let outside=base.path().join("outside");
+    fs::create_dir(&root).unwrap();fs::create_dir(&outside).unwrap();fs::create_dir(root.join("parent")).unwrap();
+    let mut child=Command::new(std::env::current_exe().unwrap()).args(["--exact","moved_parent_denied_by_kernel","--nocapture"])
+        .env("OPENDIVE_MOVED_PARENT_TEST_ROOT",&root).spawn().unwrap();
+    let start=Instant::now();
+    while !root.join("ready").exists(){
+        if let Some(status)=child.try_wait().unwrap(){panic!("child exited before handshake: {status}");}
+        if start.elapsed()>=Duration::from_secs(5){let _=child.kill();let _=child.wait();panic!("child handshake timed out");}
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    fs::rename(root.join("parent"),outside.join("parent")).unwrap();fs::write(root.join("go"),"go").unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(!outside.join("parent/escaped").exists());
 }

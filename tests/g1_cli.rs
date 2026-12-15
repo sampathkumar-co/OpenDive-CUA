@@ -147,3 +147,21 @@ fn sigint_during_blocked_approval_stops_process() {
     println!("G1 blocked approval SIGINT: n=20 p50_us={} p95_us={} max_us={}",samples[10],samples[18],samples[19]);
     assert!(samples[18]<=250_000);
 }
+
+#[test]
+fn isolated_nested_write_rejected_before_dispatch(){
+    let d=tempfile::tempdir().unwrap();std::fs::create_dir(d.path().join("nested")).unwrap();
+    let plan=tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(plan.path(),r#"{"version":1,"steps":[{"type":"mkdir","path":"first"},{"type":"create","path":"nested/file","text":"bad"}]}"#).unwrap();
+    let o=cli(d.path(),&["--execute","--isolated","--plan",plan.path().to_str().unwrap()],"");
+    assert!(!o.status.success());assert!(String::from_utf8_lossy(&o.stderr).contains("nested mutations unavailable"));
+    assert!(!d.path().join("first").exists());assert!(!d.path().join("nested/file").exists());
+}
+#[cfg(windows)]
+#[test]
+fn windows_isolated_mode_fails_closed(){
+    let d=tempfile::tempdir().unwrap();
+    let o=cli(d.path(),&["--execute","--isolated","--intent","mkdir out"],"y\n");
+    assert!(!o.status.success());assert!(!d.path().join("out").exists());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("hostile-workspace isolation is not implemented"));
+}
