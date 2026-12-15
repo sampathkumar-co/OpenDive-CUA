@@ -4,6 +4,7 @@ on:
     branches: [development/g5-voice]
     paths:
       - 'tools/windows-g5/g51.*'
+      - 'tools/windows-g5/g51_vad.py'
       - 'tools/windows-g5/test_g51.py'
       - '.github/workflows/g51.yml'
   workflow_dispatch:
@@ -23,14 +24,16 @@ jobs:
       - name: Install distribution WebRTC headers and build dependencies
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends g++ pkg-config libwebrtc-audio-processing-dev libabsl-dev python3-venv ca-certificates curl
+          apt-get install -y --no-install-recommends g++ pkg-config libwebrtc-audio-processing-dev libabsl-dev libgomp1 python3-venv ca-certificates curl
           python3 -m venv /tmp/g51
-          /tmp/g51/bin/pip install numpy==2.3.5
+          /tmp/g51/bin/pip install numpy==2.3.5 onnxruntime==1.23.2 webrtcvad-wheels==2.0.14
+          /tmp/g51/bin/pip install --no-deps silero-vad==6.0.0
       - name: Compile and check native stream processing
         run: |
           pkg-config --modversion webrtc-audio-processing-1
           g++ -std=c++17 -O2 -fPIC -shared tools/windows-g5/g51.cpp -o g51.so $(pkg-config --cflags --libs webrtc-audio-processing-1)
           /tmp/g51/bin/python tools/windows-g5/test_g51.py
+          /tmp/g51/bin/python tools/windows-g5/test_g51_vad.py
           /tmp/g51/bin/python research/g5-audit-a/verify.py
       - name: Replay retired data with checksum and exact input checks
         run: |

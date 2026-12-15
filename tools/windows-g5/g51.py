@@ -69,7 +69,7 @@ def pause(audio):
 
 
 def report(rows):
-    for arm in ('sparse', 'sensitive', 'raw', 'webrtc'):
+    for arm in ('sparse', 'sensitive', 'raw', 'webrtc', 'raw_rtc', 'clean_rtc', 'raw_silero', 'clean_silero'):
         for group in ('all','simple','dense','quiet','normal'):
             for kind in ('stop','other','negative'):
                 if group in ('quiet','normal') and kind=='negative':
@@ -102,6 +102,10 @@ def run(archive, library, evidence, output):
         raise ValueError('missing comparison data')
     apply = load_filter(library)
     output.mkdir(exist_ok=False)
+    from g51_vad import Silero, rtc_vad
+    silero = Silero()
+    (output/'model.sha256').write_text(silero.sha+'  silero_vad.onnx\n')
+    print('G51_MODEL', silero.sha)
     rows = []
     with zipfile.ZipFile(archive) as z, (output/'paired.jsonl').open('x') as log:
         for case in manifest['cases']:
@@ -117,6 +121,10 @@ def run(archive, library, evidence, output):
                 for arm, signal in [('raw',mic),('webrtc',clean)]:
                     hit = pause(signal)
                     row[arm] = dict(hit=hit,status=audit.classify(onset,hit,kind=='negative'))
+                for prefix, signal in [('raw',mic),('clean',clean)]:
+                    for name, detect in [('rtc',rtc_vad),('silero',silero)]:
+                        hit = detect(signal)
+                        row[prefix+'_'+name] = dict(hit=hit,status=audit.classify(onset,hit,kind=='negative'))
                 if kind=='negative':
                     row['reduction_db'] = 10*math.log10((np.mean(mic**2)+1e-15)/(np.mean(clean**2)+1e-15))
                 rows.append(row)
