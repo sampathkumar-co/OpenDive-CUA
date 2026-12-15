@@ -3,7 +3,7 @@
 //! A trusted broker retains the job and terminates uncertain work.
 #![cfg(windows)]
 use anyhow::{ensure,Context,Result};
-use std::{ffi::{c_void,OsStr,OsString},fs::File,io::Write,mem::{size_of,zeroed},os::windows::{ffi::{OsStrExt,OsStringExt},io::{AsRawHandle,FromRawHandle,OwnedHandle}},path::{Path,PathBuf},ptr::{null,null_mut}};
+use std::{ffi::{c_void,OsStr,OsString},fs::File,io::Write,mem::{size_of,zeroed},os::windows::{ffi::{OsStrExt,OsStringExt},io::{AsRawHandle,FromRawHandle,OwnedHandle}},path::{Path,PathBuf},ptr::null_mut};
 type Handle=*mut c_void;
 #[repr(C)] struct SidAttributes{sid:*mut c_void,attributes:u32}
 #[repr(C)] struct SecurityCapabilities{sid:*mut c_void,capabilities:*mut SidAttributes,count:u32,reserved:u32}
@@ -17,6 +17,9 @@ type Handle=*mut c_void;
 #[repr(C)] struct ProcessInfo{process:Handle,thread:Handle,pid:u32,tid:u32}
 #[link(name="kernel32")] extern "system"{
     fn GetCurrentProcess()->Handle;
+    fn LoadLibraryExW(name:*const u16,file:Handle,flags:u32)->Handle;
+    fn GetProcAddress(module:Handle,name:*const u8)->*mut c_void;
+    fn FreeLibrary(module:Handle)->i32;
     fn GetStdHandle(kind:u32)->Handle;
     fn GetProcessHeap()->Handle;
     fn HeapFree(heap:Handle,flags:u32,p:*mut c_void)->i32;
@@ -46,8 +49,23 @@ type Handle=*mut c_void;
     fn GetAppContainerFolderPath(sid:*const u16,path:*mut *mut u16)->i32;
 }
 #[link(name="ole32")] extern "system"{fn CoTaskMemFree(p:*mut c_void);}
-#[link(name="FirewallAPI")] extern "system"{
-    fn NetworkIsolationGetAppContainerConfig(count:*mut u32,entries:*mut *mut SidAttributes)->u32;
+// Resolve the documented system DLL, never a workspace or PATH DLL.
+struct FirewallModule(Handle);
+impl Drop for FirewallModule{fn drop(&mut self){unsafe{FreeLibrary(self.0);}}}
+impl FirewallModule{
+    fn load()->Result<Self>{
+        let name=wide(OsStr::new("FirewallAPI.dll"));
+        let module=unsafe{LoadLibraryExW(name.as_ptr(),null_mut(),0x00000800)}; // LOAD_LIBRARY_SEARCH_SYSTEM32
+        ensure!(!module.is_null(),"Windows firewall API unavailable: {}",std::io::Error::last_os_error());
+        Ok(Self(module))
+    }
+    fn config(&self,count:&mut u32,entries:&mut *mut SidAttributes)->Result<u32>{
+        type GetConfig=unsafe extern "system" fn(*mut u32,*mut *mut SidAttributes)->u32;
+        let proc=unsafe{GetProcAddress(self.0,b"NetworkIsolationGetAppContainerConfig\0".as_ptr())};
+        ensure!(!proc.is_null(),"required loopback-exemption query unavailable");
+        let get:GetConfig=unsafe{std::mem::transmute(proc)};
+        Ok(unsafe{get(count,entries)})
+    }
 }
 fn wide(s:&OsStr)->Vec<u16>{s.encode_wide().chain(std::iter::once(0)).collect()}
 fn check(ok:i32,what:&str)->Result<()>{ensure!(ok!=0,"{what}: {}",std::io::Error::last_os_error());Ok(())}
@@ -85,7 +103,8 @@ impl Sid{
     }
     fn no_loopback_exemption(&self)->Result<()>{
         let mut count=0u32;let mut entries=null_mut();
-        let rc=unsafe{NetworkIsolationGetAppContainerConfig(&mut count,&mut entries)};
+        let firewall=FirewallModule::load()?;
+        let rc=firewall.config(&mut count,&mut entries)?;
         ensure!(rc==0,"cannot verify AppContainer loopback exemptions: Windows error {rc}");
         ensure!(count<=65536&&(count==0||!entries.is_null()),"invalid loopback exemption list");
         let mut found=false;

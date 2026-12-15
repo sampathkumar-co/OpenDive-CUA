@@ -57,3 +57,6 @@ Dedicated CI provisions fresh temporary profiles and grants only the disposable 
 
 ## Increment 11: audit trace parsing and fixture provisioning safety
 Use separate strace -ff per-process files to prevent cross-PID unfinished/resumed syscall formatting from producing spurious failures. Unknown records remain fail-closed, all raw traces remain available. On Windows, provision ACLs/mandatory labels on empty ordinary fixture trees before adding hardlinks or junctions, so test setup never grants access through a link. Snapshot entire monitored trees without following reparse points, including nested file bytes, rather than top-level names alone.
+
+## Increment 12: system-only firewall DLL resolution
+Windows CI previously failed LNK1181 because FirewallAPI.lib is unavailable. Resolve the documented NetworkIsolationGetAppContainerConfig export from FirewallAPI.dll with LOAD_LIBRARY_SEARCH_SYSTEM32; missing DLL/export or failed query stops execution. No firewall check is removed and no exemptions are added. Reference: https://learn.microsoft.com/en-us/windows/win32/api/netfw/nf-netfw-networkisolationgetappcontainerconfig. Rerun locked builds, Windows kernel and CLI campaign, and Linux traced campaign on this revision.
