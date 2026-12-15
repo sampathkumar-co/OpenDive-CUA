@@ -48,9 +48,33 @@ impl Plan {
 }
 #[derive(Clone, Default)]
 pub struct Cancel(Arc<AtomicBool>);
+// The Linux CLI signal handler performs only a lock-free atomic store.
+// No background signal thread is needed, including during approval.
+#[cfg(target_os="linux")]
+static CLI_INTERRUPTED:AtomicBool=AtomicBool::new(false);
+#[cfg(target_os="linux")]
+extern "C" fn cli_interrupt(_:libc::c_int){CLI_INTERRUPTED.store(true,Ordering::SeqCst);}
+pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
+    #[cfg(target_os="linux")]
+    {
+        let _=cancel;
+        let mut sa:libc::sigaction=unsafe{std::mem::zeroed()};
+        sa.sa_sigaction=cli_interrupt as *const () as usize;
+        sa.sa_flags=0; // interrupt poll/read instead of restarting them
+        ensure!(unsafe{libc::sigemptyset(&mut sa.sa_mask)}==0,"initialize signal mask");
+        ensure!(unsafe{libc::sigaction(libc::SIGINT,&sa,std::ptr::null_mut())}==0,"install SIGINT handler: {}",std::io::Error::last_os_error());
+    }
+    #[cfg(not(target_os="linux"))]
+    {let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;}
+    Ok(())
+}
 impl Cancel {
     pub fn stop(&self) { self.0.store(true, Ordering::SeqCst); }
-    pub fn check(&self) -> Result<()> { ensure!(!self.0.load(Ordering::SeqCst), "cancelled"); Ok(()) }
+    pub fn check(&self) -> Result<()> {
+        #[cfg(target_os="linux")]
+        ensure!(!CLI_INTERRUPTED.load(Ordering::SeqCst),"cancelled");
+        ensure!(!self.0.load(Ordering::SeqCst), "cancelled"); Ok(())
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct Event {
@@ -65,7 +89,10 @@ pub trait Desktop {
 }
 pub struct Engine<D> { pub workspace: Workspace, pub desktop: D, pub allow_desktop: bool, pub cancel: Cancel }
 impl<D: Desktop> Engine<D> {
-    pub fn run(&mut self, plan: &Plan, mut approve: impl FnMut(&Action)->Result<bool>, mut emit: impl FnMut(Event)) -> Result<()> {
+    pub fn run(&mut self, plan: &Plan, approve: impl FnMut(&Action)->Result<bool>, emit: impl FnMut(Event)) -> Result<()> {
+        self.run_using(plan,approve,emit,|engine,a|engine.dispatch(a))
+    }
+    pub fn run_using(&mut self, plan:&Plan, mut approve:impl FnMut(&Action)->Result<bool>,mut emit:impl FnMut(Event),mut dispatch:impl FnMut(&mut Self,&Action)->Result<Value>)->Result<()> {
         plan.validate()?;
         for a in &plan.steps {
             ensure!(!a.desktop() || self.allow_desktop, "desktop disabled");
@@ -76,7 +103,7 @@ impl<D: Desktop> Engine<D> {
             ensure!(approve(a)?, "action declined");
             self.cancel.check()?;
             let t = Instant::now();
-            let result = self.dispatch(a);
+            let result = dispatch(self,a).and_then(|v|{self.cancel.check().map_err(|_|anyhow::anyhow!("cancelled after dispatch; outcome uncertain"))?;Ok(v)});
             let route = if a.desktop() {"desktop"} else {"filesystem"};
             match result {
                 Ok(v) => emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:true,observation:v}),
