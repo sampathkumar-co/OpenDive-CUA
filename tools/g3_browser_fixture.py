@@ -13,10 +13,11 @@ PAGE="""<!doctype html><title>OpenDive G3 Fixture</title>
 """
 def handler(bucket):
     class H(BaseHTTPRequestHandler):
+        protocol_version="HTTP/1.1"
         def do_GET(self):
             calls[bucket].append(self.path)
             if self.path=="/redirect":
-                self.send_response(302);self.send_header("Location",outside+"/");self.end_headers();return
+                self.send_response(302);self.send_header("Location",outside+"/");self.send_header("Content-Length","0");self.end_headers();return
             body=(b'{"status":"ok"}' if self.path=="/api" else PAGE.encode())
             self.send_response(200);self.send_header("Content-Type","application/json" if self.path=="/api" else "text/html");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
         def log_message(self,*_):pass
@@ -75,7 +76,30 @@ try:
             assert b.context.cookies()==[]
             assert not b.page.get_by_test_id("option").is_checked()
             assert b.page.get_by_test_id("choice").input_value()=="b"
+    fast=[]
+    for trial in range(15):
+        with Browser(allowed,transport="local_http") as b:
+            steps=[{"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},
+                   {"type":"read","id":"status","expected":"Ready"},
+                   {"type":"fill","id":"editor","value":f"trial {trial}"},
+                   {"type":"activate","id":"apply","verify_id":"status","expected":"Applied"},
+                   {"type":"read","id":"status","expected":"Applied"},
+                   {"type":"activate","id":"activate","verify_id":"status","expected":"Keyboard"},
+                   {"type":"check_key","id":"option"},
+                   {"type":"uncheck_key","id":"option"},
+                   {"type":"select","id":"choice","value":"b"},
+                   {"type":"api_get","url":allowed+"/api","expected":{"status":"ok"}}]
+            for a in steps:
+                result=b.execute(a,approve)
+                fast.append(result)
+                print("G3_HTTP_TRIAL",json.dumps({"trial":trial,**result}),flush=True)
+            assert b.page.get_by_test_id("editor").input_value()==f"trial {trial}"
+            assert b.page.get_by_test_id("password").input_value()=="private-fixture"
+            assert b.context.cookies()==[]
+            assert not b.page.get_by_test_id("option").is_checked()
+            assert b.page.get_by_test_id("choice").input_value()=="b"
     assert len(alternate)==150 and all(r["verified"] for r in alternate)
+    assert len(fast)==150 and all(r["verified"] for r in fast)
     def p95(rows,key):
         v=sorted(r[key] for r in rows)
         return v[math.ceil(len(v)*.95)-1]
@@ -83,6 +107,16 @@ try:
         "baseline":{"n":len(rows),"dispatch_p95_us":p95(rows,"dispatch_us"),"verified_p95_us":p95(rows,"verified_us")},
         "keyboard":{"n":len(alternate),"dispatch_p95_us":p95(alternate,"dispatch_us"),"verified_p95_us":p95(alternate,"verified_us")},
         "scope":"same fixture outcomes, explicit keyboard vs pointer semantics; not interchangeable on arbitrary pages"}),flush=True)
+    def summary(batch):
+        nav=[r for r in batch if r["type"]=="navigate"]
+        return {"n":len(batch),"dispatch_p95_us":p95(batch,"dispatch_us"),
+                "verified_p95_us":p95(batch,"verified_us"),
+                "navigation_p95_us":p95(nav,"dispatch_us"),
+                "navigation_verified_p95_us":p95(nav,"verified_us"),
+                "route_p95_us":p95(nav,"route_us")}
+    print("G3_TRANSPORT_RESULT",json.dumps({
+        "playwright":summary(alternate),"local_http":summary(fast),
+        "scope":"fresh browser contexts, real stateless loopback HTTP; full DOMContentLoaded waits retained"}),flush=True)
     negatives=[
         ({"type":"navigate","url":outside+"/","expected_title":"OpenDive G3 Fixture"},True),
         ({"type":"api_get","url":outside+"/api","expected":{"status":"ok"}},True),
@@ -95,17 +129,18 @@ try:
         ({"type":"activate","id":"password","verify_id":"status","expected":"Applied"},True),
         ({"type":"click","id":"missing","verify_id":"status","expected":"Applied"},True),
     ]
-    for a,yes in negatives:
-        with Browser(allowed) as b:
-            if a["type"] in ("fill","click","activate","check_key"):
-                b.execute({"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},approve)
-            before=len(calls["allowed"])
-            try:b.execute(a,lambda _:yes)
-            except Exception as e:
-                assert b.bad
-                print("G3_DENIAL",json.dumps({"type":a["type"],"reason":str(e)[:300]}),flush=True)
-            else:raise AssertionError("negative unexpectedly succeeded")
-            if not yes:assert len(calls["allowed"])==before
+    for transport in ("playwright","local_http"):
+        for a,yes in negatives:
+            with Browser(allowed,transport=transport) as b:
+                if a["type"] in ("fill","click","activate","check_key"):
+                    b.execute({"type":"navigate","url":allowed+"/","expected_title":"OpenDive G3 Fixture"},approve)
+                before=len(calls["allowed"])
+                try:b.execute(a,lambda _:yes)
+                except Exception as e:
+                    assert b.bad
+                    print("G3_DENIAL",json.dumps({"transport":transport,"type":a["type"],"reason":str(e)[:300]}),flush=True)
+                else:raise AssertionError("negative unexpectedly succeeded")
+                if not yes:assert len(calls["allowed"])==before
     assert not calls["outside"],calls
     assert len(rows)==150 and all(r["verified"] for r in rows)
     times=sorted(r["dispatch_us"] for r in rows)
@@ -114,7 +149,7 @@ try:
         values=sorted(r["dispatch_us"] for r in rows if r["type"]==kind)
         by_kind[kind]={"n":len(values),"p95_us":values[math.ceil(len(values)*.95)-1]}
     print("G3_RESULT",json.dumps({"trials":len(rows),"verified":len(rows),"operation_classes":len(by_kind),"by_kind":by_kind,
-          "negative_trials":len(negatives),"outside_server_requests":len(calls["outside"]),
+          "negative_trials":len(negatives)*2,"outside_server_requests":len(calls["outside"]),
           "fresh_contexts":15,"dispatch_p95_us":times[math.ceil(len(times)*.95)-1],
           "scope":"local Chromium/API fixture only; not G3 qualification"}))
     # Verify actual broker CLI approvals and persistent process identity.

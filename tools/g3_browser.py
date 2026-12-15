@@ -5,7 +5,7 @@ callback. The browser is disposable; no imported cookies, profiles or secrets.
 Browser interception is not a general OS-level network sandbox.
 """
 from urllib.parse import urlsplit
-import json
+import json,http.client,time
 from playwright.sync_api import sync_playwright
 
 MAX_STEPS=32
@@ -24,7 +24,11 @@ def origin(url):
     return (u.scheme,u.hostname,port)
 
 class Browser:
-    def __init__(self,allowed_origin):
+    def __init__(self,allowed_origin,transport="playwright"):
+        if transport not in ("playwright","local_http"):raise ValueError("unknown transport")
+        self.transport=transport
+        self.connection=None
+        self.route_us=[]
         self.allowed=origin(allowed_origin)
         if urlsplit(allowed_origin).path not in ("","/") or urlsplit(allowed_origin).query or urlsplit(allowed_origin).fragment:
             raise ValueError("origin must not contain path, query or fragment")
@@ -52,7 +56,11 @@ class Browser:
                 # Fetch only this approved origin, never follow redirects, and
                 # deny all 3xx rather than releasing one into Chromium.
                 response=None
+                started=time.perf_counter_ns()
                 try:
+                    if self.transport=="local_http":
+                        self._local_route(r)
+                        return
                     response=r.fetch(max_redirects=0,timeout=1500)
                     if 300<=response.status<400 or not self.allowed_url(response.url):
                         self.blocked.append("redirect")
@@ -65,6 +73,7 @@ class Browser:
                     except Exception:pass
                 finally:
                     if response is not None:response.dispose()
+                    self.route_us.append((time.perf_counter_ns()-started)//1000)
             self.context.route("**/*",route)
             # WebSocket traffic is not covered by ordinary request routing.
             def websocket(ws):
@@ -80,12 +89,69 @@ class Browser:
         except Exception:
             self.__exit__(None,None,None)
             raise
+    def _local_route(self,r):
+        """Strict, opt-in fixture-only transport for bounded stateless GETs.
+
+        HTTPConnection connects directly to the validated IPv4 address, not
+        through environment proxies or DNS. No redirects, no cookies, no
+        credentials, no arbitrary methods. Unsupported responses fail closed.
+        """
+        req=r.request
+        if not self.allowed_url(req.url) or req.method!="GET":
+            self.bad=True
+            r.abort()
+            return
+        headers=req.all_headers()
+        if any(k in headers for k in ("cookie","authorization","proxy-authorization","range")):
+            self.bad=True
+            r.abort()
+            return
+        u=urlsplit(req.url)
+        target=(u.path or "/")+("?" + u.query if u.query else "")
+        if not target.startswith("/") or target.startswith("//"):
+            self.bad=True
+            r.abort()
+            return
+        if self.connection is None:
+            self.connection=http.client.HTTPConnection(self.allowed[1],self.allowed[2],timeout=1.5)
+        # Do not retry a failed request. No response is cached or synthesized.
+        self.connection.request("GET",target,headers={"Accept-Encoding":"identity"})
+        response=self.connection.getresponse()
+        if 300<=response.status<400:
+            self.blocked.append("redirect")
+            self.connection.close()
+            self.connection=None
+            r.abort()
+            return
+        if response.status!=200:
+            self.bad=True
+            r.abort()
+            return
+        # This alternate path only supports our controlled stateless fixture.
+        if (response.getheader("Set-Cookie") is not None or
+            response.getheader("Content-Encoding") not in (None,"identity") or
+            response.getheader("Transfer-Encoding") is not None):
+            raise ValueError("unsupported fixture response metadata")
+        content_type=response.getheader("Content-Type","").split(";",1)[0].strip().lower()
+        if content_type not in ("text/html","application/json","text/plain"):
+            raise ValueError("unsupported fixture media type")
+        length=response.getheader("Content-Length")
+        if length is None or not length.isdecimal() or int(length)>MAX_RESPONSE:
+            raise ValueError("invalid fixture response length")
+        body=response.read(int(length)+1)
+        if len(body)!=int(length):raise ValueError("incomplete HTTP response")
+        # Preserve real origin and page bytes. The fixture has no session state
+        # or other response headers; this transport is not a general browser proxy.
+        r.fulfill(status=200,headers={"content-type":content_type,"cache-control":"no-store"},body=body)
     def _poison(self):
         self.bad=True
     def _unexpected_page(self,p):
         self.bad=True
         p.close()
     def __exit__(self,*_):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection=None
         try:
             if self.context:self.context.close()
         finally:
@@ -131,9 +197,10 @@ class Browser:
         from time import perf_counter_ns
         overall=perf_counter_ns()
         start=overall
+        route_start=len(self.route_us)
         if kind=="navigate":
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
-            if response is None or not response.ok or not self.allowed_url(self.page.url):raise RuntimeError("navigation failed")
+            if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
             dispatch=perf_counter_ns()-start
             if self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
         elif kind=="read":
@@ -183,4 +250,4 @@ class Browser:
                 if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
             finally:r.dispose()
         if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
-        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000}
+        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:])}
