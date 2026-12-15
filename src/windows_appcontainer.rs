@@ -250,7 +250,12 @@ mod tests{
         else{assert!(write_result.is_err(),"read profile can mutate workspace");}
         let addr:SocketAddr=data["tcp"].as_str().unwrap().parse().unwrap();
         let err=TcpStream::connect_timeout(&addr,Duration::from_secs(2)).unwrap_err();
-        assert_eq!(err.raw_os_error(),Some(10013),"TCP denied by policy, not just absent peer: {err}");
+        // A timeout is only a provisional negative observation. The external
+        // audit harness must corroborate it with the OS WFP drop/deny event.
+        let explicit=err.raw_os_error()==Some(10013);
+        let timed_out=err.kind()==std::io::ErrorKind::TimedOut;
+        assert!(explicit||timed_out,"unexpected TCP failure: {err}");
+        println!("G1_TCP_PROBE {}",serde_json::json!({"pid":std::process::id(),"write":write,"port":addr.port(),"explicit_denial":explicit,"timed_out":timed_out,"raw_error":err.raw_os_error(),"error":err.to_string()}));
         let addr:SocketAddr=data["udp"].as_str().unwrap().parse().unwrap();
         if let Ok(socket)=UdpSocket::bind("127.0.0.1:0"){
             // UDP may report successful local buffering before WFP drops the
@@ -268,8 +273,7 @@ mod tests{
         std::fs::write(outside.join("secret"),"private").unwrap();
         let identity=Workspace::open(&root).unwrap().identity().unwrap();
         let exe=test_profile::copy_executable(d.path(),&std::env::current_exe().unwrap());
-        let tcp=TcpListener::bind("127.0.0.1:0").unwrap();tcp.set_nonblocking(true).unwrap();
-        let udp=UdpSocket::bind("127.0.0.1:0").unwrap();udp.set_nonblocking(true).unwrap();
+
         let mut profiles=test_profile::Profiles::new();
         for write in [false,true]{
             let name=profile_name(identity,write);profiles.add(&name);
@@ -278,18 +282,54 @@ mod tests{
             test_profile::grant(&root,&sid,if write{"(OI)(CI)M"}else{"(OI)(CI)RX"});
         }
         test_profile::low_integrity(&root);
+        fn positive_control(tcp:&TcpListener,udp:&UdpSocket){
+            let client=TcpStream::connect_timeout(&tcp.local_addr().unwrap(),Duration::from_secs(2)).expect("trusted TCP control connection");
+            let deadline=std::time::Instant::now()+Duration::from_secs(2);
+            loop{
+                match tcp.accept(){
+                    Ok((_stream,peer))=>{assert_eq!(peer,client.local_addr().unwrap());break;}
+                    Err(e) if e.kind()==std::io::ErrorKind::WouldBlock&&std::time::Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(5)),
+                    Err(e)=>panic!("trusted TCP control accept failed: {e}")
+                }
+            }
+            let sender=UdpSocket::bind("127.0.0.1:0").unwrap();
+            sender.send_to(b"trusted-control",udp.local_addr().unwrap()).unwrap();
+            let deadline=std::time::Instant::now()+Duration::from_secs(2);
+            let mut b=[0u8;64];
+            loop{
+                match udp.recv_from(&mut b){
+                    Ok((n,peer))=>{assert_eq!(peer,sender.local_addr().unwrap());assert_eq!(&b[..n],b"trusted-control");break;}
+                    Err(e) if e.kind()==std::io::ErrorKind::WouldBlock&&std::time::Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(5)),
+                    Err(e)=>panic!("trusted UDP control receive failed: {e}")
+                }
+            }
+        }
         for write in [false,true]{
+            // Different ports for each profile; positive connectivity on the
+            // exact endpoints before and after the constrained child.
+            let tcp=TcpListener::bind("127.0.0.1:0").unwrap();tcp.set_nonblocking(true).unwrap();
+            let udp=UdpSocket::bind("127.0.0.1:0").unwrap();udp.set_nonblocking(true).unwrap();
+            positive_control(&tcp,&udp);
             let payload=serde_json::to_vec(&serde_json::json!({"root":root,"outside":outside,"identity":identity,"write":write,
                 "tcp":tcp.local_addr().unwrap().to_string(),"udp":udp.local_addr().unwrap().to_string()})).unwrap();
             launch(&exe,"--ignored --exact windows_appcontainer::tests::direct_container_child --nocapture",identity,write,&payload).unwrap();
-            assert_eq!(tcp.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside TCP canary accepted a connection");
-            let mut b=[0u8;64];assert_eq!(udp.recv_from(&mut b).unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside UDP canary received a datagram");
+            // Observe the listening endpoints for a bounded grace interval.
+            // Any accepted TCP connection or UDP datagram is an immediate fail.
+            let deadline=std::time::Instant::now()+Duration::from_millis(500);
+            let mut b=[0u8;64];
+            while std::time::Instant::now()<deadline{
+                assert_eq!(tcp.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside TCP canary accepted a connection");
+                assert_eq!(udp.recv_from(&mut b).unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"outside UDP canary received a datagram");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            positive_control(&tcp,&udp);
+            println!("G1_ENDPOINT_CONTROLS {}",serde_json::json!({"write":write,"tcp_port":tcp.local_addr().unwrap().port(),"udp_port":udp.local_addr().unwrap().port(),"before_after":true,"tcp_connections":0,"udp_datagrams":0}));
             assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"private");
             assert!(!outside.join("escaped").exists());
             if write{assert_eq!(std::fs::read_to_string(root.join("probe-write")).unwrap(),"verified");}
             else{assert!(!root.join("probe-write").exists());}
         }
         drop(profiles);
-        println!("G1_APPCONTAINER_KERNEL_RESULT {}",serde_json::json!({"profiles":2,"outside_file_denials":4,"tcp_connections":0,"udp_datagrams":0,"read_profile_write_denied":true,"create_profile_write_verified":true,"cleanup":true}));
+        println!("G1_APPCONTAINER_KERNEL_RESULT {}",serde_json::json!({"profiles":2,"outside_file_denials":4,"tcp_connections":0,"udp_datagrams":0,"read_profile_write_denied":true,"create_profile_write_verified":true,"cleanup":true,"network_audit_required":true}));
     }
 }
