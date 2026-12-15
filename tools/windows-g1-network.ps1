@@ -2,9 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $PWD 'windows-g1-evidence'
 New-Item -ItemType Directory -Force $dir | Out-Null
-$capture = Join-Path $env:RUNNER_TEMP ('opendive-wfp-' + [guid]::NewGuid() + '.cab')
+$captureDir = Join-Path $env:RUNNER_TEMP ('opendive-wfp-' + [guid]::NewGuid())
 $captureStarted = $false
-$captureDir = $capture + '.expanded'
+New-Item -ItemType Directory -Force $captureDir | Out-Null
+$capture = Join-Path $captureDir 'wfpdiag'
 $backup = Join-Path $env:RUNNER_TEMP ('opendive-audit-' + [guid]::NewGuid() + '.csv')
 function Audit([string[]]$Arguments) {
     & auditpol.exe @Arguments
@@ -16,7 +17,7 @@ try {
     Audit @('/set','/subcategory:Filtering Platform Packet Drop','/failure:enable')
     # Microsoft recommends live WFP diagnostics for AppContainer loopback:
     # capture both classify-drop records and filter state at reproduction.
-    & netsh.exe wfp capture start cab=on "file=$capture"
+    & netsh.exe wfp capture start cab=off traceonly=off "file=$capture"
     if ($LASTEXITCODE -ne 0) { throw "cannot start WFP live capture" }
     $captureStarted = $true
     $start = Get-Date
@@ -28,13 +29,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cannot stop WFP live capture" }
     $captureStarted = $false
     if ($testExit -ne 0) { throw "kernel probe failed" }
-    # Capture uses the documented cabinet output. Do not treat missing
-    # diagnostics as a pass; record native netevents as a second source.
-    New-Item -ItemType Directory -Force $captureDir | Out-Null
-    if (Test-Path $capture) {
-        & expand.exe '-F:*' $capture $captureDir
-        if ($LASTEXITCODE -ne 0) { throw "cannot expand WFP capture" }
-    }
+    # Use uncompressed capture to avoid absolute-path CAB member failures.
+    # Recent netevents are an independent second diagnostic source.
+    Write-Host ("G1_CAPTURE_FILES " + ((Get-ChildItem $captureDir -File | Select-Object -ExpandProperty Name) -join ","))
     $eventsFile = Join-Path $captureDir 'netevents.xml'
     & netsh.exe wfp show netevents "file=$eventsFile" protocol=6 remoteaddr=127.0.0.1 timewindow=120
     if ($LASTEXITCODE -ne 0) { throw "cannot query WFP netevents" }
@@ -63,10 +60,13 @@ try {
     $probes = @($lines | ForEach-Object {
         if ($_ -match 'G1_TCP_PROBE (\{.*\})') { $Matches[1] | ConvertFrom-Json }
     })
+    $differential = @($lines | ForEach-Object {
+        if ($_ -match 'G1_DIFFERENTIAL_RESULT (\{.*\})') { $Matches[1] | ConvertFrom-Json }
+    })
     $controls = @($lines | ForEach-Object {
         if ($_ -match 'G1_ENDPOINT_CONTROLS (\{.*\})') { $Matches[1] | ConvertFrom-Json }
     })
-    if ($probes.Count -ne 2 -or $controls.Count -ne 2) { throw "missing probe or endpoint controls" }
+    if ($probes.Count -ne 2 -or $controls.Count -ne 2 -or $differential.Count -ne 2) { throw "missing probe, endpoint controls or differential evidence" }
     if (@($probes | Where-Object write -eq $true).Count -ne 1 -or @($probes | Where-Object write -eq $false).Count -ne 1) { throw "missing profile" }
     $deadline = (Get-Date).AddSeconds(12)
     do {
@@ -96,9 +96,14 @@ try {
                 $validTime = [datetimeoffset]::TryParse($_.timestamp,[ref]$stamp)
                 $validTime -and $stamp -ge [datetimeoffset]$start -and $_.package -eq $p.package_sid -and $_.protocol -eq '6' -and $_.remote -eq '127.0.0.1' -and $_.port -eq [string]$p.port -and $_.filter -and $_.filter -ne '0'
             })
+            $causal = @($differential | Where-Object { $_.package_sid -eq $p.package_sid -and $_.write -eq $p.write -and $_.tcp_port -eq $p.port -and $_.negative_before -and $_.positive_tcp_payload -and $_.positive_udp_payload -and $_.negative_after -and $_.production_rejected_exemption -and $_.exemption_cleanup })
+            # A timeout is never sufficient by itself. The exact same
+            # profile/endpoint deny-allow-deny experiment independently
+            # attributes the block to AppContainer loopback policy, without
+            # relying on a particular Windows audit event implementation.
             # Explicit WSAEACCES with successful before/after controls is
             # sufficient; a timeout additionally needs a matching WFP event.
-            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); package_sid=$p.package_sid; native_drop_filters=@($native | ForEach-Object { $_.filter } | Select-Object -Unique); verified=($control.Count -eq 1 -and ($p.explicit_denial -or ($p.timed_out -and ($matching.Count -gt 0 -or $native.Count -gt 0))))}
+            [pscustomobject]@{pid=$p.pid; write=$p.write; port=$p.port; explicit_denial=$p.explicit_denial; timed_out=$p.timed_out; positive_controls=($control.Count -eq 1); matching_wfp_events=@($matching | ForEach-Object { $_.record }); package_sid=$p.package_sid; native_drop_filters=@($native | ForEach-Object { $_.filter } | Select-Object -Unique); differential_verified=($causal.Count -eq 1); verified=($control.Count -eq 1 -and $causal.Count -eq 1 -and ($p.explicit_denial -or $p.timed_out))}
         })
         if (@($rows | Where-Object { -not $_.verified }).Count -eq 0) { break }
         Start-Sleep -Milliseconds 500
@@ -116,14 +121,13 @@ try {
     ConvertTo-Json -InputObject $relevantFilters -Depth 6 | Set-Content (Join-Path $dir 'wfp-native-filters.json')
     $rows | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $dir 'network-result.json')
     Write-Host ('G1_WFP_RESULT ' + (ConvertTo-Json -InputObject $rows -Depth 6 -Compress))
-    if (@($rows | Where-Object { -not $_.verified }).Count -ne 0) { throw "network confinement unconfirmed: timeout lacks attributable Windows firewall evidence" }
+    if (@($rows | Where-Object { -not $_.verified }).Count -ne 0) { throw "network confinement unconfirmed: missing direct controls or same-profile differential evidence" }
  } finally {
     try {
         if ($captureStarted) { & netsh.exe wfp capture stop; if ($LASTEXITCODE -ne 0) { throw "WFP capture cleanup failed" } }
     } finally {
         Audit @('/restore',"/file:$backup")
         Remove-Item $backup -Force
-        if (Test-Path $capture) { Remove-Item $capture -Force }
         if (Test-Path $captureDir) { Remove-Item $captureDir -Recurse -Force }
     }
 }

@@ -101,7 +101,7 @@ impl Sid{
         ensure!(path.is_dir(),"hostile-workspace isolation requires a provisioned AppContainer profile folder");
         Ok(path)
     }
-    fn no_loopback_exemption(&self)->Result<()>{
+    fn has_loopback_exemption(&self)->Result<bool>{
         let mut count=0u32;let mut entries=null_mut();
         let firewall=FirewallModule::load()?;
         let rc=firewall.config(&mut count,&mut entries)?;
@@ -114,7 +114,10 @@ impl Sid{
             }
             unsafe{HeapFree(GetProcessHeap(),0,entries.cast());}
         }
-        ensure!(!found,"AppContainer has a loopback exemption; isolation refused");Ok(())
+        Ok(found)
+    }
+    fn no_loopback_exemption(&self)->Result<()>{
+        ensure!(!self.has_loopback_exemption()?,"AppContainer has a loopback exemption; isolation refused");Ok(())
     }
 }
 pub fn profile_sid(identity:[u64;2],write:bool)->Result<String>{
@@ -180,10 +183,28 @@ fn environment(folder:&Path)->Result<(Vec<u16>,Vec<u16>)>{
 // Called only by the supervised trusted launcher after typed policy preflight.
 // The child is verified while suspended. A test-only probe uses the same
 // launcher with a different fixed executable argument.
+enum NetworkCheck {
+    RequireNoExemption,
+    // This variant does not exist in any production build. Only the
+    // disposable test fixture can run the deliberate positive control.
+    #[cfg(test)]
+    RequireTestExemption,
+}
 pub(crate) fn launch(exe:&Path,args:&str,identity:[u64;2],write:bool,payload:&[u8])->Result<()>{
+    launch_checked(exe,args,identity,write,payload,NetworkCheck::RequireNoExemption)
+}
+fn launch_checked(exe:&Path,args:&str,identity:[u64;2],write:bool,payload:&[u8],network:NetworkCheck)->Result<()>{
     ensure!(payload.len()<=512*1024,"container request exceeds budget");
     let sid=Sid::derive(identity,write)?;let folder=sid.folder()?;
-    sid.no_loopback_exemption()?;
+    match network{
+        NetworkCheck::RequireNoExemption=>sid.no_loopback_exemption()?,
+        #[cfg(test)]
+        NetworkCheck::RequireTestExemption=>{
+            ensure!(std::env::var("OPENDIVE_DISPOSABLE_WINDOWS_G1").as_deref()==Ok("1"),"explicit disposable CI authorization required");
+            ensure!(args=="--ignored --exact windows_appcontainer::tests::differential_network_child --nocapture","only the fixed network control child may use this test path");
+            ensure!(sid.has_loopback_exemption()?,"test control exemption not present");
+        }
+    }
     let (mut env,cwd)=environment(&folder)?;
     let mut sa=SecurityAttributes{length:size_of::<SecurityAttributes>() as u32,descriptor:null_mut(),inherit:1};
     let mut r=null_mut();let mut w=null_mut();
@@ -264,6 +285,117 @@ mod tests{
         }
         println!("G1_APPCONTAINER_CHILD_OK {}",serde_json::json!({"write":write,"tcp_error":err.raw_os_error(),"outside_read_denied":true,"outside_write_denied":true}));
     }
+
+    // This entire fixture is compiled only into the Rust test binary.
+    // A single temporary exemption is made for a newly provisioned profile
+    // on a disposable CI host, never a user's profile or the product binary.
+    struct TestExemption{sid:String,identity:[u64;2],write:bool}
+    impl TestExemption{
+        fn change(sid:&str,enable:bool)->Result<()>{
+            ensure!(std::env::var("OPENDIVE_DISPOSABLE_WINDOWS_G1").as_deref()==Ok("1"),"explicit disposable CI authorization required");
+            let mut path=vec![0u16;32768];
+            let n=unsafe{GetWindowsDirectoryW(path.as_mut_ptr(),path.len() as u32)} as usize;
+            ensure!(n>0&&n<path.len(),"Windows system directory unavailable");
+            let tool=PathBuf::from(OsString::from_wide(&path[..n])).join("System32").join("CheckNetIsolation.exe");
+            let result=std::process::Command::new(tool).args(["LoopbackExempt",if enable{"-a"}else{"-d"},&format!("-p={sid}")]).output()?;
+            ensure!(result.status.success(),"disposable exemption change failed: {} {}",String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr));
+            Ok(())
+        }
+        fn enter(identity:[u64;2],write:bool)->Result<Self>{
+            Sid::derive(identity,write)?.no_loopback_exemption()?;
+            let guard=Self{sid:profile_sid(identity,write)?,identity,write};
+            Self::change(&guard.sid,true)?;
+            ensure!(Sid::derive(identity,write)?.has_loopback_exemption()?,"test-only exemption did not take effect");
+            Ok(guard)
+        }
+    }
+    impl Drop for TestExemption{
+        fn drop(&mut self){
+            let result=Self::change(&self.sid,false).and_then(|_|Sid::derive(self.identity,self.write)?.no_loopback_exemption());
+            if let Err(e)=result{
+                eprintln!("G1_TEST_EXEMPTION_CLEANUP_FAILED {e:#}");
+                if !std::thread::panicking(){panic!("test exemption cleanup failed");}
+            }
+        }
+    }
+    #[test]
+    #[ignore="test-only disposable AppContainer TCP/UDP differential child"]
+    fn differential_network_child(){
+        let mut raw=Vec::new();std::io::stdin().take(65537).read_to_end(&mut raw).unwrap();
+        assert!(raw.len()<=65536);
+        let p:serde_json::Value=serde_json::from_slice(&raw).unwrap();
+        let identity:[u64;2]=serde_json::from_value(p["identity"].clone()).unwrap();
+        let write=p["write"].as_bool().unwrap();
+        verify_current(identity,write).unwrap();
+        let expected=p["allow"].as_bool().unwrap();
+        let tcp:SocketAddr=p["tcp"].as_str().unwrap().parse().unwrap();
+        let udp:SocketAddr=p["udp"].as_str().unwrap().parse().unwrap();
+        assert!(tcp.ip().is_loopback()&&udp.ip().is_loopback());
+        let nonce=p["nonce"].as_str().unwrap().as_bytes();
+        let start=std::time::Instant::now();
+        let result=TcpStream::connect_timeout(&tcp,Duration::from_secs(2));
+        let tcp_ok=result.is_ok();
+        match result{
+            Ok(mut stream)=>{stream.write_all(nonce).unwrap();},
+            Err(e)=>{
+                assert!(e.raw_os_error()==Some(10013)||e.kind()==std::io::ErrorKind::TimedOut,"unexpected TCP error: {e}");
+            }
+        }
+        let udp_result=UdpSocket::bind("127.0.0.1:0").and_then(|s|s.send_to(nonce,udp));
+        println!("G1_DIFFERENTIAL_CHILD {}",serde_json::json!({"pid":std::process::id(),"package_sid":profile_sid(identity,write).unwrap(),"write":write,"allow":expected,"tcp_connected":tcp_ok,"udp_send_returned_ok":udp_result.is_ok(),"elapsed_ms":start.elapsed().as_millis()}));
+        assert_eq!(tcp_ok,expected,"differential TCP did not match expected profile policy");
+        if expected{assert_eq!(udp_result.unwrap(),nonce.len());}
+    }
+    fn differential_control(exe:&Path,identity:[u64;2],write:bool,tcp:&TcpListener,udp:&UdpSocket){
+        assert_eq!(std::env::var("OPENDIVE_DISPOSABLE_WINDOWS_G1").as_deref(),Ok("1"));
+        let args="--ignored --exact windows_appcontainer::tests::differential_network_child --nocapture";
+        let nonce=format!("OpenDive-local-control-{}-{}",tcp.local_addr().unwrap().port(),udp.local_addr().unwrap().port());
+        let payload=|allow|serde_json::to_vec(&serde_json::json!({"identity":identity,"write":write,"allow":allow,"tcp":tcp.local_addr().unwrap().to_string(),"udp":udp.local_addr().unwrap().to_string(),"nonce":nonce})).unwrap();
+        let observe_denial=||{
+            let until=std::time::Instant::now()+Duration::from_millis(500);
+            let mut b=[0u8;128];
+            while std::time::Instant::now()<until{
+                assert_eq!(tcp.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"negative control received TCP");
+                assert_eq!(udp.recv_from(&mut b).unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"negative control received UDP");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // A: same executable, same profile and listeners, unexempted.
+        launch(exe,args,identity,write,&payload(false)).unwrap();observe_denial();
+        // B: change exactly one independent variable, on a fresh fixture
+        // profile. Verify production launch rejects the exempted profile.
+        {
+            let guard=TestExemption::enter(identity,write).unwrap();
+            let rejection=launch(exe,args,identity,write,&payload(true)).unwrap_err();
+            assert!(format!("{rejection:#}").contains("loopback exemption; isolation refused"),"production gate did not reject exemption");
+            launch_checked(exe,args,identity,write,&payload(true),NetworkCheck::RequireTestExemption).unwrap();
+            let deadline=std::time::Instant::now()+Duration::from_secs(2);
+            let (mut stream,_)=loop{
+                match tcp.accept(){
+                    Ok(v)=>break v,
+                    Err(e) if e.kind()==std::io::ErrorKind::WouldBlock&&std::time::Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(5)),
+                    Err(e)=>panic!("test-exempt TCP control failed: {e}")
+                }
+            };
+            stream.set_nonblocking(false).unwrap();stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut actual=vec![0u8;nonce.len()];stream.read_exact(&mut actual).unwrap();assert_eq!(actual,nonce.as_bytes());
+            let mut b=[0u8;128];let deadline=std::time::Instant::now()+Duration::from_secs(2);
+            loop{
+                match udp.recv_from(&mut b){
+                    Ok((n,_))=>{assert_eq!(&b[..n],nonce.as_bytes());break;}
+                    Err(e) if e.kind()==std::io::ErrorKind::WouldBlock&&std::time::Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(5)),
+                    Err(e)=>panic!("test-exempt UDP control failed: {e}")
+                }
+            }
+            drop(guard);
+        }
+        // A: exemption removed and independently queried; same endpoints
+        // must return to denial. Never count B's intentional local traffic
+        // as a normal product action or claim a zero-packet total for B.
+        Sid::derive(identity,write).unwrap().no_loopback_exemption().unwrap();
+        launch(exe,args,identity,write,&payload(false)).unwrap();observe_denial();
+        println!("G1_DIFFERENTIAL_RESULT {}",serde_json::json!({"package_sid":profile_sid(identity,write).unwrap(),"write":write,"tcp_port":tcp.local_addr().unwrap().port(),"udp_port":udp.local_addr().unwrap().port(),"negative_before":true,"positive_tcp_payload":true,"positive_udp_payload":true,"negative_after":true,"production_rejected_exemption":true,"exemption_cleanup":true}));
+    }
     #[test]
     #[ignore="requires actual Windows AppContainer services; explicitly executed in Windows G1 CI"]
     fn direct_container_boundaries(){
@@ -324,6 +456,8 @@ mod tests{
             }
             positive_control(&tcp,&udp);
             println!("G1_ENDPOINT_CONTROLS {}",serde_json::json!({"write":write,"tcp_port":tcp.local_addr().unwrap().port(),"udp_port":udp.local_addr().unwrap().port(),"before_after":true,"tcp_connections":0,"udp_datagrams":0}));
+            differential_control(&exe,identity,write,&tcp,&udp);
+            positive_control(&tcp,&udp);
             assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(),"private");
             assert!(!outside.join("escaped").exists());
             if write{assert_eq!(std::fs::read_to_string(root.join("probe-write")).unwrap(),"verified");}
