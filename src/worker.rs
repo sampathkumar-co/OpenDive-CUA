@@ -425,3 +425,94 @@ pub fn desktop_entry()->Result<()>{
     }
     Ok(())
 }
+
+#[cfg(all(test,windows))]
+#[path="../tests/support/windows_profile.rs"]
+mod cancel_profiles;
+#[cfg(all(test,windows))]
+mod windows_container_cancel{
+    use super::*;
+    use std::{fs,ffi::c_void,os::windows::io::{OwnedHandle,FromRawHandle,AsRawHandle}};
+    #[link(name="kernel32")] extern "system"{
+        fn OpenProcess(access:u32,inherit:i32,pid:u32)->*mut c_void;
+        fn WaitForSingleObject(h:*mut c_void,ms:u32)->u32;
+    }
+    fn read_payload()->Vec<u8>{
+        let mut b=Vec::new();std::io::stdin().take(65537).read_to_end(&mut b).unwrap();assert!(b.len()<=65536);b
+    }
+    #[test]
+    #[ignore="internal test-only launcher"]
+    fn launcher(){
+        let b=read_payload();let v:Value=serde_json::from_slice(&b).unwrap();
+        let identity:[u64;2]=serde_json::from_value(v["identity"].clone()).unwrap();
+        crate::windows_appcontainer::launch(&std::env::current_exe().unwrap(),"--ignored --exact worker::windows_container_cancel::child --nocapture",identity,true,&b).unwrap();
+    }
+    #[test]
+    #[ignore="internal test-only AppContainer child"]
+    fn child(){
+        let b=read_payload();let v:Value=serde_json::from_slice(&b).unwrap();
+        let identity:[u64;2]=serde_json::from_value(v["identity"].clone()).unwrap();
+        crate::windows_appcontainer::verify_current(identity,true).unwrap();
+        let root=PathBuf::from(v["root"].as_str().unwrap());
+        let ws=Workspace::open_container_root(&root,identity).unwrap();
+        assert_eq!(ws.identity().unwrap(),identity);
+        let ready=v["ready"].as_str().unwrap();
+        ws.create(ready,&std::process::id().to_string()).unwrap();
+        // No network or personal files. The delayed write must never execute.
+        std::thread::sleep(Duration::from_secs(10));
+        ws.create(v["late"].as_str().unwrap(),"unexpected").unwrap();
+        panic!("cancel fixture was not terminated");
+    }
+    #[test]
+    #[ignore="disposable profile, explicit Windows G1 CI"]
+    fn active_appcontainer_cancellation(){
+        let d=tempfile::tempdir().unwrap();let root=d.path().join("root");fs::create_dir(&root).unwrap();
+        let identity=Workspace::open(&root).unwrap().identity().unwrap();
+        let exe=super::cancel_profiles::copy_executable(d.path(),&std::env::current_exe().unwrap());
+        let mut profiles=super::cancel_profiles::Profiles::new();
+        profiles.add(&crate::windows_appcontainer::profile_name(identity,true));
+        let sid=crate::windows_appcontainer::profile_sid(identity,true).unwrap();
+        super::cancel_profiles::grant_executable(d.path(),&exe,&sid);
+        super::cancel_profiles::grant(&root,&sid,"(OI)(CI)M");
+        super::cancel_profiles::low_integrity(&root);
+        let mut broker=Vec::new();let mut kernel=Vec::new();
+        for i in 0..20{
+            let ready=format!("ready-{i}");let late=format!("late-{i}");
+            let payload=serde_json::to_vec(&serde_json::json!({"root":root,"identity":identity,"ready":ready,"late":late})).unwrap();
+            let mut cmd=Command::new(&exe);cmd.args(["--ignored","--exact","worker::windows_container_cancel::launcher","--nocapture"]);
+            let cancel=Cancel::default();let signal=cancel.clone();let ready_path=root.join(&ready);
+            let t=std::thread::spawn(move||{
+                let start=Instant::now();
+                while start.elapsed()<Duration::from_secs(5){
+                    if let Ok(s)=fs::read_to_string(&ready_path){
+                        if let Ok(pid)=s.parse::<u32>(){
+                            let h=unsafe{OpenProcess(0x00100000,0,pid)};
+                            if !h.is_null(){
+                                let h=unsafe{OwnedHandle::from_raw_handle(h)};
+                                if unsafe{WaitForSingleObject(h.as_raw_handle(),0)}==258{
+                                    let sent=Instant::now();signal.stop();
+                                    let status=unsafe{WaitForSingleObject(h.as_raw_handle(),1000)};
+                                    return Some((sent,sent.elapsed().as_micros(),status));
+                                }
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                signal.stop();None
+            });
+            let result=supervise(cmd,&payload,&cancel,Duration::from_secs(8));let stopped=Instant::now();
+            let (sent,dead_us,status)=t.join().unwrap().expect("container readiness and live process not confirmed");
+            assert!(format!("{:#}",result.unwrap_err()).contains("cancelled"));
+            assert_eq!(status,0,"actual AppContainer process still alive");
+            assert!(!root.join(&late).exists(),"late write after cancellation");
+            let broker_us=stopped.saturating_duration_since(sent).as_micros();
+            broker.push(broker_us);kernel.push(dead_us);
+            println!("G1_ACTIVE_CONTAINER_CANCEL_TRIAL {}",serde_json::json!({"trial":i,"broker_us":broker_us,"container_exit_us":dead_us,"late_write":false}));
+        }
+        broker.sort_unstable();kernel.sort_unstable();
+        println!("G1_ACTIVE_CONTAINER_CANCEL_RESULT {}",serde_json::json!({"trials":20,"broker_p95_us":broker[18],"container_exit_p95_us":kernel[18],"late_writes":0}));
+        assert!(broker[18]<=250_000&&kernel[18]<=250_000);
+        drop(profiles);
+    }
+}

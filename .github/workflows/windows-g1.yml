@@ -27,6 +27,13 @@ jobs:
         run: |
           cargo test --test g1_appcontainer --locked --offline -- --ignored --nocapture 2>&1 | Tee-Object windows-g1-evidence/campaign.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Confirm live AppContainer child cancellation and kernel exit
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force windows-g1-evidence | Out-Null
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::active_appcontainer_cancellation --nocapture 2>&1 | Tee-Object windows-g1-evidence/active-container-cancel.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
