@@ -50,30 +50,35 @@ impl Plan{
 }
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
-    let mut origin=None;let mut python=None;let mut plan=None;let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();
+    let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();
     while let Some(a)=args.next(){match a.as_str(){
         "--origin"=>{ensure!(origin.is_none(),"duplicate origin");origin=Some(args.next().context("missing origin")?);},
         "--python"=>{ensure!(python.is_none(),"duplicate python");python=Some(PathBuf::from(args.next().context("missing python")?));},
-        "--plan"=>{ensure!(plan.is_none(),"duplicate plan");plan=Some(PathBuf::from(args.next().context("missing plan")?));},
+        "--plan"=>{ensure!(plans.len()<32,"maximum 32 workflows per browser lifetime");plans.push(PathBuf::from(args.next().context("missing plan")?));},
         "--execute"=>execute=true,"--trusted-local-browser"=>trusted=true,
         "--transport"=>transport=args.next().context("missing transport")?,
         _=>bail!("unknown browser option: {a}")
     }}
     let origin=origin.context("browser requires --origin")?;validate_origin(&origin)?;
     ensure!(matches!(transport.as_str(),"playwright"|"local_http"),"unknown transport");
-    let mut data=Vec::new();std::fs::File::open(plan.context("browser requires --plan")?)?.take((MAX_PLAN+1) as u64).read_to_end(&mut data)?;
-    ensure!(data.len()<=MAX_PLAN,"browser plan exceeds budget");let plan:Plan=serde_json::from_slice(&data)?;plan.validate(&origin)?;
+    ensure!(!plans.is_empty(),"browser requires --plan");
+    let mut batch=Vec::new();let mut total=0usize;
+    for path in plans{
+        let mut data=Vec::new();std::fs::File::open(path)?.take((MAX_PLAN+1) as u64).read_to_end(&mut data)?;
+        total+=data.len();ensure!(data.len()<=MAX_PLAN&&total<=1048576,"browser plan exceeds budget");
+        let plan:Plan=serde_json::from_slice(&data)?;plan.validate(&origin)?;batch.push(plan);
+    }
     ensure!(!execute||trusted,"execution requires --trusted-local-browser");
-    println!("{}",serde_json::json!({"execute":execute,"origin":origin,"transport":transport,"plan":plan}));
+    println!("{}",serde_json::json!({"execute":execute,"origin":origin,"transport":transport,"plans":batch}));
     if !execute{return Ok(());}
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(target_os="linux")] {run(&python,&origin,&transport,&plan,&cancel)}
-    #[cfg(not(target_os="linux"))] {let _=(python,origin,transport,plan,cancel);bail!("browser CLI currently Linux-only")}
+    #[cfg(target_os="linux")] {run(&python,&origin,&transport,&batch,&cancel)}
+    #[cfg(not(target_os="linux"))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI currently Linux-only")}
 }
 #[cfg(target_os="linux")]
-fn run(python:&std::path::Path,origin:&str,transport:&str,plan:&Plan,cancel:&Cancel)->Result<()>{
+fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},os::unix::process::CommandExt,sync::mpsc,time::{Instant,Duration}};
     struct Running(Child);
     impl Drop for Running{fn drop(&mut self){
@@ -83,7 +88,9 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,plan:&Plan,cancel:&Can
         while Instant::now()<deadline{if matches!(self.0.try_wait(),Ok(Some(_))){return;}std::thread::sleep(Duration::from_millis(2));}
     }}
     let mut worker=None;
-    for (index,a) in plan.steps.iter().enumerate(){
+    for (task_index,plan) in batch.iter().enumerate(){
+      let task_start=Instant::now();
+      for (index,a) in plan.steps.iter().enumerate(){
         cancel.check()?;
         ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",serde_json::to_string(a)?),cancel)?,"browser action declined");
         cancel.check()?;
@@ -117,7 +124,7 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,plan:&Plan,cancel:&Can
             });
             worker=Some((child,tx,reply_rx));
         }
-        let (child,tx,rx)=worker.as_mut().unwrap();let mut payload=serde_json::to_vec(a)?;payload.push(b'\n');
+        let (child,tx,rx)=worker.as_mut().unwrap();let last=index+1==plan.steps.len();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
         let bytes=loop{
@@ -132,8 +139,10 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,plan:&Plan,cancel:&Can
         };
         let reply:Value=serde_json::from_slice(&bytes)?;
         ensure!(reply["ok"].as_bool()==Some(true),"browser action failed; no replay: {}",reply["error"]);
-        ensure!(reply["worker_pid"].as_u64()==Some(child.0.id() as u64)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
-        println!("{}",serde_json::json!({"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"]}));
+        ensure!(reply["worker_pid"].as_u64()==Some(child.0.id() as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
+      }
+      println!("{}",serde_json::json!({"route":"browser_task","task":task_index+1,"task_us":task_start.elapsed().as_micros(),"verified":true}));
     }Ok(())
 }
 #[cfg(test)]

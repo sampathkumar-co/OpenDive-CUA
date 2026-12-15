@@ -29,7 +29,7 @@ class LowLatencyHTTP(http.client.HTTPConnection):
         self.sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
 
 class Browser:
-    def __init__(self,allowed_origin,transport="playwright"):
+    def __init__(self,allowed_origin,transport="playwright",shared_browser=None):
         if transport not in ("playwright","local_http"):raise ValueError("unknown transport")
         self.transport=transport
         self.connection=None
@@ -38,7 +38,8 @@ class Browser:
         if urlsplit(allowed_origin).path not in ("","/") or urlsplit(allowed_origin).query or urlsplit(allowed_origin).fragment:
             raise ValueError("origin must not contain path, query or fragment")
         self.pw=None
-        self.browser=None
+        self.browser=shared_browser
+        self.owns_browser=shared_browser is None
         self.context=None
         self.page=None
         self.blocked=[]
@@ -49,9 +50,14 @@ class Browser:
         except (ValueError,TypeError):return False
     def __enter__(self):
         try:
-            self.pw=sync_playwright().start()
-            self.browser=self.pw.chromium.launch(headless=True)
+            if self.owns_browser:
+                self.pw=sync_playwright().start()
+                self.browser=self.pw.chromium.launch(headless=True)
+            if not self.browser.is_connected() or self.browser.contexts:
+                raise RuntimeError("browser not empty or disconnected before context allocation")
             self.context=self.browser.new_context(service_workers="block",accept_downloads=False)
+            if self.context.storage_state()!={"cookies":[],"origins":[]}:
+                raise RuntimeError("new context is not empty")
             def route(r):
                 if not self.allowed_url(r.request.url):
                     self.blocked.append(r.request.url)
@@ -158,10 +164,14 @@ class Browser:
             self.connection.close()
             self.connection=None
         try:
-            if self.context:self.context.close()
+            if self.context:
+                self.context.close()
+                self.context=None
+            if self.browser and self.browser.is_connected() and self.browser.contexts:
+                raise RuntimeError("browser context teardown incomplete")
         finally:
             try:
-                if self.browser:self.browser.close()
+                if self.browser and self.owns_browser:self.browser.close()
             finally:
                 if self.pw:self.pw.stop()
     def locator(self,s):

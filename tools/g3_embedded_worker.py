@@ -1,15 +1,52 @@
 # Appended to embedded g3_browser.py by Rust. Internal worker, not an approval boundary.
 import sys,os
+MAX_TASKS=32
 def embedded_main():
-    with Browser(sys.argv[1],transport=sys.argv[2]) as browser:
-        for _ in range(MAX_STEPS):
-            raw=sys.stdin.buffer.readline(8193)
-            if not raw:return
-            if len(raw)>8192 or not raw.endswith(b"\n"):raise ValueError("invalid request")
+    active=None
+    task=0
+    seq=0
+    launch_start=time.perf_counter_ns()
+    with sync_playwright() as pw:
+        shared=pw.chromium.launch(headless=True)
+        launch_us=(time.perf_counter_ns()-launch_start)//1000
+        try:
+            for _ in range(MAX_TASKS*MAX_STEPS):
+                raw=sys.stdin.buffer.readline(16385)
+                if not raw:return
+                if len(raw)>16384 or not raw.endswith(b"\n"):raise ValueError("invalid request")
+                try:
+                    frame=json.loads(raw)
+                    if set(frame)!={"task","sequence","last","action"} or type(frame["last"]) is not bool:
+                        raise ValueError("invalid internal frame")
+                    setup_us=0
+                    close_us=0
+                    if active is None:
+                        if frame["task"]!=task+1 or frame["sequence"]!=1 or task>=MAX_TASKS:
+                            raise ValueError("invalid context sequence")
+                        task+=1
+                        seq=0
+                        started=time.perf_counter_ns()
+                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared)
+                        active.__enter__()
+                        setup_us=(time.perf_counter_ns()-started)//1000
+                    if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=MAX_STEPS:
+                        raise ValueError("invalid action sequence")
+                    seq+=1
+                    result=active.execute(frame["action"],lambda _:True)
+                    if frame["last"]:
+                        started=time.perf_counter_ns()
+                        active.__exit__(None,None,None)
+                        active=None
+                        close_us=(time.perf_counter_ns()-started)//1000
+                    reply={"ok":True,"observation":result,"worker_pid":os.getpid(),"task":task,"sequence":seq,
+                           "context_closed":frame["last"],"browser_start_us":launch_us if task==seq==1 else 0,
+                           "context_start_us":setup_us,"context_close_us":close_us}
+                except Exception as e:
+                    print(json.dumps({"ok":False,"error":str(e)[:512]}),flush=True)
+                    return
+                print(json.dumps(reply),flush=True)
+        finally:
             try:
-                result=browser.execute(json.loads(raw),lambda _:True)
-                reply={"ok":True,"observation":result,"worker_pid":os.getpid(),"sequence":browser.steps}
-            except Exception as e:
-                print(json.dumps({"ok":False,"error":str(e)[:512]}),flush=True);return
-            print(json.dumps(reply),flush=True)
+                if active is not None:active.__exit__(None,None,None)
+            finally:shared.close()
 embedded_main()
