@@ -19,7 +19,7 @@ CASES={
 if a.binary_operations:
     CASES={
       "addition":[("num8Button","8"),("plusButton","Expression is 8 + ","appear"),("num2Button","2"),("equalButton","10")],
-      "subtraction":[("num8Button","8"),("minusButton","Expression is 8 - ","appear"),("num2Button","2"),("equalButton","6")],
+      "subtraction":[("num8Button","8"),("minusButton","Expression is 8 \u2212 ","appear"),("num2Button","2"),("equalButton","6")],
       "multiplication":[("num8Button","8"),("multiplyButton","Expression is 8 × ","appear"),("num2Button","2"),("equalButton","16")],
       "division":[("num8Button","8"),("divideButton","Expression is 8 ÷ ","appear"),("num2Button","2"),("equalButton","4")],
     }
@@ -50,7 +50,7 @@ def child_ids(h):
     return found
 def oracle(hwnd,id="CalculatorResults"):
     # Separate client, fixed automation ID, no OpenDive output used.
-    return ps(f"Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); $p=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'{id}'); $v=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$p); if($v.Count -ne 1){{throw 'display ambiguous'}}; $v.Item(0).Current.Name")
+    return json.loads(ps(f"Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); $p=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'{id}'); $v=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$p); if($v.Count -ne 1){{throw 'display ambiguous'}}; $v.Item(0).Current.Name | ConvertTo-Json -Compress"))
 class Session:
     def __enter__(self):
         self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
