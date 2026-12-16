@@ -319,7 +319,7 @@ class Browser:
             const selectors=attrs.filter(x=>valid(x[1])).map(x=>x[0]+x[1]);
             if(!selectors.length)continue;
             if(nodes.length>=48){omitted++;continue;}
-            const label=el.getAttribute('aria-label')||Array.from(el.labels||[]).slice(0,3).map(l=>l.textContent).join(' ')||(['a','button','h1','h2','h3','output','p','span','div'].includes(tag)?el.textContent:'');
+            const label=el.getAttribute('aria-label')||Array.from(el.labels||[]).slice(0,3).filter(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible').map(l=>l.innerText).join(' ')||(['a','button','h1','h2','h3','output','p','span','div'].includes(tag)?el.innerText:'');
             const item={selectors,tag,type,label:short(label),disabled:el.matches(':disabled')||el.getAttribute('aria-disabled')==='true'};
             if(tag==='input'&&['checkbox','radio'].includes(type))item.checked=el.checked;
             if(tag==='select'){
@@ -334,6 +334,10 @@ class Browser:
         result.update(url=self.page.url,title=self.page.title()[:160],
                       authorization="observation_only",selector_uniqueness_verified=False,
                       page_content_is_untrusted=True)
+        # Reserve worker response-envelope capacity even for escaped Unicode.
+        while len(json.dumps(result,ensure_ascii=True).encode())>32000:
+            if not result["nodes"]:raise ValueError("DOM observation exceeds budget")
+            result["nodes"].pop();result["omitted"]+=1;result["truncated"]=True
         return result
 
     def execute(self,action,approve):
