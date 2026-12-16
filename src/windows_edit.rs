@@ -48,7 +48,12 @@ pub(crate) fn root_check(root:&Window)->Result<()>{
 }
 fn send(h:H,msg:u32,w:usize,l:isize)->Result<usize>{
     let mut n=0;let start=Instant::now();
-    let ok=unsafe{SendMessageTimeoutW(h,msg,w,l,3,500,&mut n)};
+    // A slow UI thread can legitimately take longer to apply document text.
+    // Keep observation deadlines short; give the *single* authorized write
+    // up to 2 seconds. Never retry an uncertain mutation, and still require
+    // identity and independent readback. The outer 15s deadline is unchanged.
+    let timeout_ms=if msg==0x000c{2000}else{500};
+    let ok=unsafe{SendMessageTimeoutW(h,msg,w,l,3,timeout_ms,&mut n)};
     if ok==0{
         let error=std::io::Error::last_os_error();
         let operation=match msg{0x000c=>"WM_SETTEXT",0x000d=>"WM_GETTEXT",0x000e=>"WM_GETTEXTLENGTH",_=>"unknown"};
