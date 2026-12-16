@@ -230,3 +230,119 @@ pub fn search_batch(req:&crate::uep_resolver::BatchRequest)->Result<Value>{
     let result=crate::uep_resolver::search_multi_with(&requests,|page|page_mode(page,false,true,&ids,None))?;
     Ok(json!({"verified":true,"authorization":"proposal_only","results":result,"shared_traversal":true}))
 }
+
+// Opt-in, worker-local exact search hint. WinEvents invalidate hints, but
+// missing events NEVER prove completeness, identity or unchanged state.
+// The hint contains only path/identity, not observed values or permissions.
+use std::{cell::{Cell,RefCell},time::{Duration,Instant},ffi::c_void};
+use crate::uep_resolver::SearchRequest;
+type EventHook=isize;
+type EventCallback=unsafe extern "system" fn(EventHook,u32,isize,i32,i32,u32,u32);
+#[link(name="user32")]
+extern "system"{
+    fn SetWinEventHook(min:u32,max:u32,module:isize,callback:Option<EventCallback>,pid:u32,tid:u32,flags:u32)->EventHook;
+    fn UnhookWinEvent(hook:EventHook)->i32;
+    fn PeekMessageW(msg:*mut c_void,hwnd:isize,min:u32,max:u32,remove:u32)->i32;
+    fn DispatchMessageW(msg:*const c_void)->isize;
+}
+thread_local!{
+    static HINT_EVENTS:Cell<u32>=const{Cell::new(0)};
+    static SEARCH_HINT:RefCell<Option<SearchHint>>=const{RefCell::new(None)};
+}
+unsafe extern "system" fn hint_event(_:EventHook,_:u32,_:isize,_:i32,_:i32,_:u32,_:u32){
+    // No event payload or sensitive state is retained.
+    let _=HINT_EVENTS.try_with(|n|n.set(n.get().saturating_add(1)));
+}
+fn pump_hint_events()->bool{
+    // Aligned storage exceeds native MSG size on Windows 32/64 bit.
+    let mut msg=[0usize;16];
+    for _ in 0..128{
+        if unsafe{PeekMessageW(msg.as_mut_ptr().cast(),0,0,0,1)}==0{
+            return HINT_EVENTS.with(|n|n.get()==0);
+        }
+        // WM_QUIT is treated as invalidation; leave no usable cache.
+        let message=unsafe{*(msg.as_ptr().add(1).cast::<u32>())};
+        if message==0x12{return false}
+        unsafe{DispatchMessageW(msg.as_ptr().cast());}
+    }
+    false
+}
+struct SearchHint{
+    hook:EventHook,created:Instant,request:SearchRequest,
+    parent:UiaPageRequest,target:UiaTarget,
+}
+impl Drop for SearchHint{
+    fn drop(&mut self){if self.hook!=0{unsafe{UnhookWinEvent(self.hook);}}}
+}
+struct PendingHook(EventHook);
+impl Drop for PendingHook{fn drop(&mut self){if self.0!=0{unsafe{UnhookWinEvent(self.0);}}}}
+fn new_hint(req:&SearchRequest,result:&Value,hook:EventHook)->Result<Option<SearchHint>>{
+    if result["visible_traversal_exhausted"]!=true||result["candidate_count"]!=1{return Ok(None)}
+    let c=&result["candidates"][0];
+    let target:UiaTarget=serde_json::from_value(c["target"].clone())?;
+    target.validate()?;
+    ensure!(target.root==req.root.window&&target.hosted==req.root.hosted&&target.process_created==req.root.process_created,"hint scope mismatch");
+    let mut path=target.tree_path.clone().ok_or_else(||anyhow::anyhow!("hint path missing"))?;
+    let offset=path.pop().ok_or_else(||anyhow::anyhow!("empty hint path"))?;
+    let mut parent=req.root.clone();parent.path=path;parent.offset=offset;parent.limit=1;
+    parent.parent_runtime=serde_json::from_value(c["observed_parent_runtime"].clone())?;
+    ensure!(!parent.parent_runtime.is_empty(),"hint parent identity missing");
+    parent.validate()?;
+    Ok(Some(SearchHint{hook,created:Instant::now(),request:req.clone(),parent,target}))
+}
+fn try_hint(req:&SearchRequest,h:&SearchHint)->Result<Option<Value>>{
+    if &h.request!=req||h.created.elapsed()>Duration::from_secs(30)||!pump_hint_events(){return Ok(None)}
+    let start=Instant::now();
+    let page=page_mode(&h.parent,false,false,&[req.query.automation_id.as_deref().unwrap()],
+        if req.exact_name==Some(true){req.query.name.as_deref()}else{None})?;
+    let proposal=crate::uep_resolver::propose(&page,&req.query)?;
+    let candidates=proposal["candidates"].as_array().ok_or_else(||anyhow::anyhow!("missing hint candidates"))?;
+    if candidates.len()!=1||!pump_hint_events(){return Ok(None)}
+    let c=&candidates[0];
+    let fresh:UiaTarget=serde_json::from_value(c["target"].clone())?;
+    if fresh!=h.target||req.query.name.as_ref().is_some_and(|n|req.exact_name==Some(true)&&&fresh.name!=n){return Ok(None)}
+    Ok(Some(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,
+        "visible_traversal_exhausted":false,"candidate_count":1,"returned_candidates":1,
+        "status":"local_candidate_requires_review","index_hit":true,"global_uniqueness_verified":false,
+        "absence_of_events_proves_unchanged":false,"candidates":candidates,
+        "observation_us":start.elapsed().as_micros()})))
+}
+pub fn indexed_search(req:&SearchRequest)->Result<Value>{
+    req.validate_indexed()?;
+    scope_check(&req.root.window,req.root.hosted.as_ref())?;
+    let(p,created)=process(req.root.window.pid)?;
+    ensure!(created==req.root.process_created,"stale indexed search process");
+    let prior=SEARCH_HINT.with(|h|h.borrow_mut().take());
+    if let Some(h)=prior{
+        // A failed read-only hint may fall back to a fresh bounded search;
+        // no mutation or uncertain action is ever retried.
+        if let Ok(Some(v))=try_hint(req,&h){
+            ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"indexed process exited");
+            SEARCH_HINT.with(|slot|*slot.borrow_mut()=Some(h));
+            return Ok(v)
+        }
+        drop(h);
+    }
+    HINT_EVENTS.with(|n|n.set(0));
+    // Queue must exist before installing the process-scoped WinEvent hook.
+    let mut msg=[0usize;16];
+    unsafe{PeekMessageW(msg.as_mut_ptr().cast(),0,0,0,0);}
+    let mut hook=PendingHook(unsafe{SetWinEventHook(0x8000,0x800E,0,Some(hint_event),req.root.window.pid,0,0)});
+    let mut result=search(req)?;
+    let mut stored=false;
+    if hook.0!=0&&pump_hint_events(){
+        if let Some(h)=new_hint(req,&result,hook.0)?{
+            hook.0=0;
+            SEARCH_HINT.with(|slot|*slot.borrow_mut()=Some(h));
+            stored=true;
+        }
+    }
+    result["index_hit"]=json!(false);
+    result["index_stored"]=json!(stored);
+    result["global_uniqueness_verified"]=json!(false);
+    result["absence_of_events_proves_unchanged"]=json!(false);
+    Ok(result)
+}
+pub fn invalidate_search_hint(){
+    SEARCH_HINT.with(|h|{h.borrow_mut().take();});
+}
