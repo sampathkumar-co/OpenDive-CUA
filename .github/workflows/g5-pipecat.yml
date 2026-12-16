@@ -35,6 +35,7 @@ jobs:
           mkdir -p g5-pipecat-evidence
           python -m py_compile tools/pipecat-g5/*.py
           python tools/pipecat-g5/test_bridge.py 2>&1 | tee g5-pipecat-evidence/adapter.log
+          python tools/pipecat-g5/evaluate_cloud.py --self-test
           python tools/pipecat-g5/intent_score.py 2>&1 | tee g5-pipecat-evidence/plan-oracle.log
       - name: Install pinned upstream source and CPU dependencies
         run: |
@@ -46,7 +47,7 @@ jobs:
           git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
           git -C /tmp/pipecat checkout --detach FETCH_HEAD
           test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
-          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio playwright
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio playwright psutil
           python -m pip check
           python -c "import soxr; print('soxr', soxr.__version__)"
           python -m pip freeze > g5-pipecat-evidence/dependencies.txt

@@ -1,0 +1,43 @@
+name: G5 actual cloud planner synthetic evaluation
+on:
+  workflow_dispatch:
+    inputs:
+      allow_paid_requests:
+        description: "Authorize 44 synthetic requests to the configured OpenAI model (API charges may apply)"
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    if: ${{ inputs.allow_paid_requests && github.ref == 'refs/heads/development/g5-pipecat' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build existing model planner evaluator
+        run: |
+          cargo build --locked --release --example g5_cloud_oracle
+          python tools/pipecat-g5/evaluate_cloud.py --self-test
+      - name: Explicitly authorized synthetic requests
+        env:
+          OPENDIVE_EVAL_PAID: '1'
+          OPENDIVE_API_KEY: ${{ secrets.OPENDIVE_API_KEY }}
+          OPENDIVE_MODEL: ${{ vars.OPENDIVE_MODEL }}
+        run: |
+          python tools/pipecat-g5/evaluate_cloud.py --exe target/release/examples/g5_cloud_oracle --out g5-cloud-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-cloud-proposal-evidence
+          path: g5-cloud-evidence/
+          if-no-files-found: warn

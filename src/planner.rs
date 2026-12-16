@@ -53,11 +53,22 @@ pub fn voice_cloud(intent:&str)->Result<Plan>{
 }
 #[cfg(feature="model")]
 pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>)->Result<Plan>{
+    voice_cloud_proposal(intent,context)?.ok_or_else(||anyhow::anyhow!("model abstained; no action"))
+}
+/// A successful abstention is distinguishable from an invalid response or transport error.
+/// The runtime still fails closed and never executes an empty plan.
+pub fn validate_voice_proposal(plan:Plan,context:Option<&[String]>)->Result<Option<Plan>>{
+    ensure!(plan.version==1,"unsupported version");
+    if let Some(names)=context{ensure!(voice_inventory(names.to_vec())?==names,"invalid context inventory");}
+    if plan.steps.is_empty(){return Ok(None);}
+    validate_voice_context_plan(&plan,context)?;
+    Ok(Some(plan))
+}
+#[cfg(feature="model")]
+pub fn voice_cloud_proposal(intent:&str,context:Option<&[String]>)->Result<Option<Plan>>{
     ensure!(!intent.is_empty()&&intent.len()<=120&&intent.is_ascii()&&!intent.chars().any(char::is_control),"invalid voice transcript");
     if let Some(names)=context{ensure!(voice_inventory(names.to_vec())?==names,"invalid context inventory");}
-    let plan=cloud_with_scope(intent,true,context)?;
-    validate_voice_context_plan(&plan,context)?;
-    Ok(plan)
+    validate_voice_proposal(cloud_with_scope(intent,true,context)?,context)
 }
 #[cfg(feature="model")]
 fn cloud_with_scope(intent:&str,voice:bool,context:Option<&[String]>)->Result<Plan>{
@@ -81,7 +92,9 @@ fn cloud_with_scope(intent:&str,voice:bool,context:Option<&[String]>)->Result<Pl
     ensure!(b.len()<=262144,"model response too large");
     let v:Value=serde_json::from_slice(&b)?;
     let Some(s)=v.pointer("/choices/0/message/content").and_then(Value::as_str) else{bail!("missing plan")};
-    let p:Plan=serde_json::from_str(s)?;p.validate()?;Ok(p)
+    let p:Plan=serde_json::from_str(s)?;
+    if !(voice&&p.version==1&&p.steps.is_empty()){p.validate()?;}
+    Ok(p)
 }
 #[cfg(not(feature="model"))]
 pub fn cloud(_:&str)->Result<Plan>{bail!("model feature not enabled")}
@@ -94,6 +107,15 @@ pub fn voice_cloud_with_context(_:&str,_:Option<&[String]>)->Result<Plan>{bail!(
 #[cfg(test)]
 mod voice_plan_tests{
     use super::*;
+    #[test]
+    fn voice_proposal_distinguishes_abstention_from_invalid(){
+        assert!(validate_voice_proposal(Plan{version:1,steps:vec![]},None).unwrap().is_none());
+        assert!(validate_voice_proposal(Plan{version:2,steps:vec![]},None).is_err());
+        assert!(validate_voice_proposal(Plan{version:1,steps:vec![Action::Mkdir{path:"bad".into()}]},None).is_err());
+        let names=voice_inventory(vec!["a.txt".into()]).unwrap();
+        assert!(validate_voice_proposal(Plan{version:1,steps:vec![Action::Read{path:"a.txt".into()}]},Some(&names)).unwrap().is_some());
+        assert!(validate_voice_proposal(Plan{version:1,steps:vec![Action::Read{path:"b.txt".into()}]},Some(&names)).is_err());
+    }
     #[test]
     fn context_names_are_exact_bounded_and_never_authorize_actions(){
         let names=voice_inventory(vec!["Project Notes.csv".into(),"report.pdf".into(),"reports".into()]).unwrap();
