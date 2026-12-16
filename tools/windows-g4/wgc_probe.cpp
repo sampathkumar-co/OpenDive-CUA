@@ -50,8 +50,8 @@ int main(int argc,char** argv){
     try{
         require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0),"unknown probe variant");
         bool tool=std::strcmp(variant,"tool")==0;
-        bool small=std::strcmp(variant,"small")==0;
-        if(small){W=640;H=360;}
+        bool small_window=std::strcmp(variant,"small")==0;
+        if(small_window){W=640;H=360;}
         const int requested_w=W,requested_h=H;
         phase="WinRT initialization";
         init_apartment(apartment_type::multi_threaded);
