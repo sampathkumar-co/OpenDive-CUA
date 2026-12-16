@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -303,6 +303,42 @@ def wpf_provider_tests():
             rows.append(row);print("UEP_WPF_PROVIDER_TRIAL",json.dumps(row),flush=True)
     print("UEP_WPF_PROVIDER_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def cache_ab():
+    rows=[]
+    for seed in range(501,501+a.seeds):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"seed":seed,"verified":False}
+        try:
+            time.sleep(.3)
+            with Session() as s:
+                ws=s.act({"type":"desktop_inspect"})["windows"];roots=[w for w in ws if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0];q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                live=[];cached=[]
+                # Paired AB/BA order, same immutable fixture, same worker.
+                # Compare full node metadata, not only returned node counts.
+                for j in range(4):
+                    q["offset"]=0 if seed%2==0 else 16*(j%4)
+                    order=["desktop_uia_page","desktop_uia_cached_page"]
+                    if (seed+j)%2:order.reverse()
+                    results={}
+                    for kind in order:results[kind]=s.act({"type":kind,"request":q})
+                    x=results["desktop_uia_page"];y=results["desktop_uia_cached_page"]
+                    for key in ("nodes","skipped","parent_runtime","parent_name","next_offset","siblings_complete","budget_exhausted"):
+                        assert x[key]==y[key],("cache divergence",key)
+                    assert "UEP_PRIVATE_CANARY_9381" not in json.dumps(y)
+                    live.append(x["observation_us"]);cached.append(y["observation_us"])
+                assert set(state(root).values())=={""},"observation mutated native state"
+                r.update(verified=True,live_us=live,cached_us=cached)
+        except Exception as exc:r["error"]=repr(exc)
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_CACHE_AB_TRIAL",json.dumps(r),flush=True)
+    import statistics
+    live=[x for r in rows if r["verified"] for x in r["live_us"]];cached=[x for r in rows if r["verified"] for x in r["cached_us"]]
+    print("UEP_CACHE_AB_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"matched_pairs":len(live),"live_median_us":statistics.median(live) if live else None,"cached_median_us":statistics.median(cached) if cached else None,"live_p95_us":sorted(live)[math.ceil(.95*len(live))-1] if live else None,"cached_p95_us":sorted(cached)[math.ceil(.95*len(cached))-1] if cached else None,"default_changed":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.cache_ab:
+    cache_ab();raise SystemExit(0)
 if a.wpf_provider:
     wpf_provider_tests();raise SystemExit(0)
 if a.patterns_only:

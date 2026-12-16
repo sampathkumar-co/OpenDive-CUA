@@ -329,35 +329,64 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
 bool available(IUIAutomationElement* e,PROPERTYID id){
     VARIANT v;VariantInit(&v);HRESULT h=e->GetCurrentPropertyValue(id,&v);bool yes=SUCCEEDED(h)&&v.vt==VT_BOOL&&v.boolVal==VARIANT_TRUE;VariantClear(&v);return yes;
 }
-void extended_patterns(IUIAutomationElement* e,OdNode& n,uint32_t mask=0xffffffffu){
+// Upstream design references: Terminator tree_builder.rs (MIT),
+// LocalDive a11y/uia.py (Apache-2.0). Adapted to one element at a time:
+// no subtree prefetch, no cached labels, password values or mutation identity.
+static constexpr PROPERTYID capability_properties[]={
+    UIA_IsTextPatternAvailablePropertyId,UIA_IsGridPatternAvailablePropertyId,
+    UIA_IsGridItemPatternAvailablePropertyId,UIA_IsTablePatternAvailablePropertyId,
+    UIA_IsScrollItemPatternAvailablePropertyId,UIA_IsItemContainerPatternAvailablePropertyId,
+    UIA_IsVirtualizedItemPatternAvailablePropertyId,UIA_IsLegacyIAccessiblePatternAvailablePropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId,UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId
+};
+ComPtr<IUIAutomationCacheRequest> capability_cache(){
+    ComPtr<IUIAutomationCacheRequest> cache;
+    hr(session().uia->CreateCacheRequest(cache.GetAddressOf()),"capability cache creation");
+    hr(cache->put_TreeScope(TreeScope_Element),"capability cache scope");
+    for(auto id:capability_properties)hr(cache->AddProperty(id),"capability cache property");
+    return cache;
+}
+// Unknown cached properties never imply unsupported capabilities.
+int cached_availability(IUIAutomationElement* e,PROPERTYID id){
+    if(!e)return -1;
+    VARIANT v;VariantInit(&v);auto h=e->GetCachedPropertyValueEx(id,TRUE,&v);
+    int result=SUCCEEDED(h)&&v.vt==VT_BOOL?(v.boolVal==VARIANT_TRUE?1:0):-1;
+    VariantClear(&v);return result;
+}
+void extended_patterns(IUIAutomationElement* e,OdNode& n,uint32_t mask=0xffffffffu,IUIAutomationElement* cached=nullptr){
+    auto has=[&](PROPERTYID id){int v=cached_availability(cached,id);return v<0?available(e,id):v!=0;};
+    auto possible=[&](PROPERTYID id){return cached_availability(cached,id)!=0;};
+
     if(mask&0xff00u){
-        if(available(e,UIA_IsTextPatternAvailablePropertyId))n.capabilities|=256;
-        if(available(e,UIA_IsGridPatternAvailablePropertyId))n.capabilities|=512;
-        if(available(e,UIA_IsGridItemPatternAvailablePropertyId))n.capabilities|=1024;
-        if(available(e,UIA_IsTablePatternAvailablePropertyId))n.capabilities|=2048;
-        if(available(e,UIA_IsScrollItemPatternAvailablePropertyId))n.capabilities|=4096;
-        if(available(e,UIA_IsItemContainerPatternAvailablePropertyId))n.capabilities|=8192;
-        if(available(e,UIA_IsVirtualizedItemPatternAvailablePropertyId))n.capabilities|=16384;
-        if(available(e,UIA_IsLegacyIAccessiblePatternAvailablePropertyId))n.capabilities|=32768;
+        if(has(UIA_IsTextPatternAvailablePropertyId))n.capabilities|=256;
+        if(has(UIA_IsGridPatternAvailablePropertyId))n.capabilities|=512;
+        if(has(UIA_IsGridItemPatternAvailablePropertyId))n.capabilities|=1024;
+        if(has(UIA_IsTablePatternAvailablePropertyId))n.capabilities|=2048;
+        if(has(UIA_IsScrollItemPatternAvailablePropertyId))n.capabilities|=4096;
+        if(has(UIA_IsItemContainerPatternAvailablePropertyId))n.capabilities|=8192;
+        if(has(UIA_IsVirtualizedItemPatternAvailablePropertyId))n.capabilities|=16384;
+        if(has(UIA_IsLegacyIAccessiblePatternAvailablePropertyId))n.capabilities|=32768;
     }
-    if(mask&1){auto r=pattern<IUIAutomationRangeValuePattern>(e,UIA_RangeValuePatternId);
+    if((mask&1)&&possible(UIA_IsRangeValuePatternAvailablePropertyId)){auto r=pattern<IUIAutomationRangeValuePattern>(e,UIA_RangeValuePatternId);
     if(r){BOOL ro=TRUE;double v=0,lo=0,hi=0;
         if(SUCCEEDED(r->get_CurrentIsReadOnly(&ro))&&!ro&&SUCCEEDED(r->get_CurrentValue(&v))&&SUCCEEDED(r->get_CurrentMinimum(&lo))&&SUCCEEDED(r->get_CurrentMaximum(&hi))&&std::isfinite(v)&&std::isfinite(lo)&&std::isfinite(hi)&&lo<=v&&v<=hi&&lo<hi){
             n.capabilities|=1;n.range_value=v;n.range_min=lo;n.range_max=hi;
         }
     }
     }
-    if(mask&6){auto s=pattern<IUIAutomationScrollPattern>(e,UIA_ScrollPatternId);
+    if((mask&6)&&possible(UIA_IsScrollPatternAvailablePropertyId)){auto s=pattern<IUIAutomationScrollPattern>(e,UIA_ScrollPatternId);
     if(s){BOOL h=FALSE,v=FALSE;double hp=-1,vp=-1;
         if(SUCCEEDED(s->get_CurrentHorizontallyScrollable(&h))&&h&&SUCCEEDED(s->get_CurrentHorizontalScrollPercent(&hp))&&std::isfinite(hp)&&hp>=0&&hp<=100){n.capabilities|=2;n.scroll_h=hp;}
         if(SUCCEEDED(s->get_CurrentVerticallyScrollable(&v))&&v&&SUCCEEDED(s->get_CurrentVerticalScrollPercent(&vp))&&std::isfinite(vp)&&vp>=0&&vp<=100){n.capabilities|=4;n.scroll_v=vp;}
     }
     }
-    if(mask&8){auto x=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);
+    if((mask&8)&&possible(UIA_IsExpandCollapsePatternAvailablePropertyId)){auto x=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);
     if(x){ExpandCollapseState st;if(SUCCEEDED(x->get_CurrentExpandCollapseState(&st))&&(st==ExpandCollapseState_Collapsed||st==ExpandCollapseState_Expanded)){n.capabilities|=8;n.expand_state=st==ExpandCollapseState_Expanded?1:0;}}
     }
-    if(mask&16){auto p=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(p){ToggleState state;if(SUCCEEDED(p->get_CurrentToggleState(&state))&&(state==ToggleState_On||state==ToggleState_Off)){n.capabilities|=16;n.toggle_state=state==ToggleState_On?1:0;}}}
-    if(mask&32){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE,multi=TRUE;ComPtr<IUIAutomationElement> container;
+    if((mask&16)&&possible(UIA_IsTogglePatternAvailablePropertyId)){auto p=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(p){ToggleState state;if(SUCCEEDED(p->get_CurrentToggleState(&state))&&(state==ToggleState_On||state==ToggleState_Off)){n.capabilities|=16;n.toggle_state=state==ToggleState_On?1:0;}}}
+    if((mask&32)&&possible(UIA_IsSelectionItemPatternAvailablePropertyId)){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE,multi=TRUE;ComPtr<IUIAutomationElement> container;
         if(SUCCEEDED(p->get_CurrentIsSelected(&selected))&&SUCCEEDED(p->get_CurrentSelectionContainer(container.GetAddressOf()))&&container){
             int ep=0,cp=0;auto sp=pattern<IUIAutomationSelectionPattern>(container.Get(),UIA_SelectionPatternId);
             if(sp&&SUCCEEDED(e->get_CurrentProcessId(&ep))&&SUCCEEDED(container->get_CurrentProcessId(&cp))&&ep==cp&&SUCCEEDED(sp->get_CurrentCanSelectMultiple(&multi))&&!multi){n.capabilities|=32;n.selected_state=selected?1:0;}
@@ -370,7 +399,7 @@ bool report_grid(HWND root,DWORD pid,HWND h);
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
-extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out) noexcept {
+extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out,uint32_t cached_mode) noexcept {
     try{
         need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
         HWND root=reinterpret_cast<HWND>(h);
@@ -379,6 +408,8 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
         if(parent_n)need(parent_node.n==int(parent_n)&&std::equal(parent_id,parent_id+parent_n,parent_node.runtime),"stale page parent");
         auto& u=session().uia;ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"page walker");
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"page first child");
+        need(cached_mode<=1,"unknown page discovery mode");
+        ComPtr<IUIAutomationCacheRequest> cache;if(cached_mode)cache=capability_cache();
         uint32_t i=0;*count=0;*skipped=0;
         while(child&&i<offset){ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page skip");child=next;++i;}
         need(i==offset,"stale page offset");
@@ -389,7 +420,9 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
             if(DWORD(cp)==pid&&!password&&!off){
                 OdNode n{};
                 if(node(child.Get(),pid,n,true,true)){
-                    extended_patterns(child.Get(),n);
+                    ComPtr<IUIAutomationElement> cached;
+                    if(cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded capability cache refresh");
+                    extended_patterns(child.Get(),n,0xffffffffu,cached.Get());
                     n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
                     if(n.hwnd){auto h=reinterpret_cast<HWND>(static_cast<uintptr_t>(n.hwnd));if(classic_text(root,pid,h))n.capabilities|=65536u;if(report_grid(root,pid,h))n.capabilities|=131072u;}
                 }else{
