@@ -12,9 +12,22 @@ u=C.WinDLL("user32",use_last_error=True)
 u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
 u.GetWindow.argtypes=[W.HWND,W.UINT];u.GetWindow.restype=W.HWND
 u.IsWindowEnabled.argtypes=[W.HWND]
+u.GetLastActivePopup.argtypes=[W.HWND];u.GetLastActivePopup.restype=W.HWND
 def eligible(w):
     # Never target a disabled owner behind an active modal dialog.
-    return not u.GetWindow(w["handle"],4) and bool(u.IsWindowEnabled(w["handle"]))
+    h=w["handle"]
+    if not u.IsWindowEnabled(h):return False
+    seen=set()
+    while h and len(seen)<8:
+        if h in seen:return False
+        seen.add(h)
+        owner=u.GetWindow(h,4)
+        if not owner:return True
+        pid=W.DWORD()
+        if not u.GetWindowThreadProcessId(owner,C.byref(pid)) or pid.value!=w["pid"]:return False
+        if u.IsWindowEnabled(owner) or u.GetLastActivePopup(owner)!=h:return False
+        h=owner
+    return False
 class Session:
     def __enter__(self):
         self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
@@ -72,7 +85,7 @@ def task(goal,fixture):
                 if len(m)==1 and previous==m[0]:root=m[0];break
                 previous=m[0] if len(m)==1 else None
                 row["window_count"]=len(m)
-            assert root and eligible(root),"no unique enabled ownerless application window"
+            assert root and eligible(root),"no unique enabled application root or verified owned modal"
             pid=W.DWORD();assert u.GetWindowThreadProcessId(root["handle"],C.byref(pid)) and pid.value==child.pid
             phase="discovery"
             o=s.act({"type":"desktop_uia_observe_role","window":root,"role":goal["role"]})
@@ -104,6 +117,7 @@ def task(goal,fixture):
                 check=lambda z:z["expanded"]=="Expanded"
             else:raise RuntimeError("unsupported frozen goal")
             phase="dispatch"
+            assert child.poll() is None and eligible(root),"window ownership or modality changed"
             v=s.act(action);dispatch.append(v["dispatch_us"])
             phase="independent postcondition"
             # A changed combo name can invalidate the original exact selector;

@@ -118,6 +118,7 @@ def run(seed):
    for j,id in enumerate(ids):
     t=targets[id]["target"];value=f"seed-{seed}-goal-{j}"
     v=s.act({"type":"desktop_uia_set_value","target":t,"expected":"","value":value})
+    assert v["dispatch_route"]=="win32_edit","standard Edit route missing"
     dispatch.append(v["dispatch_us"]);before[id]=value
     assert state(root)==before,"unexpected native state"
    t=dict(targets[ids[0]]["target"]);t["tree_path"]=targets[ids[1]]["target"]["tree_path"]

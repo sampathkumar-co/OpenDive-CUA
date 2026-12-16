@@ -1,0 +1,12 @@
+{
+  "protocol": "public-transfer-replay-v2",
+  "source_commit": "df91210886f3e9ed2227be73a8bc2f3bb98c1348",
+  "executor": "GITHUB_SHA",
+  "inputs": "manifest.json",
+  "repetitions": 3,
+  "goals": 50,
+  "required_verified": 143,
+  "oracle": "Separate Python COM client, same underlying UIA provider",
+  "independent_holdout": false,
+  "formal_qualification": false
+}

@@ -1,7 +1,7 @@
 name: G2 transfer replay 50 x 3
 on:
   push:
-    branches: [research/g2-qualification-20261216]
+    branches: [research/g2-qualification-20261216, research/g2-registered-20261216]
   workflow_dispatch:
 permissions:
   contents: read

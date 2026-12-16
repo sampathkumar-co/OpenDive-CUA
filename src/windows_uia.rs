@@ -26,7 +26,7 @@ extern "C"{
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,role:i32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
-    fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
+    fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node,edit_route:*mut i32)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{fn WaitForSingleObject(h:*mut std::ffi::c_void,ms:u32)->u32;}
 fn empty()->Node{Node{hwnd:0,container:0,runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049],path:[0;24],path_len:0,capabilities:0,range_value:0.0,range_min:0.0,range_max:0.0,scroll_h:0.0,scroll_v:0.0,expand_state:0.0,toggle_state:0.0,selected_state:0.0}}
@@ -62,9 +62,11 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     scope_check(&t.root,t.hosted.as_ref())?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
     let witness=witness.map(|w|{ensure!(w.root==t.root&&w.hosted==t.hosted&&w.process_created==created&&w.runtime!=t.runtime,"invalid UIA witness");target_node(w)}).transpose()?;
     let old=wide(expected);let new=wide(value);let after=wide(postcondition);let mut dispatch=0;let mut prepare=0;let mut verify=0;let mut post_target=empty();
-    check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target)})?;
+    let mut edit_route=0;
+    check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target,&mut edit_route)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
+    if op==1{result["dispatch_route"]=json!(if edit_route==1{"win32_edit"}else{"uia_value"});}
     if op==5||op==6||(op==1&&t.tree_path.is_some()){let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
     Ok(result)
 }

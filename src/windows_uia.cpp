@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <chrono>
 #include <cstring>
+#include <cwchar>
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
@@ -277,7 +278,7 @@ bool valid_transition_state(const OdNode& n,int op){
     int flag=op==1?2:op==2?4:op==3?10:op==4?32:(op==5||op==6)?64:0;
     return !(n.flags&128)&&(n.flags&flag)!=0;
 }
-extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target) noexcept {
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target,int* edit_route) noexcept {
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();std::vector<Item> initial;
@@ -294,7 +295,33 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         phase="native dispatch";
         ComPtr<IUIAutomationSelectionPattern> initially_empty;
         auto start=Clock::now();
-        if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
+        if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");
+            // A mapped, standard Win32 Edit still requires all UIA checks above.
+            // Do not replay through another adapter after a timeout or refusal.
+            HWND edit=reinterpret_cast<HWND>(target->hwnd);
+            wchar_t cls[64]{};
+            if(edit && target->role==50004 && GetClassNameW(edit,cls,64)>0 && _wcsicmp(cls,L"Edit")==0){
+                need(child_hwnd(root,pid,edit)&&IsWindowVisible(edit)&&IsWindowEnabled(edit)&&IsWindowUnicode(edit),
+                     "native edit scope changed");
+                auto style=GetWindowLongPtrW(edit,GWL_STYLE);
+                need(style!=0 && !(style&(ES_READONLY|ES_PASSWORD)),"protected native edit");
+                need(physical_handle(root,pid,t.e.Get())==target->hwnd,"edit provider changed");
+                wchar_t prior[2050]{};DWORD_PTR count=0;
+                constexpr UINT flags=SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT;
+                need(SendMessageTimeoutW(edit,WM_GETTEXT,2050,reinterpret_cast<LPARAM>(prior),flags,500,&count)
+                     && count<=2048 && count==std::wcslen(prior)
+                     && std::wcscmp(prior,reinterpret_cast<const wchar_t*>(expected))==0,
+                     "independent edit precondition changed");
+                need(child_hwnd(root,pid,edit)&&GetWindowLongPtrW(edit,GWL_STYLE)==style&&IsWindowEnabled(edit),
+                     "native edit changed");
+                DWORD_PTR accepted=0;*edit_route=1;
+                start=Clock::now();
+                need(SendMessageTimeoutW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(v.p),flags,500,&accepted)
+                     && accepted,"native edit failed or timed out");
+            }else{
+                start=Clock::now();hr(p->SetValue(v.p),"set value failed");
+            }
+        }
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
         else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");if(multi){
                 // Preserve concurrent selection. Never replace an existing set.
