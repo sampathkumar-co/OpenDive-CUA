@@ -344,7 +344,7 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     use std::ffi::c_void;
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64}
+    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64}
     type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize)->i32;
     extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
     // C++ invokes synchronously on the same thread. The pixel slice lives
@@ -372,7 +372,7 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
         "duplicate_timestamps":info.duplicates,"changed_transitions":acc.transitions,"changed_regions":regions,
         "suggested_perception_region":suggested_region,"suggested_region_requires_fresh_approval":true,
         "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames)*1_000_000.0/info.elapsed_us as f64,
-        "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"input_dispatched":false,"raw_frame_files_retained":0,
+        "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"capture_interval_100ns":if info.interval_100ns==0{None}else{Some(info.interval_100ns)},"input_dispatched":false,"raw_frame_files_retained":0,
         "transient_changes_between_samples_unobserved":true,"qualification":false}))
 }
 

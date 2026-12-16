@@ -56,8 +56,9 @@ int main(int argc,char** argv){
     const char* phase="argument validation";
     const char* variant=argc==2?argv[1]:"app";
     try{
-        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0||std::strcmp(variant,"app_timer")==0||std::strcmp(variant,"app_ceiling")==0||std::strcmp(variant,"app_interval")==0),"unknown probe variant");
-        bool interval=std::strcmp(variant,"app_interval")==0;
+        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0||std::strcmp(variant,"app_timer")==0||std::strcmp(variant,"app_ceiling")==0||std::strcmp(variant,"app_interval")==0||std::strcmp(variant,"app_sustain")==0),"unknown probe variant");
+        bool sustain=std::strcmp(variant,"app_sustain")==0;
+        bool interval=std::strcmp(variant,"app_interval")==0||sustain;
         bool timer=std::strcmp(variant,"app_timer")==0||interval;
         bool ceiling=std::strcmp(variant,"app_ceiling")==0;
         bool fast=std::strcmp(variant,"app_fast")==0||timer||ceiling;
@@ -161,7 +162,13 @@ int main(int argc,char** argv){
         const auto start=Clock::now();auto next_paint=start;
         long long previous=-1;unsigned frames=0,color_changes=0,duplicate_timestamps=0,paint_count=0,missed_paint_slots=0;int last=-1;
         std::vector<long long> paint_us;paint_us.reserve(512);
-        while(Clock::now()-start<std::chrono::seconds(4)){
+        std::vector<double> windows_fps;auto next_window=start+std::chrono::seconds(1);auto last_window=start;unsigned last_window_frames=0;
+        while(Clock::now()-start<std::chrono::seconds(sustain?30:4)){
+            auto window_now=Clock::now();
+            if(window_now>=next_window){
+                double period=std::chrono::duration<double>(window_now-last_window).count();windows_fps.push_back(double(frames-last_window_frames)/period);
+                last_window=window_now;last_window_frames=frames;next_window=window_now+std::chrono::seconds(1);
+            }
             phase="capture loop";
             MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
             auto now=Clock::now();
@@ -233,6 +240,11 @@ int main(int argc,char** argv){
         std::sort(copy_us.begin(),copy_us.end());
         auto p95=copy_us[(copy_us.size()*95+99)/100-1];
         std::printf("G4_WGC_PROBE {\"variant\":\"%s\",\"width\":%d,\"height\":%d,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"full_frame_readback\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",variant,W,H,frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false",ceiling?"false":"true");
+        if(sustain){
+            require(windows_fps.size()>=28,"sustain interval accounting");
+            auto min=*std::min_element(windows_fps.begin(),windows_fps.end());unsigned slow=0;for(auto fps:windows_fps)if(fps<60)++slow;
+            std::printf("G4_WGC_SUSTAIN {\"seconds\":%.6f,\"windows\":%zu,\"minimum_1s_fps\":%.3f,\"windows_below_60\":%u,\"mean_at_least_60\":%s,\"qualification\":false}\n",seconds,windows_fps.size(),min,slow,frames/seconds>=60?"true":"false");
+        }
         std::sort(paint_us.begin(),paint_us.end());
         require(!paint_us.empty(),"missing paint samples");
         std::printf("G4_WGC_PACING variant=%s paint_count=%u paint_fps=%.3f paint_p95_us=%lld missed_paint_slots=%u duplicate_timestamps=%u pixel_format=%s\n",variant,paint_count,paint_count/seconds,paint_us[(paint_us.size()*95+99)/100-1],missed_paint_slots,duplicate_timestamps,fast?"bgra32":"rgb24");
