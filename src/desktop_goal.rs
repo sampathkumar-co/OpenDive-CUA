@@ -51,7 +51,10 @@ fn checked(a:Action,execute:&mut impl FnMut(&Action)->Result<Value>)->Result<Val
     let v=execute(&a)?;ensure!(v["verified"]==true,"unverified goal observation");Ok(v)
 }
 fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
-    ensure!(v["authorization"]=="proposal_only"&&v["visible_traversal_exhausted"]==true,"goal discovery incomplete");
+    ensure!(v["authorization"]=="proposal_only","goal discovery authorization mismatch");
+    ensure!(v["visible_traversal_exhausted"]==true,
+        "goal discovery incomplete (pages={}, pending={}, identity_skipped={}, depth_limited={}, sibling_limited={})",
+        v["pages"],v["pending_pages"],v["identity_skipped"],v["depth_limited"],v["sibling_limited"]);
     let list=v["candidates"].as_array().context("candidate array")?;
     ensure!(v["candidate_count"].as_u64()==Some(list.len() as u64),"goal candidates truncated");
     // Do not automatically act on fuzzy ranking. All explicitly supplied
@@ -67,14 +70,14 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
 }
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
-    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
+    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:if q.automation_id.is_some()&&matches!(q.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText){64}else{24},max_depth:12,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
     let (discovery,witness_observation)=if g.batch_discovery.unwrap_or(false){
         let Desired::Invoke{witness,..}=&g.desired else{unreachable!()};
         let v=checked(Action::DesktopUiaSearchBatch{request:crate::uep_resolver::BatchRequest{root:g.scope.clone(),queries:vec![g.query.clone(),witness.clone()],max_pages:24,max_depth:12}},&mut execute)?;
         ensure!(v["authorization"]=="proposal_only"&&v["shared_traversal"]==true,"batch observation scope");
         let r=v["results"].as_array().context("missing batch results")?;ensure!(r.len()==2,"batch result count");(r[0].clone(),Some(r[1].clone()))
     }else{(checked(search(&g.query),&mut execute)?,None)};
-    let n=exact_candidate(&discovery,g)?;
+    let n=exact_candidate(&discovery,g).context("structured target discovery")?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");
     ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
@@ -114,7 +117,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         },
         Desired::ReadTable=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Table},
     };
-    let result=checked(action,&mut execute)?;
+    let result=checked(action,&mut execute).context("structured target operation")?;
     if let Desired::ReadGridCell{row,column}=&g.desired {
         ensure!(result["authorization"]=="observation_only"&&result["executable_target"]==false&&
             result["cell_identity"]=="logical_grid_coordinate"&&result["row"].as_u64()==Some(*row as u64)&&
