@@ -108,6 +108,13 @@ jobs:
         run: |
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --patterns-only 2>&1 | Tee-Object uep-evidence/patterns.txt
           exit $LASTEXITCODE
+      - name: Real WPF provider pattern reads
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --wpf-provider 2>&1 | Tee-Object uep-evidence/wpf-provider.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

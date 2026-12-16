@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -219,6 +219,81 @@ def read_pattern_tests():
         rows.append(row);print("UEP_READ_TRIAL",json.dumps(row),flush=True)
     print("UEP_READ_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def wpf_provider_tests():
+    import tempfile
+    rows=[]
+    with tempfile.TemporaryDirectory(prefix="od-wpf-provider-") as directory:
+        for case in ("text","grid","table","grid_item"):
+            oracle=pathlib.Path(directory)/(case+".json")
+            script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
+            child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            row={"case":case,"verified":False}
+            try:
+                deadline=time.monotonic()+10
+                while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
+                assert oracle.exists(),"provider fixture readiness unavailable"
+                truth=json.loads(oracle.read_text(encoding="utf-8"))
+                assert truth["rows"]==5 and truth["columns"]==3 and len(truth["text"])>2048,truth
+                with Session() as s:
+                    ws=s.act({"type":"desktop_window_graph"})["windows"]
+                    roots=[x for x in ws if x["window"]["pid"]==child.pid and x["window"]["name"]=="UEP WPF provider fixture"]
+                    assert len(roots)==1,"no unique fixture window"
+                    root=roots[0]["window"];creation=created(child.pid)
+                    assert creation==roots[0]["process_created"]
+                    # Discover from actual paginated ControlView, not a
+                    # precomputed runtime path or fabricated UIA target.
+                    pending=[([],[])];matches=[];pages=0
+                    wanted="uep-document" if case=="text" else "uep-grid"
+                    while pending and not matches:
+                        path,runtime=pending.pop(0);offset=0
+                        while offset is not None:
+                            q={"window":root,"process_created":creation,"path":path,"parent_runtime":runtime,"offset":offset,"limit":16}
+                            v=s.act({"type":"desktop_uia_page","request":q});pages+=1
+                            assert not v["budget_exhausted"] and pages<=24,"provider discovery budget"
+                            for n in v["nodes"]:
+                                if n["automation_id"]==wanted and n["target"]:matches.append(n)
+                                elif n["role"] in (50021,50025,50026,50028,50029,50032,50033,50036,50037,50039):pending.append((n["path"],n["runtime"]))
+                            offset=v["next_offset"]
+                    assert len(matches)==1,("provider control discovery",wanted,len(matches))
+                    node=matches[0]
+                    if case=="grid_item":
+                        pending=[(node["path"],node["runtime"])];found=[]
+                        while pending and not found:
+                            path,runtime=pending.pop(0);offset=0
+                            while offset is not None:
+                                q={"window":root,"process_created":creation,"path":path,"parent_runtime":runtime,"offset":offset,"limit":16}
+                                v=s.act({"type":"desktop_uia_page","request":q});pages+=1
+                                assert not v["budget_exhausted"] and pages<=24,"provider discovery budget"
+                                for n in v["nodes"]:
+                                    if n["target"] and n["patterns"]["grid_item_available"]:found.append(n)
+                                    else:pending.append((n["path"],n["runtime"]))
+                                offset=v["next_offset"]
+                        assert found,"no visible grid item provider"
+                        node=found[0]
+                    assert node["patterns"][case+"_available"],("provider pattern missing",case)
+                    result=s.act({"type":"desktop_uia_read_pattern","target":node["target"],"pattern":case})
+                    assert result["provider_pattern"] and result["route"]=="uia_pattern",result
+                    state=result["state"]
+                    if case=="text":
+                        assert state["truncated"] and state["text"]==truth["text"][:2048],"provider text mismatch"
+                    elif case=="grid_item":
+                        # This is a coordinate-bounds check, not independent
+                        # evidence of the exact identity of a selected cell.
+                        assert 0<=state["row"]<truth["rows"] and 0<=state["column"]<truth["columns"] and state["row_span"]==state["column_span"]==1,state
+                    else:
+                        assert state["rows"]==truth["rows"] and state["columns"]==truth["columns"],state
+                    row.update(verified=True,route=result["route"],pages=pages,scope="coordinate bounds only" if case=="grid_item" else "independent application object state")
+            except Exception as e:row["error"]=repr(e)
+            finally:
+                if child.poll() is None:child.terminate();child.wait(timeout=5)
+                if child.stderr:
+                    err=child.stderr.read().decode(errors="replace")
+                    if err:row["fixture_stderr"]=err[-1000:]
+            rows.append(row);print("UEP_WPF_PROVIDER_TRIAL",json.dumps(row),flush=True)
+    print("UEP_WPF_PROVIDER_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.wpf_provider:
+    wpf_provider_tests();raise SystemExit(0)
 if a.patterns_only:
     pattern_tests();read_pattern_tests();raise SystemExit(0)
 graph_test()

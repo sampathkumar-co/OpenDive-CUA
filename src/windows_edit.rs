@@ -47,7 +47,14 @@ pub(crate) fn root_check(root:&Window)->Result<()>{
     crate::windows_discovery::inspect()?.exact(root)?;Ok(())
 }
 fn send(h:H,msg:u32,w:usize,l:isize)->Result<usize>{
-    let mut n=0;ensure!(unsafe{SendMessageTimeoutW(h,msg,w,l,3,500,&mut n)}!=0,"native message timed out or failed; outcome uncertain");Ok(n)
+    let mut n=0;let start=Instant::now();
+    let ok=unsafe{SendMessageTimeoutW(h,msg,w,l,3,500,&mut n)};
+    if ok==0{
+        let error=std::io::Error::last_os_error();
+        let operation=match msg{0x000c=>"WM_SETTEXT",0x000d=>"WM_GETTEXT",_=>"unknown"};
+        anyhow::bail!("native {operation} timed out or failed after {} us (Win32 {:?}); outcome uncertain",start.elapsed().as_micros(),error.raw_os_error());
+    }
+    Ok(n)
 }
 fn text(h:H)->Result<String>{
     let mut b=[0u16;2050];let n=send(h,0x000d,b.len(),b.as_mut_ptr() as isize)?;
@@ -77,13 +84,13 @@ pub fn set_text(target:&EditTarget,expected:&str,value:&str)->Result<Value>{
     ensure!(created==target.process_created,"stale process creation identity");
     let h=hwnd(target.handle)?;
     ensure!(identify(&target.root,h,created)?==*target,"stale edit selector");
-    ensure!(text(h)?==expected,"edit precondition mismatch");
+    ensure!(text(h).map_err(|e|anyhow::anyhow!("edit precondition: {e}"))?==expected,"edit precondition mismatch");
     ensure!(target.multiline||!value.contains(['\r','\n']),"single-line edit cannot contain newline");
     let mut wide:Vec<u16>=value.encode_utf16().collect();wide.push(0);
     root_check(&target.root)?;ensure!(identify(&target.root,h,created)?==*target,"stale edit selector");
     ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"target exited");
     let start=Instant::now();ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"set text failed");let dispatch=start.elapsed().as_micros();
     root_check(&target.root)?;ensure!(identify(&target.root,h,created)?==*target,"target changed after dispatch; outcome uncertain");
-    ensure!(text(h)?==value,"independent native readback mismatch");
+    ensure!(text(h).map_err(|e|anyhow::anyhow!("edit post-dispatch readback: {e}"))?==value,"independent native readback mismatch");
     Ok(json!({"verified":true,"adapter":"win32_classic_edit","dispatch_us":dispatch,"value":value}))
 }
