@@ -14,6 +14,7 @@ const REAP_GRACE:Duration=Duration::from_millis(100);
 enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
+    VisualModel{model:String,query:String,image:crate::visual_model::Image},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -135,9 +136,14 @@ pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
     ensure!(intent.len()<=4096,"intent exceeds limit");
     Ok(serde_json::from_value(invoke(&Request::Cloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?)
 }
+pub fn visual_model(model:&str,query:&str,image:crate::visual_model::Image,policy:Policy,cancel:&Cancel)->Result<Value>{
+    policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
+    invoke(&Request::VisualModel{model:model.into(),query:query.into(),image},cancel,Duration::from_secs(30))
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
+        Request::VisualModel{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
             let plan=Plan{version:1,steps:vec![action]};
@@ -310,6 +316,7 @@ impl PersistentDesktop {
         cancel.check()?;
         let mut cmd=Command::new(std::env::current_exe()?);
         cmd.arg("--internal-desktop-worker");
+        cmd.env_remove("OPENDIVE_API_KEY");
         #[cfg(target_os="linux")] {
         cmd.process_group(0);
         let parent=std::process::id() as libc::pid_t;
@@ -361,7 +368,7 @@ impl PersistentDesktop {
     fn action_inner(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"desktop permission missing");
-        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
+        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
         ensure!(self.count<crate::engine::MAX_STEPS as u32,"desktop session limit reached");
         cancel.check()?;
         let mut b=serde_json::to_vec(a)?;b.push(b'\n');
@@ -406,7 +413,7 @@ pub fn desktop_entry()->Result<()>{
         let result=(||->Result<Value>{
             let a=serde_json::from_slice::<Action>(&b)?;
             policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
-            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
+            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
             #[cfg(target_os="linux")]
             let mut v={
                 if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}

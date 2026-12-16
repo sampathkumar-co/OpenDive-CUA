@@ -39,6 +39,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopVisualDelta{request}=>crate::windows_uia::visual_delta(request),
                 Action::DesktopVisualGround{request}=>crate::windows_uia::visual_ground(request),
                 Action::DesktopVisualReference{request}=>crate::windows_uia::visual_reference(request),
+                Action::DesktopVisualModelImage{request}=>crate::windows_uia::visual_model_image(request),
                 Action::DesktopVisualWatch{request}=>crate::windows_uia::visual_watch(request),
                 Action::DesktopVisualPrepare=>crate::windows_uia::visual_prepare(),
                 Action::DesktopUiaHit{target,x,y}=>crate::windows_uia::hit(target,*x,*y),

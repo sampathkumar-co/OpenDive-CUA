@@ -5,10 +5,11 @@ use crate::{engine::{Action,Plan,Cancel,MAX_STEPS},policy::{Mode,Policy},worker:
 use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
 pub fn cli()->Result<()>{
     let args:Vec<_>=std::env::args().skip(2).collect();
-    let goals=args==["--execute","--trusted-desktop-session","--goals"];
+    let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"];
+    let goals=visual_model||args==["--execute","--trusted-desktop-session","--goals"];
     ensure!(goals||args==["--execute","--trusted-desktop-session"],"explicit trusted desktop session required");
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:visual_model,cache:false};
     let (tx,rx)=mpsc::sync_channel::<Result<Option<Vec<u8>>>>(0);
     let (request,next)=mpsc::sync_channel::<usize>(0);
     std::thread::Builder::new().name("desktop-session-input".into()).spawn(move||{
@@ -41,7 +42,7 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -58,19 +59,56 @@ pub fn cli()->Result<()>{
         let result=worker.as_mut().unwrap().action(a,policy,&cancel);
         cancel.check()?;
         match result{
-            Ok(v)=>{emit(serde_json::json!({"ok":true,"step":step,"micros":start.elapsed().as_micros(),"observation":v}))?;Ok(v)},
+            Ok(v)=>{
+                if matches!(a,Action::DesktopVisualModelImage{..}){
+                    let mut summary=v.clone();if let Some(o)=summary.as_object_mut(){o.remove("image");}
+                    emit(serde_json::json!({"ok":true,"step":step,"micros":start.elapsed().as_micros(),"observation":summary}))?;
+                }else{emit(serde_json::json!({"ok":true,"step":step,"micros":start.elapsed().as_micros(),"observation":v}))?;}
+                Ok(v)
+            },
             Err(e)=>{emit(serde_json::json!({"ok":false,"step":step,"error":e.to_string()}))?;Err(e)}
         }
     };
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{Action{action:Action},Goal{goal:crate::desktop_goal::Goal},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+    enum Frame{VisualModel{request:crate::visual_model::GroundRequest},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
-        if !goals{execute(&serde_json::from_slice(&raw)?)?;continue;}
+        if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
         let result=match serde_json::from_slice::<Frame>(&raw)?{
-            Frame::Action{action}=>{execute(&action)?;continue},
+            Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},
+            Frame::VisualModel{request}=>(||->Result<serde_json::Value>{
+                ensure!(visual_model&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"visual model session not enabled");
+                request.validate()?;let model=crate::visual_model::model_name()?;
+                ensure!(steps.get()+2<=MAX_STEPS,"insufficient action budget");
+                let mut captured=execute(&Action::DesktopVisualModelImage{request:request.capture})?;
+                let image:crate::visual_model::Image=serde_json::from_value(captured.get_mut("image").context("missing model image")?.take())?;
+                image.validate()?;
+                let region:crate::visual_grounding::RegionInput=serde_json::from_value(captured["observed_region"].clone())?;
+                ensure!(region.width==image.width&&region.height==image.height,"image region mismatch");
+                let digest={use sha2::{Sha256,Digest};format!("{:x}",Sha256::digest(image.png_base64.as_bytes()))};
+                let step=steps.get()+1;steps.set(step);
+                emit(serde_json::json!({"approval_required":true,"step":step,"kind":"visual_model_upload","provider":"OpenAI","model":model,
+                    "query":request.query,"source":captured["source"],"observed_region":region,"image_sha256_base64":digest,"encoded_bytes":image.png_base64.len(),
+                    "notice":"Upload the approved window image to OpenAI; it may include sensitive visible content. No input will be executed."}))?;
+                let answer=read(128)?.context("upload approval input closed")?;
+                ensure!(std::str::from_utf8(&answer)?.trim()=="y","visual model upload declined");
+                cancel.check()?;
+                let mut response=crate::worker::visual_model(&model,&request.query,image,policy,&cancel)?;
+                cancel.check()?;
+                let proposal:crate::visual_model::Proposal=serde_json::from_value(response["proposal"].clone())?;
+                let candidate=proposal.map(region)?;
+                response["candidate_frame_box"]=serde_json::to_value(candidate)?;
+                response["authorization"]=serde_json::json!("proposal_only");
+                response["source"]=captured["source"].clone();
+                response["image_sha256_base64"]=serde_json::json!(digest);
+                response["input_dispatched"]=serde_json::json!(false);
+                response["executable_target"]=serde_json::json!(false);
+                response["task_outcome_verified"]=serde_json::json!(false);
+                response["fresh_native_validation_required"]=serde_json::json!(true);
+                Ok(response)
+            })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
             Frame::Workflow{workflow}=>(||->Result<serde_json::Value>{
                 workflow.validate()?;

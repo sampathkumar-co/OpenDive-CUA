@@ -30,6 +30,7 @@ pub enum Action {
     DesktopVisualDelta { request:crate::semantic::WindowPreviewRequest },
     DesktopVisualGround { request:crate::visual_grounding::VisualGroundRequest },
     DesktopVisualReference { request:crate::visual_reference::ReferenceRequest },
+    DesktopVisualModelImage { request:crate::visual_model::ImageRequest },
     DesktopVisualWatch { request:crate::visual_delta::VisualWatchRequest },
     DesktopVisualPrepare,
     DesktopUiaFindPage { request:crate::semantic::UiaPageRequest, query:crate::uep_resolver::Query },
@@ -62,7 +63,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -91,6 +92,7 @@ impl Plan {
                 Action::DesktopWindowPreview{request}|Action::DesktopVisualDelta{request}=>request.validate()?,
                 Action::DesktopVisualGround{request}=>request.validate()?,
                 Action::DesktopVisualReference{request}=>request.validate()?,
+                Action::DesktopVisualModelImage{request}=>request.validate()?,
                 Action::DesktopVisualWatch{request}=>request.validate()?,
                 Action::DesktopUiaHit{target,x,y}=>crate::semantic::validate_hit(target,*x,*y)?,
                 Action::DesktopUiaPage{request}|Action::DesktopUiaCachedPage{request}=>request.validate()?,

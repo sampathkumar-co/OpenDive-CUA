@@ -309,6 +309,32 @@ pub fn visual_reference(req:&crate::visual_reference::ReferenceRequest)->Result<
 }
 
 #[cfg(not(feature="visual-ocr"))]
+pub fn visual_model_image(_:&crate::visual_model::ImageRequest)->Result<Value>{anyhow::bail!("local visual feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_model_image(req:&crate::visual_model::ImageRequest)->Result<Value>{
+    use crate::visual_grounding::RegionInput;
+    #[repr(C)]#[derive(Default)]
+    struct Info{x:i32,y:i32,w:u32,h:u32,cx:u32,cy:u32,cw:u32,ch:u32,capture_us:u64}
+    extern "C"{fn od_visual_reference(handle:usize,pid:u32,cx:u32,cy:u32,cw:u32,ch:u32,out:*mut u8,capacity:usize,info:*mut Info)->*const c_char;}
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale model image process");
+    let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
+    let cap=if req.region.is_some(){(u64::from(crop.width)*u64::from(crop.height)).min(crate::visual_delta::MAX_PIXELS as u64) as usize*4}else{crate::visual_delta::MAX_PIXELS*4};
+    let mut pixels=vec![0u8;cap];let mut info=Info::default();
+    check(unsafe{od_visual_reference(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,pixels.as_mut_ptr(),pixels.len(),&mut info)})?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"model image process exited");
+    let observed=RegionInput{x:info.cx,y:info.cy,width:info.cw,height:info.ch};observed.validate(info.w,info.h)?;
+    ensure!(req.region.is_none_or(|r|r==observed),"model image crop mismatch");
+    let len=u64::from(info.cw)*u64::from(info.ch)*4;ensure!(len<=pixels.len() as u64,"model image overflow");
+    let image=crate::visual_model::encode(info.cw,info.ch,&pixels[..len as usize])?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"model image process exited");
+    Ok(json!({"verified":true,"authorization":"local_observation_only","adapter":"wgc_model_image",
+        "image":image,"source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},
+        "observed_region":observed,"capture_us":info.capture_us,"input_dispatched":false,
+        "raw_frame_files_retained":0,"qualification":false}))
+}
+
+#[cfg(not(feature="visual-ocr"))]
 pub fn visual_watch(_:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
     anyhow::bail!("local visual capture feature unavailable")
 }
