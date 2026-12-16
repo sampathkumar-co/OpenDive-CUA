@@ -44,11 +44,18 @@ jobs:
           git -C /tmp/pipecat rev-parse HEAD > g5-pipecat-evidence/upstream-revision.txt
           lscpu > g5-pipecat-evidence/cpu.txt
           free -m > g5-pipecat-evidence/memory.txt
-      - name: Unmodified upstream framework regression tests
+      - name: Independent upstream screen-share regression (retained)
+        id: video_regression
+        continue-on-error: true
         run: |
           set -euo pipefail
           cd /tmp/pipecat
-          python -m pytest -o addopts='' -q -ra tests/test_whisper_stt_transcribe.py tests/test_kokoro_tts_voice.py tests/test_silero_vad.py tests/test_smallwebrtc_transport.py tests/test_frames_interruptible.py --junitxml="$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.xml" 2>&1 | tee "$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.log"
+          python -m pytest -o addopts='' -q -ra tests/test_smallwebrtc_transport.py::TestVideoJitterBuffer::test_screen_share_frame_of_many_packets_is_assembled --junitxml="$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream-video.xml" 2>&1 | tee "$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream-video.log"
+      - name: Unmodified remaining upstream framework regression tests
+        run: |
+          set -euo pipefail
+          cd /tmp/pipecat
+          python -m pytest -o addopts='' -q -ra tests/test_whisper_stt_transcribe.py tests/test_kokoro_tts_voice.py tests/test_silero_vad.py tests/test_smallwebrtc_transport.py tests/test_frames_interruptible.py --deselect=tests/test_smallwebrtc_transport.py::TestVideoJitterBuffer::test_screen_share_frame_of_many_packets_is_assembled --junitxml="$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.xml" 2>&1 | tee "$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.log"
       - name: Explicit model acquisition
         run: |
           set -euo pipefail
@@ -65,12 +72,24 @@ jobs:
           set -euo pipefail
           python -m playwright install --with-deps chromium
           python tools/pipecat-g5/browser_probe.py /tmp/opendive-voice-assets g5-pipecat-evidence/browser 2>&1 | tee g5-pipecat-evidence/browser.log
+      - name: Preserve independent video regression status
+        if: always()
+        env:
+          VIDEO_OUTCOME: ${{ steps.video_regression.outcome }}
+        run: |
+          mkdir -p g5-pipecat-evidence
+          printf '%s\n' "$VIDEO_OUTCOME" > g5-pipecat-evidence/video-outcome.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: g5-pipecat-evidence
           path: g5-pipecat-evidence/
           if-no-files-found: warn
+      - name: Report unresolved upstream regression after audio tests
+        if: ${{ always() && steps.video_regression.outcome == 'failure' }}
+        run: |
+          echo 'Independent upstream screen-share regression remains failed; inspect audio stage results separately.'
+          exit 1
   broker:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -91,7 +110,9 @@ jobs:
           cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::voice_stop_active_container --nocapture 2>&1 | Tee-Object protocol.log
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           if (@(Select-String -Path protocol.log -Pattern 'G5_PROTOCOL_ACTIVE_TRIAL ').Count -ne 100) {throw 'Missing active trials'}
-      - name: Retain the complete prior broker regression, including failed approved read
+      - name: Provision disposable read profiles and run all broker regressions
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G5: '1'
         shell: pwsh
         run: |
           cargo build --locked --offline

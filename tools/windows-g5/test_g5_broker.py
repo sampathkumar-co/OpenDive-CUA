@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from g5_fixture import Fixture, require_ci
 
 EXE=Path(sys.argv.pop(1)).resolve()
 FIXTURE="""import os,sys,time,pathlib
@@ -28,7 +29,8 @@ for i in range(200):
 """
 class Broker(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory()
+        require_ci()
+        self.tmp=tempfile.TemporaryDirectory(prefix='opendive-g5-',dir=os.environ['RUNNER_TEMP'])
         self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
         self.workspace=self.root/'workspace'
@@ -36,10 +38,13 @@ class Broker(unittest.TestCase):
         (self.workspace/'notes.txt').write_text('G5 fixture verified',encoding='utf8')
         self.helper=self.root/'fixture.py'
         self.helper.write_text(FIXTURE,encoding='utf8')
+        self.fixture=Fixture(self.root,self.workspace,EXE)
+        self.addCleanup(self.fixture.close)
     def launch(self,mode='valid',extra=()):
+        if '--isolated' in extra: self.fixture.provision_read()
         env=os.environ.copy()
         env.update(G5_FIXTURE_ROOT=str(self.root),G5_FIXTURE_MODE=mode)
-        p=subprocess.Popen([str(EXE),str(self.workspace),'--voice-helper',sys.executable,
+        p=subprocess.Popen([str(self.fixture.exe),str(self.workspace),'--voice-helper',sys.executable,
                             '--voice-script',str(self.helper),*extra],env=env,
                            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                            text=True,encoding='utf8',errors='replace')
@@ -91,7 +96,8 @@ class Broker(unittest.TestCase):
         # Run both modes even if the first fails.
         for mode in ('--trusted-workspace','--isolated'):
             with self.subTest(mode=mode):
-                p=subprocess.run([str(EXE),str(self.workspace),'--intent','read notes.txt',
+                if mode=='--isolated': self.fixture.provision_read()
+                p=subprocess.run([str(self.fixture.exe),str(self.workspace),'--intent','read notes.txt',
                     '--execute',mode],input='y\n',capture_output=True,text=True,
                     encoding='utf8',errors='replace',timeout=30)
                 print('G5_TYPED_READ '+json.dumps(dict(mode=mode,exit=p.returncode,
@@ -99,6 +105,13 @@ class Broker(unittest.TestCase):
                 self.assertEqual(p.returncode,0,p.stderr)
                 rows=[json.loads(x) for x in p.stdout.splitlines()]
                 self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_unprovisioned_isolation_fails_closed(self):
+        p=subprocess.run([str(self.fixture.exe),str(self.workspace),'--intent','read notes.txt',
+            '--execute','--isolated'],input='y\n',capture_output=True,text=True,
+            encoding='utf8',errors='replace',timeout=20)
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn('provisioned AppContainer profile',p.stderr)
+        self.assertFalse(any(json.loads(line).get('ok') is True for line in p.stdout.splitlines()))
     def test_stop_while_approval_pending(self):
         p=self.launch(extra=('--execute','--trusted-workspace'))
         lines=queue.Queue()

@@ -52,7 +52,7 @@ class ProtocolProcessor(FrameProcessor):
                 return
         await self.push_frame(frame,direction)
 
-def make_pipeline(transport, assets, bridge):
-    stt,tts=services(assets)
+def make_pipeline(transport, assets, bridge, prepared=None):
+    stt,tts=prepared if prepared is not None else services(assets)
     return Pipeline([transport.input(), VADProcessor(vad_analyzer=SileroVADAnalyzer()),
                      stt, ProtocolProcessor(bridge), tts, transport.output()])
