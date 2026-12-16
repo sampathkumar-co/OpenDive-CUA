@@ -1,7 +1,7 @@
 """Interactive broker regression, not an AI benchmark or qualification.
 Uses randomly assigned HTML IDs, real Chromium, and a separate HTTP oracle.
 """
-import argparse, json, pathlib, queue, random, subprocess, sys, threading, time
+import argparse, json, pathlib, queue, random, subprocess, sys, threading, time, tempfile, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
@@ -54,14 +54,21 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
     server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
     for srv in (server,outside):threading.Thread(target=srv.serve_forever,daemon=True).start()
     origin=f"http://127.0.0.1:{server.server_port}"
-    proc=subprocess.Popen([str(pathlib.Path(binary).resolve()),"browser","--origin",origin,"--python",sys.executable,"--session","--execute","--trusted-local-browser","--transport","local_http"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+    stderr=tempfile.TemporaryFile(mode="w+b")
+    proc=subprocess.Popen([str(pathlib.Path(binary).resolve()),"browser","--origin",origin,"--python",sys.executable,"--session","--execute","--trusted-local-browser","--transport","local_http"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=stderr,text=True,encoding="utf-8")
     q=queue.Queue()
     def pump():
         for line in proc.stdout:q.put(line)
         q.put(None)
     threading.Thread(target=pump,daemon=True).start()
+    def diagnostic():
+        stderr.seek(0);return stderr.read(4096).decode("utf-8","replace")
     def recv():
-        line=q.get(timeout=25);assert line is not None,"browser session ended";return json.loads(line)
+        line=q.get(timeout=25)
+        if line is None:
+            proc.wait(timeout=5)
+            raise AssertionError("browser session ended: "+diagnostic())
+        return json.loads(line)
     def send(line):proc.stdin.write(line+"\n");proc.stdin.flush()
     worker=None;steps=0
     def act(a,consent=True):
@@ -86,7 +93,7 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
         assert not any("dom_id:"+ids["password"] in n["selectors"] for n in nodes)
         def select(label,prefix):
             matches=[n for n in nodes if n["label"]==label]
-            assert len(matches)==1
+            assert len(matches)==1, f"label {label!r} matches={len(matches)}; nodes={nodes!r}"
             return next(x for x in matches[0]["selectors"] if x.startswith(prefix))
         # Test-selected operations validate the interface, not intelligence.
         if semantic:
@@ -101,6 +108,7 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
                 send(json.dumps(a));p=recv();assert p["approval_required"] and p["action"]==a
                 send("y")
                 assert proc.wait(timeout=20)!=0 and state["commits"]==[]
+                assert "missing or ambiguous semantic target" in diagnostic(), diagnostic()
                 return {"verified":True,"ambiguous_denied":True,"semantic":True,"qualification":False}
             button=select("Apply project name","role:button:")
             assert not any(x.startswith(("dom_id:","name:")) for n in nodes if n["label"] in ("Project name","Apply project name","Not applied") for x in n["selectors"])
@@ -110,6 +118,7 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
         act({"type":"fill","id":field,"value":value},consent=not deny)
         if deny:
             assert proc.wait(timeout=20)!=0 and state["commits"]==[]
+            assert "browser action declined" in diagnostic(), diagnostic()
             return {"verified":True,"denial":True}
         act({"type":"click","id":button,"verify_id":status,"expected":"Applied "+value})
         updated=act({"type":"observe"})["observation"]
@@ -121,6 +130,7 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
         return {"verified":True,"semantic":semantic,"denial":False,"actions":steps,"independent_commits":len(state["commits"]),"qualification":False}
     finally:
         if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        stderr.close()
         for srv in (server,outside):srv.shutdown();srv.server_close()
 
 if __name__=="__main__":
@@ -129,7 +139,7 @@ if __name__=="__main__":
     for seed,deny,semantic,ambiguous in [(1901,False,False,False),(1902,False,False,False),(1903,False,False,False),(1904,True,False,False),(1905,False,True,False),(1906,False,True,False),(1907,False,True,True)]:
         row={"seed":seed,"verified":False}
         try:row.update(run(a.binary,seed,deny,semantic,ambiguous))
-        except Exception as e:row["error"]=repr(e)
+        except Exception as e:row["error"]=repr(e);row["traceback"]=traceback.format_exc(limit=8)[-4000:]
         rows.append(row);print("G3_LIVE_SESSION_TRIAL",json.dumps(row),flush=True)
     print("G3_LIVE_SESSION_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)
