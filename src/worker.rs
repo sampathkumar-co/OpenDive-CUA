@@ -16,6 +16,7 @@ enum Request{
     Cloud{intent:String},
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     SkillCloud{query:crate::skills::SkillQuery},
+    RecoveryCloud{query:crate::adaptive::RecoveryQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -147,10 +148,17 @@ pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel)->Resu
     crate::skills::validate_skill_proposal(query,&proposal)?;
     Ok(proposal)
 }
+pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cancel)->Result<crate::adaptive::RecoveryProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::RecoveryCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_recovery(query,&proposal)?;
+    Ok(proposal)
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
         Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
+        Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};

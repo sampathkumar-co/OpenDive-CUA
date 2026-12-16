@@ -42,8 +42,55 @@ impl Goal{
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 enum Request{
     Structured{goals:Vec<Goal>,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool},
-    Natural{intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool},
+    Natural{intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+        #[serde(default)] model_recovery:bool,#[serde(default)] initial_plan:Option<Plan>},
 }
+/// Strict, bounded recovery proposal. A model may suggest a newly observed
+/// name, not authorize it, change the operation, or extend the plan.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryQuery{
+    intent:String, failed:Action, before:Vec<String>, after:Vec<String>,
+    tried:Vec<String>, completed:Vec<Action>, remaining:Vec<Action>,
+}
+impl RecoveryQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid recovery intent");
+        for names in [&self.before,&self.after]{
+            ensure!(crate::planner::voice_inventory(names.to_vec())?==*names,"invalid recovery inventory");
+        }
+        let path=self.failed.path().context("missing failed path")?;
+        ensure!(path!="."&&self.before.iter().any(|n|n==path)&&!self.after.iter().any(|n|n==path),"failed target not confirmed absent");
+        ensure!((1..=MAX_RECOVERIES+1).contains(&self.tried.len())&&self.tried.iter().any(|s|s==path),"invalid recovery attempts");
+        let mut seen=BTreeSet::new();
+        for s in &self.tried{validate_path(s)?;ensure!(s!="."&&!s.contains('/')&&seen.insert(s),"invalid attempted target");}
+        let steps=self.completed.iter().chain(std::iter::once(&self.failed)).chain(self.remaining.iter()).cloned().collect::<Vec<_>>();
+        ensure!(steps.len()<=MAX_GOALS&&steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"invalid recovery action scope");
+        let plan=Plan{version:1,steps};plan.validate()?;
+        ensure!(plan.steps.iter().all(|a|a.path().is_some_and(|s|!s.contains('/'))),"nested recovery paths unsupported");
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"recovery payload budget");
+        Ok(())
+    }
+    fn candidates(&self)->Vec<&str>{
+        self.after.iter().filter(|n|!self.before.contains(n)&&!self.tried.contains(n)
+            &&!self.completed.iter().chain(&self.remaining).any(|a|a.path()==Some(n.as_str())))
+            .map(String::as_str).collect()
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum RecoveryProposal{Replace{path:String},Abstain{}}
+pub(crate) fn validate_recovery(q:&RecoveryQuery,p:&RecoveryProposal)->Result<Option<String>>{
+    q.validate()?;
+    match p{
+        RecoveryProposal::Abstain{}=>Ok(None),
+        RecoveryProposal::Replace{path}=>{
+            ensure!(q.candidates().contains(&path.as_str()),"replacement not in newly observed eligible names");
+            Ok(Some(path.clone()))
+        }
+    }
+}
+
 fn yes()->bool{true}
 fn read_request(path:&Path)->Result<Request>{
     let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;
@@ -187,7 +234,8 @@ pub fn cli()->Result<()>{
     let mut session=SkillSession::open(Path::new(&a[2]),&w)?;
     let mut run=Run{w:&w,policy,cancel:&cancel,dispatches:0,recoveries:0};
     let names=run.observe("initial grounding")?;
-    let (plan,goals,learn,source,model_calls)=match request{
+    let mut recovery_intent=None;
+    let (plan,goals,learn,source,mut model_calls)=match request{
         Request::Structured{goals,learn,use_skills}=>{
             let p=plan_goals(&goals,&names)?;
             let (p,source)=if use_skills{
@@ -195,23 +243,30 @@ pub fn cli()->Result<()>{
             }else{(p,"typed_plan")};
             (p,goals,learn,source,0)
         }
-        Request::Natural{intent,learn,use_skills}=>{
-            let q=session.query(intent,names.clone(),use_skills)?;
-            ensure!(consent(&format!("Send this instruction, exact root names and structural skills to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"model consent denied");
-            cancel.check()?;
-            println!("{}",json!({"event":"model_call_attempt"}));
-            let proposal=worker::skill_cloud(&q,&cancel)?;
-            let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
+        Request::Natural{intent,learn,use_skills,model_recovery,initial_plan}=>{
+            if model_recovery{recovery_intent=Some(intent.clone());}
+            let (p,source,calls)=if let Some(p)=initial_plan{
+                // Explicit caller-supplied plan; not claimed as model inference.
+                crate::planner::validate_voice_context_plan(&p,Some(&names))?;
+                ensure!(p.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"unsupported supplied action");
+                (p,"supplied_plan",0)
+            }else{
+                let q=session.query(intent,names.clone(),use_skills)?;
+                ensure!(consent(&format!("Send this instruction, exact root names and structural skills to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"model consent denied");
+                cancel.check()?;
+                println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
+                let proposal=worker::skill_cloud(&q,&cancel)?;
+                let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
+                let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
+                (p,source,1)
+            };
             ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
-            // Model may not invent alternatives or change the user's goal on
-            // failure. Natural-mode recovery is intentionally not implemented.
             let goals=p.steps.iter().map(|a|match a{
                 Action::List{path}=>Goal{operation:Op::List,alternatives:vec![path.clone()]},
                 Action::Exists{path}=>Goal{operation:Op::Exists,alternatives:vec![path.clone()]},
                 _=>unreachable!("validated read-only proposal")
             }).collect::<Vec<_>>();
-            let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
-            (p,goals,learn,source,1)
+            (p,goals,learn,source,calls)
         }
     };
     validate_goals(&goals)?;policy.preflight(&plan)?;
@@ -220,9 +275,11 @@ pub fn cli()->Result<()>{
     for (i,g) in goals.iter().enumerate(){
         let mut current=plan.steps[i].path().context("missing planned path")?.to_owned();
         let mut tried=BTreeSet::new();
+        let mut prior_names=names.clone();
+        let mut approved_model_target=None::<String>;
         loop{
             cancel.check()?;
-            ensure!(g.alternatives.contains(&current)&&tried.insert(current.clone()),"invalid or repeated recovery target");
+            ensure!((g.alternatives.contains(&current)||approved_model_target.as_ref()==Some(&current))&&tried.insert(current.clone()),"invalid or repeated recovery target");
             let action=g.action(&current);
             // This consent describes both the primary read and verification.
             // Exists readback lists root names, explicitly covered here.
@@ -240,13 +297,33 @@ pub fn cli()->Result<()>{
                 Err(_)=>{
                     // Preserve failure event, but do not log raw observations.
                     println!("{}",json!({"event":"attempt_failed","step":i+1,"action":action,"attempt":tried.len()}));
-                    ensure!(current!="."&&g.alternatives.iter().any(|p|!tried.contains(p))&&run.recoveries<MAX_RECOVERIES,
+                    ensure!(current!="."&&(g.alternatives.iter().any(|p|!tried.contains(p))||recovery_intent.is_some())&&run.recoveries<MAX_RECOVERIES,
                         "adaptive attempt failed; no permitted recovery");
                     let fresh=run.observe("confirm failed target absent before recovery")?;
                     ensure!(!fresh.contains(&current),"failed target still present; outcome uncertain");
-                    let next=g.select(&fresh,&tried).context("no observed permitted recovery target")?;
+                    let (next,reason)=if let Some(next)=g.select(&fresh,&tried){
+                        (next,"confirmed_absent")
+                    }else if let Some(intent)=&recovery_intent{
+                        let q=RecoveryQuery{intent:intent.clone(),failed:action.clone(),before:prior_names.clone(),after:fresh.clone(),
+                            tried:tried.iter().cloned().collect(),completed:completed.clone(),remaining:plan.steps[i+1..].to_vec()};
+                        q.validate()?;
+                        ensure!(!q.candidates().is_empty(),"no newly observed eligible replacement");
+                        ensure!(consent(&format!("Send exact recovery request and before/after root names to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"recovery model consent denied");
+                        cancel.check()?;
+                        model_calls+=1;
+                        println!("{}",json!({"event":"model_call_attempt","phase":"recovery","step":i+1}));
+                        let proposal=worker::recovery_cloud(&q,&cancel)?;
+                        cancel.check()?;
+                        let next=validate_recovery(&q,&proposal)?.context("model abstained from recovery")?;
+                        ensure!(consent(&format!("Model proposes changing target from {} to {}. Confirm this is the intended replacement, not just a similar name?",
+                            serde_json::to_string(&current)?,serde_json::to_string(&next)?),&cancel)?,"model replacement declined");
+                        cancel.check()?;
+                        approved_model_target=Some(next.clone());
+                        (next,"model_confirmed_replacement")
+                    }else{anyhow::bail!("no observed permitted recovery target")};
+                    prior_names=fresh;
                     run.recoveries+=1;
-                    println!("{}",json!({"event":"recovery","step":i+1,"from":current,"to":next,"reason":"confirmed_absent"}));
+                    println!("{}",json!({"event":"recovery","step":i+1,"from":current,"to":next,"reason":reason}));
                     current=next;
                 }
             }
@@ -268,6 +345,26 @@ pub fn cli()->Result<()>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn recovery_proposals_are_strict_and_grounded(){
+        let q=RecoveryQuery{intent:"List the current reports directory".into(),
+            failed:Action::List{path:"old".into()},before:vec!["old".into(),"stable".into()],
+            after:vec!["new".into(),"stable".into(),"used".into()],tried:vec!["old".into()],
+            completed:vec![],remaining:vec![Action::Exists{path:"used".into()}]};
+        assert_eq!(validate_recovery(&q,&RecoveryProposal::Replace{path:"new".into()}).unwrap(),Some("new".into()));
+        assert!(validate_recovery(&q,&RecoveryProposal::Abstain{}).unwrap().is_none());
+        for bad in ["old","stable","used",".","../outside","invented","New"]{
+            assert!(validate_recovery(&q,&RecoveryProposal::Replace{path:bad.into()}).is_err());
+        }
+        for invalid in [r#"{"kind":"abstain","approve":true}"#,r#"{"kind":"replace","path":"new","operation":"mkdir"}"#,
+            r#"{"kind":"replace","path":"new","path":"old"}"#]{
+            assert!(serde_json::from_str::<RecoveryProposal>(invalid).is_err());
+        }
+        let mut still_present=q.clone();still_present.after=vec!["new".into(),"old".into(),"stable".into()];
+        assert!(still_present.validate().is_err());
+        let mut wrong=q.clone();wrong.failed=Action::Mkdir{path:"old".into()};
+        assert!(wrong.validate().is_err());
+    }
     #[test]
     fn planning_respects_order_exact_names_and_alternatives(){
         let goals=vec![Goal{operation:Op::List,alternatives:vec!["missing".into(),"Reports".into()]},

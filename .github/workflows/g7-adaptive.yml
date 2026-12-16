@@ -29,6 +29,12 @@ jobs:
         env:
           OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
         run: python tools/g7/recovery.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-evidence
+      - name: Build model-enabled broker
+        run: cargo build --locked
+      - name: Actual model recovery consent denial
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
+        run: python tools/g7/model_recovery_denial.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-evidence/model-denial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
