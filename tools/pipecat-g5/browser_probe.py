@@ -87,4 +87,6 @@ def main():
         if result.get('unauthorized_offer_status')!=403: raise RuntimeError('local access control not verified')
         if not result.get('command_ok') or result.get('browser_probe',{}).get('firstRemoteAudio') is None:
             raise RuntimeError('virtual voice command or output did not verify')
+        if not result['semantic_stop_marker'] or not result['stop_observed_before_button']:
+            raise RuntimeError('semantic spoken STOP not verified before UI fallback')
 if __name__=='__main__':main()

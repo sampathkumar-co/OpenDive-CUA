@@ -1,0 +1,69 @@
+name: G5 unchanged recognition new synthetic stress set
+on:
+  push:
+    branches: [development/g5-pipecat]
+    paths:
+      - 'src/voice.rs'
+      - 'src/planner.rs'
+      - 'tools/pipecat-g5/holdout_context_audio.py'
+      - 'tools/pipecat-g5/compare_context_audio.py'
+      - 'examples/g5_grounding_oracle.rs'
+      - '.github/workflows/g5-context-holdout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build real offline planner and grounded resolver
+        run: |
+          set -euo pipefail
+          mkdir -p g5-context-holdout-evidence
+          cargo test --locked --no-default-features --lib planner::voice_plan_tests
+          cargo build --locked --no-default-features --examples
+          echo "OPENDIVE_G5_PLAN_ORACLE=$PWD/target/debug/examples/g5_plan_oracle" >> "$GITHUB_ENV"
+          echo "OPENDIVE_G5_GROUNDING_ORACLE=$PWD/target/debug/examples/g5_grounding_oracle" >> "$GITHUB_ENV"
+      - name: Install unchanged CPU model framework
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg libespeak-ng1
+          git init /tmp/pipecat
+          git -C /tmp/pipecat remote add origin https://github.com/pipecat-ai/pipecat.git
+          git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          git -C /tmp/pipecat checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio
+          python -m pip check
+          python -m pip freeze > g5-context-holdout-evidence/dependencies.txt
+          python -m py_compile tools/pipecat-g5/compare_context_audio.py
+          python tools/pipecat-g5/prepare_assets.py /tmp/g5-context-assets g5-context-holdout-evidence/assets.json
+      - name: New fixed speech stress comparison
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/holdout_context_audio.py /tmp/g5-context-assets g5-context-holdout-evidence/results 2>&1 | tee g5-context-holdout-evidence/compare.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-context-holdout-evidence
+          path: g5-context-holdout-evidence/
+          if-no-files-found: warn

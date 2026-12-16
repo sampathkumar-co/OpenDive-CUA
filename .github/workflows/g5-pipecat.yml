@@ -144,3 +144,64 @@ jobs:
             protocol.log
             broker.log
           if-no-files-found: warn
+
+  windows-full-voice:
+    needs: baseline
+    if: ${{ always() && needs.baseline.result != 'cancelled' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      OPENDIVE_DISPOSABLE_WINDOWS_G5: '1'
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g5-pipecat-evidence
+          path: g5-linux-fixtures
+      - name: Build the real broker
+        run: cargo build --locked
+      - name: Install pinned framework on Windows
+        shell: pwsh
+        run: |
+          $upstream = Join-Path $env:RUNNER_TEMP 'pipecat-upstream'
+          git init $upstream
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          git -C $upstream remote add origin https://github.com/pipecat-ai/pipecat.git
+          git -C $upstream fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          git -C $upstream checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if ((git -C $upstream rev-parse HEAD) -ne '8ffe55125d16cd5260fb4decd8cab3857f5b2879') {throw 'upstream revision mismatch'}
+          python -m pip install "${upstream}[whisper,kokoro,webrtc,runner,soxr]" playwright
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python -m pip check
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python -m playwright install chromium
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Path g5-full-voice-evidence | Out-Null
+          python -m pip freeze | Out-File g5-full-voice-evidence/dependencies.txt
+          python tools/pipecat-g5/prepare_assets.py "$env:RUNNER_TEMP/voice-assets" g5-full-voice-evidence/assets.json
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Actual broker, approval, virtual microphone and spoken STOP
+        shell: pwsh
+        run: |
+          python tools/pipecat-g5/windows_full_voice.py target/debug/opendive.exe "$env:RUNNER_TEMP/voice-assets" g5-linux-fixtures/stt-diagnosis g5-full-voice-evidence/trials 2>&1 | Tee-Object g5-full-voice-evidence/full-voice.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-full-voice-evidence
+          path: g5-full-voice-evidence/
+          if-no-files-found: warn
