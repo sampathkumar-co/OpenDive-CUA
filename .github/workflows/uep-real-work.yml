@@ -1,0 +1,35 @@
+name: UEP real application development workflows
+on:
+  push:
+    branches: [development/g2-uep-v2]
+    paths: [src/**, tools/g2_uep_real_work.py, .github/workflows/uep-real-work.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-work:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked --no-default-features
+      - name: Execute known real-work tasks
+        env:
+          OPENDIVE_REAL_WORK_CI: '1'
+          OPENDIVE_DISPOSABLE_WINDOWS_G2: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force real-work-evidence | Out-Null
+          python tools/g2_uep_real_work.py --binary target/release/opendive.exe --out real-work-evidence 2>&1 | Tee-Object real-work-evidence/log.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uep-real-work-evidence
+          path: real-work-evidence

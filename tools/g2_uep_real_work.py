@@ -1,0 +1,164 @@
+"""Real, disposable Windows applications, not custom UI fixtures.
+External file creation and application launch are setup, never scored actions.
+The production executor performs the UI observations and edits. No manual
+completion, arbitrary keyboard events, retries or fallback to file APIs for
+scored work. These are known development tasks, not a blind holdout.
+"""
+import argparse,ctypes as C,json,os,pathlib,queue,subprocess,tempfile,threading,time,zipfile,math
+from ctypes import wintypes as W
+assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_REAL_WORK_CI")=="1"
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--out",required=True);a=p.parse_args()
+binary=str(pathlib.Path(a.binary).resolve());out=pathlib.Path(a.out);out.mkdir(parents=True,exist_ok=True)
+u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
+u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
+u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
+k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
+k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
+k.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];k.WaitForSingleObject.restype=W.DWORD
+class Session:
+    def __enter__(self):
+        self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+        self.q=queue.Queue()
+        def pump():
+            for l in self.p.stdout:self.q.put(l)
+            self.q.put(None)
+        threading.Thread(target=pump,daemon=True).start()
+        assert self.read()["ready"];self.pid=None;self.seq=0;self.trace=[];return self
+    def read(self):
+        l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
+    def act(self,a):
+        start=time.perf_counter_ns()
+        self.p.stdin.write(json.dumps(a)+"\n");self.p.stdin.flush();v=self.read()
+        assert v["approval_required"] and v["action"]==a,v
+        self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
+        elapsed=(time.perf_counter_ns()-start)//1000
+        self.trace.append({"type":a["type"],"ok":v["ok"],"elapsed_us":elapsed,"dispatch_us":v.get("observation",{}).get("dispatch_us")})
+        assert v["ok"],v
+        o=v["observation"];self.seq+=1
+        if self.pid is None:self.pid=o["worker_pid"]
+        assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+        return o
+    def __exit__(self,*_):
+        self.p.stdin.close()
+        try:self.p.wait(timeout=10)
+        except subprocess.TimeoutExpired:self.p.kill();self.p.wait(timeout=5);raise
+def created(pid):
+    h=k.OpenProcess(0x1000,False,pid);assert h
+    try:
+        t=[W.FILETIME() for _ in range(4)];assert k.GetProcessTimes(h,*[C.byref(x) for x in t])
+        return t[0].dwHighDateTime<<32|t[0].dwLowDateTime
+    finally:k.CloseHandle(h)
+def root_for(s,child):
+    for _ in range(5):
+        assert child.poll() is None,"application launcher exited or delegated"
+        time.sleep(.4)
+        g=s.act({"type":"desktop_window_graph"})
+        matches=[x for x in g["windows"] if x["window"]["pid"]==child.pid and x["window"]["name"]]
+        if len(matches)==1:
+            w=matches[0];assert w["process_created"]==created(child.pid)
+            return w["window"],w["process_created"]
+    raise RuntimeError("no uniquely owned application window")
+def explore(s,root,creation,predicate,budget=22):
+    pending=[([],[])];seen=set();found=[];sample=[];pages=0;skipped=0
+    # All visible siblings are considered at each visited page. No first
+    # candidate is acted upon; a positive match is only read, or independently
+    # reviewed for exact identity. Depth and page exhaustion are failures.
+    containers={50008,50009,50018,50021,50023,50025,50026,50028,50029,50030,50032,50033,50035,50036,50037,50039}
+    while pending:
+        path,runtime=pending.pop(0);offset=0
+        while offset is not None:
+            assert pages<budget,("exploration budget",sample[:30])
+            q={"window":root,"process_created":creation,"path":path,"parent_runtime":runtime,"offset":offset,"limit":16}
+            v=s.act({"type":"desktop_uia_page","request":q});pages+=1
+            assert not v["budget_exhausted"],"incomplete sibling page"
+            skipped+=v["skipped"]
+            for n in v["nodes"]:
+                key=tuple(n["path"]);assert key not in seen,"tree path repeated";seen.add(key)
+                sample.append({"role":n["role"],"name":n["name"][:160],"id":n["automation_id"],"patterns":{k:v for k,v in n["patterns"].items() if v}})
+                if n["target"] and predicate(n):found.append(n)
+                elif n["role"] in containers and len(n["path"])<23:pending.append((n["path"],n["runtime"]))
+            offset=v["next_offset"]
+    return found,{"pages":pages,"skipped":skipped,"nodes":len(sample),"sample":sample[:60]}
+def oracle_text(hwnd):
+    n=C.c_size_t();buf=C.create_unicode_buffer(4096)
+    assert u.SendMessageTimeoutW(hwnd,13,len(buf),C.addressof(buf),3,1000,C.byref(n))
+    assert n.value<4095
+    return buf.value
+def normalize(t):return t.replace("\r\n","\n").replace("\r","\n").rstrip("\n")
+def safe_launch(path,args):
+    assert path.is_file(),("application unavailable",str(path))
+    # Never attach to or terminate an existing unrelated process. The exact
+    # launched child must own the observed root; delegated activation fails.
+    return subprocess.Popen([str(path),*map(str,args)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+def row_result(name,fn):
+    start=time.perf_counter_ns();row={"goal":name,"verified":False}
+    try:fn(row)
+    except Exception as e:row["error"]=repr(e)[:3500]
+    finally:row["elapsed_us"]=(time.perf_counter_ns()-start)//1000
+    print("UEP_REAL_WORK_TRIAL",json.dumps(row),flush=True)
+    return row
+def edit_document(row):
+    # User-visible real work: produce a document draft in Notepad, using the
+    # production scoped launch and typed text mutation. Disk save is NOT scored.
+    expected="Daily inventory report\r\nReceived: 17\r\nDispatched: 9\r\nRemaining: 8"
+    handle=None
+    try:
+        with Session() as s:
+            launch=s.act({"type":"desktop_launch_scoped","app":"notepad"})
+            root=launch["window"];handle=k.OpenProcess(0x100000,False,root["pid"]);assert handle
+            obs=s.act({"type":"desktop_edit_controls","window":root})
+            candidates=[n for n in obs["controls"] if n["target"]["multiline"]]
+            assert len(candidates)==1
+            t=candidates[0]["target"];assert oracle_text(t["handle"])==candidates[0]["value"]==""
+            result=s.act({"type":"desktop_set_text","target":t,"expected":"","value":expected})
+            assert oracle_text(t["handle"])==expected
+            row.update(verified=True,scope="actual application document buffer; not saved",trace=s.trace,dispatch_us=result["dispatch_us"])
+    finally:
+        if handle:
+            cleanup=k.WaitForSingleObject(handle,5000)==0;k.CloseHandle(handle)
+            row["owned_process_cleanup"]=cleanup
+            if not cleanup:row["verified"]=False;row["error"]="owned document process did not exit"
+def read_document(row,td):
+    expected="Quarterly stock reconciliation\nOpening units: 120\nReceived: 45\nClosing units: 165"
+    path=td/"stock.txt";path.write_text(expected,encoding="utf-8")
+    exe=pathlib.Path(os.environ["ProgramFiles"])/"Windows NT"/"Accessories"/"wordpad.exe"
+    child=safe_launch(exe,[path])
+    try:
+        with Session() as s:
+            root,creation=root_for(s,child)
+            matches,info=explore(s,root,creation,lambda n:n["role"] in (50004,50030) and n["patterns"]["text_available"])
+            row["discovery"]=info;assert len(matches)==1,("document candidate count",len(matches))
+            r=s.act({"type":"desktop_uia_read_pattern","target":matches[0]["target"],"pattern":"text"})
+            assert r["provider_pattern"] and not r["state"]["truncated"]
+            assert normalize(r["state"]["text"])==normalize(path.read_text(encoding="utf-8")),("source document content mismatch",r["state"])
+            row.update(verified=True,scope="actual document source content",route=r["route"],trace=s.trace)
+    finally:
+        if child.poll() is None:child.terminate();child.wait(timeout=5)
+        row["owned_process_cleanup"]=child.poll() is not None
+def inspect_archive(row,td):
+    names=["inventory.csv","receipt.txt","summary.md"]
+    path=td/"stock-report.zip"
+    with zipfile.ZipFile(path,"w") as z:
+        for name in names:z.writestr(name,"Disposable inventory data\n")
+    exe=pathlib.Path(os.environ["ProgramFiles"])/"7-Zip"/"7zFM.exe"
+    child=safe_launch(exe,[path])
+    try:
+        with Session() as s:
+            root,creation=root_for(s,child)
+            matches,info=explore(s,root,creation,lambda n:n["role"] in (50007,50024,50029) and n["name"] in names)
+            row["discovery"]=info
+            observed=sorted(n["name"] for n in matches)
+            with zipfile.ZipFile(path) as z:truth=sorted(z.namelist())
+            assert observed==truth,("archive inventory mismatch",observed,truth)
+            row.update(verified=True,scope="actual archive inventory through desktop UI; no extraction",observed_names=observed,trace=s.trace)
+    finally:
+        if child.poll() is None:child.terminate();child.wait(timeout=5)
+        row["owned_process_cleanup"]=child.poll() is not None
+with tempfile.TemporaryDirectory(prefix="od-real-work-") as d:
+    td=pathlib.Path(d)
+    rows=[row_result("notepad_prepare_inventory_report",edit_document),row_result("wordpad_read_stock_document",lambda r:read_document(r,td)),row_result("sevenzip_inventory_archive",lambda r:inspect_archive(r,td))]
+(out/"trials.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
+summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"failed":sum(not r["verified"] for r in rows),"qualification":False,"scope":"real application development tasks; launch setup not scored"}
+print("UEP_REAL_WORK_RESULT",json.dumps(summary),flush=True)
+(out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
+assert all(r["verified"] for r in rows)
