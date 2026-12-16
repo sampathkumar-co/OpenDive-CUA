@@ -54,7 +54,7 @@ fn main()->Result<()>{
     let _voice = if let Some(helper)=voice_helper.as_deref(){
         opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
         eprintln!("Local voice helper requested for one command. Follow its microphone controls; press Ctrl+C to stop. Voice never approves actions.");
-        let v=opendive::voice::Voice::start_with_script_mode(helper,voice_script.as_deref(),&cancel,voice_cloud)?;
+        let v=opendive::voice::Voice::start_with_script_context(helper,voice_script.as_deref(),&cancel,voice_cloud,voice_context)?;
         match v.intent()?{
             opendive::voice::VoiceRequest::Offline(i)=>intent=Some(i),
             opendive::voice::VoiceRequest::CloudTranscript(t)=>voice_transcript=Some(t),
@@ -80,6 +80,12 @@ fn main()->Result<()>{
             let entries:Vec<String>=serde_json::from_value(observation.get("entries").cloned().ok_or_else(||anyhow::anyhow!("missing root names"))?)?;
             Some(opendive::planner::voice_inventory(entries)?)
         }else{None};
+        let grounded=if let Some(names)=context.as_deref(){planner::grounded_voice_literal(transcript,names)?}else{None};
+        if let Some(p)=grounded{
+            cancel.check()?;
+            source="voice_grounded";
+            p
+        }else{
         let prompt=if let Some(names)=context.as_ref(){
             format!("Send this voice transcript and exact root names (no contents) to OpenAI? {}",serde_json::json!({"transcript":transcript,"root_names":names}))
         }else{format!("Send only this voice transcript to OpenAI? {}",serde_json::to_string(transcript)?)};
@@ -90,6 +96,7 @@ fn main()->Result<()>{
         cancel.check()?;
         opendive::planner::validate_voice_context_plan(&p,context.as_deref())?;
         p
+        }
     }else if let Some(path)=plan_path{
         use std::io::Read;
         let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;

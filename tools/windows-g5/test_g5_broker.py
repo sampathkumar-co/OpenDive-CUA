@@ -143,6 +143,33 @@ class Broker(unittest.TestCase):
         self.assertIn('voice network consent denied',err)
         self.assertNotIn('G5 fixture verified',err)
         self.assertEqual(out.strip(),'')
+    def test_context_literal_grounding_does_not_send_network(self):
+        # The lower-cased transcript must select the real spelling.
+        (self.workspace/'notes.txt').rename(self.workspace/'temporary-name.txt')
+        (self.workspace/'temporary-name.txt').rename(self.workspace/'Notes.txt')
+        p=self.launch(extra=('--cloud','--voice-cloud','--trusted-workspace','--voice-context'))
+        out,err=p.communicate(input='y\n',timeout=15)
+        self.assertEqual(p.returncode,0,err)
+        report=json.loads(out)
+        self.assertEqual(report['source'],'voice_grounded')
+        self.assertEqual(report['plan']['steps'],[{'type':'read','path':'Notes.txt'}])
+        self.assertIn('Inspect selected workspace root names',err)
+        self.assertNotIn('to OpenAI?',err)
+    def test_context_literal_missing_path_requires_model_consent(self):
+        (self.workspace/'notes.txt').unlink()
+        (self.workspace/'note.txt').write_text('wrong file',encoding='utf8')
+        p=self.launch(extra=('--cloud','--voice-cloud','--trusted-workspace','--voice-context'))
+        out,err=p.communicate(input='y\nn\n',timeout=15)
+        self.assertNotEqual(p.returncode,0,err)
+        self.assertIn('voice network consent denied',err)
+        self.assertEqual(out.strip(),'')
+    def test_context_grounding_still_requires_action_approval(self):
+        p=self.launch(extra=('--execute','--cloud','--voice-cloud','--trusted-workspace','--voice-context'))
+        out,err=p.communicate(input='y\nn\n',timeout=15)
+        self.assertNotEqual(p.returncode,0,err)
+        self.assertIn('Approve exact action?',err)
+        self.assertNotIn('G5 fixture verified',out)
+        self.assertNotIn('to OpenAI?',err)
     def test_approved_read(self):
         p=self.launch(extra=('--execute','--trusted-workspace'))
         out,err=p.communicate(input='y\n',timeout=15)

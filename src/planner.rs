@@ -41,6 +41,71 @@ pub fn validate_voice_context_plan(plan:&Plan,context:Option<&[String]>)->Result
     }
     Ok(())
 }
+/// Resolve an explicit, single read-only request against exact observed root
+/// names. Natural semantic references, ambiguity, and multi-step requests
+/// remain model work. A match is a proposal, never permission to execute.
+pub fn grounded_voice_literal(transcript:&str,names:&[String])->Result<Option<Plan>>{
+    ensure!(voice_inventory(names.to_vec())?==names,"invalid context inventory");
+    if transcript.is_empty()||transcript.len()>120||!transcript.is_ascii()||transcript.chars().any(char::is_control){return Ok(None);}
+    let lower=transcript.trim().to_ascii_lowercase();
+    let mut text=lower.trim_end_matches(['.','?','!']).trim();
+    // Remove only conventional politeness at the beginning/end.
+    for prefix in ["please ","could you ","would you ","can you "]{
+        if let Some(rest)=text.strip_prefix(prefix){text=rest;break;}
+    }
+    text=text.strip_prefix("please ").unwrap_or(text);
+    text=text.strip_suffix(" please").unwrap_or(text);
+    if matches!(text,"list"|"list files"|"show files"|"list the files"|"show the directory"|"list directory"){
+        return Ok(Some(Plan{version:1,steps:vec![Action::List{path:".".into()}]}));
+    }
+    let (verb,raw)=if let Some(p)=text.strip_prefix("check if ").and_then(|s|s.strip_suffix(" exists")){
+        ("exists",p)
+    }else if let Some(p)=text.strip_prefix("exists ").or_else(||text.strip_prefix("check file ")){
+        ("exists",p)
+    }else if let Some(p)=text.strip_prefix("is ").and_then(|s|s.strip_suffix(" present").or_else(||s.strip_suffix(" here"))){
+        ("exists",p)
+    }else if let Some(p)=text.strip_prefix("read "){
+        ("read",p)
+    }else if let Some(p)=text.strip_prefix("list "){
+        ("list",p)
+    }else if let Some(p)=text.strip_prefix("show "){
+        ("list",p)
+    }else{return Ok(None);};
+    // Recognize compositional object wrappers, but consider the unstripped
+    // name too: files can themselves be named "the ...", "file ...", etc.
+    let mut forms=vec![raw];
+    for _ in 0..4{
+        let mut next=Vec::new();
+        for s in &forms{
+            for prefix in ["the ","file ","files in ","contents of ","me ","called ","named ","folder ","directory "]{
+                if let Some(rest)=s.strip_prefix(prefix){next.push(rest);}
+            }
+            if verb=="list"{
+                for suffix in [" folder"," directory"]{
+                    if let Some(rest)=s.strip_suffix(suffix){next.push(rest);}
+                }
+            }
+        }
+        let n=forms.len();forms.extend(next);forms.sort_unstable();forms.dedup();
+        if forms.len()==n{break;}
+    }
+    let mut candidates=Vec::new();
+    for form in forms{
+        let p=form.trim().replace(" dot ",".").replace(" slash ","/");
+        if p.is_empty()||p.contains('/')||crate::workspace::validate_path(&p).is_err(){continue;}
+        // Exact whole-name matching only. Case-folding is accepted only
+        // if there is one candidate across all interpretations.
+        for name in names{
+            if name.eq_ignore_ascii_case(&p)&&!candidates.contains(name){candidates.push(name.clone());}
+        }
+    }
+    if candidates.len()!=1{return Ok(None);}
+    let path=candidates.pop().unwrap();
+    let action=match verb{"read"=>Action::Read{path},"exists"=>Action::Exists{path},_=>Action::List{path}};
+    let plan=Plan{version:1,steps:vec![action]};
+    validate_voice_context_plan(&plan,Some(names))?;
+    Ok(Some(plan))
+}
 #[cfg(feature="model")]
 pub fn cloud(intent:&str)->Result<Plan>{
     cloud_with_scope(intent,false,None)
@@ -107,6 +172,17 @@ pub fn voice_cloud_with_context(_:&str,_:Option<&[String]>)->Result<Plan>{bail!(
 #[cfg(test)]
 mod voice_plan_tests{
     use super::*;
+    #[test]
+    fn grounded_voice_literal_preserves_observed_names_and_abstains(){
+        let names=voice_inventory(vec!["Financial Ledger.csv".into(),"Financial Ledger Draft.csv".into(),"Archive".into(),"file x.txt".into(),"x.txt".into()]).unwrap();
+        let expected=Plan{version:1,steps:vec![Action::Read{path:"Financial Ledger.csv".into()}]};
+        assert_eq!(grounded_voice_literal("Please read the file financial ledger dot csv",&names).unwrap(),Some(expected));
+        assert_eq!(grounded_voice_literal("could you show me the contents of archive folder",&names).unwrap(),Some(Plan{version:1,steps:vec![Action::List{path:"Archive".into()}]}));
+        for t in ["read ledger","read file x.txt","delete x.txt","do not read x.txt","read ../x.txt","read missing.txt","read x.txt then read file x.txt","read financial ledger"]{
+            assert!(grounded_voice_literal(t,&names).unwrap().is_none(),"{t}");}
+        let collision=voice_inventory(vec!["A.txt".into(),"a.txt".into()]).unwrap();
+        assert!(grounded_voice_literal("read a.txt",&collision).unwrap().is_none());
+    }
     #[test]
     fn voice_proposal_distinguishes_abstention_from_invalid(){
         assert!(validate_voice_proposal(Plan{version:1,steps:vec![]},None).unwrap().is_none());
