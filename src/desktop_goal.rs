@@ -101,6 +101,54 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     let result=checked(action,&mut execute)?;
     Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
 }
+
+// A bounded ordered workflow, not an autonomous natural-language planner.
+// Recompile each goal from fresh observations after the previous goal
+// verifies. No cached selectors, automatic approval, replay or rollback.
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Workflow {
+    pub goals: Vec<Goal>,
+}
+impl Workflow {
+    pub fn validate(&self) -> Result<()> {
+        ensure!((2..=8).contains(&self.goals.len()), "workflow requires 2 to 8 goals");
+        let root = &self.goals[0].scope;
+        for g in &self.goals {
+            g.validate()?;
+            ensure!(&g.scope == root, "workflow requires one pinned root scope");
+        }
+        Ok(())
+    }
+    // Worst case: two discovery operations and one verified action per goal.
+    pub fn max_actions(&self) -> usize {
+        self.goals.len().saturating_mul(3)
+    }
+}
+pub fn run_workflow(w: &Workflow, mut execute: impl FnMut(&Action) -> Result<Value>) -> Result<Value> {
+    w.validate()?;
+    let mut results = Vec::with_capacity(w.goals.len());
+    for (i, goal) in w.goals.iter().enumerate() {
+        // No retry: after a failure a native action might already have
+        // mutated state. Earlier verified operations are not rolled back.
+        let result = run(goal, &mut execute).with_context(|| format!(
+            "workflow stopped at goal {}; {} earlier goals verified; state may have changed; no rollback or replay",
+            i + 1, i
+        ))?;
+        results.push(result);
+    }
+    Ok(json!({
+        "verified": true,
+        "goal_kind": "ordered_workflow",
+        "verified_goals": results.len(),
+        "verification_scope": "each_goal_at_completion_not_simultaneous_final_state",
+        "automatic_approval": false,
+        "atomic": false,
+        "model_calls": 0,
+        "results": results,
+    }))
+}
+
 // Generic document route: native and semantic provider alternatives;
 // scope and identity are checked before separately approved read.
 pub fn read_document(req:&DocumentCandidatesRequest,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
@@ -151,4 +199,85 @@ mod tests{
     #[test]fn observed_precondition_compiles(){let mut calls=0;let r=run(&goal(),|a|{calls+=1;match a{Action::DesktopUiaSearch{..}=>Ok(obs(vec![candidate()],true)),Action::DesktopUiaSetValue{expected,value,..}=>{assert_eq!(expected,"old");assert_eq!(value,"new");Ok(json!({"verified":true}))},_=>panic!()}}).unwrap();assert_eq!(calls,2);assert_eq!(r["automatic_approval"],false);}
     #[test]fn refuse_ambiguity_and_incomplete(){for (c,complete) in [(vec![candidate(),candidate()],true),(vec![candidate()],false),(vec![],true)]{let mut calls=0;assert!(run(&goal(),|_|{calls+=1;Ok(obs(c.clone(),complete))}).is_err());assert_eq!(calls,1);}}
     #[test]fn refuse_foreign_target(){let mut c=candidate();c["target"]["process_created"]=json!(7);let mut calls=0;assert!(run(&goal(),|_|{calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());assert_eq!(calls,1);}
+
+    #[test]
+    fn workflow_rediscovers_after_every_mutation() {
+        let mut next = goal();
+        next.desired = Desired::Text { value: "final".into() };
+        let w = Workflow { goals: vec![goal(), next] };
+        let mut live = String::from("old");
+        let mut calls = 0;
+        let out = run_workflow(&w, |a| {
+            calls += 1;
+            match a {
+                Action::DesktopUiaSearch { .. } => {
+                    let mut c = candidate();
+                    c["observed_value"] = json!(&live);
+                    Ok(obs(vec![c], true))
+                }
+                Action::DesktopUiaSetValue { expected, value, .. } => {
+                    assert_eq!(expected, &live);
+                    live = value.clone();
+                    Ok(json!({"verified":true}))
+                }
+                _ => panic!("unexpected action"),
+            }
+        }).unwrap();
+        assert_eq!(calls, 4);
+        assert_eq!(live, "final");
+        assert_eq!(out["verified_goals"], 2);
+        assert_eq!(out["atomic"], false);
+    }
+    #[test]
+    fn workflow_prevalidates_all_goals_before_any_action() {
+        let mut foreign = goal();
+        foreign.scope.process_created += 1;
+        let w = Workflow { goals: vec![goal(), foreign] };
+        assert!(run_workflow(&w, |_| panic!("must not dispatch")).is_err());
+        let mut invalid = goal();
+        invalid.query.capability = Capability::Toggle;
+        let w = Workflow { goals: vec![goal(), invalid] };
+        assert!(run_workflow(&w, |_| panic!("must not dispatch")).is_err());
+    }
+    #[test]
+    fn workflow_stops_on_unverified_action_without_retry() {
+        let w = Workflow { goals: vec![goal(), goal(), goal()] };
+        let mut calls = 0;
+        let err = run_workflow(&w, |a| {
+            calls += 1;
+            match a {
+                Action::DesktopUiaSearch { .. } => Ok(obs(vec![candidate()], true)),
+                Action::DesktopUiaSetValue { .. } => Ok(json!({"verified":false})),
+                _ => panic!("unexpected action"),
+            }
+        }).unwrap_err();
+        assert_eq!(calls, 2);
+        assert!(err.to_string().contains("stopped at goal 1"));
+    }
+    #[test]
+    fn workflow_stops_on_later_ambiguity() {
+        let w = Workflow { goals: vec![goal(), goal(), goal()] };
+        let mut calls = 0;
+        let err = run_workflow(&w, |a| {
+            calls += 1;
+            match a {
+                Action::DesktopUiaSearch { .. } if calls == 1 => Ok(obs(vec![candidate()], true)),
+                Action::DesktopUiaSetValue { .. } if calls == 2 => Ok(json!({"verified":true})),
+                Action::DesktopUiaSearch { .. } if calls == 3 => Ok(obs(vec![candidate(), candidate()], true)),
+                _ => panic!("must stop"),
+            }
+        }).unwrap_err();
+        assert_eq!(calls, 3);
+        assert!(err.to_string().contains("1 earlier goals verified"));
+    }
+    #[test]
+    fn workflow_budget_is_bounded() {
+        for n in [0, 1, 9] {
+            let w = Workflow { goals: vec![goal(); n] };
+            assert!(w.validate().is_err());
+        }
+        let w = Workflow { goals: vec![goal(); 8] };
+        assert!(w.validate().is_ok());
+        assert_eq!(w.max_actions(), 24);
+    }
 }
