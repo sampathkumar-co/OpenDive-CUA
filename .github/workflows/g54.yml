@@ -1,0 +1,53 @@
+name: G5.4 onset and streaming command replay
+on:
+  push:
+    branches: [development/g5-voice]
+    paths:
+      - 'tools/windows-g5/g54.py'
+      - 'tools/windows-g5/g53.py'
+      - 'tools/windows-g5/test_g54.py'
+      - 'tools/windows-g5/g51_diagnostic.py'
+      - 'tools/windows-g5/test_g51.py'
+      - 'tools/windows-g5/test_g51_diagnostic.py'
+      - '.github/workflows/g54.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install distribution WebRTC headers and build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ pkg-config libwebrtc-audio-processing-dev libabsl-dev unzip espeak-ng ffmpeg libgomp1 libspeexdsp1 python3-venv ca-certificates curl
+          python3 -m venv /tmp/g51
+          /tmp/g51/bin/pip install numpy==2.3.5 vosk==0.3.45
+      - name: Compile and check native stream processing
+        run: |
+          pkg-config --modversion webrtc-audio-processing-1
+          g++ -std=c++17 -O2 -fPIC -shared tools/windows-g5/g51.cpp -o g51.so $(pkg-config --cflags --libs webrtc-audio-processing-1)
+          /tmp/g51/bin/python tools/windows-g5/test_g54.py
+          /tmp/g51/bin/python tools/windows-g5/test_g51.py
+          /tmp/g51/bin/python tools/windows-g5/test_g51_diagnostic.py
+          /tmp/g51/bin/python research/g5-audit-a/verify.py
+      - name: Replay retired data with checksum and exact input checks
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+          curl -fsSL --proto '=https' --retry 3 --max-time 240 -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q model.zip
+          /tmp/g51/bin/python -u tools/windows-g5/g54.py
+          sha256sum model.zip > g54-output/model.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g54-replay
+          path: g54-output/
+          if-no-files-found: warn
