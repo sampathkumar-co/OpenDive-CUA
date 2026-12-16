@@ -157,3 +157,27 @@ jobs:
         with:
           name: g3-live-interface-${{ matrix.os }}
           path: g3-live-evidence
+
+  external-https-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline exact-origin, DNS and bounded HTTPS response policy tests
+        run: python tools/g3_https_origin.py -v
+      - name: Explicit public read-only HTTPS smoke probe
+        shell: bash
+        run: |
+          timeout 20s python - <<'PY'
+          import sys,json
+          sys.path.insert(0,"tools")
+          from g3_https_origin import fetch
+          # Fixed, disposable public document; no secrets or browser profile.
+          r=fetch("https://example.com/","https://example.com",lambda a:a=={"method":"GET","origin":"https://example.com","url":"https://example.com/"})
+          assert r["status"]==200 and r["bytes"]>0 and not r["task_outcome_verified"]
+          r.pop("body")
+          print("G3_HTTPS_PILOT",json.dumps(r))
+          PY
