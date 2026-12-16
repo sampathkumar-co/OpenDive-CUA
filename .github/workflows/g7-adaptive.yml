@@ -100,6 +100,10 @@ jobs:
       - run: cargo build --locked --no-default-features
       - name: Real native adaptive desktop control resolution
         run: python tools/g7/desktop_recovery.py target/debug/opendive.exe build-uia/Release/opendive_uia_fixture.exe g7-desktop-evidence
+      - name: Build model-enabled native broker
+        run: cargo build --locked
+      - name: Actual native observation and network denial
+        run: python tools/g7/desktop_recovery.py target/debug/opendive.exe build-uia/Release/opendive_uia_fixture.exe g7-desktop-evidence/observed-denial --observed-denial
       - uses: actions/upload-artifact@v4
         if: always()
         with:

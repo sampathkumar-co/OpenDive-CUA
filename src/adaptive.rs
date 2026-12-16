@@ -310,6 +310,142 @@ fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
+/// Metadata only. Existing editable values are retained in the local
+/// observation, never copied into the outbound query.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+enum DesktopCapability{Edit,Toggle}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopControl{
+    id:u32,selector:crate::skills::DesktopSelector,capability:DesktopCapability,checked:Option<bool>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DesktopQuery{intent:String,controls:Vec<DesktopControl>}
+impl DesktopQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid desktop intent");
+        ensure!((1..=64).contains(&self.controls.len()),"desktop inventory budget");
+        let mut ids=BTreeSet::new();
+        for (i,c) in self.controls.iter().enumerate(){
+            ensure!(c.id==i as u32+1&&ids.insert(c.id),"invalid observed ID");
+            let s=&c.selector;
+            ensure!(!s.automation_id.is_empty()&&[&s.automation_id,&s.name].iter().all(|v|v.encode_utf16().count()<=256&&!v.chars().any(char::is_control)),"invalid observed selector");
+            ensure!(self.controls.iter().filter(|x|x.selector==c.selector).count()==1,"ambiguous observed control");
+            match c.capability{
+                DesktopCapability::Edit=>ensure!(s.role==50004&&c.checked.is_none(),"invalid edit capability"),
+                DesktopCapability::Toggle=>ensure!(s.role==50002&&c.checked.is_some(),"invalid toggle capability"),
+            }
+        }
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"desktop model payload budget");Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
+enum DesktopModelAction{SetValue{id:u32,value:String},Toggle{id:u32,value:bool}}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum DesktopProposal{Actions{steps:Vec<DesktopModelAction>},Abstain{}}
+pub(crate) fn validate_desktop_proposal(q:&DesktopQuery,p:&DesktopProposal)->Result<()>{
+    q.validate()?;
+    let DesktopProposal::Actions{steps}=p else{return Ok(())};
+    ensure!((1..=8).contains(&steps.len()),"desktop proposal budget");
+    let mut used=BTreeSet::new();
+    for a in steps{
+        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        ensure!(used.insert(id),"repeated desktop target");
+        let c=q.controls.iter().find(|c|c.id==id).context("unobserved desktop target")?;
+        match(a,&c.capability){
+            (DesktopModelAction::SetValue{value,..},DesktopCapability::Edit)=>ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid edit value"),
+            (DesktopModelAction::Toggle{value,..},DesktopCapability::Toggle)=>ensure!(c.checked==Some(!*value),"toggle state already satisfied"),
+            _=>anyhow::bail!("desktop capability mismatch"),
+        }
+    }
+    Ok(())
+}
+/// Build a sanitized inventory and a separate local precondition map.
+fn desktop_inventory(intent:String,observation:&Value)->Result<(DesktopQuery,Vec<String>)>{
+    ensure!(observation["verified"]==true,"unverified observation");
+    let controls=observation["controls"].as_array().context("missing UIA controls")?;
+    ensure!(controls.len()<=64,"UIA inventory budget");
+    let mut metadata=Vec::new();let mut before=Vec::new();
+    let targets=controls.iter().map(|c|serde_json::from_value::<crate::semantic::UiaTarget>(c["target"].clone())).collect::<std::result::Result<Vec<_>,_>>()?;
+    for (c,t) in controls.iter().zip(&targets){
+        t.validate()?;
+        if t.automation_id.is_empty()||[&t.automation_id,&t.name].iter().any(|s|s.chars().any(char::is_control)){continue;}
+        if targets.iter().filter(|x|x.role==t.role&&x.automation_id==t.automation_id&&x.name==t.name).count()!=1{continue;}
+        let Some(value)=c["value"].as_str() else{continue};
+        let (capability,checked)=if t.role==50004&&c["set_value"]==true{
+            if value.encode_utf16().count()>2048||value.contains('\0'){continue;}
+            (DesktopCapability::Edit,None)
+        }else if t.role==50002&&c["toggle"]==true{
+            let checked=match value{"0"=>false,"1"=>true,_=>continue};
+            (DesktopCapability::Toggle,Some(checked))
+        }else{continue};
+        metadata.push(DesktopControl{id:metadata.len() as u32+1,
+            selector:crate::skills::DesktopSelector{role:t.role,automation_id:t.automation_id.clone(),name:t.name.clone()},capability,checked});
+        before.push(value.to_owned());
+    }
+    let q=DesktopQuery{intent,controls:metadata};q.validate()?;Ok((q,before))
+}
+fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Result<Vec<crate::skills::DesktopRequest>>{
+    use crate::skills::DesktopRequest as R;
+    validate_desktop_proposal(q,p)?;
+    ensure!(before.len()==q.controls.len(),"local state mismatch");
+    let DesktopProposal::Actions{steps}=p else{anyhow::bail!("model abstained from desktop planning")};
+    let mut result=Vec::new();
+    for a in steps{
+        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        let i=id as usize-1;let c=&q.controls[i];
+        let r=match a{
+            DesktopModelAction::SetValue{value,..}=>R::SetValue{selector:c.selector.clone(),expected:before[i].clone(),value:value.clone()},
+            DesktopModelAction::Toggle{value,..}=>R::Toggle{selector:c.selector.clone(),expected:c.checked.context("missing toggle state")?,value:*value},
+        };
+        result.push(r);
+    }
+    crate::skills::validate_desktop_adaptive(&result,&vec![vec![];result.len()])?;
+    Ok(result)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopNaturalRequest{
+    intent:String,window:crate::skills::DesktopWindow,#[serde(default)] learn:bool,
+}
+#[cfg(windows)]
+fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled desktop cloud consent required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"desktop request budget");
+    let r:DesktopNaturalRequest=serde_json::from_slice(&bytes)?;
+    r.window.validate()?;
+    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
+    let start=Instant::now();let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted desktop skill cache?",&cancel)?,"cache denied");
+    let mut session=SkillSession::open_desktop(Path::new(&a[2]),&w,&r.window)?;
+    let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
+        let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
+        ensure!(consent(&format!("Send exact desktop intent and observed control metadata to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"desktop model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"desktop_grounded_plan"}));
+        let proposal=worker::desktop_cloud(&q,&cancel)?;
+        let actions=materialize_desktop(&q,&before,&proposal)?;
+        // Reuse G6 only when the typed proposal exactly matches its recipe.
+        // The cloud call already happened; no inference saving is claimed.
+        Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions))
+    },&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified desktop workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":"model_observed_desktop_plan","verified":true,
+        "steps":verified.len(),"model_calls":1,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DesktopGoal{
@@ -355,6 +491,12 @@ fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
 
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
+        #[cfg(windows)]
+        return desktop_natural_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("observed desktop unavailable");
+    }
     if a.first().is_some_and(|x|x=="--trusted-desktop"){
         #[cfg(windows)]
         return desktop_cli(&a);
@@ -504,6 +646,24 @@ pub fn cli()->Result<()>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn desktop_proposals_bind_local_state_and_reject_ungrounded_actions(){
+        let q:DesktopQuery=serde_json::from_value(json!({"intent":"Set title and enable option","controls":[
+            {"id":1,"selector":{"role":50004,"automation_id":"title","name":"Title"},"capability":"edit","checked":null},
+            {"id":2,"selector":{"role":50002,"automation_id":"option","name":"Option"},"capability":"toggle","checked":false}
+        ]})).unwrap();
+        let old=vec!["PRIVATE_CURRENT_TEXT".into(),"0".into()];
+        let p=DesktopProposal::Actions{steps:vec![DesktopModelAction::SetValue{id:1,value:"New".into()},DesktopModelAction::Toggle{id:2,value:true}]};
+        let r=materialize_desktop(&q,&old,&p).unwrap();
+        assert!(!serde_json::to_string(&q).unwrap().contains("PRIVATE_CURRENT_TEXT"));
+        assert!(serde_json::to_string(&r).unwrap().contains("PRIVATE_CURRENT_TEXT"));
+        for bad in [DesktopModelAction::SetValue{id:3,value:"X".into()},DesktopModelAction::SetValue{id:2,value:"X".into()},
+            DesktopModelAction::Toggle{id:2,value:false},DesktopModelAction::Toggle{id:1,value:true}]{
+            assert!(validate_desktop_proposal(&q,&DesktopProposal::Actions{steps:vec![bad]}).is_err());
+        }
+        assert!(materialize_desktop(&q,&old,&DesktopProposal::Abstain{}).is_err());
+        assert!(serde_json::from_str::<DesktopProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+    }
     #[test]
     fn browser_proposals_require_observed_capabilities(){
         use crate::browser::Action as A;

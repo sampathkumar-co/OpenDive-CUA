@@ -110,9 +110,9 @@ enum DesktopKind{SetValue,Toggle}
 struct DesktopStep{kind:DesktopKind,selector:String,expected:String,value:String}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct DesktopWindow{pid:u32,class:String,name:String}
+pub(crate) struct DesktopWindow{pub(crate) pid:u32,pub(crate) class:String,pub(crate) name:String}
 impl DesktopWindow{
-    fn validate(&self)->Result<()>{
+    pub(crate) fn validate(&self)->Result<()>{
         ensure!(self.pid>0&&!self.class.is_empty()&&!self.name.is_empty()&&
             [&self.class,&self.name].iter().all(|s|s.len()<=2048&&!s.chars().any(char::is_control)),"invalid explicit desktop window scope");
         Ok(())
@@ -126,7 +126,7 @@ fn desktop_scope(w:&Workspace,window:&DesktopWindow)->Result<String>{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct DesktopSelector{role:i32,automation_id:String,name:String}
+pub(crate) struct DesktopSelector{pub(crate) role:i32,pub(crate) automation_id:String,pub(crate) name:String}
 impl DesktopSelector{
     fn validate(&self,kind:DesktopKind)->Result<()>{
         ensure!(self.role==match kind{DesktopKind::SetValue=>50004,DesktopKind::Toggle=>50002},"unsupported desktop control role");
@@ -235,19 +235,24 @@ fn choose_desktop_selector(counts:&[usize])->Result<usize>{
 }
 #[cfg(windows)]
 fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Cancel)->Result<()>{
-    execute_desktop_inner(requests,selected,None,cancel).map(|_|())
+    execute_desktop_inner(requests,selected,None,None,cancel).map(|_|())
 }
 #[cfg(windows)]
 pub(crate) fn execute_desktop_adaptive(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:&[Vec<DesktopSelector>],cancel:&Cancel)->Result<Vec<DesktopRequest>>{
     validate_desktop_adaptive(requests,alternatives)?;
-    execute_desktop_inner(requests,selected,Some(alternatives),cancel)
+    execute_desktop_inner(requests,selected,Some(alternatives),None,cancel)
 }
 #[cfg(windows)]
-fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:Option<&[Vec<DesktopSelector>]>,cancel:&Cancel)->Result<Vec<DesktopRequest>>{
+pub(crate) fn execute_desktop_observed<F>(selected:&DesktopWindow,mut propose:F,cancel:&Cancel)->Result<Vec<DesktopRequest>>
+where F:FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>{
+    execute_desktop_inner(&[],selected,None,Some(&mut propose),cancel)
+}
+#[cfg(windows)]
+fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:Option<&[Vec<DesktopSelector>]>,mut propose:Option<&mut dyn FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>>,cancel:&Cancel)->Result<Vec<DesktopRequest>>{
     use crate::semantic::{Snapshot,UiaTarget};
     use crate::worker::PersistentDesktop;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:true};
-    ensure!((1..=15).contains(&requests.len()),"desktop action budget");
+    ensure!(if propose.is_some(){requests.is_empty()&&alternatives.is_none()}else{(1..=15).contains(&requests.len())},"desktop action budget");
     for r in requests{r.validate()?;}
     // One inspect and two actions per step fit the persistent worker limit.
     ensure!(consent(&format!("Inspect current desktop for explicitly selected window? {}",serde_json::to_string(selected)?),cancel)?,"desktop discovery denied");
@@ -257,8 +262,26 @@ fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alte
     let snap:Snapshot=serde_json::from_value(serde_json::json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     let window=exact_window(&snap,selected)?;
     let mut process_created=None;
+    let mut pending=requests.to_vec();
+    if let Some(callback)=propose.take(){
+        let observe=Action::DesktopUiaObserve{window:window.clone()};
+        ensure!(consent(&format!("Inspect exact window controls for model planning? {}",serde_json::to_string(&observe)?),cancel)?,"desktop observation denied");
+        let observed=worker.action(&observe,policy,cancel)?;
+        ensure!(observed["verified"]==true,"unverified desktop observation");
+        let controls=observed["controls"].as_array().context("missing controls")?;
+        for c in controls{
+            let t:UiaTarget=serde_json::from_value(c["target"].clone())?;
+            t.validate()?;ensure!(t.root==window,"foreign target");
+            if let Some(created)=process_created{ensure!(created==t.process_created,"mixed process identities");}
+            else{process_created=Some(t.process_created);}
+        }
+        pending=callback(&observed)?;
+        cancel.check()?;
+        ensure!((1..=8).contains(&pending.len()),"observed desktop action budget");
+        for r in &pending{r.validate()?;}
+    }
     let mut performed=Vec::new();
-    for(i,r)in requests.iter().enumerate(){
+    for(i,r)in pending.iter().enumerate(){
         cancel.check()?;
         let observe=Action::DesktopUiaObserve{window:window.clone()};
         ensure!(consent(&format!("Inspect exact window controls? {}",serde_json::to_string(&observe)?),cancel)?,"desktop observation denied");

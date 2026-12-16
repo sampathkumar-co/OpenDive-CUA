@@ -6,7 +6,7 @@ Independent Win32 readback, no user apps or model calls.
 import argparse,ctypes as C,json,os,pathlib,subprocess,tempfile,time,uuid
 from ctypes import wintypes as W
 def main():
-    p=argparse.ArgumentParser();p.add_argument('exe',type=pathlib.Path);p.add_argument('fixture',type=pathlib.Path);p.add_argument('out',type=pathlib.Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('exe',type=pathlib.Path);p.add_argument('fixture',type=pathlib.Path);p.add_argument('out',type=pathlib.Path);p.add_argument('--observed-denial',action='store_true');a=p.parse_args()
     if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('hosted Windows CI only')
     exe=a.exe.resolve();fixture=a.fixture.resolve();a.out.mkdir(exist_ok=False,parents=True)
     k=C.WinDLL('kernel32',use_last_error=True);u=C.WinDLL('user32',use_last_error=True)
@@ -56,7 +56,40 @@ def main():
             k.CloseHandle(ev)
         def call(op,*args,answers='y\n'):
             return invoke([str(exe),'skill','--trusted-desktop',op,str(w),str(cache),*map(str,args)],answers)
-        # Train three typed actions on a real process.
+        if a.observed_denial:
+            child,ev,window,sel=start()
+            try:
+                old=state(window['handle'])
+                # Set a distinctive value through the actual native executor
+                # to check that existing edit content does not go to cloud.
+                write(sf,{k:window[k] for k in ('pid','class','name')})
+                write(pf,[{'type':'set_value','selector':sel[103],'expected':old['single'],'value':'PRIVATE_EXISTING_DESKTOP_VALUE'}])
+                seeded=call('train-auto',sf,pf,answers='y\n'*5)
+                assert seeded['exit']==0,seeded['stderr']
+                old=state(window['handle'])
+                write(bf,{'intent':'Set the text to New Label','window':{k:window[k] for k in ('pid','class','name')},'learn':True})
+                env=os.environ.copy();env.pop('OPENDIVE_API_KEY',None);env.pop('OPENDIVE_MODEL',None)
+                cmd=[str(exe),'adaptive','--trusted-observed-desktop',str(w),str(cache),str(bf),'--cloud']
+                # Cache, discovery, observation, deny exact network payload.
+                r=subprocess.run(cmd,input='y\ny\ny\nn\n',text=True,encoding='utf8',errors='replace',capture_output=True,timeout=60,env=env)
+                prefix='Send exact desktop intent and observed control metadata to OpenAI? '
+                lines=[line for line in r.stderr.splitlines() if line.startswith(prefix)]
+                payload=json.loads(lines[0][len(prefix):-6]) if len(lines)==1 and lines[0].endswith(' [y/N]') else {}
+                controls=payload.get('controls',[])
+                summary=dict(scope='actual UIA observation and model consent denial; no inference',
+                    terminal_denial=r.returncode!=0 and 'desktop model consent denied' in r.stderr,
+                    observed_edit=any(c['capability']=='edit' and c['selector']['automation_id']=='103' for c in controls),
+                    observed_toggle=any(c['capability']=='toggle' and c['selector']['automation_id']=='102' for c in controls),
+                    no_current_value=bool(payload) and 'PRIVATE_EXISTING_DESKTOP_VALUE' not in json.dumps(payload),
+                    no_model_attempt='model_call_attempt' not in r.stdout,no_mutation=state(window['handle'])==old,
+                    no_completion='adaptive_desktop_completed' not in r.stdout)
+                (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
+                (a.out/'events.json').write_text(json.dumps(dict(stdout=r.stdout,stderr=r.stderr,exit=r.returncode),indent=2),encoding='utf8')
+                print('G7_OBSERVED_DESKTOP_DENIAL '+json.dumps(summary),flush=True)
+                if not all(v for k,v in summary.items() if k!='scope'):raise SystemExit(1)
+            finally:finish(child,ev)
+            return
+        # Train two typed actions on a real process.
         child,ev,window,sel=start()
         train_pid=child.pid
         try:
