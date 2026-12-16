@@ -180,7 +180,20 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             // Embedded audited source, not a script resolved from the workspace.
             let source=concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"));
             let mut command=Command::new(python);
-            command.args(["-I","-c",source,origin,transport]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+            // Fixed short bootstrap; only the compiled-in source is sent over
+            // the private pipe. This avoids the Windows 32767 UTF-16
+            // command-line limit without creating a writable script file.
+            const BOOTSTRAP:&str=r#"import sys
+header=sys.stdin.buffer.readline(16)
+if not header.endswith(b'\n') or not header[:-1].isdigit(): raise SystemExit(2)
+n=int(header)
+if not 1<=n<=131072: raise SystemExit(2)
+source=sys.stdin.buffer.read(n)
+if len(source)!=n: raise SystemExit(2)
+exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
+"#;
+            ensure!(!source.is_empty()&&source.len()<=131072,"embedded browser source exceeds bootstrap budget");
+            command.args(["-I","-c",BOOTSTRAP,origin,transport]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             // Trusted interpreter/environment is required; -I ignores PYTHONPATH.
             #[cfg(target_os="linux")] {
             command.process_group(0);
@@ -201,11 +214,19 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             let mut input=child.0.stdin.take().context("worker stdin")?;
             let output=child.0.stdout.take().context("worker stdout")?;
             // The embedded worker cannot start Chromium before job attachment.
-            input.write_all(b"OPENDIVE_BROWSER_START_V1\n")?;input.flush()?;
+            // Send the immutable embedded bytes only after containment.
+            // The writer thread prevents a blocked pipe from bypassing the
+            // existing cancellation-aware startup deadline.
+            let mut bootstrap=format!("{}\n",source.len()).into_bytes();
+            bootstrap.extend_from_slice(source.as_bytes());
+            bootstrap.extend_from_slice(b"OPENDIVE_BROWSER_START_V1\n");
             // At startup only, GO and the first approved action may both be queued.
             // Every subsequent action still waits for its previous reply.
             let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(2);
-            std::thread::spawn(move||{while let Ok(bytes)=rx.recv(){if input.write_all(&bytes).and_then(|_|input.flush()).is_err(){break;}}});
+            std::thread::spawn(move||{
+                if input.write_all(&bootstrap).and_then(|_|input.flush()).is_err(){return;}
+                while let Ok(bytes)=rx.recv(){if input.write_all(&bytes).and_then(|_|input.flush()).is_err(){break;}}
+            });
             let (reply_tx,reply_rx)=mpsc::sync_channel::<Result<Vec<u8>>>(1);
             std::thread::spawn(move||{
                 let mut reader=BufReader::new(output);
