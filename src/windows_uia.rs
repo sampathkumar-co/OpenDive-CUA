@@ -210,6 +210,62 @@ pub fn visual_delta(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
         "qualification":false}))
 }
 
+// Optional local WGC/OCR adapter. Observation only: a visual match is
+// never executable, and a native hit must pass the existing live verifier.
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_ground(_:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    anyhow::bail!("local visual OCR feature unavailable")
+}
+#[cfg(feature="visual-ocr")]
+pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    use crate::visual_grounding::{Line,Word,RegionInput};
+    #[repr(C)]
+    #[derive(Clone)]
+    struct RawWord{line:u32,x:u32,y:u32,w:u32,h:u32,text:[u16;257]}
+    #[repr(C)]
+    #[derive(Default)]
+    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64}
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
+    let start=std::time::Instant::now();
+    let mut raw=vec![RawWord{line:0,x:0,y:0,w:0,h:0,text:[0;257]};512];
+    let mut info=Info::default();
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,raw.as_mut_ptr(),raw.len() as u32,&mut info)})?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
+    ensure!(info.count as usize<=raw.len(),"visual word count invalid");
+    let mut lines:Vec<Line>=Vec::new();
+    let mut prior=None;
+    for w in &raw[..info.count as usize]{
+        ensure!(w.line<128&&prior.is_none_or(|v|v<=w.line),"invalid OCR line ordering");
+        while lines.len()<=w.line as usize{lines.push(Line{words:Vec::new()});}
+        lines[w.line as usize].words.push(Word{text:text(&w.text)?,bounds:RegionInput{x:w.x,y:w.y,width:w.w,height:w.h}});
+        prior=Some(w.line);
+    }
+    let begin=std::time::Instant::now();
+    let grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
+    let grounding_us=begin.elapsed().as_micros();
+    // Never emit full recognized text. All visual-only boxes remain proposals.
+    let mut point=None;
+    let mut fused=false;
+    if grounding.candidates.len()==1{
+        let r=grounding.candidates[0];
+        let x=info.x.checked_add((r.x+r.width/2) as i32).context("visual x overflow")?;
+        let y=info.y.checked_add((r.y+r.height/2) as i32).context("visual y overflow")?;
+        ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual coordinate budget");
+        if let Some(t)=&req.native_target{
+            hit(t,x,y)?;fused=true;
+        }
+        point=Some(json!({"x":x,"y":y}));
+    }
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
+    Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":grounding.status,
+        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,
+        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
+        "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
+        "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
+}
+
 // One separately approved bounded search. Reuses the same page reader and
 // deterministic proposal engine; does not make a match executable.
 pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{

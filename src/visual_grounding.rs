@@ -26,6 +26,24 @@ pub struct Grounding{
     pub input_dispatched:bool,
     pub observation_only:bool,
 }
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualGroundRequest{
+    pub window:crate::semantic::Window,pub process_created:u64,pub query:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub native_target:Option<crate::semantic::UiaTarget>,
+}
+impl VisualGroundRequest{
+    pub fn validate(&self)->Result<()>{
+        crate::semantic::Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&valid_text(&self.query)&&(1..=8).contains(&self.query.split_whitespace().count()),"invalid visual grounding request");
+        if let Some(t)=&self.native_target{
+            t.validate()?;
+            ensure!(t.root==self.window&&t.process_created==self.process_created&&t.hosted.is_none()&&t.tree_path.is_some(),"visual/native scope mismatch");
+        }
+        Ok(())
+    }
+}
 fn valid_text(s:&str)->bool{!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)}
 // No fuzzy execution, case folding or cross-line concatenation. Exact word
 // sequences produce boxes; duplicate labels remain ambiguous. Large gaps
