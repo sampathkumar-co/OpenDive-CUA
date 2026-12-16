@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -425,6 +425,39 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def search_test():
+    rows=[]
+    for seed in range(601,607):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"seed":seed,"verified":False}
+        try:
+            time.sleep(.3)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0];before=state(root);expected_id=random.Random(seed).choice(sorted(before))
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                req={"root":q,"query":{"capability":"set_value","automation_id":str(expected_id)},"max_pages":24,"max_depth":8,"cached":False}
+                v=s.act({"type":"desktop_uia_search","request":req})
+                assert v["authorization"]=="proposal_only" and not v["whole_tree_complete"]
+                assert v["visible_traversal_exhausted"] and v["candidate_count"]==1,("search incomplete or ambiguous",v)
+                assert "UEP_PRIVATE_CANARY_9381" not in json.dumps(v)
+                t=v["candidates"][0]["target"];assert u.GetDlgCtrlID(t["native_handle"])==expected_id
+                # Approval is separate from search. Verify all 96 controls.
+                value="search result "+str(seed)
+                mutation=s.act({"type":"desktop_uia_set_value","target":t,"expected":"","value":value})
+                before[expected_id]=value;assert state(root)==before
+                req["max_pages"]=1
+                limited=s.act({"type":"desktop_uia_search","request":req})
+                assert not limited["whole_tree_complete"] and not limited["visible_traversal_exhausted"] and limited["pending_pages"]>0
+                r.update(verified=True,pages=v["pages"],nodes=v["visited_nodes"],search_us=v["observation_us"],dispatch_us=mutation["dispatch_us"],budget_incomplete=True)
+        except Exception as exc:r["error"]=repr(exc)[:3000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_SEARCH_TRIAL",json.dumps(r),flush=True)
+    print("UEP_SEARCH_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.search_test:
+    search_test();raise SystemExit(0)
 if a.preview_test:
     preview_test();raise SystemExit(0)
 if a.hit_test:

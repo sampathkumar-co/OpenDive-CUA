@@ -408,8 +408,8 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
         if(parent_n)need(parent_node.n==int(parent_n)&&std::equal(parent_id,parent_id+parent_n,parent_node.runtime),"stale page parent");
         auto& u=session().uia;ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"page walker");
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"page first child");
-        need(cached_mode<=1,"unknown page discovery mode");
-        ComPtr<IUIAutomationCacheRequest> cache;if(cached_mode)cache=capability_cache();
+        need(cached_mode<=3,"unknown page discovery mode");
+        ComPtr<IUIAutomationCacheRequest> cache;if(cached_mode&1)cache=capability_cache();
         uint32_t i=0;*count=0;*skipped=0;
         while(child&&i<offset){ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page skip");child=next;++i;}
         need(i==offset,"stale page offset");
@@ -432,6 +432,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     Bstr name,id;hr(child->get_CurrentName(&name.p),"page name");hr(child->get_CurrentAutomationId(&id.p),"page ID");
                     if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){n.flags|=256;std::memset(n.name,0,sizeof(n.name));std::memset(n.id,0,sizeof(n.id));}
                 }
+                if(cached_mode&2){ComPtr<IUIAutomationElement> first;hr(walker->GetFirstChildElement(child.Get(),first.GetAddressOf()),"search child presence");if(first)n.flags|=1024;}
                 n.path_len=length+1;std::copy(path,path+length,n.path);n.path[length]=i;
                 out[(*count)++]=n;
             }else ++*skipped;

@@ -7,7 +7,7 @@ use serde_json::{json,Value};
 use std::collections::BTreeSet;
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
-pub enum Capability{SetValue,Toggle,Invoke,Select,ExpandCollapse,RangeValue,HorizontalScroll,VerticalScroll,Read}
+pub enum Capability{SetValue,Toggle,Invoke,Select,ExpandCollapse,RangeValue,HorizontalScroll,VerticalScroll,Read,ReadText,ReadGrid,ReadTable}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query{
@@ -23,7 +23,7 @@ fn normalized(s:&str)->String{
 fn tokens(s:&str)->BTreeSet<&str>{s.split_whitespace().collect()}
 impl Query{
     pub fn validate(&self)->Result<()>{
-        ensure!(self.name.is_some()||self.automation_id.is_some(),"query requires a label or automation ID");
+        ensure!(self.name.is_some()||self.automation_id.is_some()||matches!(self.capability,Capability::ReadText|Capability::ReadGrid|Capability::ReadTable),"query requires a label, automation ID, or explicit structured read capability");
         for s in [&self.name,&self.automation_id,&self.parent_name].into_iter().flatten(){
             ensure!(!s.trim().is_empty()&&s.encode_utf16().count()<=256&&!s.contains('\0'),"invalid query label");
         }
@@ -34,7 +34,11 @@ impl Query{
 fn supports(n:&Value,c:Capability)->bool{
     let yes=|k:&str|n.get(k).and_then(Value::as_bool)==Some(true);
     let pattern=|k:&str|n.get("patterns").and_then(|p|p.get(k)).is_some_and(|p|!p.is_null());
+    let available=|k:&str|n.get("patterns").and_then(|p|p.get(k)).and_then(Value::as_bool)==Some(true);
     match c{
+        Capability::ReadText=>available("text_available")||available("native_text_available"),
+        Capability::ReadGrid=>available("grid_available")||available("native_report_available"),
+        Capability::ReadTable=>available("table_available")||available("native_report_available"),
         Capability::SetValue=>yes("set_value"),Capability::Toggle=>pattern("toggle"),Capability::Invoke=>yes("invoke"),Capability::Select=>pattern("select_item"),
         Capability::ExpandCollapse=>pattern("expand_collapse"),Capability::RangeValue=>pattern("range_value"),
         Capability::HorizontalScroll=>pattern("horizontal_scroll"),Capability::VerticalScroll=>pattern("vertical_scroll"),
@@ -63,6 +67,7 @@ pub fn propose(page:&Value,q:&Query)->Result<Value>{
                 (norm==*sought,overlap,1000*overlap/want.len().max(1))
             }else{(false,0,0)};
             let role_match=q.role_hint.is_some_and(|r|n.get("role").and_then(Value::as_i64)==Some(r as i64));
+            if q.name.is_none()&&q.automation_id.is_none()&&q.role_hint.is_some()&&!role_match{continue}
             // Deterministic lexicographic evidence. No learned application
             // weights; ties retain ambiguity rather than selecting first.
             let key=(q.automation_id.is_some(),exact,coverage,role_match,overlap);
@@ -90,4 +95,61 @@ mod tests{
     #[test]fn exact_id_and_capability_are_filters(){let mut q=q();q.automation_id=Some("b".into());let page=json!({"nodes":[n("Apply selection","a",50000,true),n("Apply selection","b",50000,true)]});let r=propose(&page,&q).unwrap();assert_eq!(r["candidates"].as_array().unwrap().len(),1);assert_eq!(r["candidates"][0]["automation_id"],"b");assert_eq!(r["whole_tree_complete"],false);}
     #[test]fn context_mismatch_denies_proposal(){let mut q=q();q.parent_name=Some("Different pane".into());let r=propose(&json!({"parent_name":"Current pane","nodes":[n("Apply selection","a",50000,true)]}),&q).unwrap();assert_eq!(r["status"],"no_candidate");}
     #[test]fn no_candidate_is_not_success(){let r=propose(&json!({"nodes":[n("Apply selection","a",50000,false)]}),&q()).unwrap();assert_eq!(r["status"],"no_candidate");}
+}
+
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchRequest{
+    pub root:crate::semantic::UiaPageRequest,
+    pub query:Query,
+    pub max_pages:u8,
+    pub max_depth:u8,
+    pub cached:bool,
+}
+impl SearchRequest{
+    pub fn validate(&self)->Result<()>{
+        self.root.validate()?;self.query.validate()?;
+        ensure!(self.root.offset==0&&self.root.limit==16,"search requires first full page");
+        ensure!((1..=24).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
+        ensure!(self.root.path.len()+self.max_depth as usize<=crate::semantic::UIA_MAX_PATH,"search path budget");Ok(())
+    }
+}
+fn rank(n:&Value)->(bool,bool,u64,bool){
+    (n["exact_id"].as_bool().unwrap_or(false),n["exact_name"].as_bool().unwrap_or(false),n["token_coverage_permille"].as_u64().unwrap_or(0),n["role_hint_match"].as_bool().unwrap_or(false))
+}
+pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Value>{
+    use std::{collections::VecDeque,time::{Instant,Duration}};
+    req.validate()?;let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
+    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut depth_cut=false;let mut sibling_cut=false;
+    let base=req.root.path.len();
+    while let Some(page)=pending.pop_front(){
+        if pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
+        let v=read(&page)?;pages+=1;
+        skipped+=v["skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing skipped count"))?;
+        sibling_cut|=v["budget_exhausted"].as_bool().unwrap_or(true);
+        let result=propose(&v,&req.query)?;
+        candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().cloned());
+        if let Some(next)=v["next_offset"].as_u64(){
+            ensure!(next>page.offset as u64&&next<crate::semantic::UIA_MAX_SIBLINGS as u64,"invalid search continuation");
+            let mut continuation=page.clone();continuation.offset=next as u32;
+            continuation.parent_runtime=serde_json::from_value(v["parent_runtime"].clone())?;
+            pending.push_front(continuation);
+        }
+        for n in v["nodes"].as_array().ok_or_else(||anyhow::anyhow!("search node response"))?{
+            let path:Vec<u32>=serde_json::from_value(n["path"].clone())?;
+            ensure!(path.starts_with(&page.path)&&path.len()==page.path.len()+1&&seen.insert(path.clone()),"search duplicate or invalid path");
+            let has_children=n["has_children"].as_bool().ok_or_else(||anyhow::anyhow!("search missing child presence"))?;
+            if !has_children{continue}
+            if path.len()-base>=req.max_depth as usize{depth_cut=true;continue}
+            let mut child=page.clone();child.path=path;child.parent_runtime=serde_json::from_value(n["runtime"].clone())?;child.offset=0;
+            child.validate()?;pending.push_back(child);
+        }
+    }
+    candidates.sort_by(|a,b|rank(b).cmp(&rank(a)));
+    let count=candidates.len();let tied=candidates.first().map(|x|candidates.iter().take_while(|y|rank(y)==rank(x)).count()).unwrap_or(0);
+    candidates.truncate(16);
+    // No global uniqueness assertion even when this bounded traversal ends.
+    let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut;
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"skipped":skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
 }

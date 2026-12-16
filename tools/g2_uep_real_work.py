@@ -52,7 +52,7 @@ def root_for(s,child):
     # Same bounded readiness window for every externally launched app.
     # Waiting for a window is not mutation replay. Never guess ownership.
     deadline=time.monotonic()+10
-    diagnostics=[]
+    diagnostics=[];previous=None
     for _ in range(10):
         assert child.poll() is None,"application launcher exited or delegated"
         time.sleep(min(.8,max(0,deadline-time.monotonic())))
@@ -62,7 +62,11 @@ def root_for(s,child):
         diagnostics.append({"owned_windows":len(owned),"named_windows":len(matches),"classes":[x["window"]["class"] for x in owned],"snapshot_stable":g["snapshot_stable"]})
         if len(matches)==1:
             w=matches[0];assert w["process_created"]==created(child.pid)
-            return w["window"],w["process_created"]
+            # Require two consecutive identical owned-window identities. A
+            # splash/document title transition is not yet a ready window.
+            if previous==w:return w["window"],w["process_created"]
+            previous=w
+        else:previous=None
         if time.monotonic()>=deadline:break
     raise RuntimeError(("no uniquely owned application window",diagnostics))
 def explore(s,root,creation,predicate,budget=22):
@@ -134,8 +138,11 @@ def read_document(row,td):
     try:
         with Session() as s:
             root,creation=root_for(s,child)
-            matches,info=explore(s,root,creation,lambda n:n["role"] in (50004,50030) and n["patterns"]["text_available"])
-            row["discovery"]=info;assert len(matches)==1,("document candidate count",len(matches))
+            q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+            result=s.act({"type":"desktop_uia_search","request":{"root":q,"query":{"capability":"read_text"},"max_pages":24,"max_depth":10,"cached":False}})
+            row["discovery"]={k:result[k] for k in ("pages","visited_nodes","skipped","visible_traversal_exhausted","candidate_count","status")}
+            matches=[n for n in result["candidates"] if n["role"] in (50004,50030)]
+            assert result["visible_traversal_exhausted"] and result["candidate_count"]==result["returned_candidates"] and len(matches)==1,("document candidate count or incomplete search",result["status"],len(matches))
             r=s.act({"type":"desktop_uia_read_pattern","target":matches[0]["target"],"pattern":"text"})
             assert r["provider_pattern"] and not r["state"]["truncated"]
             assert normalize(r["state"]["text"])==normalize(path.read_text(encoding="utf-8")),("source document content mismatch",r["state"])

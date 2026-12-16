@@ -76,14 +76,14 @@ pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":expected}))
 }
 
-pub fn page(req:&UiaPageRequest)->Result<Value>{page_mode(req,false)}
-pub fn cached_page(req:&UiaPageRequest)->Result<Value>{page_mode(req,true)}
-fn page_mode(req:&UiaPageRequest,cached:bool)->Result<Value>{
+pub fn page(req:&UiaPageRequest)->Result<Value>{page_mode(req,false,false)}
+pub fn cached_page(req:&UiaPageRequest)->Result<Value>{page_mode(req,true,false)}
+fn page_mode(req:&UiaPageRequest,cached:bool,children:bool)->Result<Value>{
     let start=std::time::Instant::now();
     req.validate()?;let root=&req.window;scope_check(root,req.hosted.as_ref())?;
     let(p,created)=process(root.pid)?;ensure!(created==req.process_created,"stale page process");
     let mut nodes=vec![empty();req.limit as usize];let mut parent=empty();let(mut count,mut next,mut skipped)=(0,0,0);
-    check(unsafe{od_uia_page(hwnd(root.handle)? as usize,root.pid,req.path.as_ptr(),req.path.len() as u32,req.parent_runtime.as_ptr(),req.parent_runtime.len() as u32,req.offset,req.limit as u32,nodes.as_mut_ptr(),&mut count,&mut next,&mut skipped,&mut parent,cached as u32)})?;
+    check(unsafe{od_uia_page(hwnd(root.handle)? as usize,root.pid,req.path.as_ptr(),req.path.len() as u32,req.parent_runtime.as_ptr(),req.parent_runtime.len() as u32,req.offset,req.limit as u32,nodes.as_mut_ptr(),&mut count,&mut next,&mut skipped,&mut parent,(cached as u32)|((children as u32)<<1))})?;
     ensure!(count<=req.limit as u32&&count+skipped<=req.limit as u32&&(1..=32).contains(&parent.n),"invalid native page reply");
     let mut out=Vec::new();
     for n in &nodes[..count as usize]{
@@ -95,7 +95,7 @@ fn page_mode(req:&UiaPageRequest,cached:bool)->Result<Value>{
             let t=UiaTarget{tree_path:Some(path.clone()),hosted:req.hosted.clone(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
             t.validate()?;target=Some(t);
         }
-        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None},"text_available":n.capabilities&256!=0,"grid_available":n.capabilities&512!=0,"grid_item_available":n.capabilities&1024!=0,"table_available":n.capabilities&2048!=0,"scroll_item_available":n.capabilities&4096!=0,"item_container_available":n.capabilities&8192!=0,"virtualized_item_available":n.capabilities&16384!=0,"legacy_accessible_available":n.capabilities&32768!=0,"native_text_available":n.capabilities&65536!=0,"native_report_available":n.capabilities&131072!=0}),"value_omitted":n.flags&128!=0,"label_omitted":n.flags&256!=0,"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None},"text_available":n.capabilities&256!=0,"grid_available":n.capabilities&512!=0,"grid_item_available":n.capabilities&1024!=0,"table_available":n.capabilities&2048!=0,"scroll_item_available":n.capabilities&4096!=0,"item_container_available":n.capabilities&8192!=0,"virtualized_item_available":n.capabilities&16384!=0,"legacy_accessible_available":n.capabilities&32768!=0,"native_text_available":n.capabilities&65536!=0,"native_report_available":n.capabilities&131072!=0}),"value_omitted":n.flags&128!=0,"label_omitted":n.flags&256!=0,"has_children":if children{Some(n.flags&1024!=0)}else{None},"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     scope_check(root,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"page target exited");
     Ok(json!({"verified":true,"adapter":"native_uia_page","discovery_mode":if cached{"bounded_capability_cache"}else{"live"},"observation_us":start.elapsed().as_micros(),"nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"parent_name":text(&parent.name)?,"parent_name_omitted":parent.flags&256!=0,"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"whole_tree_complete":false}))
@@ -171,4 +171,11 @@ pub fn preview(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
     let mut encoded=String::with_capacity(rgb.len()*2);
     for b in rgb{encoded.push(HEX[(b>>4) as usize] as char);encoded.push(HEX[(b&15) as usize] as char);}
     Ok(json!({"verified":true,"adapter":"win32_window_renderer_preview","authorization":"observation_only","capture_scope":"approved_client_window_only","render_complete_unproven":true,"format":"rgb24_hex","width":out.width,"height":out.height,"source":{"x":out.x,"y":out.y,"width":out.source_width,"height":out.source_height},"sha256":digest,"pixels":encoded,"observation_us":start.elapsed().as_micros(),"input_dispatched":false}))
+}
+
+// One separately approved bounded search. Reuses the same page reader and
+// deterministic proposal engine; does not make a match executable.
+pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
+    req.validate()?;
+    crate::uep_resolver::search_with(req,|page|page_mode(page,req.cached,true))
 }

@@ -29,6 +29,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaGridCell{target,row,column}=>crate::windows_uia::grid_cell(target,*row,*column),
                 Action::DesktopUiaReadPattern{target,pattern}=>crate::windows_uia::read_pattern(target,*pattern),
                 Action::DesktopUiaWatch{request}=>crate::windows_uia::watch(request),
+                Action::DesktopUiaSearch{request}=>crate::windows_uia::search(request),
                 Action::DesktopUiaFindPage{request,query}=>crate::uep_resolver::propose(&crate::windows_uia::page(request)?,query),
                 Action::DesktopUiaPage{request}=>crate::windows_uia::page(request),
                 Action::DesktopWindowPreview{request}=>crate::windows_uia::preview(request),
