@@ -315,10 +315,15 @@ class Browser:
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
-                 "activate":{"type","id","verify_id","expected"}}
+                 "activate":{"type","id","verify_id","expected"},
+                 "inspect_selectors":{"type","ids"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
-            if k=="expected" and kind=="api_get":
+            if k=="ids" and kind=="inspect_selectors":
+                if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
+                    raise ValueError("invalid selector inspection")
+                for s in v:self.selector(s)
+            elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
         if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
@@ -332,7 +337,16 @@ class Browser:
         start=overall
         route_start=len(self.route_us)
         proxy_start=self.proxy.counts() if self.proxy else None
-        if kind=="navigate":
+        details={}
+        if kind=="inspect_selectors":
+            counts=[]
+            for s in a["ids"]:
+                if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+                attr,value=self.selector(s)
+                counts.append(min(2,self.page.locator('['+attr+'="'+value+'"]').count()))
+            details["counts"]=counts
+            dispatch=perf_counter_ns()-start
+        elif kind=="navigate":
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
             if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
             dispatch=perf_counter_ns()-start
@@ -403,4 +417,4 @@ class Browser:
                 finally:r.dispose()
         if self.proxy and self.proxy.counts()[1]!=proxy_start[1]:raise RuntimeError("origin proxy denied traffic during action")
         if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
-        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:])}
+        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:]),**details}

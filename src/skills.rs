@@ -895,6 +895,21 @@ impl SkillSession{
     pub(crate) fn open(path:&Path,w:&Workspace)->Result<Self>{
         Ok(Self{store:Store::open(path,w)?,scope:scope(w)?})
     }
+    pub(crate) fn open_browser(path:&Path,w:&Workspace,origin:&str)->Result<Self>{
+        Ok(Self{store:Store::open(path,w)?,scope:browser_scope(w,origin)?})
+    }
+    pub(crate) fn reuse_exact_browser(&self,plan:&crate::browser::Plan,origin:&str)->Result<Option<crate::browser::Plan>>{
+        let (candidate,bindings)=Skill::induce_browser(plan,self.scope.clone(),origin)?;
+        let Some(stored)=self.store.load_handle(&candidate.handle()?,&self.scope)? else{return Ok(None)};
+        let result=stored.instantiate_browser(&bindings,origin)?;
+        ensure!(&result==plan,"learned browser plan differs from requested structure");
+        Ok(Some(result))
+    }
+    pub(crate) fn learn_verified_browser(&mut self,plan:&crate::browser::Plan,origin:&str)->Result<bool>{
+        let (s,_)=Skill::induce_browser(plan,self.scope.clone(),origin)?;
+        let id=format!("auto-{}",&s.handle()?[..40]);
+        self.store.insert_verified(&id,s)
+    }
     pub(crate) fn query(&self,intent:String,root_names:Vec<String>,use_skills:bool)->Result<SkillQuery>{
         let q=SkillQuery{intent,root_names,candidates:if use_skills{self.store.model_candidates(&self.scope)?}else{vec![]}};
         q.validate()?;Ok(q)

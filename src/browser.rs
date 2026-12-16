@@ -17,8 +17,9 @@ pub(crate) enum Action{
     Activate{id:String,verify_id:String,expected:String},
     Check{id:String},Uncheck{id:String},CheckKey{id:String},UncheckKey{id:String},
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
+    InspectSelectors{ids:Vec<String>},
 }
-#[derive(Debug,Deserialize,Serialize,PartialEq)]
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan{pub(crate) version:u8,pub(crate) steps:Vec<Action>}
 pub(crate) fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
@@ -48,11 +49,57 @@ impl Plan{
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},
                 Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid checkbox ID");},
+                Action::InspectSelectors{ids}=>{
+                    ensure!((1..=3).contains(&ids.len())&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid selector inspection");
+                },
             }
             ensure!(serde_json::to_vec(a)?.len()<=8192,"action byte budget");
         }Ok(())
     }
 }
+impl Action{
+    pub(crate) fn adaptive_selector(&self)->Option<&str>{
+        match self{
+            Self::Read{id,..}|Self::Fill{id,..}|Self::Select{id,..}|Self::Check{id}|Self::Uncheck{id}|Self::CheckKey{id}|Self::UncheckKey{id}=>Some(id),
+            _=>None
+        }
+    }
+    fn replace_selector(&mut self,selector:String)->Result<()>{
+        match self{
+            Self::Read{id,..}|Self::Fill{id,..}|Self::Select{id,..}|Self::Check{id}|Self::Uncheck{id}|Self::CheckKey{id}|Self::UncheckKey{id}=>*id=selector,
+            _=>bail!("unsupported adaptive selector action")
+        }
+        Ok(())
+    }
+}
+pub(crate) fn validate_adaptive(plan:&Plan,alternatives:&[Vec<String>],origin:&str)->Result<()>{
+    validate_origin(origin)?;plan.validate(origin)?;
+    ensure!(plan.steps.len()==alternatives.len()&&plan.steps.len()<=16,"adaptive browser step budget");
+    ensure!(matches!(plan.steps.first(),Some(Action::Navigate{..})),"adaptive browser starts with navigation");
+    let mut probes=0;
+    for(a,alt)in plan.steps.iter().zip(alternatives){
+        ensure!(!matches!(a,Action::InspectSelectors{..}|Action::Click{..}),"unsupported adaptive action");
+        if let Action::Activate{id,verify_id,..}=a{ensure!(id!=verify_id,"activation requires distinct witness");}
+        if alt.is_empty(){continue;}
+        let primary=a.adaptive_selector().context("alternative not supported for this action")?;
+        ensure!(alt.len()<=2&&alt.iter().all(|s|id(s)&&s!=primary)&&alt.iter().collect::<std::collections::BTreeSet<_>>().len()==alt.len(),"invalid selector alternatives");
+        probes+=1;
+    }
+    ensure!(plan.steps.len()+probes<=MAX_STEPS,"adaptive browser dispatch budget");
+    Ok(())
+}
+fn choose_selector(ids:&[String],counts:&Value)->Result<String>{
+    let counts=counts.as_array().context("missing selector counts")?;
+    ensure!(ids.len()==counts.len(),"selector inspection length mismatch");
+    let values=counts.iter().map(|v|v.as_u64().filter(|n|*n<=2).context("invalid selector count")).collect::<Result<Vec<_>>>()?;
+    for(id,count)in ids.iter().zip(values){
+        if count==0{continue;}
+        ensure!(count==1,"ambiguous selector; no fallback");
+        return Ok(id.clone());
+    }
+    bail!("no permitted selector present")
+}
+
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
     let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;
@@ -97,6 +144,17 @@ pub fn cli()->Result<()>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
+    run_inner(python,origin,transport,batch,None,cancel).map(|_|())
+}
+#[cfg(any(target_os="linux",windows))]
+pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
+    validate_adaptive(plan,alternatives,origin)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),cancel)?;
+    ensure!(done.len()==1,"adaptive browser completion mismatch");
+    Ok(done.remove(0))
+}
+#[cfg(any(target_os="linux",windows))]
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,cancel:&Cancel)->Result<Vec<Plan>>{
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
     use std::os::unix::process::CommandExt;
@@ -111,9 +169,21 @@ pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Pla
         while Instant::now()<deadline{if matches!(self.0.try_wait(),Ok(Some(_))){return;}std::thread::sleep(Duration::from_millis(2));}
     }}
     let mut worker=None;
+    let mut completed=Vec::new();
     for (task_index,plan) in batch.iter().enumerate(){
       let task_start=Instant::now();
-      for (index,a) in plan.steps.iter().enumerate(){
+      let mut sequence=0usize;
+      let mut performed=Vec::new();
+      for (index,original) in plan.steps.iter().enumerate(){
+        let mut chosen=original.clone();
+        let alt=alternatives.map(|a|a[index].as_slice()).unwrap_or(&[]);
+        let probe=if alt.is_empty(){None}else{
+            let mut ids=vec![original.adaptive_selector().context("missing primary selector")?.to_owned()];
+            ids.extend_from_slice(alt);Some(Action::InspectSelectors{ids})
+        };
+        for phase in 0..if probe.is_some(){2}else{1}{
+        let probing=phase==0&&probe.is_some();
+        let a=if probing{probe.as_ref().unwrap()}else{&chosen};
         cancel.check()?;
         ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",serde_json::to_string(a)?),cancel)?,"browser action declined");
         cancel.check()?;
@@ -180,7 +250,10 @@ pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Pla
             tx.try_send(b"OPENDIVE_BROWSER_GO_V1\n".to_vec()).map_err(|_|anyhow::anyhow!("browser startup channel unavailable"))?;
             worker=Some((child,tx,reply_rx,pid));
         }
-        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let last=index+1==plan.steps.len();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
+        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();
+        sequence+=1;ensure!(sequence<=MAX_STEPS,"browser dispatch budget");
+        let last=index+1==plan.steps.len()&&!probing;
+        let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":sequence,"last":last,"action":a}))?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
         let bytes=loop{
@@ -197,11 +270,22 @@ pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Pla
         ensure!(reply["ok"].as_bool()==Some(true),"browser action failed; no replay: {}",reply["error"]);
         #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(*worker_pid)?,"browser worker left supervised job");
         #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
-        ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(sequence as u64)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        if probing{
+            let Action::InspectSelectors{ids}=a else{unreachable!()};
+            let selected=choose_selector(ids,&reply["observation"]["counts"])?;
+            let changed=selected!=ids[0];
+            println!("{}",serde_json::json!({"event":"browser_selector_resolution","step":index+1,"selected":selected,"fallback":changed,"counts":reply["observation"]["counts"]}));
+            chosen.replace_selector(selected)?;
+            continue;
+        }
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
+        performed.push(a.clone());
+        }
       }
+      completed.push(Plan{version:1,steps:performed});
       println!("{}",serde_json::json!({"route":"browser_task","task":task_index+1,"task_us":task_start.elapsed().as_micros(),"verified":true}));
-    }Ok(())
+    }Ok(completed)
 }
 #[cfg(test)]
 mod tests{
@@ -209,6 +293,16 @@ mod tests{
     #[test] fn exact_attribute_selectors(){
         for good in ["editor","dom_id:editor","name:field_1"]{assert!(id(good));}
         for bad in ["dom_id:","name:x\\\"","css:input","name:foo bar","dom_id:a:b","[id=x]"]{assert!(!id(bad));}
+    }
+    #[test] fn adaptive_selector_bounds_and_ambiguity(){
+        let ids=vec!["name:old".into(),"dom_id:new".into(),"other".into()];
+        assert_eq!(choose_selector(&ids,&serde_json::json!([0,1,1])).unwrap(),"dom_id:new");
+        assert!(choose_selector(&ids,&serde_json::json!([2,1,0])).is_err());
+        assert!(choose_selector(&ids,&serde_json::json!([0,0,0])).is_err());
+        assert!(choose_selector(&ids,&serde_json::json!([0,1,9])).is_err());
+        let p=Plan{version:1,steps:vec![Action::Navigate{url:"http://127.0.0.1:8080/a".into(),expected_title:"A".into()},Action::Fill{id:"name:old".into(),value:"new".into()}]};
+        assert!(validate_adaptive(&p,&[vec![],vec!["dom_id:new".into()]],"http://127.0.0.1:8080").is_ok());
+        assert!(validate_adaptive(&p,&[vec!["bad".into()],vec![]],"http://127.0.0.1:8080").is_err());
     }
     #[test] fn strict_origin_and_plan(){
         let o="http://127.0.0.1:8080";

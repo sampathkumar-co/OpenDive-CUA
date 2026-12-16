@@ -115,8 +115,58 @@ fn plan_goals(goals:&[Goal],names:&[String])->Result<Plan>{
     }
     let plan=Plan{version:1,steps};plan.validate()?;Ok(plan)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserGoal{
+    action:crate::browser::Action,
+    #[serde(default)] alternatives:Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserRequest{
+    version:u8,steps:Vec<BrowserGoal>,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+}
+#[cfg(any(target_os="linux",windows))]
+fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==6,"usage: opendive adaptive --trusted-local-browser WORKSPACE CACHE REQUEST ORIGIN PYTHON");
+    let origin=a[4].to_str().context("invalid origin")?;
+    let python=Path::new(&a[5]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"browser adaptive request budget");
+    let request:BrowserRequest=serde_json::from_slice(&bytes)?;
+    let alternatives=request.steps.iter().map(|s|s.alternatives.clone()).collect::<Vec<_>>();
+    let plan=crate::browser::Plan{version:request.version,steps:request.steps.into_iter().map(|s|s.action).collect()};
+    crate::browser::validate_adaptive(&plan,&alternatives,origin)?;
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted browser skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open_browser(Path::new(&a[2]),&w,origin)?;
+    let (p,source)=if request.use_skills{
+        match session.reuse_exact_browser(&plan,origin)?{Some(p)=>(p,"typed_browser_skill"),None=>(plan,"typed_browser_plan")}
+    }else{(plan,"typed_browser_plan")};
+    println!("{}",json!({"event":"adaptive_browser_planned","source":source,"plan":p,"model_calls":0}));
+    let verified=crate::browser::run_adaptive(python,origin,&p,&alternatives,&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if request.learn&&consent("Store only verified browser workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_browser_completed","verified":true,"plan":verified,"source":source,"learned":learned,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--trusted-local-browser"){
+        #[cfg(any(target_os="linux",windows))]
+        return browser_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("adaptive browser unavailable");
+    }
     ensure!((a.len()==4||a.len()==5&&a[4]=="--cloud")&&a[0]=="--trusted-workspace",
         "usage: opendive adaptive --trusted-workspace WORKSPACE CACHE REQUEST [--cloud]");
     let cloud=a.len()==5;
