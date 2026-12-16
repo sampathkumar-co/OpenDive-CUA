@@ -1,0 +1,236 @@
+//! G7 initial bounded observe-act-verify controller. The authority is the
+//! caller's explicit goal and approval, never an observation or model output.
+//! Current scope: trusted read-only workspace. No implicit fallback to writes,
+//! shell, browser, desktop, vision, or an unapproved alternative.
+use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy},
+    skills::SkillSession,workspace::{validate_path,Workspace},worker};
+use anyhow::{ensure,Context,Result};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
+use std::{collections::BTreeSet,io::Read,path::Path,time::Instant};
+
+const MAX_GOALS:usize=8;
+const MAX_ALTERNATIVES:usize=3;
+const MAX_RECOVERIES:usize=2;
+const MAX_DISPATCH:usize=32;
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum Op{List,Exists}
+#[derive(Clone,Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Goal{operation:Op,alternatives:Vec<String>}
+impl Goal{
+    fn validate(&self)->Result<()>{
+        ensure!((1..=MAX_ALTERNATIVES).contains(&self.alternatives.len()),"invalid alternatives count");
+        let mut seen=BTreeSet::new();
+        for p in &self.alternatives{
+            validate_path(p)?;
+            ensure!(!p.contains('/')&&p.len()<=256,"only exact root names or root itself supported");
+            ensure!(seen.insert(p),"duplicate alternatives");
+        }
+        Ok(())
+    }
+    fn action(&self,path:&str)->Action{
+        match self.operation{Op::List=>Action::List{path:path.into()},Op::Exists=>Action::Exists{path:path.into()}}
+    }
+    fn select(&self,names:&[String],used:&BTreeSet<String>)->Option<String>{
+        self.alternatives.iter().find(|p|!used.contains(*p)&&(p.as_str()=="."||names.contains(p))).cloned()
+    }
+}
+#[derive(Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum Request{
+    Structured{goals:Vec<Goal>,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool},
+    Natural{intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool},
+}
+fn yes()->bool{true}
+fn read_request(path:&Path)->Result<Request>{
+    let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;
+    ensure!(b.len()<=262144,"request too large");Ok(serde_json::from_slice(&b)?)
+}
+fn hash(value:&Value)->Result<String>{Ok(format!("{:x}",Sha256::digest(serde_json::to_vec(value)?)))}
+fn entries(value:Value)->Result<Vec<String>>{
+    let mut names:Vec<String>=serde_json::from_value(value.get("entries").cloned().context("missing listing")?)?;
+    ensure!(names.len()<=4096&&names.iter().all(|s|s.len()<=512),"listing verification budget");
+    names.sort();
+    ensure!(names.windows(2).all(|w|w[0]!=w[1]),"duplicate listing entries");
+    Ok(names)
+}
+struct Run<'a>{
+    w:&'a Workspace,policy:Policy,cancel:&'a Cancel,dispatches:usize,recoveries:usize,
+}
+impl Run<'_>{
+    fn call(&mut self,a:&Action)->Result<Value>{
+        self.cancel.check()?;
+        ensure!(self.dispatches<MAX_DISPATCH,"adaptive dispatch budget exhausted");
+        ensure!(matches!(a,Action::List{..}|Action::Exists{..}),"unsupported adaptive action");
+        self.policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
+        self.dispatches+=1;
+        let result=worker::action(self.w,self.policy,a,self.cancel)?;
+        self.cancel.check()?;Ok(result)
+    }
+    fn observe(&mut self,reason:&str)->Result<Vec<String>>{
+        ensure!(consent(&format!("Inspect workspace root names locally ({reason})?"),self.cancel)?,"inventory denied");
+        let names=entries(self.call(&Action::List{path:".".into()})?)?;
+        // Root inventory is complete or rejected; no truncation.
+        crate::planner::voice_inventory(names)
+    }
+    fn check(&mut self,a:&Action,first:Value)->Result<Value>{
+        // Independent readback request in another supervised worker. For
+        // Exists, use a different operation (root listing). For List, compare
+        // a second listing. This is fresh-state verification, not an
+        // independently implemented OS oracle.
+        match a{
+            Action::List{path}=>{
+                let expected=entries(first)?;
+                let actual=entries(self.call(&Action::List{path:path.clone()})?)?;
+                ensure!(actual==expected,"listing changed before verification");
+                Ok(json!({"entries":actual}))
+            }
+            Action::Exists{path}=>{
+                ensure!(first["exists"].as_bool()==Some(true),"missing existence result");
+                let names=entries(self.call(&Action::List{path:".".into()})?)?;
+                ensure!(path=="."||names.contains(path),"target absent in fresh readback");
+                Ok(json!({"exists":true}))
+            }
+            _=>anyhow::bail!("unsupported verification")
+        }
+    }
+    fn try_action(&mut self,a:&Action)->Result<Value>{
+        let first=self.call(a)?;
+        self.check(a,first)
+    }
+}
+fn validate_goals(goals:&[Goal])->Result<()>{
+    ensure!((1..=MAX_GOALS).contains(&goals.len()),"invalid goal count");
+    for g in goals{g.validate()?;}Ok(())
+}
+fn plan_goals(goals:&[Goal],names:&[String])->Result<Plan>{
+    validate_goals(goals)?;
+    let mut steps=Vec::new();
+    for g in goals{
+        let p=g.select(names,&BTreeSet::new()).context("no observed permitted target")?;
+        steps.push(g.action(&p));
+    }
+    let plan=Plan{version:1,steps};plan.validate()?;Ok(plan)
+}
+pub fn cli()->Result<()>{
+    let a:Vec<_>=std::env::args_os().skip(2).collect();
+    ensure!((a.len()==4||a.len()==5&&a[4]=="--cloud")&&a[0]=="--trusted-workspace",
+        "usage: opendive adaptive --trusted-workspace WORKSPACE CACHE REQUEST [--cloud]");
+    let cloud=a.len()==5;
+    let request=read_request(Path::new(&a[3]))?;
+    ensure!(cloud==matches!(&request,Request::Natural{..}),"natural mode requires explicit cloud; structured mode is offline");
+    ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
+    match &request{
+        Request::Structured{goals,..}=>validate_goals(goals)?,
+        Request::Natural{intent,..}=>ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),"invalid model request"),
+    }
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
+    policy.validate()?;
+    ensure!(consent("Open dedicated trusted skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open(Path::new(&a[2]),&w)?;
+    let mut run=Run{w:&w,policy,cancel:&cancel,dispatches:0,recoveries:0};
+    let names=run.observe("initial grounding")?;
+    let (plan,goals,learn,source,model_calls)=match request{
+        Request::Structured{goals,learn,use_skills}=>{
+            let p=plan_goals(&goals,&names)?;
+            let (p,source)=if use_skills{
+                match session.reuse_exact_structure(&p)?{Some(s)=>(s,"typed_skill"),None=>(p,"typed_plan")}
+            }else{(p,"typed_plan")};
+            (p,goals,learn,source,0)
+        }
+        Request::Natural{intent,learn,use_skills}=>{
+            let q=session.query(intent,names.clone(),use_skills)?;
+            ensure!(consent(&format!("Send this instruction, exact root names and structural skills to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"model consent denied");
+            cancel.check()?;
+            println!("{}",json!({"event":"model_call_attempt"}));
+            let proposal=worker::skill_cloud(&q,&cancel)?;
+            let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
+            ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
+            // Model may not invent alternatives or change the user's goal on
+            // failure. Natural-mode recovery is intentionally not implemented.
+            let goals=p.steps.iter().map(|a|match a{
+                Action::List{path}=>Goal{operation:Op::List,alternatives:vec![path.clone()]},
+                Action::Exists{path}=>Goal{operation:Op::Exists,alternatives:vec![path.clone()]},
+                _=>unreachable!("validated read-only proposal")
+            }).collect::<Vec<_>>();
+            let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
+            (p,goals,learn,source,1)
+        }
+    };
+    validate_goals(&goals)?;policy.preflight(&plan)?;
+    println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls}));
+    let mut completed=Vec::new();
+    for (i,g) in goals.iter().enumerate(){
+        let mut current=plan.steps[i].path().context("missing planned path")?.to_owned();
+        let mut tried=BTreeSet::new();
+        loop{
+            cancel.check()?;
+            ensure!(g.alternatives.contains(&current)&&tried.insert(current.clone()),"invalid or repeated recovery target");
+            let action=g.action(&current);
+            // This consent describes both the primary read and verification.
+            // Exists readback lists root names, explicitly covered here.
+            ensure!(consent(&format!("Approve exact adaptive action and fresh readback (existence rechecked by root listing)? {}",serde_json::to_string(&action)?),&cancel)?,"action denied");
+            cancel.check()?;
+            let attempt=run.try_action(&action);
+            cancel.check()?; // Cancelled/denied operations never recover.
+            match attempt{
+                Ok(value)=>{
+                    println!("{}",json!({"event":"verified_step","step":i+1,"action":action,
+                        "observation_sha256":hash(&value)?,"attempt":tried.len()}));
+                    completed.push(action);
+                    break;
+                }
+                Err(_)=>{
+                    // Preserve failure event, but do not log raw observations.
+                    println!("{}",json!({"event":"attempt_failed","step":i+1,"action":action,"attempt":tried.len()}));
+                    ensure!(current!="."&&g.alternatives.iter().any(|p|!tried.contains(p))&&run.recoveries<MAX_RECOVERIES,
+                        "adaptive attempt failed; no permitted recovery");
+                    let fresh=run.observe("confirm failed target absent before recovery")?;
+                    ensure!(!fresh.contains(&current),"failed target still present; outcome uncertain");
+                    let next=g.select(&fresh,&tried).context("no observed permitted recovery target")?;
+                    run.recoveries+=1;
+                    println!("{}",json!({"event":"recovery","step":i+1,"from":current,"to":next,"reason":"confirmed_absent"}));
+                    current=next;
+                }
+            }
+        }
+    }
+    cancel.check()?;
+    let verified=Plan{version:1,steps:completed};
+    verified.validate()?;
+    let mut learned=false;
+    if learn&&consent("Store the verified parameterized workflow (no raw observations)?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"completed","verified":true,"plan":verified,"source":source,
+        "model_calls":model_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
+        "learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn planning_respects_order_exact_names_and_alternatives(){
+        let goals=vec![Goal{operation:Op::List,alternatives:vec!["missing".into(),"Reports".into()]},
+            Goal{operation:Op::Exists,alternatives:vec!["index".into()]}];
+        let names=vec!["Reports".into(),"index".into()];
+        let p=plan_goals(&goals,&names).unwrap();
+        assert_eq!(p.steps,vec![Action::List{path:"Reports".into()},Action::Exists{path:"index".into()}]);
+        assert!(plan_goals(&goals,&["reports".into(),"index".into()]).is_err());
+        assert!(goals[0].select(&names,&["Reports".into()].into_iter().collect()).is_none());
+        for p in ["../outside","nested/name","CON.txt"]{
+            assert!(Goal{operation:Op::List,alternatives:vec![p.into()]}.validate().is_err());
+        }
+        assert!(Goal{operation:Op::Exists,alternatives:vec!["x".into(),"x".into()]}.validate().is_err());
+        assert!(validate_goals(&[]).is_err());
+    }
+}

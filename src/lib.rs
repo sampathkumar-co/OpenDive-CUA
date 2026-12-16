@@ -32,3 +32,5 @@ pub mod browser;
 pub mod voice;
 
 pub mod skills;
+
+pub mod adaptive;

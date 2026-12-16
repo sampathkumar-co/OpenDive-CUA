@@ -1,7 +1,7 @@
 name: G6 phase 1 parameterized skill transfer
 on:
   push:
-    branches: [development/g6-workflow-learning]
+    branches: [development/g6-workflow-learning, development/g7-adaptive-planner]
   workflow_dispatch:
 permissions:
   contents: read

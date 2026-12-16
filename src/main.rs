@@ -4,6 +4,7 @@ use std::{env,path::PathBuf};
 use opendive::approval::consent;
 
 fn main()->Result<()>{
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("adaptive")){return opendive::adaptive::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("skill")){return opendive::skills::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}
     #[cfg(windows)]

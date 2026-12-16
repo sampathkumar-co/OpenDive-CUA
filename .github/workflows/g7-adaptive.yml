@@ -1,0 +1,37 @@
+name: G7 bounded structured adaptive recovery
+on:
+  push:
+    branches: [development/g7-adaptive-planner]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked --no-default-features
+      - run: cargo test --locked --no-default-features --lib adaptive::tests -- --nocapture
+      - name: Real filesystem change injection with independent oracle
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
+        run: python tools/g7/recovery.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g7-recovery-${{ runner.os }}
+          path: g7-evidence/
+          if-no-files-found: warn
