@@ -67,6 +67,10 @@ jobs:
         run: python -m playwright install chromium
       - name: Actual adaptive browser execution and server oracle
         run: python tools/g7/browser_recovery.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-browser-evidence
+      - name: Build model-enabled broker
+        run: cargo build --locked
+      - name: Real observed browser metadata and network denial
+        run: python tools/g7/observed_browser_denial.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-browser-evidence/observed-denial
       - uses: actions/upload-artifact@v4
         if: always()
         with:

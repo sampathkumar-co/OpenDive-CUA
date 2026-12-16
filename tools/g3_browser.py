@@ -316,7 +316,7 @@ class Browser:
                  "check":{"type","id"},"uncheck":{"type","id"},
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
                  "activate":{"type","id","verify_id","expected"},
-                 "inspect_selectors":{"type","ids"}}
+                 "inspect_selectors":{"type","ids"},"inspect_controls":{"type"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
             if k=="ids" and kind=="inspect_selectors":
@@ -338,7 +338,46 @@ class Browser:
         route_start=len(self.route_us)
         proxy_start=self.proxy.counts() if self.proxy else None
         details={}
-        if kind=="inspect_selectors":
+        if kind=="inspect_controls":
+            # Fixed semantic inspection; never execute model-generated JS.
+            # Refuse incomplete oversized inventories. No current input values.
+            controls=self.page.evaluate(r"""() => {
+              const all=Array.from(document.querySelectorAll('[id],[name],[data-testid]'));
+              if(all.length>256)throw Error('control discovery budget');
+              const result=[];
+              const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible'&&!e.closest('[hidden],[inert],[aria-hidden="true"]');
+              const safe=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(s);
+              const clean=s=>String(s||'').replace(/[\x00-\x1f\x7f]/g,' ').trim();
+              for(const e of all){
+                if(!visible(e)||e.disabled||e.closest('[contenteditable="false"]'))continue;
+                const tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase();
+                if(['password','hidden','file'].includes(typ)||['script','style','meta','link','iframe','object','embed'].includes(tag))continue;
+                let selector=null;
+                for(const [attr,prefix] of [['id','dom_id:'],['name','name:'],['data-testid','']]){
+                  const v=e.getAttribute(attr);
+                  if(safe(v)&&all.filter(n=>n.getAttribute(attr)===v).length===1){selector=prefix+v;break;}
+                }
+                if(selector===null)continue;
+                let kind=null,options=[],text='',checked=null;
+                if(tag==='input'&&typ==='checkbox'){kind='checkbox';checked=e.checked;}
+                else if(tag==='select'&&!e.multiple){
+                  kind='select';options=Array.from(e.options).filter(o=>!o.disabled).map(o=>o.value);
+                  if(options.length>32||options.some(v=>v.length>256))throw Error('option budget');
+                }
+                else if((tag==='textarea'||tag==='input'&&['','text','search','number','email','tel','url'].includes(typ))&&!e.readOnly){kind='edit';}
+                else if(['p','span','div','h1','h2','h3','h4','td','th','output'].includes(tag)&&e.children.length===0&&!e.isContentEditable){
+                  kind='text';text=e.innerText;if(text.length>512)continue;
+                }
+                if(!kind)continue;
+                const label=clean(e.getAttribute('aria-label')||Array.from(e.labels||[]).map(l=>l.innerText).join(' ')||e.getAttribute('placeholder')||e.getAttribute('title')||'').slice(0,256);
+                result.push({selector,kind,label,text,options,checked});
+                if(result.length>64)throw Error('control inventory budget');
+              }
+              return result;
+            }""")
+            details["controls"]=controls
+            dispatch=perf_counter_ns()-start
+        elif kind=="inspect_selectors":
             counts=[]
             for s in a["ids"]:
                 if not self.allowed_url(self.page.url):raise ValueError("page origin denied")

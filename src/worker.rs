@@ -17,6 +17,7 @@ enum Request{
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     SkillCloud{query:crate::skills::SkillQuery},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery},
+    BrowserCloud{query:crate::adaptive::BrowserQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -154,11 +155,18 @@ pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cance
     crate::adaptive::validate_recovery(query,&proposal)?;
     Ok(proposal)
 }
+pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)->Result<crate::adaptive::BrowserProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::BrowserCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_browser_proposal(query,&proposal)?;
+    Ok(proposal)
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
         Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
         Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
+        Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};

@@ -162,6 +162,110 @@ fn plan_goals(goals:&[Goal],names:&[String])->Result<Plan>{
     }
     let plan=Plan{version:1,steps};plan.validate()?;Ok(plan)
 }
+/// Model-facing observation contract for the selected local browser page.
+/// This is an explicit route, not automatic cross-application route selection.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+enum ControlKind{Edit,Select,Checkbox,Text}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserControl{
+    selector:String,kind:ControlKind,label:String,text:String,options:Vec<String>,checked:Option<bool>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserQuery{
+    intent:String,origin:String,controls:Vec<BrowserControl>,
+}
+impl BrowserQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        crate::browser::validate_origin(&self.origin)?;
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid browser intent");
+        ensure!((1..=64).contains(&self.controls.len()),"browser observation budget");
+        let mut seen=BTreeSet::new();
+        for c in &self.controls{
+            ensure!(crate::browser::id(&c.selector)&&seen.insert(&c.selector),"invalid or duplicate observed selector");
+            ensure!(c.label.len()<=1024&&c.text.len()<=2048&&c.options.len()<=32&&c.options.iter().all(|s|s.len()<=1024),"observed metadata budget");
+            match c.kind{
+                ControlKind::Edit=>ensure!(c.text.is_empty()&&c.options.is_empty()&&c.checked.is_none(),"unexpected edit metadata"),
+                ControlKind::Select=>ensure!(c.text.is_empty()&&c.checked.is_none(),"unexpected select metadata"),
+                ControlKind::Checkbox=>ensure!(c.text.is_empty()&&c.options.is_empty()&&c.checked.is_some(),"unexpected checkbox metadata"),
+                ControlKind::Text=>ensure!(c.options.is_empty()&&c.checked.is_none(),"unexpected text metadata"),
+            }
+        }
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"browser model payload budget");
+        Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum BrowserProposal{Actions{steps:Vec<crate::browser::Action>},Abstain{}}
+pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Result<Option<Vec<crate::browser::Action>>>{
+    use crate::browser::Action as A;
+    q.validate()?;
+    let BrowserProposal::Actions{steps}=p else{return Ok(None)};
+    ensure!((1..=8).contains(&steps.len()),"browser proposal step budget");
+    crate::browser::Plan{version:1,steps:steps.clone()}.validate(&q.origin)?;
+    let mut used=BTreeSet::new();
+    for a in steps{
+        let id=a.adaptive_selector().context("unsupported observed browser action")?;
+        ensure!(used.insert(id),"repeated observed control; no speculative multi-mutation");
+        let c=q.controls.iter().find(|c|c.selector==id).context("unobserved browser selector")?;
+        match(a,&c.kind){
+            (A::Read{expected,..},ControlKind::Text)=>ensure!(expected==&c.text,"read witness not observed"),
+            (A::Fill{value,..},ControlKind::Edit)=>ensure!(value.len()<=4096,"input budget"),
+            (A::Select{value,..},ControlKind::Select)=>ensure!(c.options.contains(value),"unobserved option"),
+            (A::Check{..},ControlKind::Checkbox)=>ensure!(c.checked==Some(false),"checkbox already checked"),
+            (A::Uncheck{..},ControlKind::Checkbox)=>ensure!(c.checked==Some(true),"checkbox already unchecked"),
+            _=>anyhow::bail!("observed control capability mismatch"),
+        }
+    }
+    Ok(Some(steps.clone()))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserNaturalRequest{
+    intent:String,url:String,expected_title:String,#[serde(default)] learn:bool,
+}
+#[cfg(any(target_os="linux",windows))]
+fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==7&&a[6]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled browser cloud consent required");
+    let origin=a[4].to_str().context("invalid origin")?;
+    crate::browser::validate_origin(origin)?;
+    let python=Path::new(&a[5]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"browser request budget");
+    let r:BrowserNaturalRequest=serde_json::from_slice(&bytes)?;
+    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted browser skill cache?",&cancel)?,"cache denied");
+    let mut session=SkillSession::open_browser(Path::new(&a[2]),&w,origin)?;
+    let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
+    let verified=crate::browser::run_observed(python,origin,navigation,|controls|{
+        let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
+        q.validate()?;
+        ensure!(consent(&format!("Send exact browser intent and observed control metadata to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"browser model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"browser_grounded_plan"}));
+        let proposal=worker::browser_cloud(&q,&cancel)?;
+        let steps=validate_browser_proposal(&q,&proposal)?.context("model abstained from browser planning")?;
+        println!("{}",json!({"event":"observed_browser_plan","steps":steps}));
+        Ok(steps)
+    },&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified browser workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_browser_completed","source":"model_observed_browser_plan","verified":true,
+        "plan":verified,"model_calls":1,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserGoal{
@@ -256,6 +360,12 @@ pub fn cli()->Result<()>{
         return desktop_cli(&a);
         #[cfg(not(windows))]
         anyhow::bail!("adaptive desktop mutation currently Windows-only");
+    }
+    if a.first().is_some_and(|x|x=="--trusted-observed-browser"){
+        #[cfg(any(target_os="linux",windows))]
+        return browser_natural_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("observed browser unavailable");
     }
     if a.first().is_some_and(|x|x=="--trusted-local-browser"){
         #[cfg(any(target_os="linux",windows))]
@@ -394,6 +504,24 @@ pub fn cli()->Result<()>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn browser_proposals_require_observed_capabilities(){
+        use crate::browser::Action as A;
+        let q:BrowserQuery=serde_json::from_value(json!({"intent":"Fill the title, select blue","origin":"http://127.0.0.1:8080","controls":[
+            {"selector":"dom_id:title","kind":"edit","label":"Title","text":"","options":[],"checked":null},
+            {"selector":"dom_id:color","kind":"select","label":"Color","text":"","options":["blue","red"],"checked":null},
+            {"selector":"dom_id:status","kind":"text","label":"","text":"Ready","options":[],"checked":null}
+        ]})).unwrap();
+        let good=BrowserProposal::Actions{steps:vec![A::Fill{id:"dom_id:title".into(),value:"New".into()},A::Select{id:"dom_id:color".into(),value:"blue".into()}]};
+        assert!(validate_browser_proposal(&q,&good).unwrap().is_some());
+        for bad in [A::Fill{id:"dom_id:password".into(),value:"New".into()},A::Fill{id:"dom_id:status".into(),value:"New".into()},
+            A::Select{id:"dom_id:color".into(),value:"invented".into()},A::Read{id:"dom_id:status".into(),expected:"invented".into()},
+            A::Activate{id:"dom_id:title".into(),verify_id:"dom_id:status".into(),expected:"Ready".into()}]{
+            assert!(validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![bad]}).is_err());
+        }
+        assert!(validate_browser_proposal(&q,&BrowserProposal::Abstain{}).unwrap().is_none());
+        assert!(serde_json::from_str::<BrowserProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+    }
     #[test]
     fn recovery_proposals_are_strict_and_grounded(){
         let q=RecoveryQuery{intent:"List the current reports directory".into(),

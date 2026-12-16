@@ -18,6 +18,7 @@ pub(crate) enum Action{
     Check{id:String},Uncheck{id:String},CheckKey{id:String},UncheckKey{id:String},
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
     InspectSelectors{ids:Vec<String>},
+    InspectControls{},
 }
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +30,7 @@ fn validate_origin_mode(s:&str,network_fixture:bool)->Result<()>{
     let p=port.parse::<u16>()?;
     ensure!(p>=1024&&port==p.to_string(),"invalid explicit port");Ok(())
 }
-fn id(s:&str)->bool{
+pub(crate) fn id(s:&str)->bool{
     let name=s.strip_prefix("dom_id:").or_else(||s.strip_prefix("name:")).unwrap_or(s);
     !name.is_empty()&&name.len()<=64&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')
 }
@@ -49,6 +50,7 @@ impl Plan{
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},
                 Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid checkbox ID");},
+                Action::InspectControls{}=>{},
                 Action::InspectSelectors{ids}=>{
                     ensure!((1..=3).contains(&ids.len())&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid selector inspection");
                 },
@@ -78,7 +80,7 @@ pub(crate) fn validate_adaptive(plan:&Plan,alternatives:&[Vec<String>],origin:&s
     ensure!(matches!(plan.steps.first(),Some(Action::Navigate{..})),"adaptive browser starts with navigation");
     let mut probes=0;
     for(a,alt)in plan.steps.iter().zip(alternatives){
-        ensure!(!matches!(a,Action::InspectSelectors{..}|Action::Click{..}),"unsupported adaptive action");
+        ensure!(!matches!(a,Action::InspectSelectors{..}|Action::InspectControls{}|Action::Click{..}),"unsupported adaptive action");
         if let Action::Activate{id,verify_id,..}=a{ensure!(id!=verify_id,"activation requires distinct witness");}
         if alt.is_empty(){continue;}
         let primary=a.adaptive_selector().context("alternative not supported for this action")?;
@@ -144,17 +146,28 @@ pub fn cli()->Result<()>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    run_inner(python,origin,transport,batch,None,cancel).map(|_|())
+    run_inner(python,origin,transport,batch,None,None,cancel).map(|_|())
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
     validate_adaptive(plan,alternatives,origin)?;
-    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),cancel)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel)?;
     ensure!(done.len()==1,"adaptive browser completion mismatch");
     Ok(done.remove(0))
 }
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,cancel:&Cancel)->Result<Vec<Plan>>{
+pub(crate) fn run_observed<F>(python:&std::path::Path,origin:&str,navigation:Action,mut propose:F,cancel:&Cancel)->Result<Plan>
+where F:FnMut(Value)->Result<Vec<Action>>{
+    validate_origin(origin)?;
+    ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
+    let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
+    plan.validate(origin)?;
+    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel)?;
+    ensure!(done.len()==1,"observed browser completion mismatch");
+    Ok(done.remove(0))
+}
+#[cfg(any(target_os="linux",windows))]
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel)->Result<Vec<Plan>>{
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
     use std::os::unix::process::CommandExt;
@@ -174,7 +187,10 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
       let task_start=Instant::now();
       let mut sequence=0usize;
       let mut performed=Vec::new();
-      for (index,original) in plan.steps.iter().enumerate(){
+      let mut pending=plan.steps.clone();
+      let mut index=0usize;
+      while index<pending.len(){
+        let original=pending[index].clone();
         let mut chosen=original.clone();
         let alt=alternatives.map(|a|a[index].as_slice()).unwrap_or(&[]);
         let probe=if alt.is_empty(){None}else{
@@ -252,7 +268,8 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
         }
         let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();
         sequence+=1;ensure!(sequence<=MAX_STEPS,"browser dispatch budget");
-        let last=index+1==plan.steps.len()&&!probing;
+        let inventory=matches!(a,Action::InspectControls{})&&propose.is_some();
+        let last=index+1==pending.len()&&!probing&&!inventory;
         let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":sequence,"last":last,"action":a}))?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
@@ -271,6 +288,16 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
         #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(*worker_pid)?,"browser worker left supervised job");
         #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
         ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(sequence as u64)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        if inventory{
+            let callback=propose.take().context("missing observation callback")?;
+            let steps=callback(reply["observation"]["controls"].clone())?;
+            cancel.check()?;
+            ensure!((1..=8).contains(&steps.len()),"observed plan budget");
+            ensure!(steps.iter().all(|a|matches!(a,Action::Read{..}|Action::Fill{..}|Action::Select{..}|Action::Check{..}|Action::Uncheck{..})),"observed route action denied");
+            Plan{version:1,steps:steps.clone()}.validate(origin)?;
+            pending.extend(steps);
+            continue;
+        }
         if probing{
             let Action::InspectSelectors{ids}=a else{unreachable!()};
             let selected=choose_selector(ids,&reply["observation"]["counts"])?;
@@ -282,6 +309,7 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
         performed.push(a.clone());
         }
+        index+=1;
       }
       completed.push(Plan{version:1,steps:performed});
       println!("{}",serde_json::json!({"route":"browser_task","task":task_index+1,"task_us":task_start.elapsed().as_micros(),"verified":true}));
