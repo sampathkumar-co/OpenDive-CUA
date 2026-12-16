@@ -381,7 +381,7 @@ class Browser:
             }
             if(!selectors.length)continue;
             if(nodes.length>=48){omitted++;continue;}
-            const item={selectors,tag,type,label:short(label),disabled:el.matches(':disabled')||el.getAttribute('aria-disabled')==='true'};
+            const item={selectors,tag,type,label:short(name),disabled:el.matches(':disabled')||el.getAttribute('aria-disabled')==='true'};
             if(tag==='input'&&['checkbox','radio'].includes(type))item.checked=el.checked;
             if(tag==='select'){
               item.options=Array.from(el.options).slice(0,12).map(o=>({value:short(o.value),label:short(o.label),selected:o.selected}));
