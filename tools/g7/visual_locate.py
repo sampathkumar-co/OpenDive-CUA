@@ -1,16 +1,17 @@
 """Actual G7 semantic-first visual locate on the reused G4 native fixture.
 Independent native geometry, click-count and vision consent oracles.
 """
-import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time
+import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time,traceback
 from ctypes import wintypes as W
 from pathlib import Path
 def main():
-    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
-    if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('hosted Windows only')
+    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);p.add_argument('--physical-validation',action='store_true');a=p.parse_args()
+    if os.name!='nt' or (os.environ.get('GITHUB_ACTIONS')!='true' and not a.physical_validation):raise RuntimeError('requires hosted Windows or explicit physical-validation opt-in')
     exe=a.exe.resolve();fixture=a.fixture.resolve();a.out.mkdir(exist_ok=False,parents=True)
     u=C.WinDLL('user32',use_last_error=True)
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    u.GetDpiForWindow.argtypes=[W.HWND];u.GetDpiForWindow.restype=W.UINT
     u.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)];u.ClientToScreen.restype=W.BOOL
     u.SetThreadDpiAwarenessContext.argtypes=[W.HANDLE];u.SetThreadDpiAwarenessContext.restype=W.HANDLE
     u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
@@ -41,7 +42,8 @@ def main():
                     else:raise RuntimeError('fixture window missing')
                     win=windows[0];hwnd=win['handle']
                     if u.GetForegroundWindow()!=hwnd:u.SetForegroundWindow(hwnd);time.sleep(.2)
-                    assert u.GetForegroundWindow()==hwnd
+                    assert u.GetForegroundWindow()==hwnd,'fixture is not foreground'
+                    row['window_dpi']=u.GetDpiForWindow(hwnd);assert row['window_dpi']>0
                     assert send(hwnd,0x8000+83)==1
                     x=send(hwnd,0x8000+84)-1;assert x==80+(seed%5)*37
                     if mode.startswith('invoke'):
@@ -87,11 +89,12 @@ def main():
                             local=internal('visual_capture',capture=capture)['value']
                             evidence={'capture':capture,'source':local['source'],'image_sha256':hashlib.sha256(local['image']['png_base64'].encode()).hexdigest(),'proposal':{'status':'target','box':[250,250,750,750]}}
                             if case=='model_bind_stale':evidence['image_sha256']='0'*64
-                            bound=internal('vision_bind',evidence=evidence)
+                            bound=internal('vision_bind',evidence=evidence);row['binding_reply']=bound
                             if case in ('model_bind_stale','model_bind_unactionable'):
                                 assert bound.get('kind')=='error',bound
                                 assert send(hwnd,0x8000+83)==1
                             else:
+                                assert bound.get('kind')=='value',bound
                                 assert bound['value']['target']==target('Apply'),bound
                                 request={'evidence':evidence,'target':target('Cancel') if case=='model_bind_wrong_target' else bound['value']['target'],'witness':target('Ready'),'expected':'Ready','value':'Done'}
                                 executed=internal('vision_invoke',request=request)
@@ -158,12 +161,12 @@ def main():
                         assert 'png_base64' not in json.dumps(result)
                         assert send(hwnd,0x8000+83)==1
                         row['verified']=True
-                except Exception as ex:row['error']=repr(ex)[:2000]
+                except Exception as ex:row['error']=repr(ex)[:2000];row['traceback']=traceback.format_exc(limit=3)[-2000:]
                 finally:
                     if child.poll() is None:child.terminate();child.wait(timeout=5)
                 rows.append(row);print('G7_VISUAL_LOCATE_TRIAL '+json.dumps(row),flush=True)
     finally:u.SetThreadDpiAwarenessContext(previous)
-    summary=dict(scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
+    summary=dict(environment='physical_windows' if a.physical_validation else 'hosted_windows',scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
     (a.out/'trials.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
     (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
     print('G7_VISUAL_LOCATE '+json.dumps(summary),flush=True)

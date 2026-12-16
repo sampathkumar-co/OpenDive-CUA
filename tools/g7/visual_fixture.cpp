@@ -82,6 +82,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
+ // Physical-pixel fixture contract, matching the independent geometry oracle.
+ // Optional unaware variant is deliberately retained for compatibility tests.
+ const bool unaware=std::wstring(cmd).find(L"dpi-unaware")!=std::wstring::npos;
+ if(!SetThreadDpiAwarenessContext(unaware?DPI_AWARENESS_CONTEXT_UNAWARE:DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))return 17;
  unsigned seed=std::wcstoul(cmd,nullptr,10);std::mt19937 rng(seed);
  WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"ODProceduralFixture";c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;

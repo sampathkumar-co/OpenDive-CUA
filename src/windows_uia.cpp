@@ -249,8 +249,26 @@ POINT surface_point(HWND root,DWORD pid,POINT screen){
     hr(hit->get_CurrentIsEnabled(&enabled),"surface enabled");
     hr(hit->get_CurrentIsOffscreen(&off),"surface visibility");
     need(same&&DWORD(owner)==pid&&!password&&enabled&&!off,"point is not an unambiguous root surface");
+    // Window messages consume recipient client units, not necessarily physical
+    // pixels. Transform with the recipient's actual DPI context and verify the
+    // physical round trip before dispatch. Keep hit-testing in physical space.
     POINT client=screen;RECT rect{};
-    need(ScreenToClient(root,&client)&&GetClientRect(root,&rect)&&PtInRect(&rect,client),"surface point outside client");
+    need(PhysicalToLogicalPointForPerMonitorDPI(root,&client)!=0,"surface physical-to-logical transform");
+    auto context=GetWindowDpiAwarenessContext(root);
+    need(context!=nullptr,"surface DPI context unavailable");
+    struct RecipientDpi{
+        DPI_AWARENESS_CONTEXT prior;
+        explicit RecipientDpi(DPI_AWARENESS_CONTEXT c):prior(SetThreadDpiAwarenessContext(c)){need(prior!=nullptr,"surface recipient DPI context unavailable");}
+        ~RecipientDpi(){SetThreadDpiAwarenessContext(prior);}
+    };
+    POINT round{};
+    {
+        RecipientDpi recipient(context);
+        need(ScreenToClient(root,&client)&&GetClientRect(root,&rect)&&PtInRect(&rect,client),"surface point outside client");
+        round=client;need(ClientToScreen(root,&round)!=0,"surface client round trip");
+    }
+    need(LogicalToPhysicalPointForPerMonitorDPI(root,&round)!=0,"surface logical-to-physical transform");
+    need(std::abs(round.x-screen.x)<=2&&std::abs(round.y-screen.y)<=2,"surface DPI round trip mismatch");
     need(client.x>=0&&client.y>=0&&client.x<=32767&&client.y<=32767,"surface coordinate budget");
     return client;
 }
