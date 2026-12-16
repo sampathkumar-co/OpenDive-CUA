@@ -15,6 +15,7 @@ pub enum Action {
     Create { path: String, text: String },
     DesktopInspect,
     DesktopAppCatalog { query:String },
+    DesktopClassicAppCatalog { query:String },
     DesktopWindowIdentity { window:crate::semantic::Window },
     DesktopAppActivate { app:crate::app_identity::AppIdentity, allow_existing:bool },
     DesktopWindowGraph,
@@ -66,7 +67,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}|Self::DesktopAppActivate{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopAppCatalog{..}|Self::DesktopWindowIdentity{..}|Self::DesktopAppActivate{..}|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopAppCatalog{..}|Self::DesktopClassicAppCatalog{..}|Self::DesktopWindowIdentity{..}|Self::DesktopAppActivate{..}|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -86,7 +87,7 @@ impl Plan {
             if let Action::DesktopEditControls{window}=a {crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;}
             if let Action::DesktopSetText{target,expected,value}=a {target.validate()?;ensure!(expected!=value && [expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged text");}
             match a {
-                Action::DesktopAppCatalog{query}=>crate::app_identity::query_valid(query)?,
+                Action::DesktopAppCatalog{query}|Action::DesktopClassicAppCatalog{query}=>crate::app_identity::query_valid(query)?,
                 Action::DesktopWindowIdentity{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopAppActivate{app,allow_existing}=>{app.packaged_id()?;ensure!(*allow_existing,"explicit reuse acknowledgement required");},
                 Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,

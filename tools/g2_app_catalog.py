@@ -43,6 +43,16 @@ def catalog_match():
 def absent():
  v=search("OpenDiveAbsentFixture_8291859");assert v["apps"]==[] and not v["truncated"],v
  return {"matches":0}
+def classic_catalog():
+ v=act({"type":"desktop_classic_app_catalog","query":"exe"})
+ assert v["authorization"]=="observation_only" and len(v["registrations"])<=64,v
+ for item in v["registrations"]:
+  assert item["executable_name"].lower().endswith(".exe") and pathlib.PureWindowsPath(item["registered_path"]).is_absolute(),item
+ return {"registrations":len(v["registrations"]),"truncated":v["truncated"],"unresolved_views":v["unresolved_views"]}
+def classic_absent():
+ v=act({"type":"desktop_classic_app_catalog","query":"OpenDiveAbsentFixture_8291859"})
+ assert v["registrations"]==[] and not v["truncated"],v
+ return {"matches":0,"unresolved_views":v["unresolved_views"]}
 def denied():
  act({"type":"desktop_app_catalog","query":"Calculator"},False);return {"denied":True}
 def owned_identity():
@@ -64,7 +74,7 @@ def activate():
  v=act(action)
  assert v["scope_proposal"]["app_id"]==matches[0]["app_id"] and not v["owned_process"] and not v["task_completed"] and not v["input_dispatched"],v
  return {"verified_app_identity":True,"ready_us":v["ready_us"],"automatic_cleanup":False}
-rows=[row("catalog_search",catalog_match),row("absent",absent),row("denied",denied),row("classic_window_identity",owned_identity)]
+rows=[row("catalog_search",catalog_match),row("absent",absent),row("denied",denied),row("classic_window_identity",owned_identity),row("classic_registered_catalog",classic_catalog),row("classic_registered_absent",classic_absent)]
 if a.activate_name:rows.append(row("explicit_packaged_activation",activate))
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False,"activation_requested":bool(a.activate_name)}
 print("G2_APP_RESULT",json.dumps(summary),flush=True)

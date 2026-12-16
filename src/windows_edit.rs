@@ -43,8 +43,7 @@ fn identify(root:&Window,h:H,created:u64)->Result<EditTarget>{
     t.validate()?;Ok(t)
 }
 pub(crate) fn root_check(root:&Window)->Result<()>{
-    // Only top-level windows returned by the bounded native inventory.
-    crate::windows_discovery::inspect()?.exact(root)?;Ok(())
+    crate::windows_discovery::revalidate_root(root)
 }
 fn send(h:H,msg:u32,w:usize,l:isize)->Result<usize>{
     let mut n=0;let start=Instant::now();

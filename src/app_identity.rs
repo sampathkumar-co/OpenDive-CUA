@@ -37,3 +37,28 @@ mod tests{
         assert!(Policy{mode:Mode::Isolated,desktop:false,cloud:false,cache:false}.preflight(&make(true)).is_err());
     }
 }
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum RegistrationSource{Machine64,Machine32,User64,User32}
+/// Exact registered executable. Discovery is not permission to execute.
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClassicRegistration{pub source:RegistrationSource,pub executable_name:String,pub registered_path:String}
+pub fn classic_name_valid(s:&str)->Result<()>{
+    ensure!(s.len()>=5&&s.len()<=128&&s.to_ascii_lowercase().ends_with(".exe")&&s.bytes().all(|c|c.is_ascii_alphanumeric()||b"._- ".contains(&c))&&!s.starts_with(' ')&&!s.contains(".."),"invalid classic registration name");Ok(())
+}
+pub fn classic_path_valid(s:&str)->Result<()>{
+    let b=s.as_bytes();
+    ensure!(s.encode_utf16().count()<=1024&&b.len()>=8&&b[0].is_ascii_alphabetic()&&b[1]==b':'&&b[2]==b'\\'&&s.to_ascii_lowercase().ends_with(".exe"),"not an absolute local executable path");
+    ensure!(!s.chars().any(|c|c.is_control()||matches!(c,'"'|'%'|'<'|'>'|'|'|'?'|'*'|'/' ))&&!s[2..].contains(':'),"ambiguous executable path");
+    ensure!(s[3..].split('\\').all(|c|!c.is_empty()&&c!="."&&c!=".."&&!c.ends_with(['.',' '])),"noncanonical executable path");
+    Ok(())
+}
+impl ClassicRegistration{pub fn validate(&self)->Result<()>{classic_name_valid(&self.executable_name)?;classic_path_valid(&self.registered_path)}}
+#[cfg(test)]
+#[test]fn classic_path_rejects_ambiguous_forms(){
+    assert!(classic_path_valid(r"C:\Program Files\Example\App.exe").is_ok());
+    for path in [r"\\server\share\App.exe",r"C:\Windows\App.exe /q",r"C:\Windows\..\App.exe",r"C:\Temp\App.exe:other.exe",r"C:\%PATH%\App.exe",r"C:App.exe",r"C:\Temp\App .\App.exe",r"C:\Temp\App.exe\",r"C:\Temp\App.cmd"]{assert!(classic_path_valid(path).is_err(),"{path}");}
+    assert!(classic_name_valid("app.exe").is_ok());assert!(classic_name_valid(r"other\app.exe").is_err());
+}

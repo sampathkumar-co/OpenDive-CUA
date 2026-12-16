@@ -47,3 +47,5 @@ pub mod visual_model;
 
 pub mod app_identity;
 #[cfg(windows)] mod windows_apps;
+
+#[cfg(windows)] mod windows_classic;

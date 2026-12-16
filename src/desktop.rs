@@ -18,6 +18,7 @@ impl Desktop for NativeDesktop {
                     Ok(serde_json::json!({"verified":!snapshot.truncated,"windows":snapshot.windows,
                         "truncated":snapshot.truncated,"adapter":"win32_read_only"}))
                 }
+                Action::DesktopClassicAppCatalog{query}=>crate::windows_classic::discover(query),
                 Action::DesktopAppCatalog{query}=>crate::windows_apps::discover(query),
                 Action::DesktopWindowIdentity{window}=>crate::windows_apps::window_identity(window),
                 Action::DesktopAppActivate{app,allow_existing}=>crate::windows_apps::activate(app,*allow_existing),

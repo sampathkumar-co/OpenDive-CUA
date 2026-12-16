@@ -9,6 +9,8 @@ type Hwnd=*mut c_void;
 extern "system"{
     fn EnumWindows(callback:unsafe extern "system" fn(Hwnd,isize)->i32,param:isize)->i32;
     fn IsWindowVisible(hwnd:Hwnd)->i32;
+    fn IsWindow(hwnd:Hwnd)->i32;
+    fn GetAncestor(hwnd:Hwnd,flags:u32)->Hwnd;
     fn GetWindowThreadProcessId(hwnd:Hwnd,pid:*mut u32)->u32;
     fn GetWindowTextW(hwnd:Hwnd,text:*mut u16,max:i32)->i32;
     fn GetClassNameW(hwnd:Hwnd,text:*mut u16,max:i32)->i32;
@@ -102,3 +104,17 @@ pub fn graph()->Result<serde_json::Value>{
     unresolved.sort_unstable();unresolved.dedup();
     Ok(json!({"verified":true,"adapter":"win32_window_graph","windows":windows,"processes":processes,"unresolved_pids":unresolved,"snapshot_stable":stable,"graph_complete":stable&&unresolved.is_empty(),"authorization":"observation_only","observation_us":started.elapsed().as_micros()}))
 }
+
+ // Revalidate a previously selected exact root without depending on unrelated
+ // desktop windows. Initial inventories still reject incomplete selection.
+ pub(crate) fn revalidate_root(expected:&Window)->Result<()>{
+     Snapshot{windows:vec![expected.clone()],truncated:false}.validate()?;
+     ensure!(expected.handle<=usize::MAX as u64,"invalid root handle");
+     let h=expected.handle as usize as Hwnd;
+     ensure!(unsafe{IsWindow(h)!=0&&GetAncestor(h,2)==h&&IsWindowVisible(h)!=0},"stale or non-root window");
+     let mut ctx=Context{snapshot:Snapshot{windows:Vec::with_capacity(1),truncated:false},unstable:false};
+     unsafe{collect(h,&mut ctx as *mut Context as isize);}
+     ensure!(!ctx.unstable&&!ctx.snapshot.truncated&&ctx.snapshot.windows.len()==1&&ctx.snapshot.windows[0]==*expected,"approved root identity changed");
+     ensure!(unsafe{IsWindow(h)!=0&&GetAncestor(h,2)==h&&IsWindowVisible(h)!=0},"root changed during verification");
+     Ok(())
+ }
