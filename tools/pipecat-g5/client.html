@@ -1,0 +1,67 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenDive local voice</title>
+<style>body{font:16px system-ui;margin:40px auto;max-width:640px;padding:0 20px;color:#18212d}button{padding:12px 18px;margin:6px 6px 6px 0}#status{padding:12px;background:#eef2f5;border-radius:6px}audio{width:100%}</style></head>
+<body><h1>OpenDive local voice</h1><p>Microphone is off until you start. A single local voice session may submit one read-only request. Review the exact action in the OpenDive console. Speech never approves actions.</p>
+<p id="status">Microphone off</p><button id="start">Start local microphone</button><button id="stop">Stop task and microphone</button><audio id="audio" autoplay controls></audio>
+<script>
+const token=location.hash.slice(1);
+const headers={'Content-Type':'application/json','X-OpenDive-Session':token};
+let pc,stream,channel,timer,context,meter,closed=false;
+window.probe={connected:false,firstRemoteAudio:null,peak:0,start:null,errors:[]};
+const status=document.getElementById('status');
+async function stop(){
+  if(closed)return;closed=true;
+  clearInterval(timer);clearInterval(meter);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(pc)pc.close();if(context)context.close().catch(()=>{});
+  document.getElementById('audio').pause();
+  status.textContent='Stopped';
+  try{await fetch('/stop',{method:'POST',headers,body:'{}',keepalive:true});}catch(e){}
+}
+document.getElementById('stop').onclick=stop;
+window.addEventListener('pagehide',stop);
+document.getElementById('start').onclick=async()=>{
+  document.getElementById('start').disabled=true;
+  window.probe.start=performance.now();
+  try{
+    if(!/^[0-9a-f]{48}$/.test(token))throw new Error('Invalid session link');
+    context=new AudioContext();await context.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if(closed){stream.getTracks().forEach(t=>t.stop());return;}
+    status.textContent='Microphone on. Connecting locally.';
+    pc=new RTCPeerConnection({iceServers:[]});
+    stream.getAudioTracks().forEach(t=>pc.addTrack(t,stream));
+    channel=pc.createDataChannel('opendive');
+    channel.onopen=()=>{timer=setInterval(()=>{if(channel.readyState==='open')channel.send('ping');},1000);};
+    pc.onconnectionstatechange=()=>{
+      window.probe.connected=pc.connectionState==='connected';
+      if(window.probe.connected)status.textContent='Listening locally';
+      if(['failed','closed','disconnected'].includes(pc.connectionState))stop();
+    };
+    pc.ontrack=e=>{
+      if(e.track.kind!=='audio')return;
+      const remote=new MediaStream([e.track]);const audio=document.getElementById('audio');audio.srcObject=remote;
+      audio.play().catch(e=>window.probe.errors.push(String(e)));
+      const analyser=context.createAnalyser();analyser.fftSize=1024;
+      const source=context.createMediaStreamSource(remote);source.connect(analyser);
+      const buffer=new Float32Array(analyser.fftSize);
+      meter=setInterval(()=>{
+        analyser.getFloatTimeDomainData(buffer);
+        const peak=Math.max(...buffer.map(Math.abs));
+        window.probe.peak=Math.max(window.probe.peak,peak);
+        if(peak>.01&&window.probe.firstRemoteAudio===null)window.probe.firstRemoteAudio=performance.now();
+      },20);
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    if(pc.iceGatheringState!=='complete'){
+      await new Promise((resolve,reject)=>{
+        const deadline=setTimeout(()=>reject(new Error('ICE timeout')),10000);
+        pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(deadline);resolve();}});
+      });
+    }
+    const response=await fetch('/offer',{method:'POST',headers,body:JSON.stringify({sdp:pc.localDescription.sdp,type:'offer'})});
+    if(!response.ok)throw new Error('Offer rejected');
+    const answer=await response.json();await pc.setRemoteDescription({sdp:answer.sdp,type:answer.type});
+  }catch(e){window.probe.errors.push(String(e));status.textContent='Connection failed';await stop();}
+};
+</script></body></html>

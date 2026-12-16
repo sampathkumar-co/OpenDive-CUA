@@ -1,0 +1,106 @@
+name: G5 Pipecat local voice baseline and integration
+on:
+  push:
+    branches: [development/g5-pipecat]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: CPU-first adapter tests
+        run: |
+          set -euo pipefail
+          mkdir -p g5-pipecat-evidence
+          python -m py_compile tools/pipecat-g5/*.py
+          python tools/pipecat-g5/test_bridge.py 2>&1 | tee g5-pipecat-evidence/adapter.log
+      - name: Install pinned upstream source and CPU dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg libespeak-ng1
+          git init /tmp/pipecat
+          git -C /tmp/pipecat remote add origin https://github.com/pipecat-ai/pipecat.git
+          git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          git -C /tmp/pipecat checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner]' pytest pytest-asyncio playwright
+          python -m pip freeze > g5-pipecat-evidence/dependencies.txt
+          git -C /tmp/pipecat rev-parse HEAD > g5-pipecat-evidence/upstream-revision.txt
+          lscpu > g5-pipecat-evidence/cpu.txt
+          free -m > g5-pipecat-evidence/memory.txt
+      - name: Unmodified upstream framework regression tests
+        run: |
+          set -euo pipefail
+          cd /tmp/pipecat
+          python -m pytest -o addopts='' -q -ra tests/test_whisper_stt_transcribe.py tests/test_kokoro_tts_voice.py tests/test_silero_vad.py tests/test_smallwebrtc_transport.py tests/test_frames_interruptible.py --junitxml="$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.xml" 2>&1 | tee "$GITHUB_WORKSPACE/g5-pipecat-evidence/upstream.log"
+      - name: Explicit model acquisition
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/prepare_assets.py /tmp/opendive-voice-assets g5-pipecat-evidence/assets.json
+      - name: Actual local STT and TTS baseline then adapter integration
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/baseline.py /tmp/opendive-voice-assets g5-pipecat-evidence/models 2>&1 | tee g5-pipecat-evidence/models.log
+      - name: Virtual Chromium microphone and actual SmallWebRTC
+        run: |
+          set -euo pipefail
+          python -m playwright install --with-deps chromium
+          python tools/pipecat-g5/browser_probe.py /tmp/opendive-voice-assets g5-pipecat-evidence/browser 2>&1 | tee g5-pipecat-evidence/browser.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-pipecat-evidence
+          path: g5-pipecat-evidence/
+          if-no-files-found: warn
+  broker:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo fetch --locked
+      - name: Existing Rust authorization and cancellation regression
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline voice::tests -- --nocapture
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::voice_stop_active_container --nocapture 2>&1 | Tee-Object protocol.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (@(Select-String -Path protocol.log -Pattern 'G5_PROTOCOL_ACTIVE_TRIAL ').Count -ne 100) {throw 'Missing active trials'}
+      - name: Retain the complete prior broker regression, including failed approved read
+        shell: pwsh
+        run: |
+          cargo build --locked --offline
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python tools/windows-g5/test_g5_broker.py target/debug/opendive.exe 2>&1 | Tee-Object broker.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-pipecat-broker
+          path: |
+            protocol.log
+            broker.log
+          if-no-files-found: warn
