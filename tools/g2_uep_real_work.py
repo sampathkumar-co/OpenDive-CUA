@@ -49,21 +49,29 @@ def created(pid):
         return t[0].dwHighDateTime<<32|t[0].dwLowDateTime
     finally:k.CloseHandle(h)
 def root_for(s,child):
-    for _ in range(5):
+    # Same bounded readiness window for every externally launched app.
+    # Waiting for a window is not mutation replay. Never guess ownership.
+    deadline=time.monotonic()+10
+    diagnostics=[]
+    for _ in range(10):
         assert child.poll() is None,"application launcher exited or delegated"
-        time.sleep(.4)
+        time.sleep(min(.8,max(0,deadline-time.monotonic())))
         g=s.act({"type":"desktop_window_graph"})
-        matches=[x for x in g["windows"] if x["window"]["pid"]==child.pid and x["window"]["name"]]
+        owned=[x for x in g["windows"] if x["window"]["pid"]==child.pid]
+        matches=[x for x in owned if x["window"]["name"]]
+        diagnostics.append({"owned_windows":len(owned),"named_windows":len(matches),"classes":[x["window"]["class"] for x in owned],"snapshot_stable":g["snapshot_stable"]})
         if len(matches)==1:
             w=matches[0];assert w["process_created"]==created(child.pid)
             return w["window"],w["process_created"]
-    raise RuntimeError("no uniquely owned application window")
+        if time.monotonic()>=deadline:break
+    raise RuntimeError(("no uniquely owned application window",diagnostics))
 def explore(s,root,creation,predicate,budget=22):
     pending=[([],[])];seen=set();found=[];sample=[];pages=0;skipped=0
     # All visible siblings are considered at each visited page. No first
     # candidate is acted upon; a positive match is only read, or independently
     # reviewed for exact identity. Depth and page exhaustion are failures.
     containers={50008,50009,50018,50021,50023,50025,50026,50028,50029,50030,50032,50033,50035,50036,50037,50039}
+    budget=min(budget,31-s.seq)
     while pending:
         path,runtime=pending.pop(0);offset=0
         while offset is not None:
@@ -154,9 +162,38 @@ def inspect_archive(row,td):
     finally:
         if child.poll() is None:child.terminate();child.wait(timeout=5)
         row["owned_process_cleanup"]=child.poll() is not None
+def publish_inventory(row,archive_row,td):
+    # The harness plans an output using the observed UI values. The output
+    # itself must be created by the production workspace executor, not Python.
+    assert archive_row["verified"],"archive observation dependency failed"
+    observed=archive_row["observed_names"]
+    assert all(isinstance(n,str) and "\n" not in n and "\r" not in n for n in observed)
+    def report(names):
+        return "# Archive inventory\n\n"+"\n".join("- "+n for n in names)+"\n\nTotal files: "+str(len(names))+"\n"
+    requested=report(observed)
+    action={"type":"create","path":"archive-inventory.md","text":requested}
+    plan={"version":1,"steps":[action]}
+    planfile=td/"inventory-plan.json";planfile.write_text(json.dumps(plan),encoding="utf-8")
+    root=out.resolve();target=root/"archive-inventory.md";assert not target.exists()
+    # Dry-run the exact plan before giving a single approval to the same
+    # immutable plan bytes. No generic shell command or cloud model.
+    args=[binary,str(root),"--trusted-workspace","--plan",str(planfile)]
+    preview=subprocess.run(args,capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert preview.returncode==0,preview.stderr
+    assert json.loads(preview.stdout)["plan"]==plan
+    frozen=planfile.read_bytes()
+    proc=subprocess.run([*args,"--execute"],input="y\n",capture_output=True,text=True,encoding="utf-8",timeout=25)
+    assert planfile.read_bytes()==frozen
+    assert proc.returncode==0,(proc.stdout,proc.stderr)
+    events=[json.loads(l) for l in proc.stdout.splitlines() if l.strip()]
+    assert len(events)==2 and events[0]["plan"]==plan and events[1]["ok"] and events[1]["route"]=="filesystem"
+    with zipfile.ZipFile(td/"stock-report.zip") as z:truth=sorted(z.namelist())
+    assert target.read_bytes()==report(truth).encode("utf-8"),"independent output file mismatch"
+    row.update(verified=True,scope="actual UI observation to production-created verified file",output=target.name,bytes=target.stat().st_size,executor_event=events[1])
 with tempfile.TemporaryDirectory(prefix="od-real-work-") as d:
     td=pathlib.Path(d)
     rows=[row_result("notepad_prepare_inventory_report",edit_document),row_result("wordpad_read_stock_document",lambda r:read_document(r,td)),row_result("sevenzip_inventory_archive",lambda r:inspect_archive(r,td))]
+    rows.append(row_result("archive_inventory_output_file",lambda r:publish_inventory(r,rows[2],td)))
 (out/"trials.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"failed":sum(not r["verified"] for r in rows),"qualification":False,"scope":"real application development tasks; launch setup not scored"}
 print("UEP_REAL_WORK_RESULT",json.dumps(summary),flush=True)
