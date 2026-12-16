@@ -10,7 +10,7 @@ use std::{ffi::c_char,os::windows::io::AsRawHandle};
 struct Node{runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049]}
 extern "C"{
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
-    fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
+    fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,visual_hit:i32,x:i32,y:i32)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{fn WaitForSingleObject(h:*mut std::ffi::c_void,ms:u32)->u32;}
 fn empty()->Node{Node{runtime:[0;32],n:0,role:0,flags:0,name:[0;257],id:[0;257],value:[0;2049]}}
@@ -35,13 +35,42 @@ pub fn change(t:&UiaTarget,op:i32,expected:&str,value:&str,witness:Option<&UiaTa
     change_verified(t,op,expected,value,value,witness)
 }
 pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postcondition:&str,witness:Option<&UiaTarget>)->Result<Value>{
+    change_with_hit(t,op,expected,value,postcondition,witness,None)
+}
+fn change_with_hit(t:&UiaTarget,op:i32,expected:&str,value:&str,postcondition:&str,witness:Option<&UiaTarget>,point:Option<(i32,i32)>)->Result<Value>{
     crate::semantic::validate_uia_change(expected,postcondition)?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid input");let n=target_node(t)?;
     root_check(&t.root)?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
     let witness=witness.map(|w|{ensure!(w.root==t.root&&w.process_created==created&&w.runtime!=t.runtime,"invalid UIA witness");target_node(w)}).transpose()?;
     let old=wide(expected);let new=wide(value);let after=wide(postcondition);let mut dispatch=0;let mut prepare=0;let mut verify=0;
-    check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify)})?;
+    check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,if point.is_some(){1}else{0},point.map_or(0,|p|p.0),point.map_or(0,|p|p.1))})?;
     root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition}))
+}
+
+/// Re-capture the whole approved window, require one exact OCR candidate,
+/// independently bind its live point to the approved native control, then
+/// use the existing typed invoke and witness verification. A failed
+/// postcondition is an uncertain outcome, never a reason to replay.
+pub fn visual_invoke(req:&crate::visual_grounding::VisualInvokeRequest)->Result<Value>{
+    use anyhow::Context;
+    req.validate()?;
+    let obs=visual_ground(&req.ground())?;
+    ensure!(obs["verified"]==true&&obs["whole_frame_examined"]==true&&obs["status"]=="unique_proposal_requires_review"&&obs["candidates"].as_array().is_some_and(|a|a.len()==1),"visual invoke requires unique whole-frame observation");
+    let point=&obs["physical_point"];
+    let coord=|k:&str|->Result<i32>{
+        let v=point[k].as_i64().filter(|v|(-131072..=131072).contains(v)).context("invalid visual point")?;
+        Ok(v as i32)
+    };
+    let x=coord("x")?;let y=coord("y")?;
+    let mut result=change_with_hit(&req.target,3,&req.expected,&req.value,&req.value,Some(&req.witness),Some((x,y)))?;
+    result["adapter"]=json!("visual_grounded_native_invoke");
+    result["native_hit_verified"]=json!(true);
+    result["witness_verified"]=json!(true);
+    result["input_dispatched"]=json!(true);
+    result["coordinate_input_dispatched"]=json!(false);
+    result["capture_us"]=obs["capture_us"].clone();
+    result["perception_us"]=obs["perception_us"].clone();
+    Ok(result)
 }
 
 // Ported scoped observation-only OCR from G4 e6be936ecf1daed43bf32dd3af015d2b73153921.

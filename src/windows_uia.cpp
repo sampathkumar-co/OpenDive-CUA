@@ -128,9 +128,47 @@ extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,ui
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(...){return "UIA observation failed or incomplete";}
 }
-extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+// G4 physical DPI and native hit verification, adapted to G7's exact runtime-ID scan.
+struct PhysicalDpiScope{
+    DPI_AWARENESS_CONTEXT previous;
+    PhysicalDpiScope():previous(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)){
+        need(previous!=nullptr,"physical DPI context unavailable");
+    }
+    ~PhysicalDpiScope(){SetThreadDpiAwarenessContext(previous);}
+};
+void hit_scope(HWND root,DWORD pid,POINT pt){
+    DWORD owner=0;GetWindowThreadProcessId(root,&owner);
+    need(owner==pid&&GetForegroundWindow()==root&&IsWindowVisible(root)&&IsWindowEnabled(root)&&!IsIconic(root),"foreground scope changed");
+    HWND hit=WindowFromPoint(pt);DWORD hit_pid=0;
+    if(hit)GetWindowThreadProcessId(hit,&hit_pid);
+    need(hit&&hit_pid==pid&&GetAncestor(hit,GA_ROOT)==root,"native point outside approved foreground root");
+}
+void check_hit(HWND root,DWORD pid,const Item& t,POINT pt){
+    hit_scope(root,pid,pt);
+    RECT r{};hr(t.e->get_CurrentBoundingRectangle(&r),"target bounds");
+    need(r.left<r.right&&r.top<r.bottom&&PtInRect(&r,pt),"point outside live target bounds");
+    auto& u=session().uia;ComPtr<IUIAutomationElement> hit;
+    hr(u->ElementFromPoint(pt,hit.GetAddressOf()),"point UIA observation");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"hit walker");
+    for(int depth=0;hit&&depth<=4;++depth){
+        int owner=0;BOOL password=TRUE,off=TRUE;
+        hr(hit->get_CurrentProcessId(&owner),"hit PID");hr(hit->get_CurrentIsPassword(&password),"hit password");
+        hr(hit->get_CurrentIsOffscreen(&off),"hit visibility");
+        need(DWORD(owner)==pid&&!password&&!off,"foreign or sensitive hit");
+        BOOL same=FALSE;hr(u->CompareElements(t.e.Get(),hit.Get(),&same),"hit identity comparison");
+        if(same){hit_scope(root,pid,pt);return;}
+        // Only caption/icon descendants may be skipped. Never climb past a
+        // competing actionable control to make an ambiguous point match.
+        int role=0;hr(hit->get_CurrentControlType(&role),"hit role");
+        need(role==50020||role==50006,"point resolves to a different actionable element");
+        ComPtr<IUIAutomationElement> parent;hr(walker->GetParentElement(hit.Get(),parent.GetAddressOf()),"hit parent");hit=parent;
+    }
+    throw std::runtime_error("point does not identify the approved control");
+}
+
+extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,int32_t visual_hit,int32_t x,int32_t y) noexcept {
     try{
-        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
+        HWND root=reinterpret_cast<HWND>(h);need(visual_hit==0||(visual_hit==1&&op==3),"invalid visual invoke mode");auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
         const bool fast_target=native_fresh(root,pid,t,*target);
@@ -142,7 +180,17 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
         else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");need(!multi,"multi-select unsupported");start=Clock::now();hr(p->Select(),"select failed");}
-        else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
+        else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");
+            if(visual_hit){
+                PhysicalDpiScope dpi;POINT pt{x,y};DWORD affinity=0;
+                need(GetWindowDisplayAffinity(root,&affinity)!=0&&affinity==WDA_NONE,"protected or unverified visual invoke");
+                // Re-resolve the native identity and point immediately before the
+                // typed invoke. No global mouse/keyboard dispatch or replay.
+                fresh(root,pid,t,*target);check_hit(root,pid,t,pt);
+                OdNode state{};need(node(w.e.Get(),pid,state,true)&&text_eq(state.value,expected),"visual witness changed");
+                hit_scope(root,pid,pt);start=Clock::now();hr(p->Invoke(),"invoke failed");
+            }else{start=Clock::now();hr(p->Invoke(),"invoke failed");}
+        }
         else throw std::runtime_error("invalid op");
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         auto dispatched=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();

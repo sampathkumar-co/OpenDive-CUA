@@ -41,6 +41,29 @@ impl VisualGroundRequest{
         Ok(())
     }
 }
+/// A visual-backed native invocation. No raw coordinate input is accepted.
+/// The witness must be a separate, observed control in the same process.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualInvokeRequest{
+    pub target:crate::semantic::UiaTarget,
+    pub witness:crate::semantic::UiaTarget,
+    pub query:String,
+    pub expected:String,
+    pub value:String,
+}
+impl VisualInvokeRequest{
+    pub fn ground(&self)->VisualGroundRequest{
+        VisualGroundRequest{window:self.target.root.clone(),process_created:self.target.process_created,query:self.query.clone(),region:None}
+    }
+    pub fn validate(&self)->Result<()>{
+        self.target.validate()?;self.witness.validate()?;self.ground().validate()?;
+        ensure!(matches!(self.target.role,50000|50011),"visual invoke requires native invoke role");
+        ensure!(matches!(self.witness.role,50004|50020),"visual invoke requires readable witness");
+        ensure!(self.target.root==self.witness.root&&self.target.process_created==self.witness.process_created&&self.target.runtime!=self.witness.runtime,"invalid visual witness scope");
+        crate::semantic::validate_uia_change(&self.expected,&self.value)
+    }
+}
 fn valid_text(s:&str)->bool{!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)}
 // No fuzzy execution, case folding or cross-line concatenation. Exact word
 // sequences produce boxes; duplicate labels remain ambiguous. Large gaps
@@ -86,6 +109,16 @@ mod tests{
         lines.truncate(1);lines[0].words[1].bounds.x=200;
         assert!(ground_text(640,360,&lines,"Export PDF").unwrap().candidates.is_empty());
         lines[0].words[1].bounds.x=u32::MAX;assert!(ground_text(640,360,&lines,"PDF").is_err());
+    }
+    #[test]fn visual_invoke_scope_and_witness_contract(){
+        let window=crate::semantic::Window{handle:1,pid:2,class:"fixture".into(),name:"window".into()};
+        let target=crate::semantic::UiaTarget{root:window,process_created:3,runtime:vec![1],role:50000,name:"Apply".into(),automation_id:"a".into()};
+        let mut witness=target.clone();witness.runtime=vec![2];witness.role=50020;
+        let mut r=VisualInvokeRequest{target,witness,query:"Apply".into(),expected:"Ready".into(),value:"Done".into()};
+        assert!(r.validate().is_ok());assert!(r.ground().region.is_none());
+        r.witness.process_created+=1;assert!(r.validate().is_err());r.witness.process_created-=1;
+        r.witness.runtime=r.target.runtime.clone();assert!(r.validate().is_err());
+        r.witness.runtime=vec![2];r.value=r.expected.clone();assert!(r.validate().is_err());
     }
     #[test]fn generated_geometry_transfer(){
         // Tests only geometry of recognized word inputs, not OCR accuracy.

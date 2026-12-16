@@ -25,11 +25,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix='g7-visual-') as td:
             root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
             pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
-            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied'),1701):
-                mode=case if case in ('unique','duplicate','missing','protected') else 'unique'
+            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition'),1701):
+                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') else 'unique'
                 child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 row=dict(case=case,verified=False)
                 try:
+                    pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
                     time.sleep(.5)
                     for _ in range(10):
                         inv=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'y\n')
@@ -43,37 +44,60 @@ def main():
                     assert u.GetForegroundWindow()==hwnd
                     assert send(hwnd,0x8000+83)==1
                     x=send(hwnd,0x8000+84)-1;assert x==80+(seed%5)*37
-                    req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case=='missing' else 'Apply' if case=='semantic' else 'Export',
-                         'visual_fallback':case!='disabled'}
-                    rf.write_text(json.dumps(req),encoding='utf8')
-                    result=call([str(exe),'adaptive','--visual-locate',str(rf)],'y\ny\nn\n' if case=='denied' else 'y\n'*3)
-                    row['result']=result
-                    located=[v for v in result['rows'] if v.get('event')=='locate_observation']
-                    assert all(v.get('input_dispatched') is False and v.get('executable_target') is False and v.get('task_completed') is False for v in located)
-                    if case in ('protected','disabled','denied'):
-                        msg={'protected':'protected or unverified capture policy','disabled':'visual fallback not enabled','denied':'visual observation denied'}[case]
-                        assert result['exit']!=0 and not located and msg in result['stderr'],result
-                    elif case=='semantic':
-                        assert result['exit']==0 and len(located)==1 and located[0]['route']=='semantic' and located[0]['status']=='unique_proposal_requires_review',result
+                    if mode=='invoke':
+                        pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_uia_observe','window':win}]}),encoding='utf8')
+                        observed=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'y\n')
+                        assert observed['exit']==0,observed
+                        controls=[c for v in observed['rows'] if v.get('route')=='desktop' for c in v['observation']['controls']]
+                        def target(name):
+                            choices=[c['target'] for c in controls if c['target']['name']==name]
+                            assert len(choices)==1,choices
+                            return choices[0]
+                        action={'type':'desktop_visual_invoke','request':{'target':target('Cancel' if case=='wrong_hit' else 'Apply'),'witness':target('Ready'),'query':'Apply','expected':'Ready','value':'Never' if case=='wrong_postcondition' else 'Done'}}
+                        pf.write_text(json.dumps({'version':1,'steps':[action]}),encoding='utf8')
+                        result=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'n\n' if case=='denied_invoke' else 'y\n')
+                        row['result']=result
+                        events=[v for v in result['rows'] if v.get('route')=='desktop' and v.get('ok')]
+                        if case=='invoke':
+                            assert result['exit']==0 and len(events)==1,result
+                            obs=events[0]['observation']
+                            assert obs['verified'] and obs['native_hit_verified'] and obs['witness_verified'] and obs['input_dispatched'] and not obs['coordinate_input_dispatched'],obs
+                        else:
+                            assert result['exit']!=0 and not events,result
+                        assert send(hwnd,0x8000+83)==(2 if case in ('invoke','wrong_postcondition') else 1),result
+                        row['verified']=True
                     else:
-                        assert result['exit']==0 and len(located)==1 and located[0]['route']=='visual_ocr',result
-                        assert any(v.get('event')=='semantic_miss' for v in result['rows'])
-                        obs=located[0]['observation'];n={'unique':1,'duplicate':2,'missing':0}[case]
-                        assert len(obs['candidates'])==n and obs['authorization']=='proposal_only' and not obs['input_dispatched'] and not obs['executable_target'] and not obs['transcript_returned'],obs
-                        assert not any(k in obs for k in ('pixels','words','image'))
-                        origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
-                        centers=sorted([(obs['source']['x']+b['x']+b['width']//2,obs['source']['y']+b['y']+b['height']//2) for b in obs['candidates']],key=lambda p:p[1])
-                        for (cx,cy),y in zip(centers,[60,120]):
-                            assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(centers,x,origin.x,origin.y)
-                        row.update(candidates=n,capture_us=obs['capture_us'],perception_us=obs['perception_us'])
-                    assert send(hwnd,0x8000+83)==1
-                    row['verified']=True
+                        req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case=='missing' else 'Apply' if case=='semantic' else 'Export',
+                             'visual_fallback':case!='disabled'}
+                        rf.write_text(json.dumps(req),encoding='utf8')
+                        result=call([str(exe),'adaptive','--visual-locate',str(rf)],'y\ny\nn\n' if case=='denied' else 'y\n'*3)
+                        row['result']=result
+                        located=[v for v in result['rows'] if v.get('event')=='locate_observation']
+                        assert all(v.get('input_dispatched') is False and v.get('executable_target') is False and v.get('task_completed') is False for v in located)
+                        if case in ('protected','disabled','denied'):
+                            msg={'protected':'protected or unverified capture policy','disabled':'visual fallback not enabled','denied':'visual observation denied'}[case]
+                            assert result['exit']!=0 and not located and msg in result['stderr'],result
+                        elif case=='semantic':
+                            assert result['exit']==0 and len(located)==1 and located[0]['route']=='semantic' and located[0]['status']=='unique_proposal_requires_review',result
+                        else:
+                            assert result['exit']==0 and len(located)==1 and located[0]['route']=='visual_ocr',result
+                            assert any(v.get('event')=='semantic_miss' for v in result['rows'])
+                            obs=located[0]['observation'];n={'unique':1,'duplicate':2,'missing':0}[case]
+                            assert len(obs['candidates'])==n and obs['authorization']=='proposal_only' and not obs['input_dispatched'] and not obs['executable_target'] and not obs['transcript_returned'],obs
+                            assert not any(k in obs for k in ('pixels','words','image'))
+                            origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+                            centers=sorted([(obs['source']['x']+b['x']+b['width']//2,obs['source']['y']+b['y']+b['height']//2) for b in obs['candidates']],key=lambda p:p[1])
+                            for (cx,cy),y in zip(centers,[60,120]):
+                                assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(centers,x,origin.x,origin.y)
+                            row.update(candidates=n,capture_us=obs['capture_us'],perception_us=obs['perception_us'])
+                        assert send(hwnd,0x8000+83)==1
+                        row['verified']=True
                 except Exception as ex:row['error']=repr(ex)[:2000]
                 finally:
                     if child.poll() is None:child.terminate();child.wait(timeout=5)
                 rows.append(row);print('G7_VISUAL_LOCATE_TRIAL '+json.dumps(row),flush=True)
     finally:u.SetThreadDpiAwarenessContext(previous)
-    summary=dict(scope='reused G4 native fixture, observation only',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
+    summary=dict(scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
     (a.out/'trials.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
     (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
     print('G7_VISUAL_LOCATE '+json.dumps(summary),flush=True)

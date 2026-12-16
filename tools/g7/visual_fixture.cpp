@@ -62,7 +62,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(watch_mode&&m==WM_APP+86)return watch_updates+1;
  if(watch_mode&&m==WM_APP+87)return SetWindowDisplayAffinity(w,0x11)?1:0;
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
- if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;return 0;}
+ if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;if(LOWORD(p)==4201){HWND witness=GetDlgItem(w,4203);if(witness)SetWindowTextW(witness,L"Done");}return 0;}
  if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
  if(grounding_mode&&m==WM_APP+84)return grounding_x+1;
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
@@ -102,6 +102,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
     HWND a=CreateWindowExW(0,L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,80,230,220,80,root,(HMENU)(INT_PTR)4201,instance,nullptr);
     HWND b=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,380,230,220,80,root,(HMENU)(INT_PTR)4202,instance,nullptr);
     if(!a||!b)return 12;
+    if(std::wstring(cmd).find(L"invoke")!=std::wstring::npos){if(!CreateWindowExW(0,L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE,80,350,220,40,root,(HMENU)(INT_PTR)4203,instance,nullptr))return 16;}
     SendMessageW(a,WM_SETFONT,(WPARAM)grounding_font,TRUE);SendMessageW(b,WM_SETFONT,(WPARAM)grounding_font,TRUE);
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 13;
     ShowWindow(root,SW_SHOW);UpdateWindow(root);
