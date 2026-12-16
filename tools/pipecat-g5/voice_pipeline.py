@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import (
     Frame, InterruptionFrame, TranscriptionFrame, TTSSpeakFrame,
     VADUserStartedSpeakingFrame, ErrorFrame, InputAudioRawFrame,
@@ -27,20 +28,33 @@ def services(assets):
         settings=KokoroTTSService.Settings(voice='af_heart', language=Language.EN))
     return stt, tts
 
+def vad_for_profile(profile='baseline'):
+    if profile=='baseline':return SileroVADAnalyzer()
+    if profile=='low_latency':
+        # Fixed experimental profile: three/four 32ms Silero windows.
+        return SileroVADAnalyzer(params=VADParams(start_secs=.096,stop_secs=.128))
+    raise ValueError('unknown VAD profile')
+
 class ProtocolProcessor(FrameProcessor):
-    def __init__(self, bridge):
+    def __init__(self, bridge, *, early_interrupt=False):
         super().__init__()
         self.bridge = bridge
+        self.early_interrupt=early_interrupt
+
+    async def interrupt_playback(self):
+        if self.bridge.delivered and not self.bridge.terminal:
+            # Output-only interruption: never send STOP for VAD activity.
+            await self.push_frame(InterruptionFrame())
+            return True
+        return False
 
     async def process_frame(self, frame:Frame, direction:FrameDirection):
         await super().process_frame(frame,direction)
         if isinstance(frame, ErrorFrame):
             self.bridge.stop()
         if direction == FrameDirection.DOWNSTREAM:
-            if isinstance(frame, VADUserStartedSpeakingFrame) and self.bridge.delivered and not self.bridge.terminal:
-                # This interrupts *playback*, not the action broker. Only a final
-                # terminal transcript or explicit UI stop cancels a task.
-                await self.push_frame(InterruptionFrame())
+            if isinstance(frame, VADUserStartedSpeakingFrame) and not self.early_interrupt:
+                await self.interrupt_playback()
             if isinstance(frame, TranscriptionFrame):
                 decision=self.bridge.transcript(frame.text,finalized=frame.finalized)
                 if decision=='request':
@@ -57,7 +71,21 @@ class ProtocolProcessor(FrameProcessor):
                 return
         await self.push_frame(frame,direction)
 
-def make_pipeline(transport, assets, bridge, prepared=None):
+class EarlyBargeIn(FrameProcessor):
+    """Emit output interruption from the VAD stage, without waiting for STT."""
+    def __init__(self, protocol):
+        super().__init__()
+        self.protocol=protocol
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame,direction)
+        if direction==FrameDirection.DOWNSTREAM and isinstance(frame,VADUserStartedSpeakingFrame):
+            await self.protocol.interrupt_playback()
+        await self.push_frame(frame,direction)
+
+def make_pipeline(transport, assets, bridge, prepared=None, *, profile='baseline'):
     stt,tts=prepared if prepared is not None else services(assets)
-    return Pipeline([transport.input(), VADProcessor(vad_analyzer=SileroVADAnalyzer()),
-                     stt, ProtocolProcessor(bridge), tts, transport.output()])
+    protocol=ProtocolProcessor(bridge,early_interrupt=(profile=='low_latency'))
+    processors=[transport.input(),VADProcessor(vad_analyzer=vad_for_profile(profile))]
+    if profile=='low_latency':processors.append(EarlyBargeIn(protocol))
+    return Pipeline([*processors,stt,protocol,tts,transport.output()])

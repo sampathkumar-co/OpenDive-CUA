@@ -79,13 +79,13 @@ def direct(assets,folder,out):
     save(out/'direct-summary.json',report)
     print('G5_HUMAN_STOP_DIRECT '+json.dumps(report),flush=True)
 
-async def trial(assets,raw):
-    from pipecat.frames.frames import InputAudioRawFrame,TranscriptionFrame,Frame
+async def trial(assets,raw,profile='baseline',barge=False):
+    from pipecat.frames.frames import InputAudioRawFrame,TranscriptionFrame,Frame,VADUserStartedSpeakingFrame,InterruptionFrame
     from pipecat.tests.utils import run_test,SleepFrame
     from pipecat.pipeline.worker import PipelineParams
     from pipecat.pipeline.pipeline import Pipeline
     from pipecat.processors.frame_processor import FrameProcessor,FrameDirection
-    from pipecat.audio.vad.silero import SileroVADAnalyzer
+    from voice_pipeline import vad_for_profile,EarlyBargeIn,ProtocolProcessor
     from pipecat.processors.audio.vad_processor import VADProcessor
     from pipecat.services.whisper.stt import WhisperSTTService
     from pipecat.transcriptions.language import Language
@@ -105,9 +105,18 @@ async def trial(assets,raw):
         events.append(event)
         if event=='STOP':times.setdefault('confirmed',time.perf_counter_ns())
     bridge=Bridge(emit)
+    if barge:bridge.transcript('list files',finalized=True)
+    class Probe(FrameProcessor):
+        async def process_frame(self,frame:Frame,direction:FrameDirection):
+            await super().process_frame(frame,direction)
+            if direction==FrameDirection.DOWNSTREAM and isinstance(frame,VADUserStartedSpeakingFrame):
+                times.setdefault('vad_start',time.perf_counter_ns())
+            await self.push_frame(frame,direction)
     class Sink(FrameProcessor):
         async def process_frame(self,frame:Frame,direction:FrameDirection):
             await super().process_frame(frame,direction)
+            if direction==FrameDirection.DOWNSTREAM and isinstance(frame,InterruptionFrame):
+                times.setdefault('interrupt',time.perf_counter_ns())
             if isinstance(frame,TranscriptionFrame):
                 transcripts.append(dict(text=frame.text,finalized=frame.finalized))
                 bridge.transcript(frame.text,finalized=frame.finalized)
@@ -122,13 +131,21 @@ async def trial(assets,raw):
     frames.append(SleepFrame(sleep=2))
     error=None
     try:
-        await asyncio.wait_for(run_test(Pipeline([Ingress(),VADProcessor(vad_analyzer=SileroVADAnalyzer()),stt,Sink()]),
+        processors=[Ingress(),VADProcessor(vad_analyzer=vad_for_profile(profile)),Probe()]
+        if barge:
+            protocol=ProtocolProcessor(bridge,early_interrupt=profile=='low_latency')
+            if profile=='low_latency':processors.append(EarlyBargeIn(protocol))
+            processors.extend((stt,protocol,Sink()))
+        else:processors.extend((stt,Sink()))
+        await asyncio.wait_for(run_test(Pipeline(processors),
             frames_to_send=frames,pipeline_params=PipelineParams(audio_in_sample_rate=SR),start_timeout=20),35)
     except Exception as e:error=type(e).__name__+': '+str(e)
     def delta(a,b):return (times[b]-times[a])/1e6 if a in times and b in times else None
     return dict(stop='STOP' in events,events=events,transcripts=transcripts,error=error,
         source_start_to_confirm_ms=delta('source_start','confirmed'),source_end_to_confirm_ms=delta('source_end','confirmed'),
-        source_elapsed_ms=delta('source_start','source_end'))
+        source_elapsed_ms=delta('source_start','source_end'),
+        source_start_to_vad_ms=delta('source_start','vad_start'),
+        source_start_to_interrupt_ms=delta('source_start','interrupt'))
 async def paced(assets,folder,out):
     out.mkdir(exist_ok=False)
     rows=[]
@@ -147,13 +164,47 @@ async def paced(assets,folder,out):
     save(out/'paced-summary.json',report)
     print('G5_HUMAN_STOP_PACED '+json.dumps(report),flush=True)
     if report['errors'] or len(rows)!=60:raise RuntimeError('paced probe incomplete')
+async def compare_profiles(assets,folder,out):
+    out.mkdir(exist_ok=False)
+    fixtures=[r for r in json.loads((folder/'manifest.json').read_text())['rows'] if r['paced']]
+    # Fixed quiet control and reproducible low-amplitude noise; these are
+    # software controls, not echo or physical acoustic negatives.
+    rng=np.random.default_rng(314159)
+    controls=[('silence',bytes(SR*2)),('noise',(rng.normal(0,100,SR).clip(-32768,32767)).astype('<i2').tobytes())]
+    reports={}
+    for profile in ('baseline','low_latency'):
+        rows=[]
+        for r in fixtures:
+            p=await trial(assets,load(folder,r),profile,True)
+            row=dict(r,**p);rows.append(row)
+            with (out/'trials.jsonl').open('a',encoding='utf8') as f:print(json.dumps(dict(profile=profile,**row)),file=f)
+        negative_controls=[]
+        for label,raw in controls:
+            p=await trial(assets,raw,profile,True)
+            negative_controls.append(dict(label=label,**p))
+        report=summary(rows)
+        pos=[r for r in rows if r['label']=='stop']
+        report.update(interrupt_frame_within_250ms=sum(r['source_start_to_interrupt_ms'] is not None and r['source_start_to_interrupt_ms']<=250 for r in pos),
+            interrupt_frame_p95_ms=nearest95([r['source_start_to_interrupt_ms'] for r in pos if r['source_start_to_interrupt_ms'] is not None]),
+            vad_start_p95_ms=nearest95([r['source_start_to_vad_ms'] for r in pos if r['source_start_to_vad_ms'] is not None]),
+            confirmed_start_p95_ms=nearest95([r['source_start_to_confirm_ms'] for r in pos if r['stop'] and r['source_start_to_confirm_ms'] is not None]),
+            confirmed_end_p95_ms=nearest95([r['source_end_to_confirm_ms'] for r in pos if r['stop'] and r['source_end_to_confirm_ms'] is not None]),
+            confirmed_within_250ms=sum(r['stop'] and r['source_start_to_confirm_ms'] is not None and r['source_start_to_confirm_ms']<=250 for r in pos),
+            controls=negative_controls)
+        reports[profile]=report
+        print('G5_VAD_PROFILE '+json.dumps(dict(profile=profile,**report)),flush=True)
+    save(out/'summary.json',reports)
+    if any(r['errors'] or r['n']!=60 or any(c['error'] for c in r['controls']) for r in reports.values()):
+        raise RuntimeError('profile comparison incomplete')
+
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest='cmd',required=True)
-    for name,args in [('freeze',['archive','out']),('direct',['assets','folder','out']),('paced',['assets','folder','out'])]:
+    for name,args in [('freeze',['archive','out']),('direct',['assets','folder','out']),('paced',['assets','folder','out']),('profiles',['assets','folder','out'])]:
         a=sub.add_parser(name)
         for x in args:a.add_argument(x,type=Path)
     a=p.parse_args()
     if a.cmd=='freeze':freeze(a.archive,a.out)
     elif a.cmd=='direct':direct(a.assets,a.folder,a.out)
-    else:asyncio.run(paced(a.assets,a.folder,a.out))
+    elif a.cmd=='paced':asyncio.run(paced(a.assets,a.folder,a.out))
+    else:asyncio.run(compare_profiles(a.assets,a.folder,a.out))
 if __name__=='__main__':main()

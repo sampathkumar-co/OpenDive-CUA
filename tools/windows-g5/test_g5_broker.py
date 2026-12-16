@@ -122,6 +122,27 @@ class Broker(unittest.TestCase):
         self.assertNotEqual(p.returncode,0)
         self.assertEqual(p.stdout.read().strip(),'')
         print('G5_VOICE_CLOUD_CONSENT_STOP '+json.dumps(dict(ms=(time.perf_counter()-start)*1000)),flush=True)
+    def test_voice_context_requires_cloud_before_capture(self):
+        p=self.launch('natural',extra=('--voice-context',))
+        out,err=p.communicate(timeout=15)
+        self.assertNotEqual(p.returncode,0,err)
+        self.assertFalse((self.root/'started').exists())
+    def test_voice_context_inspection_denial(self):
+        p=self.launch('natural',extra=('--cloud','--voice-cloud','--trusted-workspace','--voice-context'))
+        out,err=p.communicate(input='n\n',timeout=15)
+        self.assertNotEqual(p.returncode,0,err)
+        self.assertIn('voice context inspection denied',err)
+        self.assertNotIn('exact root names (no contents)',err)
+        self.assertEqual(out.strip(),'')
+    def test_voice_context_network_denial_after_actual_list(self):
+        p=self.launch('natural',extra=('--cloud','--voice-cloud','--trusted-workspace','--voice-context'))
+        out,err=p.communicate(input='y\nn\n',timeout=20)
+        self.assertNotEqual(p.returncode,0,err)
+        self.assertIn('exact root names (no contents)',err)
+        self.assertIn('"notes.txt"',err)
+        self.assertIn('voice network consent denied',err)
+        self.assertNotIn('G5 fixture verified',err)
+        self.assertEqual(out.strip(),'')
     def test_approved_read(self):
         p=self.launch(extra=('--execute','--trusted-workspace'))
         out,err=p.communicate(input='y\n',timeout=15)

@@ -14,7 +14,7 @@ const REAP_GRACE:Duration=Duration::from_millis(100);
 enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
-    VoiceCloud{intent:String},
+    VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -131,15 +131,19 @@ pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
     Ok(serde_json::from_value(invoke(&Request::Cloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?)
 }
 pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
+    voice_cloud_with_context(intent,None,cancel)
+}
+pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Cancel)->Result<Plan>{
     ensure!(intent.len()<=120,"voice transcript exceeds limit");
-    let plan:Plan=serde_json::from_value(invoke(&Request::VoiceCloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?;
-    crate::planner::validate_voice_plan(&plan)?;
+    if let Some(names)=context{ensure!(crate::planner::voice_inventory(names.to_vec())?==names,"invalid context inventory");}
+    let plan:Plan=serde_json::from_value(invoke(&Request::VoiceCloud{intent:intent.into(),context:context.map(|n|n.to_vec())},cancel,Duration::from_secs(35))?)?;
+    crate::planner::validate_voice_context_plan(&plan,context)?;
     Ok(plan)
 }
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
-        Request::VoiceCloud{intent}=>Ok(serde_json::to_value(crate::planner::voice_cloud(&intent)?)?),
+        Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
             let plan=Plan{version:1,steps:vec![action]};

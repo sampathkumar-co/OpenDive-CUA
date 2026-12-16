@@ -11,7 +11,7 @@ permissions:
 jobs:
   human-stop:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '1'
@@ -61,6 +61,13 @@ jobs:
         run: |
           set -euo pipefail
           python tools/pipecat-g5/human_stop.py paced /tmp/g5-stop-assets g5-human-stop-evidence/fixtures g5-human-stop-evidence/paced 2>&1 | tee g5-human-stop-evidence/paced.log
+      - name: Paired early interruption and endpoint profile comparison
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/human_stop.py profiles /tmp/g5-stop-assets g5-human-stop-evidence/fixtures g5-human-stop-evidence/profiles 2>&1 | tee g5-human-stop-evidence/profiles.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -72,4 +79,5 @@ jobs:
             g5-human-stop-evidence/fixtures/manifest.json
             g5-human-stop-evidence/direct/
             g5-human-stop-evidence/paced/
+            g5-human-stop-evidence/profiles/
           if-no-files-found: warn
