@@ -41,11 +41,12 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"ordered_workflows":true,"max_workflow_goals":8}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
-    let mut step=0usize;
+    let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
-        ensure!(step<MAX_STEPS,"session action budget exhausted");step+=1;
+        let step=steps.get()+1;
+        ensure!(step<=MAX_STEPS,"session action budget exhausted");steps.set(step);
         ensure!(a.desktop(),"only desktop actions allowed");
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         emit(serde_json::json!({"approval_required":true,"step":step,"action":a}))?;
@@ -64,13 +65,18 @@ pub fn cli()->Result<()>{
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{Action{action:Action},Goal{goal:crate::desktop_goal::Goal},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+    enum Frame{Action{action:Action},Goal{goal:crate::desktop_goal::Goal},Workflow{workflow:crate::desktop_goal::Workflow},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
         if !goals{execute(&serde_json::from_slice(&raw)?)?;continue;}
         let result=match serde_json::from_slice::<Frame>(&raw)?{
             Frame::Action{action}=>{execute(&action)?;continue},
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
+            Frame::Workflow{workflow}=>(||->Result<serde_json::Value>{
+                workflow.validate()?;
+                ensure!(workflow.max_actions()<=MAX_STEPS-steps.get(),"insufficient remaining session action budget for workflow");
+                crate::desktop_goal::run_workflow(&workflow,&mut execute)
+            })(),
             Frame::DocumentRead{scope}=>crate::desktop_goal::read_document(&scope,&mut execute),
             Frame::DocumentReplace{scope,value,allow_format_loss}=>crate::desktop_goal::replace_document(&scope,&value,allow_format_loss,&mut execute),
         };
