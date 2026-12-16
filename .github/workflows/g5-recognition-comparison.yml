@@ -1,0 +1,93 @@
+name: G5 Whisper model and local AI intent comparison
+on:
+  push:
+    branches: [development/g5-pipecat]
+    paths:
+      - 'tools/pipecat-g5/compare_recognition.py'
+      - 'tools/pipecat-g5/compare_ai_intent.py'
+      - '.github/workflows/g5-recognition-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Build existing Rust plan oracle
+        run: |
+          set -euo pipefail
+          mkdir -p g5-compare-evidence
+          cargo build --locked --no-default-features --example g5_plan_oracle
+          echo "OPENDIVE_G5_PLAN_ORACLE=$PWD/target/debug/examples/g5_plan_oracle" >> "$GITHUB_ENV"
+      - name: Prepare CPU dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg libespeak-ng1
+          git init /tmp/pipecat
+          git -C /tmp/pipecat remote add origin https://github.com/pipecat-ai/pipecat.git
+          git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          git -C /tmp/pipecat checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio
+          python -m pip check
+          python -m py_compile tools/pipecat-g5/*.py
+          python tools/pipecat-g5/intent_score.py
+          lscpu > g5-compare-evidence/cpu.txt
+          free -m > g5-compare-evidence/memory.txt
+      - name: Freeze source audio before model comparison
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/prepare_assets.py /tmp/g5-assets g5-compare-evidence/assets.json
+          HF_HUB_OFFLINE=1 python tools/pipecat-g5/compare_recognition.py generate /tmp/g5-assets g5-compare-evidence/commands
+          curl --fail --location --retry 2 --max-time 600 https://www.openslr.org/resources/12/test-clean.tar.gz -o /tmp/librispeech-test-clean.tar.gz
+          sha256sum /tmp/librispeech-test-clean.tar.gz > g5-compare-evidence/librispeech-archive.sha256
+          python tools/pipecat-g5/compare_recognition.py human /tmp/librispeech-test-clean.tar.gz g5-compare-evidence/human
+      - name: Acquire and hash candidate Whisper snapshots
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/compare_recognition.py fetch g5-compare-evidence/models /tmp/g5-assets/whisper
+          python -m pip freeze > g5-compare-evidence/dependencies.txt
+      - name: Compare accuracy and inference latency using identical fixtures
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/compare_recognition.py benchmark g5-compare-evidence/models/models.json g5-compare-evidence/commands g5-compare-evidence/human g5-compare-evidence/asr 2>&1 | tee g5-compare-evidence/asr.log
+      - name: Install and acquire local AI intent model
+        run: |
+          set -euo pipefail
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.8.0'
+          python -m pip install 'transformers==4.57.1'
+          python -m pip check
+          python tools/pipecat-g5/compare_ai_intent.py fetch g5-compare-evidence/ai-model.json
+          python -m pip freeze > g5-compare-evidence/ai-dependencies.txt
+      - name: Run actual local AI intent experiment without execution
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/compare_ai_intent.py run g5-compare-evidence/ai-model.json g5-compare-evidence/asr/trials.jsonl g5-compare-evidence/ai 2>&1 | tee g5-compare-evidence/ai.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-recognition-ai-comparison
+          path: g5-compare-evidence/
+          if-no-files-found: warn
