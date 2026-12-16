@@ -100,6 +100,26 @@ pub fn read_document(req:&DocumentCandidatesRequest,mut execute:impl FnMut(&Acti
     let truncated=result.get("truncated").or_else(||result.pointer("/state/truncated")).and_then(Value::as_bool).context("missing document completeness flag")?;
     Ok(json!({"verified":true,"goal_kind":"document_read","complete_document":!truncated,"result":result,"model_calls":0,"automatic_approval":false}))
 }
+// A complete document goal is distinct from an arbitrary control mutation.
+// Explicit format-loss authority, complete current text, and exact consent
+// to the compiled replacement are mandatory.
+pub fn replace_document(req:&DocumentCandidatesRequest,value:&str,allow_format_loss:bool,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    req.validate()?;ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"document goal text budget");
+    let proposal=checked(Action::DesktopDocumentCandidates{request:req.clone()},&mut execute)?;
+    ensure!(proposal["authorization"]=="proposal_only"&&proposal["candidate_count"]==1,"document candidate ambiguous");
+    let list=proposal["candidates"].as_array().context("document candidates")?;ensure!(list.len()==1,"document candidates incomplete");
+    let n=&list[0];ensure!(n["route"]=="native_document","document replacement route unsupported; use explicit semantic value goal where available");
+    let t:NativeDocumentTarget=serde_json::from_value(n["target"].clone())?;
+    ensure!(t.root==req.window&&t.process_created==req.process_created&&(!req.multiline||t.multiline),"document target outside scope");
+    t.validate()?;ensure!(!t.read_only,"read-only document denied");
+    ensure!(t.class.eq_ignore_ascii_case("Edit")||allow_format_loss,"RichEdit replacement requires explicit format-loss consent");
+    let before=checked(Action::DesktopNativeDocumentRead{target:t.clone()},&mut execute)?;
+    ensure!(before["truncated"]==false,"cannot replace truncated document");
+    let old=before["text"].as_str().context("missing current document text")?;
+    let result=checked(Action::DesktopNativeDocumentReplace{target:t,expected:old.into(),value:value.into(),allow_format_loss},&mut execute)?;
+    ensure!(result["text"].as_str()==Some(value)&&result["save_dispatched"]==false,"document goal postcondition not established");
+    Ok(json!({"verified":true,"goal_kind":"document_replace","result":result,"model_calls":0,"automatic_approval":false}))
+}
 #[cfg(test)]
 mod tests{
     use super::*;

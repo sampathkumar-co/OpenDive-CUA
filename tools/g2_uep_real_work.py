@@ -16,8 +16,9 @@ k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
 k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
 k.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];k.WaitForSingleObject.restype=W.DWORD
 class Session:
+    def __init__(self,goals=False):self.goals=goals
     def __enter__(self):
-        self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+        self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
         self.q=queue.Queue()
         def pump():
             for l in self.p.stdout:self.q.put(l)
@@ -28,7 +29,8 @@ class Session:
         l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
     def act(self,a):
         start=time.perf_counter_ns()
-        self.p.stdin.write(json.dumps(a)+"\n");self.p.stdin.flush();v=self.read()
+        frame={"request":"action","action":a} if self.goals else a
+        self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();v=self.read()
         assert v["approval_required"] and v["action"]==a,v
         self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
         elapsed=(time.perf_counter_ns()-start)//1000
@@ -38,6 +40,23 @@ class Session:
         if self.pid is None:self.pid=o["worker_pid"]
         assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
         return o
+    def goal(self,frame,checks):
+        assert self.goals
+        self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();observed=[]
+        while True:
+            v=self.read()
+            if v.get("goal_done"):
+                assert v["ok"] and len(observed)==len(checks),v
+                return v["observation"],observed
+            assert v["approval_required"] and len(observed)<len(checks),v
+            a=v["action"];checks[len(observed)](a,observed)
+            start=time.perf_counter_ns()
+            self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
+            assert v["ok"],v
+            o=v["observation"];self.seq+=1
+            assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+            self.trace.append({"type":a["type"],"ok":True,"elapsed_us":(time.perf_counter_ns()-start)//1000,"dispatch_us":o.get("dispatch_us")})
+            observed.append(o)
     def __exit__(self,*_):
         self.p.stdin.close()
         try:self.p.wait(timeout=10)
@@ -184,6 +203,46 @@ def replace_document(row,td):
     finally:
         if child.poll() is None:child.terminate();child.wait(timeout=5)
         row["owned_process_cleanup"]=child.poll() is not None
+def document_goal(row,td,app):
+    # Identical goal interface for both applications. Application-specific
+    # launch/setup remains outside the planner, and only known test windows
+    # are approved by the oracle. No document is saved.
+    original="";desired="Audit complete: 165 units"
+    child=None;handle=None;path=None
+    try:
+        with Session(goals=True) as s:
+            if app=="wordpad":
+                original="Audit pending"
+                path=td/"goal-stock.txt";path.write_text(original,encoding="utf-8")
+                child=safe_launch(pathlib.Path(os.environ["ProgramFiles"])/"Windows NT"/"Accessories"/"wordpad.exe",[path])
+                root,creation=root_for(s,child)
+            else:
+                l=s.act({"type":"desktop_launch_scoped","app":"notepad"});root=l["window"];creation=l["process_created"]
+                handle=k.OpenProcess(0x100000,False,root["pid"]);assert handle
+            scope={"window":root,"process_created":creation,"multiline":True}
+            def discover(a,_):
+                assert a=={"type":"desktop_document_candidates","request":scope}
+            def read(a,obs):
+                assert a["type"]=="desktop_native_document_read" and a["target"]["root"]==root
+                assert a["target"]==obs[0]["candidates"][0]["target"] and oracle_text(a["target"]["handle"])==original
+            def replace(a,obs):
+                assert a["type"]=="desktop_native_document_replace" and a["target"]==obs[0]["candidates"][0]["target"]
+                assert a["expected"]==original and a["value"]==desired and a["allow_format_loss"]==(app=="wordpad")
+            start=time.perf_counter_ns()
+            result,obs=s.goal({"request":"document_replace","scope":scope,"value":desired,"allow_format_loss":app=="wordpad"},[discover,read,replace])
+            elapsed=(time.perf_counter_ns()-start)//1000
+            t=obs[0]["candidates"][0]["target"]
+            assert oracle_text(t["handle"])==desired and not result["automatic_approval"]
+            if path:assert path.read_bytes()==original.encode("utf-8")
+            row.update(verified=True,scope="same observation-driven document goal across native providers; buffer only",goal_us=elapsed,dispatch_us=result["result"]["dispatch_us"],trace=s.trace)
+    finally:
+        if child is not None:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+            row["owned_process_cleanup"]=child.poll() is not None
+        if handle:
+            cleanup=k.WaitForSingleObject(handle,5000)==0;k.CloseHandle(handle)
+            row["owned_process_cleanup"]=cleanup
+            if not cleanup:row["verified"]=False;row["error"]="owned process did not exit"
 def inspect_archive(row,td):
     names=["inventory.csv","receipt.txt","summary.md"]
     path=td/"stock-report.zip"
@@ -237,6 +296,7 @@ with tempfile.TemporaryDirectory(prefix="od-real-work-") as d:
     rows.append(row_result("archive_inventory_output_file",lambda r:publish_inventory(r,rows[2],td)))
     rows.append(row_result("wordpad_native_read_stock_document",lambda r:read_document(r,td,True)))
     rows.append(row_result("wordpad_replace_plain_text_buffer",lambda r:replace_document(r,td)))
+    for app in ("notepad","wordpad"):rows.append(row_result(app+"_structured_document_goal",lambda r:document_goal(r,td,app)))
 (out/"trials.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"failed":sum(not r["verified"] for r in rows),"qualification":False,"scope":"real application development tasks; launch setup not scored"}
 print("UEP_REAL_WORK_RESULT",json.dumps(summary),flush=True)
