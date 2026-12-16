@@ -147,6 +147,13 @@ jobs:
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --search-test 2>&1 | Tee-Object uep-evidence/search-test.txt
           exit $LASTEXITCODE
+      - name: Native document reader and sensitive control denials
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --document-test 2>&1 | Tee-Object uep-evidence/native-document.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

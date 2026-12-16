@@ -21,6 +21,8 @@ pub enum Action {
     DesktopUiaObserve { window:crate::semantic::Window },
     DesktopUiaPage { request:crate::semantic::UiaPageRequest },
     DesktopUiaCachedPage { request:crate::semantic::UiaPageRequest },
+    DesktopNativeDocumentControls { window:crate::semantic::Window },
+    DesktopNativeDocumentRead { target:crate::semantic::NativeDocumentTarget },
     DesktopUiaHit { target:crate::semantic::UiaTarget, x:i32, y:i32 },
     DesktopWindowPreview { request:crate::semantic::WindowPreviewRequest },
     DesktopUiaFindPage { request:crate::semantic::UiaPageRequest, query:crate::uep_resolver::Query },
@@ -51,7 +53,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -69,6 +71,8 @@ impl Plan {
             if let Action::Create{text,..} = a { ensure!(text.len() <= 65536, "payload exceeds limit"); }
             if let Action::DesktopObserve{pid,samples}=a {ensure!(*pid>0&&(1..=crate::controls::MAX_SAMPLES).contains(samples),"invalid desktop observation scope");}
             if let Action::DesktopEditControls{window}=a {crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;}
+                Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
+                Action::DesktopNativeDocumentRead{target}=>target.validate()?,
             if let Action::DesktopSetText{target,expected,value}=a {target.validate()?;ensure!(expected!=value && [expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged text");}
             match a {
                 Action::DesktopHostedDiscover{host}=>{crate::semantic::Snapshot{windows:vec![host.clone()],truncated:false}.validate()?;ensure!(host.class=="ApplicationFrameWindow","not a supported host");},

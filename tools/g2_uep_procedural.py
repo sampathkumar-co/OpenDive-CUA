@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -456,6 +456,44 @@ def search_test():
         rows.append(r);print("UEP_SEARCH_TRIAL",json.dumps(r),flush=True)
     print("UEP_SEARCH_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def document_test():
+    rows=[]
+    for case in ("classic_prefix","password_denial","stale_process"):
+        child=subprocess.Popen([fixture,"101 patterns" if case=="classic_prefix" else "101"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"case":case,"verified":False}
+        try:
+            time.sleep(.3)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0];v=s.act({"type":"desktop_native_document_controls","window":root});assert not v["content_read"]
+                controls=v["controls"]
+                if case=="classic_prefix":
+                    t=next(n for n in controls if n["control_id"]==4007)
+                    out=s.act({"type":"desktop_native_document_read","target":t})
+                    buf=C.create_unicode_buffer(3000);n=C.c_size_t()
+                    assert u.SendMessageTimeoutW(t["handle"],13,len(buf),C.addressof(buf),3,1000,C.byref(n))
+                    assert n.value==2500 and out["truncated"] and out["text"]==buf.value[:2048]
+                    r.update(units=len(out["text"]),reported_length=out["reported_length"],observation_us=out["observation_us"])
+                else:
+                    assert len(controls)==96 and all(n["control_id"]!=3000 for n in controls)
+                    t=dict(controls[0])
+                    if case=="password_denial":
+                        u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+                        t["handle"]=u.GetDlgItem(root["handle"],3000);t["control_id"]=3000
+                    else:t["process_created"]+=1
+                    err=s.act({"type":"desktop_native_document_read","target":t},deny=True)
+                    assert ("password document denied" in err if case=="password_denial" else "stale native document process" in err),err
+                    assert set(state(root).values())=={""}
+                    r["denial"]=err
+                r["verified"]=True
+        except Exception as exc:r["error"]=repr(exc)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_NATIVE_DOCUMENT_TRIAL",json.dumps(r),flush=True)
+    print("UEP_NATIVE_DOCUMENT_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.document_test:
+    document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
 if a.preview_test:

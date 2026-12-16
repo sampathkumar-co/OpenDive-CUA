@@ -130,23 +130,32 @@ def edit_document(row):
             cleanup=k.WaitForSingleObject(handle,5000)==0;k.CloseHandle(handle)
             row["owned_process_cleanup"]=cleanup
             if not cleanup:row["verified"]=False;row["error"]="owned document process did not exit"
-def read_document(row,td):
+def read_document(row,td,native=False):
     expected="Quarterly stock reconciliation\nOpening units: 120\nReceived: 45\nClosing units: 165"
-    path=td/"stock.txt";path.write_text(expected,encoding="utf-8")
+    path=td/("stock-native.txt" if native else "stock.txt");path.write_text(expected,encoding="utf-8")
     exe=pathlib.Path(os.environ["ProgramFiles"])/"Windows NT"/"Accessories"/"wordpad.exe"
     child=safe_launch(exe,[path])
     try:
         with Session() as s:
             root,creation=root_for(s,child)
-            q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
-            result=s.act({"type":"desktop_uia_search","request":{"root":q,"query":{"capability":"read_text"},"max_pages":24,"max_depth":10,"cached":False}})
-            row["discovery"]={k:result[k] for k in ("pages","visited_nodes","skipped","visible_traversal_exhausted","candidate_count","status")}
-            matches=[n for n in result["candidates"] if n["role"] in (50004,50030)]
-            assert result["visible_traversal_exhausted"] and result["candidate_count"]==result["returned_candidates"] and len(matches)==1,("document candidate count or incomplete search",result["status"],len(matches))
-            r=s.act({"type":"desktop_uia_read_pattern","target":matches[0]["target"],"pattern":"text"})
-            assert r["provider_pattern"] and not r["state"]["truncated"]
-            assert normalize(r["state"]["text"])==normalize(path.read_text(encoding="utf-8")),("source document content mismatch",r["state"])
-            row.update(verified=True,scope="actual document source content",route=r["route"],trace=s.trace)
+            if native:
+                result=s.act({"type":"desktop_native_document_controls","window":root})
+                matches=[t for t in result["controls"] if t["multiline"]]
+                row["native_candidate_count"]=len(matches)
+                assert len(matches)==1,"ambiguous native document control"
+                r=s.act({"type":"desktop_native_document_read","target":matches[0]})
+                assert not r["truncated"] and normalize(r["text"])==normalize(path.read_text(encoding="utf-8")),("native document content mismatch",r)
+                row.update(verified=True,scope="actual document source content; native Unicode document route",route=r["adapter"],trace=s.trace)
+            else:
+                q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                result=s.act({"type":"desktop_uia_search","request":{"root":q,"query":{"capability":"read_text"},"max_pages":24,"max_depth":10,"cached":False}})
+                row["discovery"]={k:result[k] for k in ("pages","visited_nodes","skipped","visible_traversal_exhausted","candidate_count","status")}
+                matches=[n for n in result["candidates"] if n["role"] in (50004,50030)]
+                assert result["visible_traversal_exhausted"] and result["candidate_count"]==result["returned_candidates"] and len(matches)==1,("document candidate count or incomplete search",result["status"],len(matches))
+                r=s.act({"type":"desktop_uia_read_pattern","target":matches[0]["target"],"pattern":"text"})
+                assert r["provider_pattern"] and not r["state"]["truncated"]
+                assert normalize(r["state"]["text"])==normalize(path.read_text(encoding="utf-8")),("source document content mismatch",r["state"])
+                row.update(verified=True,scope="actual document source content",route=r["route"],trace=s.trace)
     finally:
         if child.poll() is None:child.terminate();child.wait(timeout=5)
         row["owned_process_cleanup"]=child.poll() is not None
@@ -201,6 +210,7 @@ with tempfile.TemporaryDirectory(prefix="od-real-work-") as d:
     td=pathlib.Path(d)
     rows=[row_result("notepad_prepare_inventory_report",edit_document),row_result("wordpad_read_stock_document",lambda r:read_document(r,td)),row_result("sevenzip_inventory_archive",lambda r:inspect_archive(r,td))]
     rows.append(row_result("archive_inventory_output_file",lambda r:publish_inventory(r,rows[2],td)))
+    rows.append(row_result("wordpad_native_read_stock_document",lambda r:read_document(r,td,True)))
 (out/"trials.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"failed":sum(not r["verified"] for r in rows),"qualification":False,"scope":"real application development tasks; launch setup not scored"}
 print("UEP_REAL_WORK_RESULT",json.dumps(summary),flush=True)

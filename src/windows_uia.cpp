@@ -52,7 +52,9 @@ struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
 void runtime_id(IUIAutomationElement* e,OdNode& n){
     Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
     LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
-    need(hi>=lo&&int64_t(hi)-lo<32,"runtime ID budget");n.n=hi-lo+1;
+    need(hi>=lo,"empty UIA runtime ID");
+    if(int64_t(hi)-lo>=32)throw std::runtime_error("UIA runtime ID length "+std::to_string(int64_t(hi)-lo+1)+" exceeds 32");
+    n.n=hi-lo+1;
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
 bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50029;}

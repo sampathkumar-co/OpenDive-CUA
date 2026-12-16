@@ -13,7 +13,7 @@ type H=*mut c_void;
     fn WaitForSingleObject(h:H,ms:u32)->u32;
 }
 #[link(name="user32")] extern "system"{
-    fn IsWindow(h:H)->i32;fn IsWindowVisible(h:H)->i32;fn IsWindowEnabled(h:H)->i32;
+    fn IsWindow(h:H)->i32;fn IsWindowVisible(h:H)->i32;fn IsWindowEnabled(h:H)->i32;fn IsWindowUnicode(h:H)->i32;fn GetAncestor(h:H,flags:u32)->H;
     fn GetWindowThreadProcessId(h:H,pid:*mut u32)->u32;
     fn GetClassNameW(h:H,buf:*mut u16,max:i32)->i32;
     fn GetParent(h:H)->H;fn IsChild(parent:H,child:H)->i32;
@@ -51,7 +51,7 @@ fn send(h:H,msg:u32,w:usize,l:isize)->Result<usize>{
     let ok=unsafe{SendMessageTimeoutW(h,msg,w,l,3,500,&mut n)};
     if ok==0{
         let error=std::io::Error::last_os_error();
-        let operation=match msg{0x000c=>"WM_SETTEXT",0x000d=>"WM_GETTEXT",_=>"unknown"};
+        let operation=match msg{0x000c=>"WM_SETTEXT",0x000d=>"WM_GETTEXT",0x000e=>"WM_GETTEXTLENGTH",_=>"unknown"};
         anyhow::bail!("native {operation} timed out or failed after {} us (Win32 {:?}); outcome uncertain",start.elapsed().as_micros(),error.raw_os_error());
     }
     Ok(n)
@@ -93,4 +93,59 @@ pub fn set_text(target:&EditTarget,expected:&str,value:&str)->Result<Value>{
     root_check(&target.root)?;ensure!(identify(&target.root,h,created)?==*target,"target changed after dispatch; outcome uncertain");
     ensure!(text(h).map_err(|e|anyhow::anyhow!("edit post-dispatch readback: {e}"))?==value,"independent native readback mismatch");
     Ok(json!({"verified":true,"adapter":"win32_classic_edit","dispatch_us":dispatch,"value":value}))
+}
+
+// Native document observations do not require a UIA runtime ID. The
+// approved HWND/class/thread/parent/process identity is verified separately.
+// Only Unicode standard Edit and RichEdit classes, no generic message API.
+fn document_identity(root:&Window,h:H,created:u64)->Result<crate::semantic::NativeDocumentTarget>{
+    let rh=hwnd(root.handle)?;
+    ensure!(unsafe{IsWindow(h)!=0&&IsChild(rh,h)!=0&&GetAncestor(h,2)==rh&&IsWindowVisible(h)!=0&&IsWindowEnabled(h)!=0&&IsWindowUnicode(h)!=0},"native document not a live Unicode child");
+    let mut pid=0;let thread=unsafe{GetWindowThreadProcessId(h,&mut pid)};
+    let class=class(h)?;
+    ensure!(pid==root.pid&&thread>0&&crate::semantic::native_document_class(&class),"unsupported native document class or PID");
+    let style=unsafe{GetWindowLongPtrW(h,-16)} as u32;
+    ensure!(style&0x20==0,"password document denied");
+    let t=crate::semantic::NativeDocumentTarget{root:root.clone(),process_created:created,handle:h as usize as u64,parent:unsafe{GetParent(h)} as usize as u64,thread,control_id:unsafe{GetDlgCtrlID(h)},class,multiline:style&4!=0,read_only:style&0x800!=0};
+    t.validate()?;Ok(t)
+}
+pub fn document_controls(root:&Window)->Result<Value>{
+    root_check(root)?;let(p,created)=process(root.pid)?;
+    let mut c=Children{handles:Vec::new(),overflow:false};
+    unsafe{EnumChildWindows(hwnd(root.handle)?,collect,&mut c as *mut Children as isize);}
+    ensure!(!c.overflow,"native document inventory incomplete");
+    let mut out=Vec::new();
+    for h in c.handles{
+        if let Ok(t)=document_identity(root,h,created){
+            ensure!(document_identity(root,h,created)?==t,"document identity changed");
+            out.push(t);ensure!(out.len()<=128,"native document result budget");
+        }
+    }
+    root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document process exited");
+    Ok(json!({"verified":true,"adapter":"win32_document_controls","authorization":"observation_only","controls":out,"content_read":false}))
+}
+pub fn read_document(t:&crate::semantic::NativeDocumentTarget)->Result<Value>{
+    t.validate()?;root_check(&t.root)?;let(p,created)=process(t.root.pid)?;
+    ensure!(created==t.process_created,"stale native document process");
+    let h=hwnd(t.handle)?;
+    let start=Instant::now();
+    let read=||->Result<(usize,Vec<u16>)>{
+        ensure!(document_identity(&t.root,h,created)?==*t,"stale native document identity");
+        // WM_GETTEXT is system-marshalled. Refuse documents beyond the
+        // documented RichEdit message range, rather than guessing length.
+        let length=send(h,0x000e,0,0)?;ensure!(length<=65535,"native document length exceeds supported message range");
+        let mut b=vec![0u16;2050];
+        ensure!(document_identity(&t.root,h,created)?==*t,"native document changed before read");
+        let n=send(h,0x000d,b.len(),b.as_mut_ptr() as isize)?;
+        ensure!(n<=2049&&b[n]==0&&!b[..n].contains(&0),"invalid native document reply");
+        ensure!(n>0||length==0,"native document returned unexpected empty content");
+        ensure!(send(h,0x000e,0,0)?==length&&document_identity(&t.root,h,created)?==*t,"native document changed during read");
+        b.truncate(n);Ok((length,b))
+    };
+    let first=read()?;let second=read()?;ensure!(first==second,"native document changed between observations");
+    root_check(&t.root)?;ensure!(document_identity(&t.root,h,created)?==*t&&unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document scope changed");
+    let truncated=first.1.len()>2048||first.0>first.1.len();
+    let mut n=first.1.len().min(2048);
+    if n<first.1.len()&&n>0&&(0xd800..=0xdbff).contains(&first.1[n-1]){n-=1;}
+    Ok(json!({"verified":true,"adapter":"win32_native_document_read","authorization":"observation_only","text":String::from_utf16(&first.1[..n])?,"truncated":truncated,"reported_length":first.0,"observation_us":start.elapsed().as_micros()}))
 }

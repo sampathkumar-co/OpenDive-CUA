@@ -215,3 +215,19 @@ impl WindowPreviewRequest{
         ensure!(self.process_created>0&&(64..=256).contains(&self.max_edge),"invalid window preview budget");Ok(())
     }
 }
+
+pub fn native_document_class(s:&str)->bool{
+    ["Edit","RichEdit20W","RICHEDIT50W"].iter().any(|c|s.eq_ignore_ascii_case(c))
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeDocumentTarget{
+    pub root:Window,pub process_created:u64,pub handle:u64,pub parent:u64,
+    pub thread:u32,pub control_id:i32,pub class:String,pub multiline:bool,pub read_only:bool,
+}
+impl NativeDocumentTarget{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&self.handle>0&&self.parent>0&&self.thread>0&&self.handle!=self.root.handle&&native_document_class(&self.class),"invalid native document identity");Ok(())
+    }
+}

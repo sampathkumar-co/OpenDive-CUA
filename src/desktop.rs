@@ -35,6 +35,8 @@ impl Desktop for NativeDesktop {
                 Action::DesktopWindowPreview{request}=>crate::windows_uia::preview(request),
                 Action::DesktopUiaHit{target,x,y}=>crate::windows_uia::hit(target,*x,*y),
                 Action::DesktopUiaCachedPage{request}=>crate::windows_uia::cached_page(request),
+                Action::DesktopNativeDocumentControls{window}=>crate::windows_edit::document_controls(window),
+                Action::DesktopNativeDocumentRead{target}=>crate::windows_edit::read_document(target),
                 Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>crate::windows_uia::change_verified(target,1,expected,value,expected_after.as_deref().unwrap_or(value),None),
                 Action::DesktopUiaToggle{target,expected,value}=>crate::windows_uia::change(target,2,if *expected{"1"}else{"0"},if *value{"1"}else{"0"},None),
