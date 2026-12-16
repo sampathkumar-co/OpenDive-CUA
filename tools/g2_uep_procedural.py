@@ -258,7 +258,7 @@ def wpf_provider_tests():
                     node=matches[0]
                     if case=="routed_text":
                         proposed=s.act({"type":"desktop_document_candidates","request":{"window":root,"process_created":creation,"multiline":True}})
-                        assert proposed["route"]=="uia_text" and proposed["authorization"]=="proposal_only" and not proposed["content_read"],proposed["route"]
+                        assert proposed["route"]=="uia_text" and proposed["authorization"]=="proposal_only" and proposed["content_read"] and not proposed["document_content_returned"],proposed["route"]
                         matches=[x for x in proposed["candidates"] if x["target"]==node["target"]]
                         assert len(matches)==1,"router did not return known exact provider document"
                         node=dict(node,target=matches[0]["target"])

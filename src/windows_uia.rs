@@ -184,7 +184,8 @@ pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
 
 // Capability routing is observation-only. Prefer a directly verifiable
 // standard native document control where present. Do not silently pick
-// among multiple controls, read their contents, or grant mutation authority.
+// among multiple controls or grant mutation authority. Native discovery reads
+// no content; UIA discovery can examine bounded ValuePattern metadata.
 pub fn document_candidates(req:&crate::semantic::DocumentCandidatesRequest)->Result<Value>{
     use crate::uep_resolver::{Capability,Query,SearchRequest};
     req.validate()?;scope_check(&req.window,None)?;
@@ -217,5 +218,5 @@ pub fn document_candidates(req:&crate::semantic::DocumentCandidatesRequest)->Res
     };
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document candidate process exited");
     let count=details["candidate_count"].as_u64().unwrap_or(candidates.len() as u64);
-    Ok(json!({"verified":true,"authorization":"proposal_only","route":route,"status":if count==0{"no_candidate_in_observed_scope"}else if count>1{"ambiguous"}else{"candidate_requires_review"},"candidate_count":count,"candidates":candidates,"details":details,"whole_tree_complete":false,"content_read":false,"observation_us":start.elapsed().as_micros()}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","route":route,"status":if count==0{"no_candidate_in_observed_scope"}else if count>1{"ambiguous"}else{"candidate_requires_review"},"candidate_count":count,"candidates":candidates,"details":details,"whole_tree_complete":false,"content_read":route=="uia_text","document_content_returned":false,"observation_us":start.elapsed().as_micros()}))
 }
