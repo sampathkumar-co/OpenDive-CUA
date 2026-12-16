@@ -40,3 +40,5 @@ pub mod voice;
 pub mod visual_delta;
 
 pub mod visual_grounding;
+
+pub mod visual_reference;

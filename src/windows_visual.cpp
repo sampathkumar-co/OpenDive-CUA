@@ -94,22 +94,9 @@ extern "C" {
 struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
 struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;};
 }
-static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
-extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
-    const char* phase="initialization";
-    try{
-        need(words&&info&&cap>0&&cap<=512,"visual word output budget");
-        *info={};
-        auto start=Clock::now();
-        Dpi dpi;
-        HWND hwnd=reinterpret_cast<HWND>(handle);
-        phase="scope";
-        auto g=geometry(hwnd,pid);
-        if(crop_w==0&&crop_h==0&&crop_x==0&&crop_y==0){crop_w=g.w;crop_h=g.h;}
-        need(crop_w>0&&crop_h>0&&uint64_t(crop_x)+crop_w<=uint32_t(g.w)&&uint64_t(crop_y)+crop_h<=uint32_t(g.h),"crop outside approved frame");
-        phase="worker resources";
+namespace {
+std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,const char*& phase){
         auto& r=resources();
-        const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
         phase="capture item";
         need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
@@ -157,6 +144,26 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         frame.Close();frame=nullptr;
         arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
         need(same(g,geometry(hwnd,pid)),"capture scope changed");
+        return pixels;
+}
+}
+static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
+    const char* phase="initialization";
+    try{
+        need(words&&info&&cap>0&&cap<=512,"visual word output budget");
+        *info={};
+        auto start=Clock::now();
+        Dpi dpi;
+        HWND hwnd=reinterpret_cast<HWND>(handle);
+        phase="scope";
+        auto g=geometry(hwnd,pid);
+        if(crop_w==0&&crop_h==0&&crop_x==0&&crop_y==0){crop_w=g.w;crop_h=g.h;}
+        need(crop_w>0&&crop_h>0&&uint64_t(crop_x)+crop_w<=uint32_t(g.w)&&uint64_t(crop_y)+crop_h<=uint32_t(g.h),"crop outside approved frame");
+        phase="worker resources";
+        auto& r=resources();
+        const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
+        auto pixels=capture_pixels(hwnd,pid,g,crop_x,crop_y,crop_w,crop_h,phase);
         auto captured=Clock::now();
         phase="local OCR";
         r.ensure_ocr();auto& engine=r.ocr;
@@ -294,4 +301,26 @@ extern "C" const char* od_visual_prepare(uint64_t* graphics_us,uint64_t* ocr_us)
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[128];std::snprintf(msg,sizeof(msg),"visual prepare refused HRESULT 0x%08X",unsigned(e.code().value));return msg;}
     catch(...){return "visual prepare failed";}
+}
+
+extern "C" {
+struct OdReferenceInfo{int32_t x,y;uint32_t w,h,crop_x,crop_y,crop_w,crop_h;uint64_t capture_us;};
+}
+// Only a local caller-supplied buffer; never serializes screen pixels.
+extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_t cx,uint32_t cy,uint32_t cw,uint32_t ch,uint8_t* out,size_t capacity,OdReferenceInfo* info) noexcept{
+    const char* phase="scope";
+    try{
+        need(info&&out,"reference output unavailable");*info={};
+        auto start=Clock::now();Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
+        auto g=geometry(hwnd,pid);
+        if(cx==0&&cy==0&&cw==0&&ch==0){cw=g.w;ch=g.h;}
+        need(cw>0&&ch>0&&uint64_t(cx)+cw<=uint32_t(g.w)&&uint64_t(cy)+ch<=uint32_t(g.h)&&uint64_t(cw)*ch*4<=capacity,"reference crop outside frame");
+        auto pixels=capture_pixels(hwnd,pid,g,cx,cy,cw,ch,phase);
+        need(same(g,geometry(hwnd,pid)),"reference scope changed");
+        std::memcpy(out,pixels.data(),pixels.size());
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),cx,cy,cw,ch,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count())};
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[180];std::snprintf(msg,sizeof(msg),"reference observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
+    catch(const std::exception& e){static thread_local char msg[220];std::snprintf(msg,sizeof(msg),"reference observation refused at %s: %.120s",phase,e.what());return msg;}
+    catch(...){return "reference observation failed";}
 }

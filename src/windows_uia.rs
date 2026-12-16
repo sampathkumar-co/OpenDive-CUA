@@ -274,6 +274,41 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
 }
 
 #[cfg(not(feature="visual-ocr"))]
+pub fn visual_reference(_:&crate::visual_reference::ReferenceRequest)->Result<Value>{anyhow::bail!("local visual feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_reference(req:&crate::visual_reference::ReferenceRequest)->Result<Value>{
+    use crate::visual_grounding::RegionInput;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Info{x:i32,y:i32,w:u32,h:u32,cx:u32,cy:u32,cw:u32,ch:u32,capture_us:u64}
+    extern "C"{fn od_visual_reference(handle:usize,pid:u32,cx:u32,cy:u32,cw:u32,ch:u32,out:*mut u8,capacity:usize,info:*mut Info)->*const c_char;}
+    req.validate()?;let reference=req.decode()?;
+    scope_check(&req.window,None)?;let(p,created)=process(req.window.pid)?;
+    ensure!(created==req.process_created,"stale reference process");
+    let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
+    let cap=if req.region.is_some(){(u64::from(crop.width)*u64::from(crop.height)).min(crate::visual_delta::MAX_PIXELS as u64) as usize*4}else{crate::visual_delta::MAX_PIXELS*4};
+    let mut pixels=vec![0u8;cap];let mut info=Info::default();
+    let start=std::time::Instant::now();
+    check(unsafe{od_visual_reference(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,pixels.as_mut_ptr(),pixels.len(),&mut info)})?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"reference process exited");
+    let observed=RegionInput{x:info.cx,y:info.cy,width:info.cw,height:info.ch};observed.validate(info.w,info.h)?;
+    ensure!(req.region.is_none_or(|r|r==observed),"reference crop mismatch");
+    let len=u64::from(info.cw)*u64::from(info.ch)*4;ensure!(len<=pixels.len() as u64,"reference frame overflow");
+    let begin=std::time::Instant::now();
+    let mut matches=crate::visual_reference::match_reference(info.cw,info.ch,&pixels[..len as usize],req.width,req.height,&reference)?;
+    for m in &mut matches{m.x+=info.cx;m.y+=info.cy;}
+    let perception_us=begin.elapsed().as_micros();
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"reference process exited");
+    Ok(json!({"verified":true,"adapter":"wgc_exact_reference","authorization":"proposal_only",
+        "status":match matches.len(){0=>"reference_not_found",1=>"unique_reference_requires_review",_=>"ambiguous"},
+        "candidates":matches,"source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},
+        "observed_region":observed,"whole_frame_examined":info.cx==0&&info.cy==0&&info.cw==info.w&&info.ch==info.h,
+        "global_uniqueness_verified":false,"semantic_identity_verified":false,"same_scale_exact_rgb":true,
+        "capture_us":info.capture_us,"perception_us":perception_us,"observation_us":start.elapsed().as_micros(),
+        "input_dispatched":false,"executable_target":false,"raw_frame_files_retained":0,"qualification":false}))
+}
+
+#[cfg(not(feature="visual-ocr"))]
 pub fn visual_watch(_:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
     anyhow::bail!("local visual capture feature unavailable")
 }
