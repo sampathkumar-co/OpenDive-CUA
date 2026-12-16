@@ -7,6 +7,8 @@ on:
       - 'tools/windows-g5/g5_live.py'
       - 'tools/windows-g5/test_g5_session.py'
       - 'tools/windows-g5/test_g5_runtime.py'
+      - 'tools/windows-g5/g5_qualify.py'
+      - 'tools/windows-g5/test_g5_qualify.py'
       - '.github/workflows/g5-runtime.yml'
   workflow_dispatch:
 permissions:
@@ -52,6 +54,7 @@ jobs:
           set -euo pipefail
           python -m py_compile tools/windows-g5/g5_session.py tools/windows-g5/g5_live.py
           python tools/windows-g5/test_g5_session.py
+          python tools/windows-g5/test_g5_qualify.py
           curl -fsSL --proto '=https' --retry 3 --max-time 240 -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
           unzip -q model.zip
           python tools/windows-g5/test_g5_runtime.py /tmp/dtln/pretrained_models/dtln_aec_128 vosk-model-small-en-us-0.15 2>&1 | tee g57-preflight/runtime.log
