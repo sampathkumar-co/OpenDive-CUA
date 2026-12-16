@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
-      - run: cargo test --release --locked --no-default-features visual_delta::tests -- --nocapture
+      - run: cargo test --release --locked --no-default-features visual_ -- --nocapture
   native-preview-delta:
     runs-on: windows-2022
     timeout-minutes: 12
@@ -72,3 +72,20 @@ jobs:
           $small = $LASTEXITCODE
           Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small"
           exit $primary
+
+  local-ocr-probe:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build local OCR probe
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_probe.cpp /Fe:ocr_probe.exe /link user32.lib gdi32.lib windowsapp.lib
+      - name: In-memory custom-drawn text recognition
+        shell: pwsh
+        run: |
+          & ./ocr_probe.exe
+          exit $LASTEXITCODE

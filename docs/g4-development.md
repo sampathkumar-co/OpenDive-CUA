@@ -24,3 +24,7 @@ Added a development-only native WGC probe using a fresh owned 1920x1080 window, 
 ## WGC differential diagnosis
 
 Latest compiled revision c9f3daa failed at runtime with 0x80070057; the uninstrumented report did not identify the API. Existing native delta 3/3, 1080p array comparisons 200/200 (189 us p95). The next revision records API phase, environment, window geometry, composition, hardware device status, and independently tries ordinary 1080p, original tool-window 1080p, and ordinary 640x360. No monitor fallback. Explicit interface IID and compositor synchronization follow the documented per-window interop route; these are candidate corrections, not a proven root cause. Small-window success cannot satisfy 1080p or 60 FPS.
+
+## Visual perception development
+
+The WGC diagnostic compiler failure was caused by the Windows RPC `small` macro; renamed the variable to `small_window`. Added generic bounded exact phrase grounding over recognized words, with duplicate/missing/out-of-frame and large-gap checks. A local Windows OCR probe renders independently positioned GDI text to memory and measures recognition and box accuracy without screenshots on disk. The probe has 24 fixed development cases, not an unseen-screen benchmark; availability of Windows OCR on hosted Server is unverified. No visual mutation or autonomous model claims. OCR is a text route only; non-text perception and native fusion remain outstanding.

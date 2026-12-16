@@ -38,3 +38,5 @@ pub mod desktop_goal;
 pub mod voice;
 
 pub mod visual_delta;
+
+pub mod visual_grounding;
