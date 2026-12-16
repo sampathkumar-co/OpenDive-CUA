@@ -284,9 +284,36 @@ class Browser:
         if not 1<=len(value)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in value):
             raise ValueError("invalid exact attribute selector")
         return attr,value
+    def semantic_locator(self,s):
+        import unicodedata
+        roles={"button","link","checkbox","radio","textbox","combobox","listbox","heading","status","spinbutton"}
+        def check_name(name):
+            if not (1<=len(name)<=160 and len(name.encode("utf-8"))<=512 and name.strip()==name and not any(unicodedata.category(c)=="Cc" for c in name)):
+                raise ValueError("invalid semantic name")
+        if s.startswith("label:"):
+            name=s[6:];check_name(name)
+            return self.page.get_by_label(name,exact=True)
+        if s.startswith("unique_role:"):
+            role=s[12:]
+            if role not in roles:raise ValueError("unsupported role")
+            return self.page.get_by_role(role)
+        if s.startswith("role:"):
+            role,sep,name=s[5:].partition(":")
+            if not sep or role not in roles:raise ValueError("unsupported role")
+            check_name(name)
+            return self.page.get_by_role(role,name=name,exact=True)
+        return None
     def locator(self,s):
-        # Only fixed attributes with bounded ASCII identifiers. No CSS/XPath
-        # from a caller; retain the actual node and require unique resolution.
+        # Only fixed exact attribute, accessible role or label queries.
+        # Retain a concrete handle, not an auto-retrying action locator.
+        loc=self.semantic_locator(s)
+        if loc is not None:
+            if loc.count()!=1:raise ValueError("missing or ambiguous semantic target")
+            node=loc.element_handle(timeout=1500)
+            if node is None:raise ValueError("semantic target disappeared")
+            try:self.revalidate(node,s)
+            except Exception:node.dispose();raise
+            return node
         attr,value=self.selector(s)
         nodes=self.page.query_selector_all('['+attr+'="'+value+'"]')
         if len(nodes)!=1:
@@ -295,10 +322,85 @@ class Browser:
         return nodes[0]
     def revalidate(self,node,s):
         if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
-        attr,value=self.selector(s)
-        if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
-            raise ValueError("stale or ambiguous DOM target")
-        if node.get_attribute("type") in ("password","hidden","file") or not node.is_visible():raise ValueError("unsafe DOM target")
+        loc=self.semantic_locator(s)
+        if loc is not None:
+            # A newly resolved matching node is not authority to act.
+            # Require the original live handle AND unique matching query.
+            if loc.count()!=1 or not loc.evaluate("(el, pinned) => el === pinned",arg=node,timeout=1500) or loc.count()!=1:
+                raise ValueError("stale or ambiguous semantic target")
+        else:
+            attr,value=self.selector(s)
+            if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
+                raise ValueError("stale or ambiguous DOM target")
+        if not node.evaluate("""el => el.isConnected && el.ownerDocument===document &&
+            el.getRootNode()===document && !el.closest('[inert],[aria-hidden="true"]') &&
+            !['password','hidden','file'].includes((el.getAttribute('type')||'').toLowerCase())""") or not node.is_visible():
+            raise ValueError("unsafe DOM target")
+    def observe_page(self):
+        # Fixed audited DOM observation, never caller-supplied JS.
+        # Only main-document visible controls, no hidden/password/file values,
+        # contenteditable contents, cookies, storage, arbitrary HTML or scripts.
+        result=self.page.evaluate("""() => {
+          const walker=document.createTreeWalker(document.body || document.documentElement,NodeFilter.SHOW_ELEMENT);
+          const nodes=[]; let examined=0, omitted=0, el;
+          const valid=s=>typeof s==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(s);
+          const short=s=>String(s||'').slice(0,160);
+          while((el=walker.nextNode())){
+            if(++examined>2048){omitted++;break;}
+            const tag=el.tagName.toLowerCase(), type=(el.getAttribute('type')||'').toLowerCase();
+            if(['password','file','hidden'].includes(type)||el.isContentEditable||el.closest('[inert],[aria-hidden="true"]'))continue;
+            if(!['a','button','input','textarea','select','h1','h2','h3','output','p','span','div'].includes(tag))continue;
+            if(['p','span','div'].includes(tag)&&el.childElementCount!==0)continue;
+            if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
+            const attrs=[['dom_id:',el.id],['name:',el.getAttribute('name')],['',el.getAttribute('data-testid')]];
+            const selectors=attrs.filter(x=>valid(x[1])).map(x=>x[0]+x[1]);
+            const label=el.getAttribute('aria-label')||Array.from(el.labels||[]).slice(0,3).filter(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible').map(l=>l.innerText).join(' ')||(['a','button','h1','h2','h3','output','p','span','div'].includes(tag)?el.innerText:'');
+            // These are proposals, not verified accessible names. Exact
+            // Playwright role/label resolution is checked at action time.
+            const name=String(label||'').trim().split(/\\s+/).join(' ');
+            const safeName=name.length>0&&name.length<=160&&new TextEncoder().encode(name).length<=512;
+            let role='';
+            if(tag==='button')role='button';
+            else if(tag==='a'&&el.hasAttribute('href'))role='link';
+            else if(tag==='textarea')role='textbox';
+            else if(tag==='select')role=el.multiple||el.size>1?'listbox':'combobox';
+            else if(tag==='output')role='status';
+            else if(['h1','h2','h3'].includes(tag))role='heading';
+            else if(tag==='input'){
+              if(['checkbox','radio'].includes(type))role=type;
+              else if(['button','submit','reset'].includes(type))role='button';
+              else if(type==='number')role='spinbutton';
+              else if(['','text','email','tel','url'].includes(type))role='textbox';
+            }
+            const declared=el.getAttribute('role');
+            if(['button','link','checkbox','radio','textbox','combobox','listbox','heading','status','spinbutton'].includes(declared))role=declared;
+            if(safeName&&['input','textarea','select'].includes(tag))selectors.push('label:'+name);
+            if(role){
+              if(safeName)selectors.push('role:'+role+':'+name);
+              selectors.push('unique_role:'+role);
+            }
+            if(!selectors.length)continue;
+            if(nodes.length>=48){omitted++;continue;}
+            const item={selectors,tag,type,label:short(name),disabled:el.matches(':disabled')||el.getAttribute('aria-disabled')==='true'};
+            if(tag==='input'&&['checkbox','radio'].includes(type))item.checked=el.checked;
+            if(tag==='select'){
+              item.options=Array.from(el.options).slice(0,12).map(o=>({value:short(o.value),label:short(o.label),selected:o.selected}));
+              item.options_truncated=el.options.length>12;
+            }
+            nodes.push(item);
+          }
+          return {nodes,examined:Math.min(examined,2048),truncated:omitted>0,omitted,frame_scope:'main_document_only'};
+        }""")
+        # Observation exposes no reusable permission or uniqueness guarantee.
+        result.update(url=self.page.url,title=self.page.title()[:160],
+                      authorization="observation_only",selector_uniqueness_verified=False,
+                      page_content_is_untrusted=True)
+        # Reserve worker response-envelope capacity even for escaped Unicode.
+        while len(json.dumps(result,ensure_ascii=True).encode())>32000:
+            if not result["nodes"]:raise ValueError("DOM observation exceeds budget")
+            result["nodes"].pop();result["omitted"]+=1;result["truncated"]=True
+        return result
+
     def execute(self,action,approve):
         if self.bad:raise RuntimeError("poisoned session, no replay")
         try:
@@ -310,7 +412,7 @@ class Browser:
         if self.steps>=MAX_STEPS:raise ValueError("step budget exceeded")
         if not isinstance(a,dict):raise ValueError("invalid action")
         kind=a.get("type")
-        schemas={"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+        schemas={"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
@@ -322,7 +424,7 @@ class Browser:
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
         if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
-        if kind not in ("navigate","api_get") and not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+        if kind not in ("navigate","open","api_get","finish") and not self.allowed_url(self.page.url):raise ValueError("page origin denied")
         # Snapshot approved payload so the callback cannot mutate it before dispatch.
         a=json.loads(json.dumps(a))
         if approve(json.loads(json.dumps(a))) is not True:raise PermissionError("action denied")
@@ -332,12 +434,19 @@ class Browser:
         start=overall
         route_start=len(self.route_us)
         proxy_start=self.proxy.counts() if self.proxy else None
-        if kind=="navigate":
+        details={}
+        if kind=="observe":
+            details=self.observe_page();dispatch=perf_counter_ns()-start
+        elif kind=="finish":
+            dispatch=perf_counter_ns()-start
+            details={"authorization":"observation_only","task_outcome_verified":False}
+        elif kind in ("navigate","open"):
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
             if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
             dispatch=perf_counter_ns()-start
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
-            if self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
+            if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
+            if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
         elif kind=="read":
             loc=self.locator(a["id"]);start=perf_counter_ns()
             if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
@@ -402,5 +511,5 @@ class Browser:
                     if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
                 finally:r.dispose()
         if self.proxy and self.proxy.counts()[1]!=proxy_start[1]:raise RuntimeError("origin proxy denied traffic during action")
-        if self.bad or (kind!="api_get" and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
-        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:])}
+        if self.bad or (kind not in ("api_get","finish") and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
+        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:]),**details}
