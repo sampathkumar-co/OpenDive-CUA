@@ -44,3 +44,6 @@ pub mod visual_grounding;
 pub mod visual_reference;
 
 pub mod visual_model;
+
+pub mod app_identity;
+#[cfg(windows)] mod windows_apps;

@@ -1,0 +1,101 @@
+//! Read-only installed catalog and window identity, plus explicit packaged
+//! activation. Activation may reuse an existing app; it never grants ownership,
+//! terminates it, focuses a different window, or authorizes later input.
+use anyhow::{ensure,Result,Context};
+use serde_json::{json,Value};
+use crate::{app_identity::{AppIdentity,query_valid},semantic::Window};
+use std::{ffi::{c_char,c_void},os::windows::io::{AsRawHandle,OwnedHandle},time::{Duration,Instant}};
+#[repr(C)]
+#[derive(Clone)]
+struct Row{name:[u16;513],id:[u16;513]}
+extern "C"{
+ fn od_app_catalog(q:*const u16,exact:u32,out:*mut Row,cap:u32,count:*mut u32,truncated:*mut u32,skipped:*mut u32)->*const c_char;
+ fn od_app_activate(id:*const u16,pid:*mut u32)->*const c_char;
+}
+#[link(name="kernel32")]extern "system"{
+ fn GetApplicationUserModelId(h:*mut c_void,len:*mut u32,id:*mut u16)->i32;
+ fn QueryFullProcessImageNameW(h:*mut c_void,flags:u32,name:*mut u16,len:*mut u32)->i32;
+ fn WaitForSingleObject(h:*mut c_void,ms:u32)->u32;
+}
+fn check(p:*const c_char)->Result<()>{
+ if !p.is_null(){anyhow::bail!("{}",unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy());}Ok(())
+}
+fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(std::iter::once(0)).collect()}
+fn decode(s:&[u16])->Result<String>{let end=s.iter().position(|x|*x==0).context("unterminated catalog field")?;Ok(String::from_utf16(&s[..end])?)}
+fn catalog(q:&str,exact:bool)->Result<(Vec<AppIdentity>,bool,u32)>{
+ if !exact{query_valid(q)?;}else{ensure!(!q.is_empty()&&q.encode_utf16().count()<=512&&!q.chars().any(char::is_control),"invalid exact app id");}
+ let q=wide(q);let mut rows=vec![Row{name:[0;513],id:[0;513]};64];let(mut count,mut truncated,mut skipped)=(0,0,0);
+ check(unsafe{od_app_catalog(q.as_ptr(),u32::from(exact),rows.as_mut_ptr(),64,&mut count,&mut truncated,&mut skipped)})?;
+ ensure!(count<=64&&truncated<=1,"catalog result budget");
+ let mut apps=Vec::new();
+ for r in &rows[..count as usize]{
+  let app=AppIdentity{name:decode(&r.name)?,app_id:decode(&r.id)?};app.validate()?;apps.push(app);
+ }
+ Ok((apps,truncated!=0,skipped))
+}
+pub fn discover(q:&str)->Result<Value>{
+ let start=Instant::now();let(apps,truncated,skipped)=catalog(q,false)?;
+ Ok(json!({"verified":true,"adapter":"windows_apps_folder","apps":apps,"truncated":truncated,"unresolved_catalog_items":skipped,"authorization":"observation_only","complete_installed_software_inventory":false,"observation_us":start.elapsed().as_micros()}))
+}
+fn identity(h:&OwnedHandle)->Result<Option<String>>{
+ let mut buf=[0u16;513];let mut len=buf.len() as u32;
+ let code=unsafe{GetApplicationUserModelId(h.as_raw_handle(),&mut len,buf.as_mut_ptr())};
+ if code==15703{return Ok(None);} // APPMODEL_ERROR_NO_APPLICATION
+ ensure!(code==0&&len>0&&len as usize<=buf.len(),"process application identity unavailable ({})",code);
+ Ok(Some(decode(&buf)?))
+}
+fn image(h:&OwnedHandle)->Result<String>{
+ let mut buf=vec![0u16;32768];let mut n=buf.len() as u32;
+ ensure!(unsafe{QueryFullProcessImageNameW(h.as_raw_handle(),0,buf.as_mut_ptr(),&mut n)}!=0&&n>0&&(n as usize)<buf.len(),"process image unavailable");
+ let path=std::path::PathBuf::from(String::from_utf16(&buf[..n as usize])?);
+ Ok(path.file_name().and_then(|p|p.to_str()).context("process image name unavailable")?.to_owned())
+}
+fn live(h:&OwnedHandle)->Result<()>{ensure!(unsafe{WaitForSingleObject(h.as_raw_handle(),0)}==258,"application process exited");Ok(())}
+pub fn window_identity(root:&Window)->Result<Value>{
+ crate::windows_edit::root_check(root)?;
+ let(h,created)=crate::windows_edit::process(root.pid)?;
+ let (pid,process_created,app_id,image_name,hosted)=if root.class=="ApplicationFrameWindow"{
+  let value=crate::windows_hosted::discover(root)?;
+  let scope:crate::semantic::HostedScope=serde_json::from_value(value["scope"].clone())?;
+  let(child,child_created)=crate::windows_edit::process(scope.child.pid)?;
+  ensure!(scope.child_created==child_created&&scope.host_created==created,"hosted identity changed");
+  let app_id=identity(&child)?;let name=image(&child)?;
+  live(&child)?;crate::windows_hosted::verify(&scope)?;
+  (scope.child.pid,child_created,app_id,name,Some(scope))
+ }else{(root.pid,created,identity(&h)?,image(&h)?,None)};
+ crate::windows_edit::root_check(root)?;live(&h)?;
+ Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
+}
+pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
+ app.packaged_id()?;ensure!(allow_existing,"activation may reuse existing application; explicit acknowledgement required");
+ let (matches,truncated,_)=catalog(&app.app_id,true)?;
+ ensure!(!truncated&&matches.len()==1&&matches[0]==*app,"installed identity absent, changed or ambiguous");
+ let start=Instant::now();let mut pid=0;
+ check(unsafe{od_app_activate(wide(&app.app_id).as_ptr(),&mut pid)})?;
+ let activation_us=start.elapsed().as_micros();
+ let verified=(||->Result<Value>{
+  let(h,created)=crate::windows_edit::process(pid)?;
+  ensure!(identity(&h)?.as_deref()==Some(app.app_id.as_str()),"activated PID application identity mismatch");
+  let deadline=Instant::now()+Duration::from_secs(8);
+  loop{
+   live(&h)?;
+   let snapshot=crate::windows_discovery::inspect()?;
+   if !snapshot.truncated{
+    let mut found=Vec::new();
+    for root in snapshot.windows.iter().filter(|w|w.pid==pid||w.class=="ApplicationFrameWindow"){
+     if let Ok(v)=window_identity(root){
+      if v["pid"].as_u64()==Some(pid as u64)&&v["process_created"].as_u64()==Some(created)&&v["app_id"].as_str()==Some(app.app_id.as_str()){found.push(v);}
+     }
+    }
+    ensure!(found.len()<=1,"activated application window ambiguous");
+    if let Some(window)=found.pop(){
+     live(&h)?;
+     return Ok(json!({"verified":true,"adapter":"packaged_application_activation","application":app,"scope_proposal":window,"activation_us":activation_us,"ready_us":start.elapsed().as_micros(),"may_have_reused_existing":true,"owned_process":false,"authorization":"activation_only","input_dispatched":false,"task_completed":false,"automatic_cleanup":false}));
+    }
+   }
+   ensure!(Instant::now()<deadline,"no independently verified application window");
+   std::thread::sleep(Duration::from_millis(100));
+  }
+ })();
+ verified.context("activation attempted; outcome uncertain; no process will be terminated or automatically controlled")
+}

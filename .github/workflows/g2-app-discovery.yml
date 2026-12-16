@@ -1,0 +1,52 @@
+name: G2 native application discovery and activation
+on:
+  push:
+    branches: [development/g2-application-discovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo test --locked --no-default-features app_identity -- --nocapture
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked --all-features
+      - name: Build disposable fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 /MT tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Pin physical-test binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force physical-bin | Out-Null
+          Copy-Item target/release/opendive.exe,uep_fixture.exe physical-bin/
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-app-native
+          path: physical-bin/
+      - name: Native catalog and identity tests
+        shell: pwsh
+        run: |
+          python tools/g2_app_catalog.py --binary target/release/opendive.exe --fixture uep_fixture.exe
+          exit $LASTEXITCODE

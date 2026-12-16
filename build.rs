@@ -1,10 +1,12 @@
 fn main(){
     println!("cargo:rerun-if-changed=src/windows_uia.cpp");
+    println!("cargo:rerun-if-changed=src/windows_apps.cpp");
     println!("cargo:rerun-if-changed=src/windows_visual.cpp");
     #[cfg(windows)] {
         if std::env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("windows"){
             cc::Build::new().cpp(true).std("c++17").file("src/windows_uia.cpp").compile("opendive_uia");
-            for lib in ["ole32","oleaut32","uuid","user32","gdi32"]{println!("cargo:rustc-link-lib={lib}");}
+            cc::Build::new().cpp(true).std("c++17").file("src/windows_apps.cpp").compile("opendive_apps");
+            for lib in ["ole32","oleaut32","uuid","user32","gdi32","shell32","propsys"]{println!("cargo:rustc-link-lib={lib}");}
             if std::env::var_os("CARGO_FEATURE_VISUAL_OCR").is_some(){
                 println!("cargo:rerun-if-env-changed=WindowsSdkDir");
                 println!("cargo:rerun-if-env-changed=WindowsSDKVersion");
