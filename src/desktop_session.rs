@@ -82,7 +82,7 @@ pub fn cli()->Result<()>{
         };
         match result{
             Ok(v)=>emit(serde_json::json!({"goal_done":true,"ok":true,"observation":v}))?,
-            Err(e)=>{emit(serde_json::json!({"goal_done":true,"ok":false,"error":e.to_string()}))?;return Err(e)}
+            Err(e)=>{emit(serde_json::json!({"goal_done":true,"ok":false,"error":format!("{e:#}")}))?;return Err(e)}
         }
     }
     Ok(())
