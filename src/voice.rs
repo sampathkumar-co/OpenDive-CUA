@@ -47,8 +47,18 @@ fn events(mut input:impl BufRead,tx:mpsc::SyncSender<String>,stop:Cancel) {
 pub struct Voice { child:Child, rx:mpsc::Receiver<String>, cancel:Cancel }
 impl Voice {
     pub fn start(helper:&Path,cancel:&Cancel)->Result<Self>{
+        Self::start_with_script(helper,None,cancel)
+    }
+    pub fn start_with_script(helper:&Path,script:Option<&Path>,cancel:&Cancel)->Result<Self>{
         ensure!(helper.is_absolute() && helper.is_file(),"explicit absolute local voice helper required");
-        let mut child=Command::new(helper).arg("--live-local-mic")
+        let mut command=Command::new(helper);
+        if let Some(script)=script {
+            ensure!(script.is_absolute() && script.is_file(),"explicit absolute local voice script required");
+            command.arg("-E").arg("-s").arg(script);
+            // Ignore PYTHON* environment injection and user site packages.
+            // The chosen script and interpreter must both be trusted by the user.
+        }
+        let mut child=command.arg("--live-local-mic")
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().context("start local voice helper")?;
         let out=child.stdout.take().expect("piped stdout");
         let (tx,rx)=mpsc::sync_channel(1);

@@ -28,41 +28,55 @@ class DTLN:
             if tuple(ins[1]["shape"])!=tuple(outs[1]["shape"]):
                 raise ValueError("unexpected recurrent state")
 
+    def stream(self):
+        return Stream(self)
+
     def apply(self, render, mic, timing=None):
         if len(render)!=len(mic) or not len(mic) or len(mic)%HOP:
             raise ValueError("unaligned mono streams")
         if not np.all(np.isfinite(render)) or not np.all(np.isfinite(mic)):
             raise ValueError("nonfinite input")
-        # Each trial starts with zero state. No trailing padding, output
-        # realignment or file-wide gain correction: they would use future data.
-        states = [np.zeros(ins[1]["shape"],np.float32) for ins in self.inputs]
-        capture, reference, overlap = [np.zeros(BLOCK,np.float32) for _ in range(3)]
-        result = np.empty(len(mic),np.float32)
-        def infer(i, a, b):
-            m, ins, outs = self.models[i], self.inputs[i], self.outputs[i]
-            for slot, data in ((0,a),(1,states[i]),(2,b)):
-                m.set_tensor(ins[slot]["index"],data)
-            m.invoke()
-            states[i] = m.get_tensor(outs[1]["index"])
-            return m.get_tensor(outs[0]["index"])
-        def shape(x):
-            return np.asarray(x,dtype=np.float32).reshape(1,1,-1)
+        stream=self.stream()
+        result=np.empty(len(mic),np.float32)
         for offset in range(0,len(mic),HOP):
             if timing is not None: timing.begin()
-            capture[:-HOP] = capture[HOP:]
-            reference[:-HOP] = reference[HOP:]
-            capture[-HOP:] = mic[offset:offset+HOP]
-            reference[-HOP:] = render[offset:offset+HOP]
-            spec = np.fft.rfft(capture).astype(np.complex64)
-            ref_spec = np.fft.rfft(reference).astype(np.complex64)
-            mask = infer(0,shape(np.abs(spec)),shape(np.abs(ref_spec)))
-            intermediate = np.fft.irfft(spec*mask)
-            enhanced = infer(1,shape(intermediate),shape(reference)).reshape(-1)
-            overlap[:-HOP] = overlap[HOP:]
-            overlap[-HOP:] = 0
-            overlap += enhanced
-            result[offset:offset+HOP] = overlap[:HOP]
+            result[offset:offset+HOP]=stream.feed(render[offset:offset+HOP],mic[offset:offset+HOP])
             if timing is not None: timing.end()
         if not np.all(np.isfinite(result)):
             raise RuntimeError("invalid model output")
+        return result
+
+class Stream:
+    """Single-owner recurrent state; do not interleave streams on one interpreter."""
+    def __init__(self, model):
+        self.model=model
+        self.states=[np.zeros(ins[1]["shape"],np.float32) for ins in model.inputs]
+        self.capture,self.reference,self.overlap=[np.zeros(BLOCK,np.float32) for _ in range(3)]
+
+    def infer(self,i,a,b):
+        m,ins,outs=self.model.models[i],self.model.inputs[i],self.model.outputs[i]
+        for slot,data in ((0,a),(1,self.states[i]),(2,b)):
+            m.set_tensor(ins[slot]["index"],data)
+        m.invoke()
+        self.states[i]=m.get_tensor(outs[1]["index"])
+        return m.get_tensor(outs[0]["index"])
+
+    def feed(self,render,mic):
+        if render.shape!=(HOP,) or mic.shape!=(HOP,) or not np.all(np.isfinite(render)) or not np.all(np.isfinite(mic)):
+            raise ValueError("invalid hop")
+        def shape(x): return np.asarray(x,dtype=np.float32).reshape(1,1,-1)
+        self.capture[:-HOP]=self.capture[HOP:]
+        self.reference[:-HOP]=self.reference[HOP:]
+        self.capture[-HOP:]=mic
+        self.reference[-HOP:]=render
+        spec=np.fft.rfft(self.capture).astype(np.complex64)
+        ref_spec=np.fft.rfft(self.reference).astype(np.complex64)
+        mask=self.infer(0,shape(np.abs(spec)),shape(np.abs(ref_spec)))
+        intermediate=np.fft.irfft(spec*mask)
+        enhanced=self.infer(1,shape(intermediate),shape(self.reference)).reshape(-1)
+        self.overlap[:-HOP]=self.overlap[HOP:]
+        self.overlap[-HOP:]=0
+        self.overlap+=enhanced
+        result=self.overlap[:HOP].copy()
+        if not np.all(np.isfinite(result)): raise RuntimeError("invalid model output")
         return result
