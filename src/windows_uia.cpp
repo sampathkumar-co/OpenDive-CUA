@@ -437,7 +437,17 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     size_t len=0;while(exact_name[len])++len;
                     candidate=SysStringLen(name.p)==len&&(len==0||std::memcmp(name.p,exact_name,len*2)==0);
                 }
-                if(candidate&&node(child.Get(),pid,n,true,true)){
+                if(!candidate){
+                    // The exact ID/name filters have already excluded this
+                    // element from EVERY query in this traversal. Keep the
+                    // live structural identity and child-presence only;
+                    // do not fetch unrelated label, value or pattern data.
+                    // This is never an actionable target. The next page
+                    // resolves its parent independently and reads its name.
+                    hr(child->get_CurrentControlType(&n.role),"page role");
+                    runtime_id(child.Get(),n);
+                    n.flags|=2048;
+                }else if(node(child.Get(),pid,n,true,true)){
                     ComPtr<IUIAutomationElement> cached;
                     if(cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded capability cache refresh");
                     extended_patterns(child.Get(),n,0xffffffffu,cached.Get());
