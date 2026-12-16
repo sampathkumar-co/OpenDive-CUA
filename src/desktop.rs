@@ -11,6 +11,7 @@ impl Desktop for NativeDesktop {
         }}
         #[cfg(not(any(windows,target_os="linux")))] {let _=action;bail!("desktop adapter unavailable");}
         #[cfg(windows)] {
+            if !matches!(action,Action::DesktopUiaIndexedSearch{..}){crate::windows_uia::invalidate_search_hint();}
             match action{
                 Action::DesktopInspect=>{
                     let snapshot=crate::windows_discovery::inspect()?;
@@ -30,6 +31,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaReadPattern{target,pattern}=>crate::windows_uia::read_pattern(target,*pattern),
                 Action::DesktopUiaWatch{request}=>crate::windows_uia::watch(request),
                 Action::DesktopUiaSearch{request}=>crate::windows_uia::search(request),
+                Action::DesktopUiaIndexedSearch{request}=>crate::windows_uia::indexed_search(request),
                 Action::DesktopUiaSearchBatch{request}=>crate::windows_uia::search_batch(request),
                 Action::DesktopUiaFindPage{request,query}=>crate::uep_resolver::propose(&crate::windows_uia::page(request)?,query),
                 Action::DesktopUiaPage{request}=>crate::windows_uia::page(request),
