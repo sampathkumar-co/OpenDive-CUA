@@ -29,7 +29,16 @@ fn validate_origin_mode(s:&str,network_fixture:bool)->Result<()>{
     let p=port.parse::<u16>()?;
     ensure!(p>=1024&&port==p.to_string(),"invalid explicit port");Ok(())
 }
+fn semantic_name(s:&str)->bool{
+    !s.is_empty()&&s.len()<=512&&s.chars().count()<=160&&s.trim()==s&&!s.chars().any(char::is_control)
+}
+fn semantic_role(s:&str)->bool{
+    matches!(s,"button"|"link"|"checkbox"|"radio"|"textbox"|"combobox"|"listbox"|"heading"|"status"|"spinbutton")
+}
 fn id(s:&str)->bool{
+    if let Some(name)=s.strip_prefix("label:"){return semantic_name(name);}
+    if let Some(role)=s.strip_prefix("unique_role:"){return semantic_role(role);}
+    if let Some(rest)=s.strip_prefix("role:"){return rest.split_once(':').is_some_and(|(role,name)|semantic_role(role)&&semantic_name(name));}
     let name=s.strip_prefix("dom_id:").or_else(||s.strip_prefix("name:")).unwrap_or(s);
     !name.is_empty()&&name.len()<=64&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')
 }
@@ -264,6 +273,11 @@ mod tests{
     #[test] fn exact_attribute_selectors(){
         for good in ["editor","dom_id:editor","name:field_1"]{assert!(id(good));}
         for bad in ["dom_id:","name:x\\\"","css:input","name:foo bar","dom_id:a:b","[id=x]"]{assert!(!id(bad));}
+    }
+    #[test] fn bounded_semantic_selectors(){
+        for good in ["label:Project name","role:button:Apply changes","role:link:Details: overview","unique_role:status","label:名前"]{assert!(id(good));}
+        for bad in ["label:","label: leading","role:script:Run","role:button:","role:button:bad\nname","unique_role:button:extra","role:button: trailing ","css:button"]{assert!(!id(bad));}
+        assert!(!id(&format!("label:{}","a".repeat(161))));
     }
     #[test] fn strict_origin_and_plan(){
         let o="http://127.0.0.1:8080";
