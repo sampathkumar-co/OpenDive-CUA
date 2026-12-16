@@ -9,6 +9,7 @@ use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[derive(Clone)]
 struct Node{runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049]}
 extern "C"{
+    fn od_surface_invoke(root:usize,pid:u32,x:i32,y:i32,witness:*const Node,expected:*const u16,after:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_bind_vision(root:usize,pid:u32,x:i32,y:i32,out:*mut Node)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,visual_hit:i32,x:i32,y:i32)->*const c_char;
@@ -185,4 +186,18 @@ pub fn invoke_vision(r:&crate::visual_model::VisionInvoke)->Result<Value>{
     result["native_hit_verified"]=json!(true);result["witness_verified"]=json!(true);
     result["input_dispatched"]=json!(true);result["coordinate_input_dispatched"]=json!(false);
     Ok(result)
+}
+
+pub fn invoke_surface(r:&crate::visual_model::SurfaceInvoke)->Result<Value>{
+    r.validate()?;
+    r.evidence.verify_capture(&visual_model_image(&r.evidence.capture)?)?;
+    let(x,y)=r.evidence.point()?;
+    let root=&r.evidence.capture.window;
+    root_check(root)?;let(p,created)=process(root.pid)?;ensure!(created==r.evidence.capture.process_created,"stale surface process");
+    let witness=target_node(&r.witness)?;
+    let expected=wide(&r.expected);let after=wide(&r.value);
+    let(mut dispatch,mut prepare,mut verify)=(0,0,0);
+    check(unsafe{od_surface_invoke(hwnd(root.handle)? as usize,root.pid,x,y,&witness,expected.as_ptr(),after.as_ptr(),&mut dispatch,&mut prepare,&mut verify)})?;
+    root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"surface process exited; outcome uncertain");
+    Ok(json!({"verified":true,"adapter":"scoped_root_client_surface","witness_verified":true,"root_hit_verified":true,"input_dispatched":true,"coordinate_input_dispatched":true,"global_input_dispatched":false,"dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify}))
 }

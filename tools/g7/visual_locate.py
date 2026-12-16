@@ -25,8 +25,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix='g7-visual-') as td:
             root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
             pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
-            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target'),1701):
-                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
+            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target','surface_invoke','surface_stale','surface_native_reject','surface_wrong_postcondition','surface_wrong_witness'),1701):
+                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke surface' if case.startswith('surface_') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
                 child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 row=dict(case=case,verified=False)
                 try:
@@ -44,7 +44,7 @@ def main():
                     assert u.GetForegroundWindow()==hwnd
                     assert send(hwnd,0x8000+83)==1
                     x=send(hwnd,0x8000+84)-1;assert x==80+(seed%5)*37
-                    if mode=='invoke':
+                    if mode.startswith('invoke'):
                         pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_uia_observe','window':win}]}),encoding='utf8')
                         observed=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'y\n')
                         assert observed['exit']==0,observed
@@ -53,7 +53,26 @@ def main():
                             choices=[c['target'] for c in controls if c['target']['name']==name]
                             assert len(choices)==1,choices
                             return choices[0]
-                        if case.startswith('model_bind_'):
+                        if case.startswith('surface_'):
+                            sx=send(hwnd,0x8000+88)-1;assert sx==620+(seed%5)*23
+                            crop={'x':sx,'y':100,'width':80,'height':80}
+                            if case=='surface_native_reject':crop={'x':100,'y':240,'width':100,'height':60}
+                            capture={'window':win,'process_created':target('Apply')['process_created'],'region':crop}
+                            def internal(kind,**fields):
+                                result=call([str(exe),'--internal-action-worker'],json.dumps(dict(kind=kind,**fields)))
+                                assert result['exit']==0 and len(result['rows'])==1,result
+                                return result['rows'][0]
+                            local=internal('visual_capture',capture=capture)['value']
+                            evidence={'capture':capture,'source':local['source'],'image_sha256':hashlib.sha256(local['image']['png_base64'].encode()).hexdigest(),'proposal':{'status':'target','box':[250,250,750,750]}}
+                            if case=='surface_stale':evidence['image_sha256']='0'*64
+                            request={'evidence':evidence,'witness':target('Ready'),'expected':'Wrong' if case=='surface_wrong_witness' else 'Ready','value':'Never' if case=='surface_wrong_postcondition' else 'Done'}
+                            executed=internal('surface_invoke',request=request)
+                            if case=='surface_invoke':
+                                assert executed['value']['verified'] and executed['value']['root_hit_verified'] and executed['value']['witness_verified'] and not executed['value']['global_input_dispatched'],executed
+                            else:assert executed.get('kind')=='error',executed
+                            assert send(hwnd,0x8000+83)==(2 if case in ('surface_invoke','surface_wrong_postcondition') else 1),executed
+                            row['verified']=True;row['synthetic_model_proposal']=True;row['actual_native_worker']=True
+                        elif case.startswith('model_bind_'):
                             # Synthetic proposal from independent fixture geometry; no provider/model call.
                             # Exercise the actual native worker protocol, not the user consent broker.
                             crop={'x':70,'y':220,'width':240,'height':100}

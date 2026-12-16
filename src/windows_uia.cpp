@@ -228,3 +228,62 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         return "UIA postcondition failed; outcome uncertain";
     }catch(...){return "UIA action refused or failed; outcome uncertain";}
 }
+
+
+// Experimental root-client surface route. A distinct live UIA witness is
+// mandatory. Do not target child HWNDs, accessibility controls or global input.
+POINT surface_point(HWND root,DWORD pid,POINT screen){
+    hit_scope(root,pid,screen);DWORD affinity=0;
+    need(GetWindowDisplayAffinity(root,&affinity)!=0&&affinity==WDA_NONE,"protected surface");
+    need(WindowFromPoint(screen)==root,"surface point belongs to a child or overlay");
+    auto& u=session().uia;
+    ComPtr<IUIAutomationElement> root_element,hit;
+    hr(u->ElementFromHandle(root,root_element.GetAddressOf()),"surface root");
+    hr(u->ElementFromPoint(screen,hit.GetAddressOf()),"surface hit");
+    need(bool(root_element)&&bool(hit),"surface hit unavailable");
+    BOOL same=FALSE,password=TRUE,enabled=FALSE,off=TRUE;int owner=0;
+    hr(u->CompareElements(root_element.Get(),hit.Get(),&same),"surface identity");
+    hr(hit->get_CurrentProcessId(&owner),"surface PID");
+    hr(hit->get_CurrentIsPassword(&password),"surface password");
+    hr(hit->get_CurrentIsEnabled(&enabled),"surface enabled");
+    hr(hit->get_CurrentIsOffscreen(&off),"surface visibility");
+    need(same&&DWORD(owner)==pid&&!password&&enabled&&!off,"point is not an unambiguous root surface");
+    POINT client=screen;RECT rect{};
+    need(ScreenToClient(root,&client)&&GetClientRect(root,&rect)&&PtInRect(&rect,client),"surface point outside client");
+    need(client.x>=0&&client.y>=0&&client.x<=32767&&client.y<=32767,"surface coordinate budget");
+    return client;
+}
+extern "C" const char* od_surface_invoke(uintptr_t h,uint32_t pid,int32_t x,int32_t y,const OdNode* witness,const uint16_t* expected,const uint16_t* after,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify) noexcept{
+    bool attempted=false;
+    try{
+        need(witness&&dispatch&&prepare&&verify,"surface parameters missing");
+        auto overall=Clock::now();PhysicalDpiScope dpi;
+        HWND root=reinterpret_cast<HWND>(h);POINT screen{x,y};
+        auto initial=scan(root,pid,false);auto w=exact_from(initial,pid,*witness);
+        need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"surface witness precondition");
+        fresh(root,pid,w,*witness);
+        auto pt=surface_point(root,pid,screen);
+        OdNode state{};need(node(w.e.Get(),pid,state,true)&&text_eq(state.value,expected),"surface witness changed");
+        // Last scope check immediately before sending to this specific HWND.
+        pt=surface_point(root,pid,screen);
+        LPARAM packed=MAKELPARAM(pt.x,pt.y);DWORD_PTR response=0;
+        auto start=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        attempted=true;
+        need(SendMessageTimeoutW(root,WM_LBUTTONDOWN,MK_LBUTTON,packed,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,200,&response)!=0,"surface down delivery uncertain");
+        // Do not send another message if the window or point changed after down.
+        auto next=surface_point(root,pid,screen);
+        need(next.x==pt.x&&next.y==pt.y,"surface changed after down");
+        need(SendMessageTimeoutW(root,WM_LBUTTONUP,0,packed,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,200,&response)!=0,"surface up delivery uncertain");
+        auto sent=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(sent-start).count();
+        auto deadline=sent+std::chrono::milliseconds(700);
+        do{
+            OdNode actual{};
+            if(node(w.e.Get(),pid,actual,true)&&text_eq(actual.value,after)){
+                OdNode key=*witness;if(key.role==50020)std::memcpy(key.name,actual.name,sizeof(key.name));
+                fresh(root,pid,w,key);*verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-sent).count();return nullptr;
+            }
+            Sleep(5);
+        }while(Clock::now()<deadline);
+        return "surface witness postcondition failed; outcome uncertain";
+    }catch(...){return attempted?"surface dispatch failed; outcome uncertain":"surface preflight refused";}
+}

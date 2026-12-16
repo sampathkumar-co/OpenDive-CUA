@@ -641,7 +641,7 @@ struct LocateRequest{
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LocateInvoke{witness_name:String,expected:String,value:String}
+struct LocateInvoke{witness_name:String,expected:String,value:String,#[serde(default)] custom_surface:bool}
 fn validate_locate_query(query:&str)->Result<()>{
     ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
     Ok(())
@@ -723,6 +723,17 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         if let Some(goal)=r.vision_invoke{
             let evidence=crate::visual_model::VisionEvidence{capture,source:serde_json::from_value(local["source"].clone())?,image_sha256:crate::visual_model::image_digest(&image)?,proposal};
             evidence.point()?;
+            if goal.custom_surface{
+                let action=crate::visual_model::SurfaceInvoke{evidence,witness:witnesses.pop().context("missing surface witness")?,expected:goal.expected,value:goal.value};
+                action.validate()?;
+                ensure!(consent(&format!("Send one bounded client-surface click to the exact approved root window and verify separate witness? {}",serde_json::to_string(&action)?),&cancel)?,"surface invocation denied");
+                cancel.check()?;
+                let execution=worker::invoke_surface(&action,&cancel)?;
+                cancel.check()?;
+                ensure!(execution["verified"]==true&&execution["root_hit_verified"]==true&&execution["witness_verified"]==true&&execution["input_dispatched"]==true&&execution["global_input_dispatched"]==false,"unverified surface execution");
+                println!("{}",json!({"event":"surface_invoke_completed","verified":true,"task_completed":true,"execution":execution,"model_calls":1,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"elapsed_us":start.elapsed().as_micros()}));
+                return Ok(());
+            }
             ensure!(consent("Recheck captured region and bind model proposal to a live native control (no mutation)?",&cancel)?,"vision binding denied");
             let binding=worker::bind_vision(&evidence,&cancel)?;
             ensure!(binding["verified"]==true&&binding["native_hit_verified"]==true&&binding["input_dispatched"]==false,"invalid native binding");

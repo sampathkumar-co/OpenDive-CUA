@@ -158,6 +158,20 @@ impl VisionInvoke{
         crate::semantic::validate_uia_change(&self.expected,&self.value)
     }
 }
+/// Explicitly approved root-client surface action, never a generic click.
+/// The separate UIA witness is required even when the target lacks UIA.
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceInvoke{pub evidence:VisionEvidence,pub witness:crate::semantic::UiaTarget,pub expected:String,pub value:String}
+impl SurfaceInvoke{
+    pub fn validate(&self)->Result<()>{
+        self.evidence.point()?;self.witness.validate()?;
+        let c=&self.evidence.capture;
+        ensure!(self.witness.root==c.window&&self.witness.process_created==c.process_created,"surface witness scope mismatch");
+        ensure!(matches!(self.witness.role,50004|50020),"unsupported surface witness");
+        crate::semantic::validate_uia_change(&self.expected,&self.value)
+    }
+}
 pub fn parse_response(v:&Value)->Result<Proposal>{
     ensure!(v["status"]=="completed","model response incomplete");
     let output=v["output"].as_array().ok_or_else(||anyhow::anyhow!("missing model output"))?;

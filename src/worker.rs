@@ -24,6 +24,7 @@ enum Request{
     VisionCloud{model:String,query:String,image:crate::visual_model::Image},
     VisionBind{evidence:crate::visual_model::VisionEvidence},
     VisionInvoke{request:crate::visual_model::VisionInvoke},
+    SurfaceInvoke{request:crate::visual_model::SurfaceInvoke},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -200,6 +201,10 @@ pub(crate) fn bind_vision(e:&crate::visual_model::VisionEvidence,cancel:&Cancel)
 pub(crate) fn invoke_vision(r:&crate::visual_model::VisionInvoke,cancel:&Cancel)->Result<Value>{
     r.validate()?;invoke(&Request::VisionInvoke{request:r.clone()},cancel,Duration::from_secs(15))
 }
+#[cfg(windows)]
+pub(crate) fn invoke_surface(r:&crate::visual_model::SurfaceInvoke,cancel:&Cancel)->Result<Value>{
+    r.validate()?;invoke(&Request::SurfaceInvoke{request:r.clone()},cancel,Duration::from_secs(15))
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
@@ -220,6 +225,10 @@ fn perform(req:Request)->Result<Value>{
         Request::VisionInvoke{request}=>{
             #[cfg(windows)] {crate::windows_uia::invoke_vision(&request)}
             #[cfg(not(windows))] {let _=request;bail!("vision invocation is Windows-only")}
+        },
+        Request::SurfaceInvoke{request}=>{
+            #[cfg(windows)] {crate::windows_uia::invoke_surface(&request)}
+            #[cfg(not(windows))] {let _=request;bail!("surface invocation is Windows-only")}
         },
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{

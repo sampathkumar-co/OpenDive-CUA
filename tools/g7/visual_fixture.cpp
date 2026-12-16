@@ -18,6 +18,8 @@ static bool watch_mode=false,watch_changed=false;
 static unsigned watch_updates=0;
 static int watch_x=64,watch_y=96;
 static int grounding_clicks=0,grounding_x=80;
+static bool surface_mode=false,surface_down=false;
+static int surface_x=620;
 static HFONT grounding_font=nullptr;
 static bool preview_changed=false;
 void paint_preview(HWND w,HDC dc){
@@ -48,6 +50,7 @@ void paint_grounding(HWND w,HDC dc){
  TextOutW(dc,grounding_x,60,L"Export",6);
  if(grounding_duplicate)TextOutW(dc,grounding_x,120,L"Export",6);
  SelectObject(dc,old);
+ if(surface_mode){RECT tile{surface_x,100,surface_x+80,180};HBRUSH b=CreateSolidBrush(RGB(30,110,190));FillRect(dc,&tile,b);DeleteObject(b);}
 }
 void paint_watch(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
@@ -62,6 +65,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(watch_mode&&m==WM_APP+86)return watch_updates+1;
  if(watch_mode&&m==WM_APP+87)return SetWindowDisplayAffinity(w,0x11)?1:0;
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
+ if(surface_mode&&(m==WM_LBUTTONDOWN||m==WM_LBUTTONUP)){
+    int x=short(LOWORD(l)),y=short(HIWORD(l));bool inside=x>=surface_x&&x<surface_x+80&&y>=100&&y<180;
+    if(m==WM_LBUTTONDOWN){surface_down=inside;return 0;}
+    if(surface_down&&inside){++grounding_clicks;HWND witness=GetDlgItem(w,4203);if(witness)SetWindowTextW(witness,L"Done");}
+    surface_down=false;return 0;
+ }
+ if(surface_mode&&m==WM_APP+88)return surface_x+1;
  if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;if(LOWORD(p)==4201){HWND witness=GetDlgItem(w,4203);if(witness)SetWindowTextW(witness,L"Done");}return 0;}
  if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
  if(grounding_mode&&m==WM_APP+84)return grounding_x+1;
@@ -97,12 +107,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(grounding_mode){
     grounding_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;
     grounding_x=80+(seed%5)*37;
+    surface_mode=std::wstring(cmd).find(L"surface")!=std::wstring::npos;surface_x=620+int(seed%5)*23;
     grounding_font=CreateFontW(-36,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     if(!grounding_font)return 11;
     HWND a=CreateWindowExW(0,L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,80,230,220,80,root,(HMENU)(INT_PTR)4201,instance,nullptr);
     HWND b=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,380,230,220,80,root,(HMENU)(INT_PTR)4202,instance,nullptr);
     if(!a||!b)return 12;
-    if(std::wstring(cmd).find(L"invoke")!=std::wstring::npos){if(!CreateWindowExW(0,L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE,80,350,220,40,root,(HMENU)(INT_PTR)4203,instance,nullptr))return 16;}
+    if(surface_mode||std::wstring(cmd).find(L"invoke")!=std::wstring::npos){if(!CreateWindowExW(0,L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE,80,350,220,40,root,(HMENU)(INT_PTR)4203,instance,nullptr))return 16;}
     SendMessageW(a,WM_SETFONT,(WPARAM)grounding_font,TRUE);SendMessageW(b,WM_SETFONT,(WPARAM)grounding_font,TRUE);
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 13;
     ShowWindow(root,SW_SHOW);UpdateWindow(root);
