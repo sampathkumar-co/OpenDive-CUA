@@ -401,7 +401,7 @@ bool report_grid(HWND root,DWORD pid,HWND h);
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
-extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out,uint32_t cached_mode) noexcept {
+extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out,uint32_t cached_mode,const uint16_t* exact_id) noexcept {
     try{
         need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
         HWND root=reinterpret_cast<HWND>(h);
@@ -420,8 +420,13 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
             hr(child->get_CurrentProcessId(&cp),"page PID");
             if(DWORD(cp)==pid){hr(child->get_CurrentIsPassword(&password),"page password");hr(child->get_CurrentIsOffscreen(&off),"page visibility");}
             if(DWORD(cp)==pid&&!password&&!off){
-                OdNode n{};
-                if(node(child.Get(),pid,n,true,true)){
+                OdNode n{};bool candidate=true;
+                if(exact_id){
+                    Bstr id;hr(child->get_CurrentAutomationId(&id.p),"search exact ID");
+                    size_t len=0;while(exact_id[len])++len;
+                    candidate=SysStringLen(id.p)==len&&(len==0||std::memcmp(id.p,exact_id,len*2)==0);
+                }
+                if(candidate&&node(child.Get(),pid,n,true,true)){
                     ComPtr<IUIAutomationElement> cached;
                     if(cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded capability cache refresh");
                     extended_patterns(child.Get(),n,0xffffffffu,cached.Get());
@@ -434,6 +439,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     Bstr name,id;hr(child->get_CurrentName(&name.p),"page name");hr(child->get_CurrentAutomationId(&id.p),"page ID");
                     if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){n.flags|=256;std::memset(n.name,0,sizeof(n.name));std::memset(n.id,0,sizeof(n.id));}
                 }
+                if(!candidate)n.flags|=2048;
                 if(cached_mode&2){ComPtr<IUIAutomationElement> first;hr(walker->GetFirstChildElement(child.Get(),first.GetAddressOf()),"search child presence");if(first)n.flags|=1024;}
                 n.path_len=length+1;std::copy(path,path+length,n.path);n.path[length]=i;
                 out[(*count)++]=n;

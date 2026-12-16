@@ -154,6 +154,13 @@ jobs:
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --document-test 2>&1 | Tee-Object uep-evidence/native-document.txt
           exit $LASTEXITCODE
+      - name: Paired exact-ID metadata-first search
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --search-ab --seeds 10 2>&1 | Tee-Object uep-evidence/search-ab.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

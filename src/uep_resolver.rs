@@ -106,10 +106,12 @@ pub struct SearchRequest{
     pub max_pages:u8,
     pub max_depth:u8,
     pub cached:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub exact_prefilter:Option<bool>,
 }
 impl SearchRequest{
     pub fn validate(&self)->Result<()>{
         self.root.validate()?;self.query.validate()?;
+        ensure!(!self.exact_prefilter.unwrap_or(false)||self.query.automation_id.is_some(),"exact prefilter requires automation ID");
         ensure!(self.root.offset==0&&self.root.limit==16,"search requires first full page");
         ensure!((1..=24).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
         ensure!(self.root.path.len()+self.max_depth as usize<=crate::semantic::UIA_MAX_PATH,"search path budget");Ok(())
@@ -121,7 +123,7 @@ fn rank(n:&Value)->(bool,bool,u64,bool){
 pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Value>{
     use std::{collections::VecDeque,time::{Instant,Duration}};
     req.validate()?;let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
-    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut depth_cut=false;let mut sibling_cut=false;
+    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
     let base=req.root.path.len();
     while let Some(page)=pending.pop_front(){
         if pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
@@ -139,6 +141,7 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
         for n in v["nodes"].as_array().ok_or_else(||anyhow::anyhow!("search node response"))?{
             let path:Vec<u32>=serde_json::from_value(n["path"].clone())?;
             ensure!(path.starts_with(&page.path)&&path.len()==page.path.len()+1&&seen.insert(path.clone()),"search duplicate or invalid path");
+            if n["metadata_only"].as_bool()==Some(true){metadata_only+=1;}
             let has_children=n["has_children"].as_bool().ok_or_else(||anyhow::anyhow!("search missing child presence"))?;
             if !has_children{continue}
             if path.len()-base>=req.max_depth as usize{depth_cut=true;continue}
@@ -151,5 +154,5 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
     candidates.truncate(16);
     // No global uniqueness assertion even when this bounded traversal ends.
     let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut;
-    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"skipped":skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"skipped":skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
 }

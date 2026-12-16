@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -492,6 +492,42 @@ def document_test():
         rows.append(r);print("UEP_NATIVE_DOCUMENT_TRIAL",json.dumps(r),flush=True)
     print("UEP_NATIVE_DOCUMENT_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def search_ab():
+    rows=[]
+    for seed in range(701,701+a.seeds):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"seed":seed,"verified":False}
+        try:
+            time.sleep(.3)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0];before=state(root)
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                live=[];fast=[];omitted=[]
+                for j,expected in enumerate(random.Random(seed).sample(sorted(before),2)):
+                    req={"root":q,"query":{"capability":"set_value","automation_id":str(expected)},"max_pages":24,"max_depth":8,"cached":False}
+                    order=[False,True] if (seed+j)%2 else [True,False];pair={}
+                    for mode in order:
+                        req["exact_prefilter"]=mode;pair[mode]=s.act({"type":"desktop_uia_search","request":req})
+                    a0,a1=pair[False],pair[True]
+                    for key in ("candidates","candidate_count","top_tie_count","visible_traversal_exhausted","pages","visited_nodes","skipped","pending_pages","status"):
+                        assert a0[key]==a1[key],("prefilter divergence",key)
+                    assert a1["visible_traversal_exhausted"] and a1["candidate_count"]==1 and a1["metadata_only_nodes"]>=95
+                    assert u.GetDlgCtrlID(a1["candidates"][0]["target"]["native_handle"])==expected
+                    live.append(a0["observation_us"]);fast.append(a1["observation_us"]);omitted.append(a1["metadata_only_nodes"])
+                assert state(root)==before,"search changed native state"
+                r.update(verified=True,live_us=live,prefilter_us=fast,metadata_only=omitted)
+        except Exception as exc:r["error"]=repr(exc)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_SEARCH_AB_TRIAL",json.dumps(r),flush=True)
+    import statistics
+    x=[t for r in rows if r["verified"] for t in r["live_us"]];y=[t for r in rows if r["verified"] for t in r["prefilter_us"]]
+    def p95(v):return sorted(v)[math.ceil(.95*len(v))-1] if v else None
+    print("UEP_SEARCH_AB_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"matched_pairs":len(x),"live_median_us":statistics.median(x) if x else None,"prefilter_median_us":statistics.median(y) if y else None,"live_p95_us":p95(x),"prefilter_p95_us":p95(y),"default_changed":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.search_ab:
+    search_ab();raise SystemExit(0)
 if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
