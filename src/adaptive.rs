@@ -536,16 +536,16 @@ pub(crate) fn validate_route_proposal(q:&RouteQuery,p:&RouteProposal)->Result<Op
         RouteProposal::Abstain{}=>Ok(None),
     }
 }
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilesystemOffer{label:String,#[serde(default)] model_recovery:bool}
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserOffer{label:String,origin:String,url:String,expected_title:String,python:std::path::PathBuf}
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DesktopOffer{label:String,window:crate::skills::DesktopWindow}
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RoutedRequest{
     intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
@@ -588,6 +588,12 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
         let p=worker::route_cloud(&q,&cancel)?;
         (validate_route_proposal(&q,&p)?.context("model abstained from routing")?,1)
     };
+    execute_route(workspace,cache,r,route,&cancel,calls)?;
+    cancel.check()?;
+    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:&Cancel,calls:usize)->Result<()>{
     // Confirm the actual selected scope locally, not only a model-visible
     // label. Never execute another route if the selected one fails.
     let scope=match route{
@@ -626,7 +632,63 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
         }
     }
     cancel.check()?;
-    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+/// Initial ordered multi-scope orchestration. Only independently expressible
+/// stages are supported: no implicit sharing of observations or credentials.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkflowStage{route:Route,intent:String}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum WorkflowProposal{Stages{stages:Vec<WorkflowStage>},Abstain{}}
+pub(crate) fn validate_workflow(q:&RouteQuery,p:&WorkflowProposal)->Result<Option<Vec<WorkflowStage>>>{
+    q.validate()?;
+    match p{
+        WorkflowProposal::Abstain{}=>Ok(None),
+        WorkflowProposal::Stages{stages}=>{
+            ensure!((2..=3).contains(&stages.len()),"workflow stage budget");
+            let mut routes=BTreeSet::new();
+            for stage in stages{
+                ensure!(q.offers.iter().any(|o|o.route==stage.route)&&routes.insert(stage.route),"unoffered or repeated workflow scope");
+                ensure!(!stage.intent.trim().is_empty()&&stage.intent.len()<=2048&&!stage.intent.chars().any(char::is_control),"invalid workflow stage intent");
+            }
+            ensure!(serde_json::to_vec(p)?.len()<=16384,"workflow proposal budget");
+            Ok(Some(stages.clone()))
+        }
+    }
+}
+fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST --cloud");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"workflow request budget");
+    let r:RoutedRequest=serde_json::from_slice(&bytes)?;let q=r.query()?;
+    ensure!(q.offers.len()>=2,"workflow requires multiple approved scope offers");
+    // Keep the initial stage/model budget bounded; no adaptive cloud retries.
+    ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();
+    ensure!(consent(&format!("Send instruction and offered scope labels to OpenAI for an ordered workflow proposal? {}",serde_json::to_string(&q)?),&cancel)?,"workflow model consent denied");
+    cancel.check()?;
+    println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
+    let proposal=worker::workflow_cloud(&q,&cancel)?;
+    let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
+    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",serde_json::to_string(&stages)?),&cancel)?,"workflow proposal denied");
+    let mut completed=0;
+    for (i,stage) in stages.iter().enumerate(){
+        cancel.check()?;
+        let mut local=r.clone();local.intent=stage.intent.clone();local.learn=false;
+        println!("{}",json!({"event":"workflow_stage_start","stage":i+1,"route":stage.route,"completed_stages":completed}));
+        if let Err(e)=execute_route(Path::new(&a[1]),Path::new(&a[2]),local,stage.route,&cancel,0){
+            println!("{}",json!({"event":"workflow_stopped","stage":i+1,"completed_stages":completed,"verified":false,"task_completed":false,"automatic_replay":false}));
+            return Err(e.context("workflow stopped; prior effects may persist"));
+        }
+        cancel.check()?;completed+=1;
+        println!("{}",json!({"event":"workflow_stage_verified","stage":i+1,"route":stage.route}));
+    }
+    // This asserts only stage-level verified execution, not semantic
+    // satisfaction of the original goal or an inter-application data transfer.
+    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":completed,"planned_stages":stages.len(),"stage_execution_verified":true,"task_completed":false,"goal_verified":false,"model_calls":1+completed,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
@@ -782,6 +844,7 @@ pub fn cli()->Result<()>{
         #[cfg(not(windows))]
         anyhow::bail!("visual locate currently Windows-only");
     }
+    if a.first().is_some_and(|x|x=="--workflow"){return workflow_cli(&a);}
     if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
     if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
         #[cfg(windows)]
@@ -940,6 +1003,16 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
 }
 #[cfg(test)]
 mod tests{
+    #[test]fn workflow_proposal_scope_budget_and_abstention(){
+        let q=RouteQuery{intent:"Inspect files and form".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Files".into()},RouteOffer{route:Route::Browser,label:"Form".into()}]};
+        let p:WorkflowProposal=serde_json::from_value(json!({"kind":"stages","stages":[{"route":"filesystem","intent":"list files"},{"route":"browser","intent":"read visible form text"}]})).unwrap();
+        assert_eq!(validate_workflow(&q,&p).unwrap().unwrap().len(),2);
+        let WorkflowProposal::Stages{mut stages}=p else{panic!("expected stages")};
+        stages[1].route=Route::Desktop;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages:stages.clone()}).is_err());
+        stages[1].route=Route::Filesystem;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages}).is_err());
+        assert!(validate_workflow(&q,&WorkflowProposal::Abstain{}).unwrap().is_none());
+        assert!(serde_json::from_value::<WorkflowProposal>(json!({"kind":"abstain","approve":true})).is_err());
+    }
     #[test]fn visual_auto_witness_matches_observed_precondition_only(){
         let mut g=LocateInvoke{witness_name:None,expected:"Before".into(),value:"After".into(),custom_surface:false};
         let mut t=crate::semantic::UiaTarget{root:crate::semantic::Window{handle:1,pid:2,class:"fixture".into(),name:"fixture".into()},process_created:3,runtime:vec![1],role:50020,name:"Status".into(),automation_id:"status".into()};

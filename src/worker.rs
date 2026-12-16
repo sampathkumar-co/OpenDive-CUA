@@ -20,6 +20,7 @@ enum Request{
     BrowserCloud{query:crate::adaptive::BrowserQuery},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
+    WorkflowCloud{query:crate::adaptive::RouteQuery},
     VisualCapture{capture:crate::visual_model::ImageRequest},
     VisionCloud{model:String,query:String,image:crate::visual_model::Image},
     VisionBind{evidence:crate::visual_model::VisionEvidence},
@@ -180,6 +181,11 @@ pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Re
     crate::adaptive::validate_route_proposal(query,&proposal)?;
     Ok(proposal)
 }
+pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::WorkflowCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_workflow(query,&proposal)?;Ok(proposal)
+}
 #[cfg(windows)]
 pub(crate) fn capture_visual(capture:&crate::visual_model::ImageRequest,cancel:&Cancel)->Result<Value>{
     capture.validate()?;
@@ -213,6 +219,7 @@ fn perform(req:Request)->Result<Value>{
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
+        Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
         Request::VisualCapture{capture}=>{
             #[cfg(windows)] {crate::windows_uia::visual_model_image(&capture)}
             #[cfg(not(windows))] {let _=capture;bail!("visual capture is Windows-only")}

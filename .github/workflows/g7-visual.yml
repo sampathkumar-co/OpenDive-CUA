@@ -35,6 +35,19 @@ jobs:
       - name: Compile original G4 disposable fixture
         shell: cmd
         run: cl /nologo /EHsc /std:c++17 /O2 tools\g7\visual_fixture.cpp /Fe:g7_visual_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Preserve pinned native physical-test binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force physical-bin | Out-Null
+          Copy-Item target/release/opendive.exe physical-bin/
+          Copy-Item g7_visual_fixture.exe physical-bin/
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g7-native-physical
+          path: physical-bin/
+          if-no-files-found: error
       - name: Actual semantic-first WGC OCR fallback
         run: python tools/g7/visual_locate.py target/release/opendive.exe g7_visual_fixture.exe g7-visual-evidence
       - uses: actions/upload-artifact@v4
