@@ -1,0 +1,7 @@
+# G5.9 — noise-relative onset diagnostic
+
+One predeclared engineering operating point: 10 ms DC-removed energy, 6 dB rise above a causal low-energy envelope for three consecutive frames. Upward adaptation 0.01 per nonactive frame, immediate downward tracking, PCM quantization floor. No onset labels at inference, no training, no threshold sweep. These are chosen engineering constants, not an externally validated statistical detector. The first frame initializes the floor; immediate speech or startup transients may defeat this method. It is not speech-specific and sustained noise can trigger it. No production use.
+
+Local CPU validated exact adapter and test fixtures (6/6, 0.013 s). SHA256 g59_onset.py cd4dbfc41d126ff163d0b80674e358402553021dc4ee00446190d73c7fa84457; test_g59_onset.py a98c1b2f510d1fe09aff41da38f66cf619ca613eb5a00486b10a7ebfd84cd874. Internal environment has NumPy, but no LiteRT and github.com DNS is unavailable; real model/corpus replay requires GitHub CPU.
+
+Score all 360 retired cases, reproduce archived sparse and neural controls and near-only RMS. Near/raw and near/DTLN arms are diagnostic; raw playback adaptive is a negative-control arm. Only DTLN/adaptive is a candidate, same baseline dominance criterion as G5.8. Retain early/missed outcomes, original emission clock, room/gain strata. No independent holdout or gate qualification. Record failure without tuning.

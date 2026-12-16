@@ -1,0 +1,64 @@
+name: G5.9 noise-relative onset diagnosis
+on:
+  push:
+    branches: [development/g5-voice]
+    paths:
+      - 'tools/windows-g5/g59*.py'
+      - 'tools/windows-g5/test_g59_onset.py'
+      - '.github/workflows/g59.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      TF_NUM_INTRAOP_THREADS: '1'
+      TF_NUM_INTEROP_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download pinned upstream model and CPU inference runtime
+        run: |
+          set -euo pipefail
+          python -m pip install ai-edge-litert==2.1.0 numpy==2.3.5
+          git init /tmp/dtln
+          git -C /tmp/dtln remote add origin https://github.com/breizhn/DTLN-aec.git
+          git -C /tmp/dtln fetch --depth=1 origin 9d24e128b4f409db18227b8babb343016625921f
+          git -C /tmp/dtln checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/dtln rev-parse HEAD)" = 9d24e128b4f409db18227b8babb343016625921f
+      - name: CPU preflight before corpus download
+        run: |
+          set -euo pipefail
+          mkdir -p g57-preflight
+          python -m py_compile tools/windows-g5/g57*.py tools/windows-g5/test_g57*.py
+          python tools/windows-g5/test_g57_adapter.py 2>&1 | tee g57-preflight/adapter.log
+          python tools/windows-g5/test_g57_timing.py 2>&1 | tee g57-preflight/timing.log
+          python tools/windows-g5/test_g57.py /tmp/dtln/pretrained_models/dtln_aec_128 2>&1 | tee g57-preflight/neural.log
+          python -m py_compile tools/windows-g5/g59*.py tools/windows-g5/test_g59_onset.py
+          python tools/windows-g5/test_g59_onset.py 2>&1 | tee g57-preflight/diagnostic.log
+          sha256sum /tmp/dtln/pretrained_models/dtln_aec_128_*.tflite > g57-preflight/models.sha256
+          python -m pip freeze > g57-preflight/dependencies.txt
+      - name: Paired development replay
+        run: |
+          set -euo pipefail
+          curl -fsSL --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+          python tools/windows-g5/g59.py mini.zip /tmp/dtln/pretrained_models/dtln_aec_128 g59-output
+          sha256sum /tmp/dtln/pretrained_models/dtln_aec_128_*.tflite mini.zip > g59-output/assets.sha256
+          python -m pip freeze > g59-output/dependencies.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g59-paired
+          path: |
+            g59-output/
+            g57-preflight/
+          if-no-files-found: warn
