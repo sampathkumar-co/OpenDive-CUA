@@ -218,6 +218,7 @@ pub fn visual_ground(_:&crate::visual_grounding::VisualGroundRequest)->Result<Va
 }
 #[cfg(feature="visual-ocr")]
 pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    use anyhow::Context;
     use crate::visual_grounding::{Line,Word,RegionInput};
     #[repr(C)]
     #[derive(Clone)]

@@ -91,3 +91,29 @@ jobs:
         run: |
           & ./ocr_probe.exe
           exit $LASTEXITCODE
+
+  scoped-wgc-ocr:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --no-default-features --features visual-ocr
+      - name: Compile native procedural fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: End-to-end scoped OCR and native target fusion
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-ground-test
+          exit $LASTEXITCODE

@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -466,6 +466,76 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def visual_ground_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    u.GetWindowRect.argtypes=[W.HWND,C.POINTER(W.RECT)];u.GetWindowRect.restype=W.BOOL
+    u.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)];u.ClientToScreen.restype=W.BOOL
+    u.SetThreadDpiAwarenessContext.argtypes=[W.HANDLE];u.SetThreadDpiAwarenessContext.restype=W.HANDLE
+    old=u.SetThreadDpiAwarenessContext(C.c_void_p(-4));assert old
+    rows=[]
+    try:
+        for seed,case in enumerate(("unique","duplicate","missing","native_fusion","wrong_native","protected","stale_process"),1701):
+            child=subprocess.Popen([fixture,f"{seed} grounding {case}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            row={"case":case,"verified":False,"qualification":False}
+            try:
+                time.sleep(.5)
+                with Session() as s:
+                    root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                    if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                    assert u.GetForegroundWindow()==root["handle"]
+                    def untouched():
+                        n=C.c_size_t()
+                        assert u.SendMessageTimeoutW(root["handle"],0x8000+83,0,0,3,1000,C.byref(n)) and n.value==1,"unexpected native click"
+                    untouched()
+                    creation=created(child.pid)
+                    req={"window":root,"process_created":creation,"query":"Absent" if case=="missing" else "Export"}
+                    if case=="stale_process":req["process_created"]+=1
+                    target=None
+                    if case in ("native_fusion","wrong_native"):
+                        q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                        nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
+                        expected_id=4201 if case=="native_fusion" else 4202
+                        target=next(n["target"] for n in nodes if n.get("target") and n["target"].get("native_handle") and u.GetDlgCtrlID(n["target"]["native_handle"])==expected_id)
+                        req["query"]="Apply";req["native_target"]=target
+                    action={"type":"desktop_visual_ground","request":req}
+                    if case in ("wrong_native","protected","stale_process"):
+                        error=s.act(action,deny=True)
+                        expected={"wrong_native":"UIA hit verification","protected":"protected or unverified capture policy","stale_process":"stale visual process"}[case]
+                        assert expected in error,error
+                        row["denial"]=error
+                    else:
+                        v=s.act(action)
+                        assert v["authorization"]=="proposal_only" and not v["input_dispatched"] and not v["executable_target"] and not v["transcript_returned"]
+                        assert "pixels" not in v and "words" not in v and not v["qualification"]
+                        n={"unique":1,"duplicate":2,"missing":0,"native_fusion":1}[case]
+                        assert len(v["candidates"])==n,(case,v["status"],len(v["candidates"]))
+                        assert v["native_hit_verified"]==(case=="native_fusion")
+                        if case=="native_fusion":
+                            rect=W.RECT();assert u.GetWindowRect(target["native_handle"],C.byref(rect))
+                            pt=v["physical_point"];assert rect.left<=pt["x"]<rect.right and rect.top<=pt["y"]<rect.bottom
+                        elif n:
+                            origin=W.POINT(0,0);assert u.ClientToScreen(root["handle"],C.byref(origin))
+                            x=80+(seed%5)*37
+                            expected_y=[60] if n==1 else [60,120]
+                            centers=sorted((v["source"]["x"]+b["x"]+b["width"]//2,v["source"]["y"]+b["y"]+b["height"]//2) for b in v["candidates"])
+                            centers.sort(key=lambda pt:pt[1])
+                            for (cx,cy),y in zip(centers,expected_y):
+                                assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(cx,cy,origin.x,origin.y,x,y)
+                            assert (v["physical_point"] is not None)==(n==1)
+                        else:assert v["physical_point"] is None
+                        row.update(candidates=n,capture_us=v["capture_us"],perception_us=v["perception_us"],observation_us=v["observation_us"])
+                    untouched();row["verified"]=True
+            except Exception as e:row["error"]=repr(e)[:2000]
+            finally:
+                if child.poll() is None:child.terminate();child.wait(timeout=5)
+            rows.append(row);print("G4_SCOPED_GROUND_TRIAL",json.dumps(row),flush=True)
+    finally:u.SetThreadDpiAwarenessContext(old)
+    print("G4_SCOPED_GROUND_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 def visual_delta_test():
     import os
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
@@ -967,6 +1037,8 @@ if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
+if a.visual_ground_test:
+    visual_ground_test();raise SystemExit(0)
 if a.visual_delta_test:
     visual_delta_test();raise SystemExit(0)
 if a.preview_test:

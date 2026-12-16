@@ -118,8 +118,8 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
         context->CopyResource(staging.get(),texture.get());
-        D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
         std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
+        D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
         {
             Mapped guard{context.get(),staging.get()};need(mapped.RowPitch>=uint32_t(g.w*4),"invalid row pitch");
             for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);

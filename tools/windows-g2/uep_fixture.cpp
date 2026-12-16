@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <string>
 static bool preview_mode=false;
+static bool grounding_mode=false,grounding_duplicate=false;
+static int grounding_clicks=0,grounding_x=80;
+static HFONT grounding_font=nullptr;
 static bool preview_changed=false;
 void paint_preview(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);int mx=r.right/2,my=r.bottom/2;
@@ -18,7 +21,17 @@ void paint_preview(HWND w,HDC dc){
  COLORREF colors[]={preview_changed?RGB(70,90,120):RGB(220,30,40),RGB(30,200,70),RGB(20,80,220),RGB(240,210,30)};
  for(int i=0;i<4;++i){HBRUSH b=CreateSolidBrush(colors[i]);FillRect(dc,&boxes[i],b);DeleteObject(b);}
 }
+void paint_grounding(HWND w,HDC dc){
+ RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
+ auto old=SelectObject(dc,grounding_font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(0,0,0));
+ TextOutW(dc,grounding_x,60,L"Export",6);
+ if(grounding_duplicate)TextOutW(dc,grounding_x,120,L"Export",6);
+ SelectObject(dc,old);
+}
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
+ if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;return 0;}
+ if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
  if(preview_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_preview(w,dc);EndPaint(w,&ps);return 0;}
  if(preview_mode&&m==WM_APP+82){preview_changed=!preview_changed;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
@@ -29,8 +42,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  unsigned seed=std::wcstoul(cmd,nullptr,10);std::mt19937 rng(seed);
  WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"ODProceduralFixture";c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
- HWND root=CreateWindowExW(0,c.lpszClassName,L"UEP procedural test",WS_OVERLAPPEDWINDOW,40,40,980,620,nullptr,nullptr,instance,nullptr);
+ grounding_mode=std::wstring(cmd).find(L"grounding")!=std::wstring::npos;
+ HWND root=CreateWindowExW(grounding_mode?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",grounding_mode?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,grounding_mode?900:980,grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(grounding_mode){
+    grounding_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;
+    grounding_x=80+(seed%5)*37;
+    grounding_font=CreateFontW(-36,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    if(!grounding_font)return 11;
+    HWND a=CreateWindowExW(0,L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,80,230,220,80,root,(HMENU)(INT_PTR)4201,instance,nullptr);
+    HWND b=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,380,230,220,80,root,(HMENU)(INT_PTR)4202,instance,nullptr);
+    if(!a||!b)return 12;
+    SendMessageW(a,WM_SETFONT,(WPARAM)grounding_font,TRUE);SendMessageW(b,WM_SETFONT,(WPARAM)grounding_font,TRUE);
+    if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 13;
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    DeleteObject(grounding_font);return 0;
+ }
  if(std::wstring(cmd).find(L"preview")!=std::wstring::npos){
     preview_mode=true;
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos){
