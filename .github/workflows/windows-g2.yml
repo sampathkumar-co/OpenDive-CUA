@@ -96,7 +96,7 @@ jobs:
       - run: cargo build --release --locked --no-default-features
       - name: Compile native procedural fixture
         shell: cmd
-        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib /SUBSYSTEM:WINDOWS
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
       - name: Execute seeded procedural native campaign
         shell: pwsh
         run: |
@@ -130,6 +130,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --hit-test 2>&1 | Tee-Object uep-evidence/hit-test.txt
+          exit $LASTEXITCODE
+      - name: Scoped window renderer preview and protected capture denial
+        if: always()
+        env:
+          OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --preview-test 2>&1 | Tee-Object uep-evidence/preview-test.txt
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()

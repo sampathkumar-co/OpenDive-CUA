@@ -31,6 +31,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaWatch{request}=>crate::windows_uia::watch(request),
                 Action::DesktopUiaFindPage{request,query}=>crate::uep_resolver::propose(&crate::windows_uia::page(request)?,query),
                 Action::DesktopUiaPage{request}=>crate::windows_uia::page(request),
+                Action::DesktopWindowPreview{request}=>crate::windows_uia::preview(request),
                 Action::DesktopUiaHit{target,x,y}=>crate::windows_uia::hit(target,*x,*y),
                 Action::DesktopUiaCachedPage{request}=>crate::windows_uia::cached_page(request),
                 Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),

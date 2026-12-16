@@ -10,7 +10,16 @@
 #include <vector>
 #include <cstdlib>
 #include <string>
+static bool preview_mode=false;
+void paint_preview(HWND w,HDC dc){
+ RECT r{};GetClientRect(w,&r);int mx=r.right/2,my=r.bottom/2;
+ RECT boxes[]={{0,0,mx,my},{mx,0,r.right,my},{0,my,mx,r.bottom},{mx,my,r.right,r.bottom}};
+ COLORREF colors[]={RGB(220,30,40),RGB(30,200,70),RGB(20,80,220),RGB(240,210,30)};
+ for(int i=0;i<4;++i){HBRUSH b=CreateSolidBrush(colors[i]);FillRect(dc,&boxes[i],b);DeleteObject(b);}
+}
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
+ if(preview_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_preview(w,dc);EndPaint(w,&ps);return 0;}
  if(m==WM_APP+81){NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,w,OBJID_CLIENT,CHILDID_SELF);return 1;}
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
@@ -20,6 +29,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(!RegisterClassW(&c))return 1;
  HWND root=CreateWindowExW(0,c.lpszClassName,L"UEP procedural test",WS_OVERLAPPEDWINDOW,40,40,980,620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(std::wstring(cmd).find(L"preview")!=std::wstring::npos){
+    preview_mode=true;
+    if(std::wstring(cmd).find(L"protected")!=std::wstring::npos){
+        if(!SetWindowDisplayAffinity(root,0x11))return 9;
+    }
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
  if(std::wstring(cmd).find(L"patterns")!=std::wstring::npos){
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES|ICC_LISTVIEW_CLASSES};if(!InitCommonControlsEx(&cc))return 7;
     HWND slider=CreateWindowExW(0,TRACKBAR_CLASSW,L"",WS_CHILD|WS_VISIBLE|TBS_AUTOTICKS|WS_TABSTOP,20,20,400,60,root,(HMENU)(INT_PTR)4001,instance,nullptr);

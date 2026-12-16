@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -386,6 +386,47 @@ def hit_test():
     finally:u.SetThreadDpiAwarenessContext(old)
     print("UEP_HIT_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"input_dispatched":False}),flush=True)
     assert all(r["verified"] for r in rows)
+def preview_test():
+    import os,hashlib
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1","preview campaign only on disposable CI"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for case in ("positive","protected","stale_process"):
+        child=subprocess.Popen([fixture,"101 preview"+(" protected" if case=="protected" else "")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"case":case,"verified":False}
+        try:
+            time.sleep(.4)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0]
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"],"test window not foreground"
+                req={"window":root,"process_created":created(child.pid),"max_edge":192}
+                if case=="stale_process":req["process_created"]+=1
+                action={"type":"desktop_window_preview","request":req}
+                if case=="positive":
+                    v=s.act(action);pixels=bytes.fromhex(v["pixels"]);w,h=v["width"],v["height"]
+                    assert len(pixels)==w*h*3 and hashlib.sha256(pixels).hexdigest()==v["sha256"]
+                    expected=[(220,30,40),(30,200,70),(20,80,220),(240,210,30)]
+                    coords=[(w//4,h//4),(w*3//4,h//4),(w//4,h*3//4),(w*3//4,h*3//4)]
+                    observed=[tuple(pixels[(y*w+x)*3:(y*w+x)*3+3]) for x,y in coords]
+                    assert observed==expected,("preview pixel oracle mismatch",observed)
+                    assert v["capture_scope"]=="approved_client_window_only" and not v["input_dispatched"]
+                    r.update(width=w,height=h,observation_us=v["observation_us"],color_oracle_verified=True)
+                else:
+                    err=s.act(action,deny=True)
+                    assert ("protected or unverified capture policy" in err if case=="protected" else "stale preview process" in err),err
+                    r["denial"]=err
+                r["verified"]=True
+        except Exception as exc:r["error"]=repr(exc)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
+    print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.preview_test:
+    preview_test();raise SystemExit(0)
 if a.hit_test:
     hit_test();raise SystemExit(0)
 if a.cache_ab:

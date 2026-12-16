@@ -205,3 +205,13 @@ pub fn validate_hit(t:&UiaTarget,x:i32,y:i32)->Result<()>{
     t.validate()?;ensure!(t.tree_path.is_some()&&t.hosted.is_none(),"hit requires ordinary discovered foreground root");
     ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"hit coordinate budget");Ok(())
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowPreviewRequest{pub window:Window,pub process_created:u64,pub max_edge:u16}
+impl WindowPreviewRequest{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&(64..=256).contains(&self.max_edge),"invalid window preview budget");Ok(())
+    }
+}

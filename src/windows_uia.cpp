@@ -757,3 +757,61 @@ extern "C" const char* od_uia_hit(uintptr_t h,uint32_t pid,const OdNode* target,
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA hit verification: %.190s",e.what());return msg;}
     catch(...){return "UIA hit verification failed";}
 }
+
+// Adapted from DeskDive's MIT-licensed Win32 DIB resource management.
+// Copyright (c) 2026 DeskDive contributors.
+// Unlike the upstream desktop capture, use only a memory DC and the approved
+// window's PrintWindow renderer. Never read the desktop DC or fall back to it.
+// See third_party/deskdive/LICENSE-MIT.
+struct PreviewDib{
+    HDC dc=nullptr;HBITMAP bitmap=nullptr;HGDIOBJ previous=nullptr;void* bits=nullptr;
+    ~PreviewDib(){
+        if(dc&&previous&&previous!=HGDI_ERROR)SelectObject(dc,previous);
+        if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);
+    }
+    void init(int w,int h){
+        BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;
+        info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+        dc=CreateCompatibleDC(nullptr);need(dc!=nullptr,"preview memory DC");
+        bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+        need(bitmap&&bits,"preview DIB allocation");previous=SelectObject(dc,bitmap);
+        need(previous&&previous!=HGDI_ERROR,"preview DIB selection");
+    }
+};
+struct PreviewGeometry{int32_t x,y,width,height;};
+extern "C" struct OdPreview{int32_t x,y,source_width,source_height;uint32_t width,height;};
+PreviewGeometry preview_geometry(HWND h,DWORD pid){
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    need(owner==pid&&GetAncestor(h,GA_ROOT)==h&&GetForegroundWindow()==h&&IsWindowVisible(h)&&!IsIconic(h),"preview requires approved foreground window");
+    DWORD affinity=0;need(GetWindowDisplayAffinity(h,&affinity)!=0&&affinity==WDA_NONE,"protected or unverified capture policy");
+    RECT r{};POINT origin{};
+    need(GetClientRect(h,&r)&&ClientToScreen(h,&origin),"preview geometry unavailable");
+    int64_t w=int64_t(r.right)-r.left,ht=int64_t(r.bottom)-r.top;
+    need(w>0&&ht>0&&w<=4096&&ht<=4096&&w*ht<=4194304,"preview source geometry budget");
+    return {origin.x,origin.y,int32_t(w),int32_t(ht)};
+}
+extern "C" const char* od_window_preview(uintptr_t raw,uint32_t pid,uint32_t edge,uint8_t* rgb,uint32_t capacity,OdPreview* out) noexcept{
+    try{
+        need(edge>=64&&edge<=256&&capacity>=edge*edge*3,"preview output budget");
+        PhysicalDpiScope dpi;HWND h=reinterpret_cast<HWND>(raw);
+        auto a=preview_geometry(h,pid);PreviewDib dib;dib.init(a.width,a.height);
+        size_t len=size_t(a.width)*a.height*4;std::memset(dib.bits,0xA5,len);
+        need(PrintWindow(h,dib.dc,PW_CLIENTONLY)!=0&&GdiFlush()!=0,"window renderer refused capture");
+        auto b=preview_geometry(h,pid);
+        need(a.x==b.x&&a.y==b.y&&a.width==b.width&&a.height==b.height,"preview scope or geometry changed");
+        auto* p=static_cast<const uint8_t*>(dib.bits);
+        need(std::any_of(p,p+len,[](uint8_t x){return x!=0xA5;}),"window renderer produced no observable pixels");
+        uint32_t longest=std::max(a.width,a.height);
+        uint32_t w=std::max(1u,uint32_t(uint64_t(a.width)*std::min(edge,longest)/longest));
+        uint32_t ht=std::max(1u,uint32_t(uint64_t(a.height)*std::min(edge,longest)/longest));
+        need(w*ht*3<=capacity,"preview output overflow");
+        for(uint32_t y=0;y<ht;++y)for(uint32_t x=0;x<w;++x){
+            size_t src=(size_t(y)*a.height/ht*a.width+size_t(x)*a.width/w)*4;
+            size_t dst=(size_t(y)*w+x)*3;
+            rgb[dst]=p[src+2];rgb[dst+1]=p[src+1];rgb[dst+2]=p[src];
+        }
+        *out={a.x,a.y,a.width,a.height,w,ht};return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"window preview: %.190s",e.what());return msg;}
+    catch(...){return "window preview failed";}
+}

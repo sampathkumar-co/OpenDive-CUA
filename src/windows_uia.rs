@@ -13,7 +13,11 @@ struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,nam
 struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state:u32,overflow:u32}
 #[repr(C)]
 struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
+#[repr(C)]
+#[derive(Default)]
+struct PreviewResult{x:i32,y:i32,source_width:i32,source_height:i32,width:u32,height:u32}
 extern "C"{
+    fn od_window_preview(root:usize,pid:u32,edge:u32,rgb:*mut u8,capacity:u32,out:*mut PreviewResult)->*const c_char;
     fn od_uia_hit(root:usize,pid:u32,target:*const Node,x:i32,y:i32)->*const c_char;
     fn od_uia_grid_cell(root:usize,pid:u32,target:*const Node,row:i32,col:i32,out:*mut Node)->*const c_char;
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
@@ -150,4 +154,21 @@ pub fn hit(t:&UiaTarget,x:i32,y:i32)->Result<Value>{
     check(unsafe{od_uia_hit(hwnd(t.root.handle)? as usize,t.root.pid,&n,x,y)})?;
     scope_check(&t.root,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"hit process exited");
     Ok(json!({"verified":true,"adapter":"native_uia_hit","authorization":"observation_only","point":{"x":x,"y":y},"physical_pixels":true,"input_dispatched":false,"observation_us":start.elapsed().as_micros()}))
+}
+
+pub fn preview(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
+    use sha2::{Digest,Sha256};
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale preview process");
+    let mut out=PreviewResult::default();let edge=req.max_edge as u32;let mut rgb=vec![0u8;(edge*edge*3) as usize];
+    let start=std::time::Instant::now();
+    check(unsafe{od_window_preview(hwnd(req.window.handle)? as usize,req.window.pid,edge,rgb.as_mut_ptr(),rgb.len() as u32,&mut out)})?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"preview process exited");
+    ensure!(out.width>0&&out.height>0&&out.width<=edge&&out.height<=edge&&out.source_width>0&&out.source_height>0,"invalid preview dimensions");
+    rgb.truncate((out.width*out.height*3) as usize);
+    let digest=format!("{:x}",Sha256::digest(&rgb));
+    const HEX:&[u8;16]=b"0123456789abcdef";
+    let mut encoded=String::with_capacity(rgb.len()*2);
+    for b in rgb{encoded.push(HEX[(b>>4) as usize] as char);encoded.push(HEX[(b&15) as usize] as char);}
+    Ok(json!({"verified":true,"adapter":"win32_window_renderer_preview","authorization":"observation_only","capture_scope":"approved_client_window_only","render_complete_unproven":true,"format":"rgb24_hex","width":out.width,"height":out.height,"source":{"x":out.x,"y":out.y,"width":out.source_width,"height":out.source_height},"sha256":digest,"pixels":encoded,"observation_us":start.elapsed().as_micros(),"input_dispatched":false}))
 }
