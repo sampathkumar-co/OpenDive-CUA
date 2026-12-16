@@ -21,18 +21,22 @@ fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
-    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE)"))?);
-    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;
+    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY])"))?);
+    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;let mut voice_helper:Option<PathBuf>=None;let mut voice_script:Option<PathBuf>=None;
     while let Some(a)=args.next(){match a.as_str(){
         "--execute"=>execute=true,"--cloud"=>cloud=true,"--desktop"=>desktop=true,
         "--isolated"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::Isolated);},
         "--trusted-workspace"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::TrustedWorkspace);},
         "--cache"=>cache=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing cache directory"))?)),
         "--intent"=>intent=Some(args.next().ok_or_else(||anyhow::anyhow!("missing intent"))?),
+        "--voice-helper"=>{ensure!(voice_helper.is_none(),"duplicate voice helper");voice_helper=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing local voice helper path"))?));},
+        "--voice-script"=>{ensure!(voice_script.is_none(),"duplicate voice script");voice_script=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing voice script path"))?));},
         "--plan"=>plan_path=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing plan file"))?)),
         _=>anyhow::bail!("unknown option: {a}"),
     }}
-    ensure!(intent.is_some()!=plan_path.is_some(),"choose exactly one input");
+    ensure!(usize::from(intent.is_some())+usize::from(plan_path.is_some())+usize::from(voice_helper.is_some())==1,"choose exactly one input");
+    ensure!(voice_script.is_none()||voice_helper.is_some(),"voice script requires explicit voice helper");
+    ensure!(voice_helper.is_none()||(!cloud&&cache.is_none()&&!desktop),"voice mode is local, uncached workspace only");
     ensure!(!execute||mode.is_some(),"execution requires --isolated or --trusted-workspace");
     let policy=Policy{mode:mode.unwrap_or(Mode::TrustedWorkspace),desktop,cloud,cache:cache.is_some()};
     policy.validate()?;
@@ -40,6 +44,17 @@ fn main()->Result<()>{
     // Trusted broker only; action worker confines itself before dispatch.
     let mut signal_installed=false;
     let workspace=Workspace::open(&root)?;
+    // Lifetime extends through approval and supervised execution.
+    #[cfg(windows)]
+    let _voice = if let Some(helper)=voice_helper.as_deref(){
+        opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
+        eprintln!("Local voice helper requested for one command. Follow its microphone controls; press Ctrl+C to stop. Voice never approves actions.");
+        let v=opendive::voice::Voice::start_with_script(helper,voice_script.as_deref(),&cancel)?;
+        intent=Some(v.intent()?);Some(v)
+    }else{None};
+    #[cfg(not(windows))]
+    ensure!(voice_helper.is_none(),"local voice helper is Windows-only");
+
     let direct=intent.as_deref().and_then(planner::offline);
     // Dry-run never opens/creates/evicts cache entries.
     let memory=if !execute || direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };

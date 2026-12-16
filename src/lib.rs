@@ -33,3 +33,6 @@ pub mod browser;
 pub mod uep_resolver;
 
 pub mod desktop_goal;
+
+#[cfg(windows)]
+pub mod voice;
