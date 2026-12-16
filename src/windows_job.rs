@@ -42,6 +42,11 @@ impl Job {
         let raw=unsafe{OpenProcess(0x1000,0,pid)};
         ensure!(!raw.is_null(),"open worker identity: {}",std::io::Error::last_os_error());
         let process=unsafe{OwnedHandle::from_raw_handle(raw)};
+        self.contains_process(&process)
+    }
+    // Check the exact pinned process handle, rather than reopening a PID
+    // that may have been recycled between identity and membership checks.
+    pub fn contains_process(&self,process:&OwnedHandle)->Result<bool>{
         let mut inside=0;
         ensure!(unsafe{IsProcessInJob(process.as_raw_handle(),self.0.as_raw_handle(),&mut inside)}!=0,"query job membership: {}",std::io::Error::last_os_error());
         Ok(inside!=0)
