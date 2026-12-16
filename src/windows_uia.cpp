@@ -706,3 +706,54 @@ extern "C" const char* od_uia_grid_cell(uintptr_t h,uint32_t pid,const OdNode* t
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA grid cell query: %.190s",e.what());return msg;}
     catch(...){return "UIA grid cell query failed";}
 }
+
+// Design references: OpenSky app/controls/windows.js (MIT) and DeskDive
+// src/desktop/win32/gdi.rs (MIT OR Apache-2.0). Observation only.
+// No pointer movement, focus change, capture, or input injection.
+struct PhysicalDpiScope{
+    DPI_AWARENESS_CONTEXT previous;
+    PhysicalDpiScope():previous(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)){
+        need(previous!=nullptr,"physical DPI context unavailable");
+    }
+    ~PhysicalDpiScope(){SetThreadDpiAwarenessContext(previous);}
+};
+void hit_scope(HWND root,DWORD pid,POINT pt){
+    DWORD owner=0;GetWindowThreadProcessId(root,&owner);
+    need(owner==pid&&GetForegroundWindow()==root&&IsWindowVisible(root)&&IsWindowEnabled(root)&&!IsIconic(root),"foreground scope changed");
+    HWND hit=WindowFromPoint(pt);DWORD hit_pid=0;
+    if(hit)GetWindowThreadProcessId(hit,&hit_pid);
+    need(hit&&hit_pid==pid&&GetAncestor(hit,GA_ROOT)==root,"native point outside approved foreground root");
+}
+void check_hit(HWND root,DWORD pid,const Item& t,POINT pt){
+    hit_scope(root,pid,pt);
+    RECT r{};hr(t.e->get_CurrentBoundingRectangle(&r),"target bounds");
+    need(r.left<r.right&&r.top<r.bottom&&PtInRect(&r,pt),"point outside live target bounds");
+    auto& u=session().uia;ComPtr<IUIAutomationElement> hit;
+    hr(u->ElementFromPoint(pt,hit.GetAddressOf()),"point UIA observation");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"hit walker");
+    for(int depth=0;hit&&depth<=4;++depth){
+        int owner=0;BOOL password=TRUE,off=TRUE;
+        hr(hit->get_CurrentProcessId(&owner),"hit PID");hr(hit->get_CurrentIsPassword(&password),"hit password");
+        hr(hit->get_CurrentIsOffscreen(&off),"hit visibility");
+        need(DWORD(owner)==pid&&!password&&!off,"foreign or sensitive hit");
+        BOOL same=FALSE;hr(u->CompareElements(t.e.Get(),hit.Get(),&same),"hit identity comparison");
+        if(same){hit_scope(root,pid,pt);return;}
+        // Only caption/icon descendants may be skipped. Never climb past a
+        // competing actionable control to make an ambiguous point match.
+        int role=0;hr(hit->get_CurrentControlType(&role),"hit role");
+        need(role==50020||role==50006,"point resolves to a different actionable element");
+        ComPtr<IUIAutomationElement> parent;hr(walker->GetParentElement(hit.Get(),parent.GetAddressOf()),"hit parent");hit=parent;
+    }
+    throw std::runtime_error("point does not identify the approved control");
+}
+extern "C" const char* od_uia_hit(uintptr_t h,uint32_t pid,const OdNode* target,int32_t x,int32_t y) noexcept{
+    try{
+        need(target->path_len>0,"hit requires discovered path");PhysicalDpiScope dpi;
+        HWND root=reinterpret_cast<HWND>(h);POINT pt{x,y};
+        hit_scope(root,pid,pt);auto a=path_exact(root,pid,*target);check_hit(root,pid,a,pt);
+        auto b=path_exact(root,pid,*target);BOOL same=FALSE;
+        hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"fresh hit comparison");need(same,"hit target replaced");
+        check_hit(root,pid,b,pt);return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA hit verification: %.190s",e.what());return msg;}
+    catch(...){return "UIA hit verification failed";}
+}

@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -337,6 +337,51 @@ def cache_ab():
     live=[x for r in rows if r["verified"] for x in r["live_us"]];cached=[x for r in rows if r["verified"] for x in r["cached_us"]]
     print("UEP_CACHE_AB_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"matched_pairs":len(live),"live_median_us":statistics.median(live) if live else None,"cached_median_us":statistics.median(cached) if cached else None,"live_p95_us":sorted(live)[math.ceil(.95*len(live))-1] if live else None,"cached_p95_us":sorted(cached)[math.ceil(.95*len(cached))-1] if cached else None,"default_changed":False}),flush=True)
     assert all(r["verified"] for r in rows)
+def hit_test():
+    u.GetForegroundWindow.restype=W.HWND
+    u.GetWindowRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
+    u.GetWindowRect.restype=W.BOOL
+    u.SetThreadDpiAwarenessContext.argtypes=[W.HANDLE];u.SetThreadDpiAwarenessContext.restype=W.HANDLE
+    old=u.SetThreadDpiAwarenessContext(C.c_void_p(-4));assert old
+    rows=[]
+    try:
+        # Each denial uses its own session because a refusal terminates a plan.
+        for case in ("correct","wrong_control","outside_root","stale_runtime"):
+            child=subprocess.Popen([fixture,"101"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            r={"case":case,"verified":False}
+            try:
+                time.sleep(.4)
+                with Session() as s:
+                    roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                    root=roots[0];assert u.GetForegroundWindow()==root["handle"],"test-owned root not foreground; no focus takeover"
+                    q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                    nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
+                    controls=[n["target"] for n in nodes if n["set_value"] and n["target"].get("native_handle")]
+                    assert len(controls)>=2
+                    target=dict(controls[0])
+                    def center(hwnd):
+                        rect=W.RECT();assert u.GetWindowRect(hwnd,C.byref(rect));return ((rect.left+rect.right)//2,(rect.top+rect.bottom)//2)
+                    x,y=center(target["native_handle"])
+                    if case=="wrong_control":x,y=center(controls[1]["native_handle"])
+                    if case=="outside_root":x,y=-131000,-131000
+                    if case=="stale_runtime":target["runtime"]=list(target["runtime"]);target["runtime"][-1]^=1
+                    before=state(root)
+                    request={"type":"desktop_uia_hit","target":target,"x":x,"y":y}
+                    if case=="correct":
+                        v=s.act(request);assert v["authorization"]=="observation_only" and not v["input_dispatched"]
+                        r["observation_us"]=v["observation_us"]
+                    else:r["denial"]=s.act(request,deny=True)
+                    assert state(root)==before
+                    r["verified"]=True
+            except Exception as exc:r["error"]=repr(exc)
+            finally:
+                if child.poll() is None:child.terminate();child.wait(timeout=5)
+            rows.append(r);print("UEP_HIT_TRIAL",json.dumps(r),flush=True)
+    finally:u.SetThreadDpiAwarenessContext(old)
+    print("UEP_HIT_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"input_dispatched":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.hit_test:
+    hit_test();raise SystemExit(0)
 if a.cache_ab:
     cache_ab();raise SystemExit(0)
 if a.wpf_provider:

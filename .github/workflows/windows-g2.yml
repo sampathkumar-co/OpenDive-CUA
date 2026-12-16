@@ -122,6 +122,13 @@ jobs:
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --cache-ab --seeds 20 2>&1 | Tee-Object uep-evidence/cache-ab.txt
           exit $LASTEXITCODE
+      - name: Scoped physical-pixel hit verification
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --hit-test 2>&1 | Tee-Object uep-evidence/hit-test.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

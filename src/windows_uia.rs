@@ -14,6 +14,7 @@ struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state
 #[repr(C)]
 struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
 extern "C"{
+    fn od_uia_hit(root:usize,pid:u32,target:*const Node,x:i32,y:i32)->*const c_char;
     fn od_uia_grid_cell(root:usize,pid:u32,target:*const Node,row:i32,col:i32,out:*mut Node)->*const c_char;
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
@@ -140,4 +141,13 @@ pub fn grid_cell(t:&UiaTarget,row:u32,column:u32)->Result<Value>{
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"grid process exited");
     ensure!((1..=32).contains(&out.n),"grid cell runtime identity");
     Ok(json!({"verified":true,"adapter":"native_uia_grid_cell","authorization":"observation_only","row":row,"column":column,"cell_identity":"logical_grid_coordinate","provider_identity_stable":out.flags&512!=0,"cell":{"runtime":if out.flags&512!=0{Some(&out.runtime[..out.n as usize])}else{None},"role":out.role,"name":text(&out.name)?,"automation_id":text(&out.id)?,"value":if out.flags&8!=0{Some(text(&out.value)?)}else{None},"value_omitted":out.flags&128!=0},"executable_target":false}))
+}
+
+pub fn hit(t:&UiaTarget,x:i32,y:i32)->Result<Value>{
+    crate::semantic::validate_hit(t,x,y)?;
+    scope_check(&t.root,None)?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale hit process");
+    let n=target_node(t)?;let start=std::time::Instant::now();
+    check(unsafe{od_uia_hit(hwnd(t.root.handle)? as usize,t.root.pid,&n,x,y)})?;
+    scope_check(&t.root,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"hit process exited");
+    Ok(json!({"verified":true,"adapter":"native_uia_hit","authorization":"observation_only","point":{"x":x,"y":y},"physical_pixels":true,"input_dispatched":false,"observation_us":start.elapsed().as_micros()}))
 }

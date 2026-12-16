@@ -200,3 +200,8 @@ pub fn validate_grid_query(target:&UiaTarget,row:u32,column:u32)->Result<()>{
     ensure!(target.tree_path.is_some(),"grid query requires discovered path");
     ensure!(row<=i32::MAX as u32&&column<=i32::MAX as u32,"grid coordinate overflow");Ok(())
 }
+
+pub fn validate_hit(t:&UiaTarget,x:i32,y:i32)->Result<()>{
+    t.validate()?;ensure!(t.tree_path.is_some()&&t.hosted.is_none(),"hit requires ordinary discovered foreground root");
+    ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"hit coordinate budget");Ok(())
+}
