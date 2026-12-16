@@ -44,6 +44,8 @@ pub struct Skill{
     version:u8,scope:String,steps:Vec<Step>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     browser_steps:Option<Vec<BrowserStep>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    desktop_steps:Option<Vec<DesktopStep>>,
 }
 impl Skill{
     // Only exact whole-field binding. No text substitution and no inferred
@@ -62,13 +64,18 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None};
         ensure!(s.instantiate(b)?==*plan,"training plan round-trip mismatch");
         Ok(s)
     }
     fn validate(&self)->Result<BTreeSet<&str>>{
         ensure!(self.version==1&&hex(&self.scope),"invalid skill schema/scope");
         let mut names=BTreeSet::new();
+        if let Some(steps)=&self.desktop_steps{
+            ensure!(self.steps.is_empty()&&self.browser_steps.is_none()&&(1..=15).contains(&steps.len()),"invalid desktop recipe structure");
+            for s in steps{for name in [&s.selector,&s.expected,&s.value]{ensure!(label(name),"invalid desktop slot");names.insert(name.as_str());}}
+            return Ok(names);
+        }
         if let Some(steps)=&self.browser_steps{
             ensure!(self.steps.is_empty()&&(1..=MAX_STEPS).contains(&steps.len()),"invalid browser skill structure");
             for step in steps{
@@ -81,7 +88,7 @@ impl Skill{
         Ok(names)
     }
     pub fn instantiate(&self,b:&Bindings)->Result<Plan>{
-        ensure!(self.browser_steps.is_none(),"not a filesystem skill");
+        ensure!(self.browser_steps.is_none()&&self.desktop_steps.is_none(),"not a filesystem skill");
         check_bindings(b)?;
         let names=self.validate()?;
         ensure!(names==b.keys().map(String::as_str).collect(),"missing or extra parameters");
@@ -93,6 +100,197 @@ impl Skill{
         let plan=Plan{version:1,steps};plan.validate()?;Ok(plan)
     }
 }
+/// Desktop recipes contain only operation and slot labels. Never persist
+/// HWND, PID, process creation timestamp, runtime ID, labels or UI values.
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum DesktopKind{SetValue,Toggle}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+struct DesktopStep{kind:DesktopKind,selector:String,expected:String,value:String}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+struct DesktopWindow{pid:u32,class:String,name:String}
+impl DesktopWindow{
+    fn validate(&self)->Result<()>{
+        ensure!(self.pid>0&&!self.class.is_empty()&&!self.name.is_empty()&&
+            [&self.class,&self.name].iter().all(|s|s.len()<=2048&&!s.chars().any(char::is_control)),"invalid explicit desktop window scope");
+        Ok(())
+    }
+}
+fn desktop_scope(w:&Workspace,window:&DesktopWindow)->Result<String>{
+    window.validate()?;
+    // A title/class is not authenticated executable identity. Explicit
+    // fresh PID and exact control approval remain mandatory each session.
+    Ok(digest(&serde_json::to_vec(&("desktop-uia-v1",scope(w)?,&window.class,&window.name))?))
+}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+struct DesktopSelector{role:i32,automation_id:String,name:String}
+impl DesktopSelector{
+    fn validate(&self,kind:DesktopKind)->Result<()>{
+        ensure!(self.role==match kind{DesktopKind::SetValue=>50004,DesktopKind::Toggle=>50002},"unsupported desktop control role");
+        ensure!(!self.automation_id.is_empty()&&[&self.automation_id,&self.name].iter().all(|s|s.encode_utf16().count()<=256&&!s.chars().any(char::is_control)),"invalid exact desktop selector");
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn matches(&self,t:&crate::semantic::UiaTarget)->bool{
+        self.role==t.role&&self.automation_id==t.automation_id&&self.name==t.name
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
+enum DesktopRequest{
+    SetValue{selector:DesktopSelector,expected:String,value:String},
+    Toggle{selector:DesktopSelector,expected:bool,value:bool},
+}
+impl DesktopRequest{
+    fn validate(&self)->Result<()>{
+        match self{
+            Self::SetValue{selector,expected,value}=>{
+                selector.validate(DesktopKind::SetValue)?;
+                crate::semantic::validate_uia_change(expected,value)?;
+            }
+            Self::Toggle{selector,expected,value}=>{
+                selector.validate(DesktopKind::Toggle)?;
+                ensure!(expected!=value,"unchanged toggle");
+            }
+        }
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn selector(&self)->&DesktopSelector{
+        match self{Self::SetValue{selector,..}|Self::Toggle{selector,..}=>selector}
+    }
+}
+impl Skill{
+    fn induce_desktop(requests:&[DesktopRequest],scope:String)->Result<(Self,Bindings)>{
+        ensure!((1..=15).contains(&requests.len()),"desktop action budget");
+        let mut b=Bindings::new();let mut steps=Vec::new();
+        for(i,r)in requests.iter().enumerate(){
+            r.validate()?;
+            let (kind,selector,expected,value)=match r{
+                DesktopRequest::SetValue{selector,expected,value}=>(DesktopKind::SetValue,selector,expected.clone(),value.clone()),
+                DesktopRequest::Toggle{selector,expected,value}=>(DesktopKind::Toggle,selector,expected.to_string(),value.to_string()),
+            };
+            let mut slot=|field:&str,v:String|{let name=format!("s{}_{}",i+1,field);b.insert(name.clone(),v);name};
+            steps.push(DesktopStep{kind,selector:slot("selector",serde_json::to_string(selector)?),
+                expected:slot("expected",expected),value:slot("value",value)});
+        }
+        let s=Self{version:1,scope,steps:vec![],browser_steps:None,desktop_steps:Some(steps)};
+        ensure!(s.instantiate_desktop(&b)?==requests,"desktop induction round-trip mismatch");
+        Ok((s,b))
+    }
+    fn instantiate_desktop(&self,b:&Bindings)->Result<Vec<DesktopRequest>>{
+        let names=self.validate()?;
+        ensure!(names==b.keys().map(String::as_str).collect(),"missing or extra desktop bindings");
+        ensure!(b.values().all(|v|v.len()<=8192&&!v.contains('\0')),"desktop binding budget");
+        let mut requests=Vec::new();
+        for s in self.desktop_steps.as_ref().context("not a desktop skill")?{
+            let get=|name:&str|b.get(name).context("missing desktop binding");
+            let selector=serde_json::from_str(get(&s.selector)?)?;
+            let r=match s.kind{
+                DesktopKind::SetValue=>DesktopRequest::SetValue{selector,expected:get(&s.expected)?.clone(),value:get(&s.value)?.clone()},
+                DesktopKind::Toggle=>DesktopRequest::Toggle{selector,expected:get(&s.expected)?.parse()?,value:get(&s.value)?.parse()?},
+            };
+            r.validate()?;requests.push(r);
+        }
+        Ok(requests)
+    }
+}
+#[cfg(windows)]
+fn exact_window(snapshot:&crate::semantic::Snapshot,selected:&DesktopWindow)->Result<crate::semantic::Window>{
+    snapshot.validate()?;selected.validate()?;
+    ensure!(!snapshot.truncated,"incomplete window discovery");
+    let mut matches=snapshot.windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
+    let found=matches.next().context("selected window absent")?;
+    ensure!(matches.next().is_none(),"ambiguous selected window");
+    Ok(found.clone())
+}
+#[cfg(windows)]
+fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Cancel)->Result<()>{
+    use crate::semantic::{Snapshot,UiaTarget};
+    use crate::worker::PersistentDesktop;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:true};
+    ensure!((1..=15).contains(&requests.len()),"desktop action budget");
+    for r in requests{r.validate()?;}
+    // One inspect and two actions per step fit the persistent worker limit.
+    ensure!(consent(&format!("Inspect current desktop for explicitly selected window? {}",serde_json::to_string(selected)?),cancel)?,"desktop discovery denied");
+    cancel.check()?;
+    let mut worker=PersistentDesktop::start(policy,cancel)?;
+    let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
+    let snap:Snapshot=serde_json::from_value(serde_json::json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
+    let window=exact_window(&snap,selected)?;
+    let mut process_created=None;
+    for(i,r)in requests.iter().enumerate(){
+        cancel.check()?;
+        let observe=Action::DesktopUiaObserve{window:window.clone()};
+        ensure!(consent(&format!("Inspect exact window controls? {}",serde_json::to_string(&observe)?),cancel)?,"desktop observation denied");
+        let observed=worker.action(&observe,policy,cancel)?;
+        let controls=observed["controls"].as_array().context("missing fresh controls")?;
+        let mut matches=Vec::new();
+        for c in controls{
+            let target:UiaTarget=serde_json::from_value(c["target"].clone())?;
+            target.validate()?;
+            ensure!(target.root==window,"foreign target in observation");
+            if r.selector().matches(&target){matches.push((target,c));}
+        }
+        ensure!(matches.len()==1,"missing or ambiguous exact desktop control");
+        let (target,control)=matches.pop().unwrap();
+        if let Some(created)=process_created{ensure!(target.process_created==created,"desktop process replaced during workflow");}
+        else{process_created=Some(target.process_created);}
+        let action=match r{
+            DesktopRequest::SetValue{expected,value,..}=>{
+                ensure!(control["set_value"].as_bool()==Some(true)&&control["value"].as_str()==Some(expected.as_str()),"stale or unsupported value state");
+                Action::DesktopUiaSetValue{target,expected:expected.clone(),value:value.clone(),expected_after:None}
+            }
+            DesktopRequest::Toggle{expected,value,..}=>{
+                ensure!(control["toggle"].as_bool()==Some(true)&&control["value"].as_str()==Some(if *expected{"1"}else{"0"}),"stale or unsupported toggle state");
+                Action::DesktopUiaToggle{target,expected:*expected,value:*value}
+            }
+        };
+        policy.preflight(&Plan{version:1,steps:vec![action.clone()]})?;
+        ensure!(consent(&format!("Approve exact desktop action? {}",serde_json::to_string(&action)?),cancel)?,"desktop action declined");
+        cancel.check()?;
+        let result=worker.action(&action,policy,cancel)?;
+        cancel.check()?;
+        let expected=match r{DesktopRequest::SetValue{value,..}=>value.as_str(),DesktopRequest::Toggle{value,..}=>if *value{"1"}else{"0"}};
+        ensure!(result["verified"].as_bool()==Some(true)&&result["value"].as_str()==Some(expected),"desktop postcondition mismatch");
+        println!("{}",serde_json::json!({"step":i+1,"route":"desktop_skill","ok":true,"verified":true,"dispatch_us":result["dispatch_us"],"verify_us":result["verify_us"]}));
+    }
+    Ok(())
+}
+#[cfg(windows)]
+fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
+    let train=a.get(1).is_some_and(|x|x=="train-auto");
+    ensure!((train&&a.len()==6)||(a.get(1).is_some_and(|x|x=="replay-handle")&&a.len()==7),"invalid desktop skill arguments");
+    let w=Workspace::open(Path::new(&a[2]))?;
+    let selected:DesktopWindow=read_json(Path::new(&a[4]))?;
+    let scope=desktop_scope(&w,&selected)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted local skill cache?",&cancel)?,"cache access denied");
+    let mut st=Store::open(Path::new(&a[3]),&w)?;
+    let (requests,skill,id)=if train{
+        let r:Vec<DesktopRequest>=read_json(Path::new(&a[5]))?;
+        let (s,_)=Skill::induce_desktop(&r,scope.clone())?;
+        let id=format!("auto-{}",&s.handle()?[..40]);
+        if let Some(old)=st.load(&id,&scope)?{ensure!(old==s,"skill identifier collision");}
+        ensure!(consent("Store desktop skill only after verified completion?",&cancel)?,"learning denied");
+        (r,s,id)
+    }else{
+        let handle=a[5].to_str().context("invalid handle")?;
+        let s=st.load_handle(handle,&scope)?.context("desktop skill not found in scope")?;
+        let b:Bindings=read_json(Path::new(&a[6]))?;
+        (s.instantiate_desktop(&b)?,s,String::new())
+    };
+    execute_desktop(&requests,&selected,&cancel)?;
+    cancel.check()?;
+    let handle=skill.handle()?;
+    let learned=if train{st.insert_verified(&id,skill)?}else{false};
+    println!("{}",serde_json::json!({"learned":learned,"handle":handle,"stats":st.stats(),"model_calls":0}));
+    Ok(())
+}
+
 /// Field-specific browser slots. Every variable field is bound explicitly;
 /// no stored URLs, selectors, expected page content, cookies or credentials.
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
@@ -136,7 +334,7 @@ impl Skill{
                 _=>anyhow::bail!("browser skills currently accept navigate, read and API GET only"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps)};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None};
         ensure!(s.instantiate_browser(b,origin)?==*plan,"browser training round-trip mismatch");
         Ok(s)
     }
@@ -298,7 +496,7 @@ impl Store{
 /// current workspace/origin, not authorization tokens.
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum Operation{List,Exists,Navigate,Read,ApiGet}
+enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle}
 #[derive(Clone,Debug,Serialize,PartialEq,Eq)]
 struct Descriptor{
     handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
@@ -321,7 +519,15 @@ impl Skill{
         let mut slots:BTreeMap<String,BTreeSet<&'static str>>=BTreeMap::new();
         let mut operations=Vec::new();
         let mut add=|name:&str,kind:&'static str|{slots.entry(name.to_owned()).or_default().insert(kind);};
-        let (route,recipe)=if let Some(steps)=&self.browser_steps{
+        let (route,recipe)=if let Some(steps)=&self.desktop_steps{
+            for s in steps{
+                operations.push(match s.kind{DesktopKind::SetValue=>Operation::DesktopSetValue,DesktopKind::Toggle=>Operation::DesktopToggle});
+                add(&s.selector,"uia_selector_json");
+                let ty=match s.kind{DesktopKind::SetValue=>"text",DesktopKind::Toggle=>"boolean"};
+                add(&s.expected,ty);add(&s.value,ty);
+            }
+            ("desktop",serde_json::to_value(steps)?)
+        }else if let Some(steps)=&self.browser_steps{
             for s in steps{match s{
                 BrowserStep::Navigate{relative_url,title}=>{operations.push(Operation::Navigate);add(relative_url,"relative_url");add(title,"page_title");}
                 BrowserStep::Read{selector,expected}=>{operations.push(Operation::Read);add(selector,"semantic_selector");add(expected,"expected_text");}
@@ -349,7 +555,7 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None};
         ensure!(s.instantiate(&b)?==*p,"induction round-trip mismatch");
         Ok((s,b))
     }
@@ -370,7 +576,7 @@ impl Skill{
                 _=>anyhow::bail!("unsupported browser induction action"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps)};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None};
         ensure!(s.instantiate_browser(&b,origin)?==*p,"browser induction round-trip mismatch");
         Ok((s,b))
     }
@@ -418,12 +624,15 @@ impl Store{
     }
 }
 fn catalog_cli(a:&[std::ffi::OsString],browser:bool)->Result<()>{
+    let desktop=a[0]=="--trusted-desktop";
+    let scoped=browser||desktop;
     // Explicit local read consent. No action dispatch, no model call.
     let resolve=a[1]=="resolve";
-    let expected=if browser{if resolve{6}else{5}}else if resolve{5}else{4};
+    let expected=if scoped{if resolve{6}else{5}}else if resolve{5}else{4};
     ensure!(a.len()==expected||(!resolve&&a.len()==expected+1),"invalid catalog/resolve arguments");
     let w=Workspace::open(Path::new(&a[2]))?;
-    let scope=if browser{browser_scope(&w,a[expected-1].to_str().context("invalid origin")?)?}else{scope(&w)?};
+    let scope=if browser{browser_scope(&w,a[expected-1].to_str().context("invalid origin")?)?}
+        else if desktop{desktop_scope(&w,&read_json(Path::new(&a[expected-1]))?)?}else{scope(&w)?};
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     ensure!(consent("Open dedicated trusted local skill cache for discovery?",&cancel)?,"cache access denied");
     cancel.check()?;
@@ -450,8 +659,14 @@ fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
     if a.get(1).is_some_and(|x|x=="catalog"||x=="resolve"){
-        ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"||x=="--trusted-local-browser"),"explicit discovery scope required");
+        ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"||x=="--trusted-local-browser"||x=="--trusted-desktop"),"explicit discovery scope required");
         return catalog_cli(&a,a[0]=="--trusted-local-browser");
+    }
+    if a.first().is_some_and(|x|x=="--trusted-desktop"){
+        #[cfg(windows)]
+        return desktop_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("desktop skill mutation currently Windows-only");
     }
     if a.first().is_some_and(|x|x=="--trusted-local-browser"){
         #[cfg(any(target_os="linux",windows))]
@@ -546,6 +761,20 @@ mod tests{
         assert!(s.instantiate(&Bindings::new()).is_err());
         let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"fill","id":"editor","value":"test"}]})).unwrap();
         assert!(Skill::compile_browser(&mutation,&b,"a".repeat(64),origin).is_err());
+    }
+    #[test]
+    fn desktop_induction_keeps_no_target_or_state(){
+        let selector=DesktopSelector{role:50004,automation_id:"private-id".into(),name:"private-control".into()};
+        let r=vec![DesktopRequest::SetValue{selector,expected:"private-before".into(),value:"private-after".into()}];
+        let (s,b)=Skill::induce_desktop(&r,"a".repeat(64)).unwrap();
+        assert_eq!(s.instantiate_desktop(&b).unwrap(),r);
+        assert!(!serde_json::to_string(&s).unwrap().contains("private-"));
+        assert!(!serde_json::to_string(&s.descriptor().unwrap()).unwrap().contains("private-"));
+        let mut wrong=b.clone();wrong.insert("s1_selector".into(),r#"{"role":50000,"automation_id":"x","name":"x"}"#.into());
+        assert!(s.instantiate_desktop(&wrong).is_err());
+        let mut wrong=b.clone();wrong.insert("s1_value".into(),"private-before".into());
+        assert!(s.instantiate_desktop(&wrong).is_err());
+        assert!(s.instantiate(&b).is_err());
     }
     #[test]
     fn automatic_induction_and_scoped_discovery(){
