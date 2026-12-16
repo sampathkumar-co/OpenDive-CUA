@@ -465,7 +465,7 @@ def search_test():
     assert all(r["verified"] for r in rows)
 def document_test():
     rows=[]
-    for case in ("classic_prefix","password_denial","stale_process"):
+    for case in ("classic_prefix","password_denial","stale_process","replace","replace_stale_value"):
         child=subprocess.Popen([fixture,"101 patterns" if case=="classic_prefix" else "101"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         r={"case":case,"verified":False}
         try:
@@ -486,14 +486,25 @@ def document_test():
                 else:
                     assert len(controls)==96 and all(n["control_id"]!=3000 for n in controls)
                     t=dict(controls[0])
-                    if case=="password_denial":
+                    if case in ("replace","replace_stale_value"):
+                        value="Native document replacement"
+                        before=state(root)
+                        action={"type":"desktop_native_document_replace","target":t,"expected":"" if case=="replace" else "stale text","value":value,"allow_format_loss":False}
+                        if case=="replace":
+                            v=s.act(action);before[t["control_id"]]=value;assert state(root)==before and not v["save_dispatched"]
+                            r["dispatch_us"]=v["dispatch_us"]
+                        else:
+                            err=s.act(action,deny=True);assert "precondition mismatch" in err and state(root)==before
+                            r["denial"]=err
+                    elif case=="password_denial":
                         u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
                         t["handle"]=u.GetDlgItem(root["handle"],3000);t["control_id"]=3000
                     else:t["process_created"]+=1
-                    err=s.act({"type":"desktop_native_document_read","target":t},deny=True)
-                    assert ("password document denied" in err if case=="password_denial" else "stale native document process" in err),err
-                    assert set(state(root).values())=={""}
-                    r["denial"]=err
+                    if case in ("password_denial","stale_process"):
+                        err=s.act({"type":"desktop_native_document_read","target":t},deny=True)
+                        assert ("password document denied" in err if case=="password_denial" else "stale native document process" in err),err
+                        assert set(state(root).values())=={""}
+                        r["denial"]=err
                 r["verified"]=True
         except Exception as exc:r["error"]=repr(exc)[:2000]
         finally:

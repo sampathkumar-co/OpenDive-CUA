@@ -37,6 +37,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaCachedPage{request}=>crate::windows_uia::cached_page(request),
                 Action::DesktopNativeDocumentControls{window}=>crate::windows_edit::document_controls(window),
                 Action::DesktopNativeDocumentRead{target}=>crate::windows_edit::read_document(target),
+                Action::DesktopNativeDocumentReplace{target,expected,value,allow_format_loss}=>crate::windows_edit::replace_document(target,expected,value,*allow_format_loss),
                 Action::DesktopDocumentCandidates{request}=>crate::windows_uia::document_candidates(request),
                 Action::DesktopUiaObserve{window}=>crate::windows_uia::observe(window),
                 Action::DesktopUiaSetValue{target,expected,value,expected_after}=>crate::windows_uia::change_verified(target,1,expected,value,expected_after.as_deref().unwrap_or(value),None),

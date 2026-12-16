@@ -23,6 +23,7 @@ pub enum Action {
     DesktopUiaCachedPage { request:crate::semantic::UiaPageRequest },
     DesktopNativeDocumentControls { window:crate::semantic::Window },
     DesktopNativeDocumentRead { target:crate::semantic::NativeDocumentTarget },
+    DesktopNativeDocumentReplace { target:crate::semantic::NativeDocumentTarget, expected:String, value:String, allow_format_loss:bool },
     DesktopDocumentCandidates { request:crate::semantic::DocumentCandidatesRequest },
     DesktopUiaHit { target:crate::semantic::UiaTarget, x:i32, y:i32 },
     DesktopWindowPreview { request:crate::semantic::WindowPreviewRequest },
@@ -53,8 +54,8 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 #[serde(deny_unknown_fields)]
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
-    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -76,6 +77,7 @@ impl Plan {
             match a {
                 Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopNativeDocumentRead{target}=>target.validate()?,
+                Action::DesktopNativeDocumentReplace{target,expected,value,allow_format_loss}=>crate::semantic::validate_native_document_replace(target,expected,value,*allow_format_loss)?,
                 Action::DesktopDocumentCandidates{request}=>request.validate()?,
                 Action::DesktopHostedDiscover{host}=>{crate::semantic::Snapshot{windows:vec![host.clone()],truncated:false}.validate()?;ensure!(host.class=="ApplicationFrameWindow","not a supported host");},
                 Action::DesktopHostedObserve{scope}=>scope.validate()?,

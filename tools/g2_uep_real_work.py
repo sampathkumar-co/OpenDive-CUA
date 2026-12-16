@@ -161,6 +161,29 @@ def read_document(row,td,native=False):
     finally:
         if child.poll() is None:child.terminate();child.wait(timeout=5)
         row["owned_process_cleanup"]=child.poll() is not None
+def replace_document(row,td):
+    # Disposable plain-text source; explicitly approve full-buffer replacement.
+    # No Save command is issued, and the original disk bytes must stay intact.
+    original="Inventory pending review"
+    value="Inventory checked: 165 units"
+    path=td/"replace-stock.txt";path.write_text(original,encoding="utf-8")
+    exe=pathlib.Path(os.environ["ProgramFiles"])/"Windows NT"/"Accessories"/"wordpad.exe"
+    child=safe_launch(exe,[path])
+    try:
+        with Session() as s:
+            root,creation=root_for(s,child)
+            p=s.act({"type":"desktop_document_candidates","request":{"window":root,"process_created":creation,"multiline":True}})
+            assert p["candidate_count"]==1 and p["route"]=="native_document"
+            t=p["candidates"][0]["target"]
+            before=s.act({"type":"desktop_native_document_read","target":t})
+            assert not before["truncated"] and before["text"]==original
+            result=s.act({"type":"desktop_native_document_replace","target":t,"expected":original,"value":value,"allow_format_loss":True})
+            assert oracle_text(t["handle"])==value and path.read_bytes()==original.encode("utf-8")
+            assert not result["save_dispatched"] and result["format_loss_authorized"]
+            row.update(verified=True,scope="actual WordPad plain-text buffer; original file unchanged",dispatch_us=result["dispatch_us"],prepare_us=result["prepare_us"],verify_us=result["verify_us"],trace=s.trace)
+    finally:
+        if child.poll() is None:child.terminate();child.wait(timeout=5)
+        row["owned_process_cleanup"]=child.poll() is not None
 def inspect_archive(row,td):
     names=["inventory.csv","receipt.txt","summary.md"]
     path=td/"stock-report.zip"
@@ -213,6 +236,7 @@ with tempfile.TemporaryDirectory(prefix="od-real-work-") as d:
     rows=[row_result("notepad_prepare_inventory_report",edit_document),row_result("wordpad_read_stock_document",lambda r:read_document(r,td)),row_result("sevenzip_inventory_archive",lambda r:inspect_archive(r,td))]
     rows.append(row_result("archive_inventory_output_file",lambda r:publish_inventory(r,rows[2],td)))
     rows.append(row_result("wordpad_native_read_stock_document",lambda r:read_document(r,td,True)))
+    rows.append(row_result("wordpad_replace_plain_text_buffer",lambda r:replace_document(r,td)))
 (out/"trials.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"failed":sum(not r["verified"] for r in rows),"qualification":False,"scope":"real application development tasks; launch setup not scored"}
 print("UEP_REAL_WORK_RESULT",json.dumps(summary),flush=True)

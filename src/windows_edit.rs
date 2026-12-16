@@ -149,3 +149,24 @@ pub fn read_document(t:&crate::semantic::NativeDocumentTarget)->Result<Value>{
     if n<first.1.len()&&n>0&&(0xd800..=0xdbff).contains(&first.1[n-1]){n-=1;}
     Ok(json!({"verified":true,"adapter":"win32_native_document_read","authorization":"observation_only","text":String::from_utf16(&first.1[..n])?,"truncated":truncated,"reported_length":first.0,"observation_us":start.elapsed().as_micros()}))
 }
+
+// Explicit full-buffer replacement; never saves a document. RichEdit may
+// discard formatting, and that effect is part of the approved action.
+pub fn replace_document(t:&crate::semantic::NativeDocumentTarget,expected:&str,value:&str,allow_format_loss:bool)->Result<Value>{
+    crate::semantic::validate_native_document_replace(t,expected,value,allow_format_loss)?;
+    let overall=Instant::now();root_check(&t.root)?;
+    let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale native document process");
+    let h=hwnd(t.handle)?;
+    let before=read_document(t)?;
+    ensure!(before["truncated"]==false&&before["text"].as_str()==Some(expected),"native document precondition mismatch or truncated");
+    let mut wide:Vec<u16>=value.encode_utf16().collect();wide.push(0);
+    root_check(&t.root)?;ensure!(document_identity(&t.root,h,created)?==*t&&!t.read_only,"stale or read-only document selector");
+    ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document process exited");
+    let start=Instant::now();
+    ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"native document replacement failed; outcome uncertain");
+    let done=Instant::now();
+    let after=read_document(t).map_err(|e|anyhow::anyhow!("document replacement postcondition unavailable; outcome uncertain: {e}"))?;
+    ensure!(after["truncated"]==false&&after["text"].as_str()==Some(value),"document replacement postcondition mismatch; outcome uncertain");
+    ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document process exited; outcome uncertain");
+    Ok(json!({"verified":true,"adapter":"win32_document_replace_plain_text","dispatch_us":done.duration_since(start).as_micros(),"prepare_us":start.duration_since(overall).as_micros(),"verify_us":done.elapsed().as_micros(),"text":value,"format_loss_authorized":allow_format_loss,"save_dispatched":false}))
+}

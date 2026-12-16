@@ -244,3 +244,12 @@ impl DocumentCandidatesRequest{
         ensure!(self.process_created>0,"invalid document candidate scope");Ok(())
     }
 }
+
+pub fn validate_native_document_replace(t:&NativeDocumentTarget,expected:&str,value:&str,allow_format_loss:bool)->Result<()>{
+    t.validate()?;
+    ensure!(!t.read_only,"read-only document denied");
+    ensure!(t.class.eq_ignore_ascii_case("Edit")||allow_format_loss,"RichEdit full replacement requires explicit formatting-loss consent");
+    ensure!(expected!=value&&[expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged document text");
+    ensure!(t.multiline||!value.contains(['\r','\n']),"single-line document cannot contain newline");
+    Ok(())
+}
