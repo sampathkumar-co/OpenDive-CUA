@@ -2,7 +2,7 @@ name: G4 external screenshot holdout development
 on:
   push:
     branches: [development/g4-visual-fallback]
-    paths: ['tools/g4_screenspot.py','tools/windows-g4/ocr_bench.cpp','.github/workflows/g4-holdout.yml']
+    paths: ['tools/g4_screenspot.py','tools/g4_icon_probe.py','tools/windows-g4/ocr_bench.cpp','.github/workflows/g4-holdout.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,3 +29,27 @@ jobs:
         with:
           name: g4-public-grounding-v1
           path: g4-public-evidence
+
+  cpu-icon-detector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/g4_screenspot.py
+            tools/g4_icon_probe.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchvision==0.23.0
+      - run: python -m pip install Pillow==11.3.0 numpy==2.2.6
+      - name: Pinned public-data-only detector feasibility
+        run: python tools/g4_icon_probe.py --out g4-icon-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g4-icon-detector-v1
+          path: g4-icon-evidence
