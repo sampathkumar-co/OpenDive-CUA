@@ -11,7 +11,7 @@ HOP = 128
 
 class DTLN:
     def __init__(self, prefix):
-        from tensorflow.lite import Interpreter
+        from ai_edge_litert.interpreter import Interpreter
         self.models = [Interpreter(model_path=str(prefix)+f"_{n}.tflite",num_threads=1)
                        for n in (1,2)]
         for model in self.models:

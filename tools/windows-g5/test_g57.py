@@ -1,5 +1,8 @@
 import sys
 import unittest
+import time
+import statistics
+import json
 import numpy as np
 from pathlib import Path
 from g57_dtln import DTLN
@@ -17,6 +20,21 @@ class Neural(unittest.TestCase):
         prefix=self.model.apply(render[:2048],mic[:2048])
         np.testing.assert_allclose(full[:2048],prefix,atol=1e-6,rtol=1e-5)
         np.testing.assert_allclose(full,self.model.apply(render,mic),atol=1e-6,rtol=1e-5)
+    def test_cpu_smoke(self):
+        rng=np.random.default_rng(729)
+        render=rng.normal(0,.05,32000).astype(np.float32)
+        mic=render*.4+rng.normal(0,.02,32000).astype(np.float32)
+        elapsed=[]
+        for _ in range(5):
+            start=time.perf_counter()
+            out=self.model.apply(render,mic)
+            elapsed.append(time.perf_counter()-start)
+            self.assertTrue(np.all(np.isfinite(out)))
+        print("G57_CPU_SMOKE "+json.dumps(dict(
+            scope="synthetic_cpu_inference_not_accuracy",
+            audio_seconds=2,trials=5,seconds=elapsed,
+            median_rtf=statistics.median(elapsed)/2,
+            max_rtf=max(elapsed)/2)),flush=True)
     def test_shape_finite(self):
         silence=np.zeros(2048,np.float32)
         y=self.model.apply(silence,silence)
