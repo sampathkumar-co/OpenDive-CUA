@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dwmapi.h>
+#include <mmsystem.h>
 #include <cstring>
 #include <dxgi1_2.h>
 #include <windows.graphics.capture.interop.h>
@@ -40,6 +41,7 @@ LRESULT CALLBACK paint(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 struct WindowGuard{HWND h=nullptr;~WindowGuard(){if(h)DestroyWindow(h);}};
 struct EventGuard{HANDLE h=nullptr;~EventGuard(){if(h)CloseHandle(h);}};
+struct TimerPeriod{bool active=false;explicit TimerPeriod(bool enable){if(enable)active=timeBeginPeriod(1)==TIMERR_NOERROR;}~TimerPeriod(){if(active)timeEndPeriod(1);}};
 struct Mapped{
     ID3D11DeviceContext* ctx;ID3D11Texture2D* tex;
     ~Mapped(){ctx->Unmap(tex,0);}
@@ -48,8 +50,12 @@ int main(int argc,char** argv){
     const char* phase="argument validation";
     const char* variant=argc==2?argv[1]:"app";
     try{
-        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0),"unknown probe variant");
-        bool fast=std::strcmp(variant,"app_fast")==0;
+        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0||std::strcmp(variant,"app_timer")==0||std::strcmp(variant,"app_ceiling")==0),"unknown probe variant");
+        bool timer=std::strcmp(variant,"app_timer")==0;
+        bool ceiling=std::strcmp(variant,"app_ceiling")==0;
+        bool fast=std::strcmp(variant,"app_fast")==0||timer||ceiling;
+        TimerPeriod timer_period(timer||ceiling);
+        if(timer||ceiling)require(timer_period.active,"high-resolution timer unavailable");
         bool tool=std::strcmp(variant,"tool")==0;
         bool small_window=std::strcmp(variant,"small")==0;
         if(small_window){W=640;H=360;}
@@ -61,6 +67,9 @@ int main(int argc,char** argv){
         BOOL composition=FALSE;HRESULT dwm=DwmIsCompositionEnabled(&composition);
         DWORD session_id=0;ProcessIdToSessionId(GetCurrentProcessId(),&session_id);
         std::printf("G4_WGC_ENV variant=%s requested=%dx%d screen=%dx%d session=%lu composition=%d composition_hr=0x%08X remote=%d\n",variant,W,H,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),session_id,composition,unsigned(dwm),GetSystemMetrics(SM_REMOTESESSION));std::fflush(stdout);
+        DWM_TIMING_INFO timing{};timing.cbSize=sizeof(timing);
+        auto timing_hr=DwmGetCompositionTimingInfo(nullptr,&timing);
+        std::printf("G4_WGC_COMPOSITOR variant=%s hr=0x%08X refresh_num=%u refresh_den=%u timer_period_1ms=%d\n",variant,unsigned(timing_hr),timing.rateRefresh.uiNumerator,timing.rateRefresh.uiDenominator,timer_period.active);
         phase="create owned window";
         WNDCLASSW cls{};cls.lpfnWndProc=paint;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"OpenDiveG4WgcOwnedProbe";
         require(RegisterClassW(&cls)!=0,"register probe class");
@@ -97,7 +106,10 @@ int main(int argc,char** argv){
             check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),&level,context.put()));
         }
         phase="DXGI device";
-        auto dxgi=device.as<IDXGIDevice>();com_ptr<::IInspectable> inspectable;
+        auto dxgi=device.as<IDXGIDevice>();com_ptr<IDXGIAdapter> adapter;check_hresult(dxgi->GetAdapter(adapter.put()));
+        DXGI_ADAPTER_DESC adapter_desc{};check_hresult(adapter->GetDesc(&adapter_desc));
+        std::printf("G4_WGC_ADAPTER vendor=%u device=%u dedicated_bytes=%llu description=%ls\n",adapter_desc.VendorId,adapter_desc.DeviceId,static_cast<unsigned long long>(adapter_desc.DedicatedVideoMemory),adapter_desc.Description);
+        com_ptr<::IInspectable> inspectable;
         phase="CreateDirect3D11DeviceFromDXGIDevice";
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
         phase="IDirect3DDevice projection";
@@ -114,7 +126,7 @@ int main(int argc,char** argv){
         auto session=pool.CreateCaptureSession(item);
         phase="cursor property";
         session.IsCursorCaptureEnabled(false);
-        D3D11_TEXTURE2D_DESC desc{};desc.Width=W;desc.Height=H;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        D3D11_TEXTURE2D_DESC desc{};desc.Width=ceiling?1:W;desc.Height=ceiling?1:H;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         phase="staging texture";
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
         // Two WGC frames + one staging buffer; no files, full-frame readback
@@ -122,7 +134,7 @@ int main(int argc,char** argv){
         // WGC produces BGRA natively. The fast route preserves all four
         // channels and copies packed rows rather than converting every pixel.
         const size_t channels=fast?4:3;
-        std::vector<uint8_t> pixels(size_t(W)*H*channels);
+        std::vector<uint8_t> pixels(ceiling?4:size_t(W)*H*channels);
         std::vector<long long> copy_us;copy_us.reserve(512);
         phase="StartCapture";
         session.StartCapture();
@@ -167,11 +179,15 @@ int main(int argc,char** argv){
                 D3D11_TEXTURE2D_DESC actual{};texture->GetDesc(&actual);
                 require(actual.Width==W&&actual.Height==H&&actual.Format==desc.Format&&actual.ArraySize==1&&actual.MipLevels==1,"unexpected WGC texture");
                 phase="CopyResource and Map";
-                context->CopyResource(staging.get(),texture.get());
+                if(ceiling){
+                    D3D11_BOX center{UINT(W/2),UINT(H/2),0,UINT(W/2+1),UINT(H/2+1),1};
+                    context->CopySubresourceRegion(staging.get(),0,0,0,0,texture.get(),0,&center);
+                }else context->CopyResource(staging.get(),texture.get());
                 D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
                 {
-                    Mapped guard{context.get(),staging.get()};require(mapped.RowPitch>=W*4,"invalid row pitch");
-                    for(int y=0;y<H;y++){
+                    Mapped guard{context.get(),staging.get()};require(mapped.RowPitch>=desc.Width*4,"invalid row pitch");
+                    if(ceiling)std::memcpy(pixels.data(),mapped.pData,4);
+                    else for(int y=0;y<H;y++){
                         auto* src=static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch;
                         auto* dst=pixels.data()+size_t(y)*W*channels;
                         if(fast)std::memcpy(dst,src,size_t(W)*4);
@@ -179,7 +195,7 @@ int main(int argc,char** argv){
                     }
                 }
                 phase="pixel oracle";
-                size_t center=(size_t(H/2)*W+W/2)*channels;
+                size_t center=ceiling?0:(size_t(H/2)*W+W/2)*channels;
                 const auto red=pixels[center+(fast?2:0)],green=pixels[center+1],blue=pixels[center+(fast?0:2)];
                 // The known G/B channels distinguish the fixture from blank
                 // or unrelated screen content. Do not store actual frames.
@@ -197,7 +213,7 @@ int main(int argc,char** argv){
         require(frames>=2&&color_changes>0,"no verified changing capture frames");
         std::sort(copy_us.begin(),copy_us.end());
         auto p95=copy_us[(copy_us.size()*95+99)/100-1];
-        std::printf("G4_WGC_PROBE {\"variant\":\"%s\",\"width\":%d,\"height\":%d,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",variant,W,H,frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false");
+        std::printf("G4_WGC_PROBE {\"variant\":\"%s\",\"width\":%d,\"height\":%d,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"full_frame_readback\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",variant,W,H,frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false",ceiling?"false":"true");
         std::sort(paint_us.begin(),paint_us.end());
         require(!paint_us.empty(),"missing paint samples");
         std::printf("G4_WGC_PACING variant=%s paint_count=%u paint_fps=%.3f paint_p95_us=%lld missed_paint_slots=%u duplicate_timestamps=%u pixel_format=%s\n",variant,paint_count,paint_count/seconds,paint_us[(paint_us.size()*95+99)/100-1],missed_paint_slots,duplicate_timestamps,fast?"bgra32":"rgb24");

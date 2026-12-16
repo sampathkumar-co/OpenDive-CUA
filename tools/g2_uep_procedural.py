@@ -544,7 +544,7 @@ def visual_ground_test():
     old=u.SetThreadDpiAwarenessContext(C.c_void_p(-4));assert old
     rows=[]
     try:
-        for seed,case in enumerate(("unique","duplicate","missing","native_fusion","wrong_native","protected","stale_process"),1701):
+        for seed,case in enumerate(("unique","duplicate","missing","native_fusion","wrong_native","protected","stale_process","prepared"),1701):
             child=subprocess.Popen([fixture,str(seed),"grounding",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             row={"case":case,"verified":False,"qualification":False}
             try:
@@ -572,6 +572,10 @@ def visual_ground_test():
                         target=next(n["target"] for n in nodes if n.get("target") and n["target"].get("native_handle") and u.GetDlgCtrlID(n["target"]["native_handle"])==expected_id)
                         req["query"]="Apply";req["native_target"]=target
                     action={"type":"desktop_visual_ground","request":req}
+                    if case=="prepared":
+                        prepared=s.act({"type":"desktop_visual_prepare"})
+                        assert prepared["synthetic_image_only"] and not prepared["desktop_pixels_read"] and not prepared["input_dispatched"]
+                        row["prepare_us"]=prepared["observation_us"]
                     if case in ("wrong_native","protected","stale_process"):
                         error=s.act(action,deny=True)
                         expected={"wrong_native":"UIA hit verification","protected":"protected or unverified capture policy","stale_process":"stale visual process"}[case]
@@ -581,7 +585,7 @@ def visual_ground_test():
                         v=s.act(action)
                         assert v["authorization"]=="proposal_only" and not v["input_dispatched"] and not v["executable_target"] and not v["transcript_returned"]
                         assert "pixels" not in v and "words" not in v and not v["qualification"]
-                        n={"unique":1,"duplicate":2,"missing":0,"native_fusion":1}[case]
+                        n={"unique":1,"duplicate":2,"missing":0,"native_fusion":1,"prepared":1}[case]
                         assert len(v["candidates"])==n,(case,v["status"],len(v["candidates"]))
                         assert v["native_hit_verified"]==(case=="native_fusion")
                         if case=="native_fusion":
@@ -608,7 +612,9 @@ def visual_ground_test():
                                 row["selective_pixels"]=crop["width"]*crop["height"]
                         else:assert v["physical_point"] is None
                         row.update(candidates=n,capture_us=v["capture_us"],perception_us=v["perception_us"],observation_us=v["observation_us"])
-                        assert not v["graphics_reused"] and not v["ocr_reused"],"new worker unexpectedly reused resources"
+                        assert v["graphics_reused"]==(case=="prepared") and v["ocr_reused"]==(case=="prepared"),"unexpected resource reuse flags"
+                        if case=="prepared":
+                            row["prepare_plus_first_observation_us"]=row["prepare_us"]+v["observation_us"]
                         if case=="unique":
                             # Each request gets separate consent, a new capture
                             # session and a fresh frame; only device/OCR reused.

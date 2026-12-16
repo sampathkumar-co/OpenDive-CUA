@@ -273,3 +273,25 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual watch refused at %s: %.130s",phase,e.what());return msg;}
     catch(...){return "visual watch failed";}
 }
+
+
+// Explicit resource preparation without inspecting any desktop pixels.
+// Synthetic blank image forces the OCR runtime's lazy initialization.
+// No capture session, window identity or user data survives preparation.
+extern "C" const char* od_visual_prepare(uint64_t* graphics_us,uint64_t* ocr_us) noexcept{
+    try{
+        need(graphics_us&&ocr_us,"prepare output missing");
+        auto start=Clock::now();auto& r=resources();r.ensure_graphics();
+        auto ready=Clock::now();r.ensure_ocr();
+        SoftwareBitmap image(BitmapPixelFormat::Bgra8,64,64,BitmapAlphaMode::Ignore);
+        Close<SoftwareBitmap> close{image};
+        std::vector<uint8_t> blank(64*64*4,255);
+        DataWriter data;data.WriteBytes(array_view<const uint8_t>(blank.data(),blank.data()+blank.size()));image.CopyFromBuffer(data.DetachBuffer());
+        auto result=r.ocr.RecognizeAsync(image).get();
+        need(result.Lines().Size()==0,"synthetic warmup unexpectedly contains words");
+        *graphics_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(ready-start).count());
+        *ocr_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-ready).count());
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[128];std::snprintf(msg,sizeof(msg),"visual prepare refused HRESULT 0x%08X",unsigned(e.code().value));return msg;}
+    catch(...){return "visual prepare failed";}
+}

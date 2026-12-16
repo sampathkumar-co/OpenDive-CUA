@@ -49,7 +49,11 @@ jobs:
           exit $LASTEXITCODE
 
   wgc-probe:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +62,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build real Windows Graphics Capture probe
         shell: cmd
-        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib windowsapp.lib
+        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib winmm.lib windowsapp.lib
       - name: Capture owned 1080p window, event driven
         shell: pwsh
         run: |
@@ -72,7 +76,11 @@ jobs:
           $small = $LASTEXITCODE
           & ./wgc_probe.exe app_fast
           $fast = $LASTEXITCODE
-          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small app_fast=$fast"
+          & ./wgc_probe.exe app_timer
+          $timer = $LASTEXITCODE
+          & ./wgc_probe.exe app_ceiling
+          $ceiling = $LASTEXITCODE
+          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small app_fast=$fast app_timer=$timer app_ceiling=$ceiling"
           exit $primary
 
   local-ocr-probe:

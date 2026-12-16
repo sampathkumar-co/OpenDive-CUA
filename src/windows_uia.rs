@@ -315,6 +315,16 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
         "transient_changes_between_samples_unobserved":true,"qualification":false}))
 }
 
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_prepare()->Result<Value>{anyhow::bail!("local visual capture feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_prepare()->Result<Value>{
+    extern "C"{fn od_visual_prepare(graphics_us:*mut u64,ocr_us:*mut u64)->*const c_char;}
+    let start=std::time::Instant::now();let(mut graphics,mut ocr)=(0,0);
+    check(unsafe{od_visual_prepare(&mut graphics,&mut ocr)})?;
+    Ok(json!({"verified":true,"adapter":"local_visual_prepare","authorization":"observation_only","graphics_us":graphics,"ocr_us":ocr,"observation_us":start.elapsed().as_micros(),"synthetic_image_only":true,"desktop_pixels_read":false,"input_dispatched":false,"qualification":false}))
+}
+
 // One separately approved bounded search. Reuses the same page reader and
 // deterministic proposal engine; does not make a match executable.
 pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
