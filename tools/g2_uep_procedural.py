@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -257,17 +257,18 @@ def wpf_provider_tests():
     import tempfile
     rows=[]
     with tempfile.TemporaryDirectory(prefix="od-wpf-provider-") as directory:
-        for case in ("text","grid","table","grid_item","grid_cell","routed_text"):
+        for case in (("grid_cell",) if a.virtual_grid else ("text","grid","table","grid_item","grid_cell","routed_text")):
             oracle=pathlib.Path(directory)/(case+".json")
             script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
-            child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)]+(["-Virtual"] if a.virtual_grid else []),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             row={"case":case,"verified":False}
             try:
                 deadline=time.monotonic()+30
                 while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
                 assert oracle.exists(),"provider fixture readiness unavailable"
                 truth=json.loads(oracle.read_text(encoding="utf-8"))
-                assert truth["rows"]==5 and truth["columns"]==3 and len(truth["text"])>2048,truth
+                assert truth["rows"]==(200 if a.virtual_grid else 5) and truth["columns"]==3 and len(truth["text"])>2048,truth
+                if a.virtual_grid:assert truth["virtualOffscreen"],"last row already realized"
                 with Session() as s:
                     ws=s.act({"type":"desktop_window_graph"})["windows"]
                     roots=[x for x in ws if x["window"]["pid"]==child.pid and x["window"]["name"]=="UEP WPF provider fixture"]
@@ -312,12 +313,15 @@ def wpf_provider_tests():
                         node=found[0]
                     if case=="grid_cell":
                         assert node["patterns"]["grid_available"]
-                        result=s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":2,"column":0})
-                        assert result["authorization"]=="observation_only" and not result["executable_target"] and result["cell_identity"]=="logical_grid_coordinate"
+                        index=truth["rows"]-1 if a.virtual_grid else 2
+                        kind="desktop_uia_reveal_grid_cell" if a.virtual_grid else "desktop_uia_grid_cell"
+                        result=s.act({"type":kind,"target":node["target"],"row":index,"column":0})
+                        assert result["viewport_change_allowed"]==a.virtual_grid
+                        assert result["authorization"]==("reveal_and_read" if a.virtual_grid else "observation_only") and not result["executable_target"] and result["cell_identity"]=="logical_grid_coordinate"
                         if not result["provider_identity_stable"]:assert result["cell"]["runtime"] is None
-                        assert result["cell"]["value"]==truth["cells"][2][0] or result["cell"]["name"]==truth["cells"][2][0],("grid cell content mismatch",result["cell"],truth["cells"][2][0])
-                        s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":truth["rows"],"column":0},deny=True)
-                        row.update(verified=True,route="uia_grid_cell",pages=pages,scope="independent application cell content",out_of_bounds_denied=True,provider_identity_stable=result["provider_identity_stable"])
+                        assert result["cell"]["value"]==truth["cells"][index][0] or result["cell"]["name"]==truth["cells"][index][0],("grid cell content mismatch",result["cell"],truth["cells"][index][0])
+                        s.act({"type":kind,"target":node["target"],"row":truth["rows"],"column":0},deny=True)
+                        row.update(verified=True,route=kind,coordinate=index,pages=pages,scope="independent application cell content",out_of_bounds_denied=True,provider_identity_stable=result["provider_identity_stable"])
                         continue_case=True
                     else:continue_case=False
                     if not continue_case:
@@ -1396,6 +1400,8 @@ def pinned_grid_ab():
     print("UEP_PINNED_GRID_AB_RESULT",json.dumps({"planned":len(rows),"verified":len(good),"ordinary_median_us":statistics.median(r["ordinary_us"] for r in good) if good else None,"pinned_median_us":statistics.median(r["pinned_us"] for r in good) if good else None,"qualification":False,"scope":"same WPF grid instance; full approved read workflow, excludes app launch and initial inventory"}),flush=True)
     assert len(good)==len(rows)
 
+if a.virtual_grid:
+    wpf_provider_tests();raise SystemExit(0)
 if a.wpf_provider:
     wpf_provider_tests();structured_grid_workflow();pinned_grid_ab();raise SystemExit(0)
 if a.patterns_only:

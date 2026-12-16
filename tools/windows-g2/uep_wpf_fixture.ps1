@@ -1,5 +1,5 @@
 # Disposable WPF provider fixture. No user data, persistence or commands from UI.
-param([Parameter(Mandatory=$true)][string]$Oracle)
+param([Parameter(Mandatory=$true)][string]$Oracle,[switch]$Virtual)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -27,7 +27,12 @@ $table=New-Object System.Data.DataTable
 [void]$table.Columns.Add('Item',[string])
 [void]$table.Columns.Add('Count',[int])
 [void]$table.Columns.Add('Status',[string])
-foreach($i in 0..4){
+$last=4
+if($Virtual){
+ $grid.EnableRowVirtualization=$true
+ $last=199
+}
+foreach($i in 0..$last){
  $row=$table.NewRow()
  $row.Item('Item')="Record $i"
  $row.Item('Count')=$i+10
@@ -39,7 +44,8 @@ $window.Add_ContentRendered({
  $grid.UpdateLayout()
  # Read actual application object state; no accessibility API involved.
  $cells=@();foreach($item in $grid.Items){$cells+=,@([string]$item.Item,[string]$item.Count,[string]$item.Status)}
- $state=@{text=$document.Text;rows=$grid.Items.Count;columns=$grid.Columns.Count;cells=$cells}
+ $virtualOffscreen=($Virtual -and $null -eq $grid.ItemContainerGenerator.ContainerFromIndex($last))
+ $state=@{virtualOffscreen=$virtualOffscreen;text=$document.Text;rows=$grid.Items.Count;columns=$grid.Columns.Count;cells=$cells}
  [System.IO.File]::WriteAllText($Oracle,($state | ConvertTo-Json -Compress),[System.Text.UTF8Encoding]::new($false))
 })
 [void]$window.ShowDialog()

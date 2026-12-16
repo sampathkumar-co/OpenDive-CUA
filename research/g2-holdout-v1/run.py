@@ -52,9 +52,12 @@ if($r.Current.ProcessId -ne [int]$env:OD_ORACLE_PID){throw 'oracle root PID'}
 $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$env:OD_ORACLE_PID)
 $nodes=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
 if($nodes.Count -gt 4096){throw 'oracle inventory budget'}
-$matches=@()
+$found=@();$roles=@{};$exact=0
 foreach($n in $nodes){
   $c=$n.Current
+  $key=[string]$c.ControlType.Id
+  $roles[$key]++
+  if($c.Name -ceq $env:OD_ORACLE_NAME){$exact++}
   if($c.ControlType.Id -ne [int]$env:OD_ORACLE_ROLE -or $c.IsOffscreen -or !$c.IsEnabled -or $c.IsPassword){continue}
   if($env:OD_ORACLE_HAS_NAME -eq '1' -and $c.Name -cne $env:OD_ORACLE_NAME){continue}
   $v=$null;$s=$null;$e=$null;$pattern=$null
@@ -63,13 +66,13 @@ foreach($n in $nodes){
   if($n.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)){$s=$pattern.Current.IsSelected}
   $pattern=$null
   if($n.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pattern)){$e=$pattern.Current.ExpandCollapseState.ToString()}
-  $matches+=@{name=$c.Name;automation_id=$c.AutomationId;value=$v;selected=$s;expanded=$e}
+   $found+=@{name=$c.Name;automation_id=$c.AutomationId;value=$v;selected=$s;expanded=$e}
 }
-ConvertTo-Json -InputObject @($matches) -Compress -Depth 4
+ConvertTo-Json -InputObject @{found=@($found);roles=$roles;exact=$exact;count=$nodes.Count} -Compress -Depth 4
 '''
     r=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",ps],env=env,capture_output=True,text=True,encoding="utf-8",timeout=20)
     if r.returncode:raise RuntimeError("oracle unavailable: "+r.stderr[-500:])
-    v=json.loads(r.stdout);assert len(v)==1,("oracle match count",len(v));return v[0]
+    diag=json.loads(r.stdout);v=diag.pop("found");assert len(v)==1,("oracle match count",len(v),diag);return v[0]
 def task(goal,fixture):
     started=time.perf_counter_ns();child=None;dispatch=[];phase="launch"
     row={"app":app["id"],"goal":goal["id"],"op":goal["op"],"verified":False,"false_success":False,"dispatch_us":dispatch}
@@ -80,19 +83,23 @@ def task(goal,fixture):
         child=subprocess.Popen([exe,*args],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         with Session() as s:
             phase="window"
-            root=None
-            for _ in range(10):
+            root=None;previous=None
+            for _ in range(20):
                 if child.poll() is not None:raise RuntimeError("launcher exited/delegated; no verified owned window")
-                time.sleep(.3)
+                time.sleep(.5)
                 v=s.act({"type":"desktop_inspect"})
                 assert not v["truncated"],"incomplete window inventory"
                 m=[w for w in v["windows"] if w["pid"]==child.pid and w["name"]]
-                if len(m)==1:root=m[0];break
+                if len(m)==1 and previous==m[0]:root=m[0];break
+                previous=m[0] if len(m)==1 else None
+                row["window_count"]=len(m)
             assert root,"no unique owned top-level window"
             pid=W.DWORD();assert u.GetWindowThreadProcessId(root["handle"],C.byref(pid)) and pid.value==child.pid
             phase="discovery"
             o=s.act({"type":"desktop_uia_observe","window":root})
             matches=[x for x in o["controls"] if x["target"]["role"]==goal["role"] and ("name" not in goal or x["target"]["name"]==goal["name"])]
+            row["executor_role_count"]=sum(x["target"]["role"]==goal["role"] for x in o["controls"])
+            row["executor_exact_names"]=sum(x["target"]["name"]==goal.get("name") for x in o["controls"])
             assert len(matches)==1,("executor match count",len(matches))
             x=matches[0];t=x["target"]
             phase="independent precondition"

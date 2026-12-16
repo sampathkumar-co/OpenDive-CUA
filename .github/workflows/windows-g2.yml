@@ -113,6 +113,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --virtual-grid 2>&1 | Tee-Object uep-evidence/virtual-grid.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --wpf-provider 2>&1 | Tee-Object uep-evidence/wpf-provider.txt
           exit $LASTEXITCODE
       - name: Paired capability cache comparison

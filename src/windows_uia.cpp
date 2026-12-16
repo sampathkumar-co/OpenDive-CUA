@@ -230,6 +230,11 @@ void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
 bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret_cast<const wchar_t*>(a),reinterpret_cast<const wchar_t*>(b))==0;}
 extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
     try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
+    catch(const std::exception& e){
+        static thread_local char msg[256];
+        std::snprintf(msg,sizeof(msg),"UIA observation failed or incomplete: %.180s",e.what());
+        return msg;
+    }
     catch(...){return "UIA observation failed or incomplete";}
 }
 // Never confuse an omitted/unavailable value with an observed empty string.
@@ -720,10 +725,49 @@ Item grid_item_at(HWND root,DWORD pid,const Item& grid,int row,int col){
     }
     return x;
 }
-extern "C" const char* od_uia_grid_cell(uintptr_t h,uint32_t pid,const OdNode* target,int row,int col,OdNode* out) noexcept{
+extern "C" const char* od_uia_grid_cell(uintptr_t h,uint32_t pid,const OdNode* target,int row,int col,int reveal,OdNode* out) noexcept{
     try{
         HWND root=reinterpret_cast<HWND>(h);need(target->path_len>0,"grid query requires discovered path");
-        auto grid=path_exact(root,pid,*target);auto first=grid_item_at(root,pid,grid,row,col);
+        auto grid=path_exact(root,pid,*target);
+        if(reveal){
+            // Only an explicitly approved viewport operation may scroll.
+            // Reject placeholders that cannot establish their scope before acting.
+            auto gp=pattern<IUIAutomationGridPattern>(grid.e.Get(),UIA_GridPatternId);
+            need(bool(gp),"grid pattern unavailable");
+            int rows=0,cols=0;
+            hr(gp->get_CurrentRowCount(&rows),"grid rows");
+            hr(gp->get_CurrentColumnCount(&cols),"grid columns");
+            need(row>=0&&col>=0&&row<rows&&col<cols,"outside grid");
+            ComPtr<IUIAutomationElement> cell;
+            hr(gp->GetItem(row,col,cell.GetAddressOf()),"grid lookup");
+            need(cell&&within_root(root,pid,cell.Get()),"unscoped virtual cell");
+            auto item=pattern<IUIAutomationGridItemPattern>(cell.Get(),UIA_GridItemPatternId);
+            need(bool(item),"unidentified virtual cell");
+            int r=-1,c=-1;
+            hr(item->get_CurrentRow(&r),"virtual row");
+            hr(item->get_CurrentColumn(&c),"virtual column");
+            need(row==r&&col==c,"virtual coordinate changed");
+            ComPtr<IUIAutomationElement> parent;
+            hr(item->get_CurrentContainingGrid(parent.GetAddressOf()),"virtual grid");
+            BOOL same=FALSE,off=TRUE;
+            need(bool(parent),"missing grid");
+            hr(session().uia->CompareElements(grid.e.Get(),parent.Get(),&same),"grid comparison");
+            need(same,"foreign grid");
+            hr(cell->get_CurrentIsOffscreen(&off),"virtual visibility");
+            if(off){
+                auto scroll=pattern<IUIAutomationScrollItemPattern>(cell.Get(),UIA_ScrollItemPatternId);
+                if(scroll)hr(scroll->ScrollIntoView(),"scroll uncertain");
+                else{
+                    auto virt=pattern<IUIAutomationVirtualizedItemPattern>(cell.Get(),UIA_VirtualizedItemPatternId);
+                    need(bool(virt),"no scoped reveal provider");
+                    hr(virt->Realize(),"realization uncertain");
+                }
+            }
+            auto current=path_exact(root,pid,*target);same=FALSE;
+            hr(session().uia->CompareElements(grid.e.Get(),current.e.Get(),&same),"post reveal grid");
+            need(same,"grid replaced after reveal");
+        }
+        auto first=grid_item_at(root,pid,grid,row,col);
         auto fresh=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(grid.e.Get(),fresh.e.Get(),&same),"grid identity comparison");need(same,"grid replaced");
         auto again=grid_item_at(root,pid,fresh,row,col);same=FALSE;hr(session().uia->CompareElements(first.e.Get(),again.e.Get(),&same),"cell identity comparison");
         // Provider identity is distinct from the logical row/column address.
