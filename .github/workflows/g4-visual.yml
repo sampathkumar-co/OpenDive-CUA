@@ -3,6 +3,11 @@ on:
   push:
     branches: [development/g4-visual-fallback]
   workflow_dispatch:
+    inputs:
+      live_model:
+        description: 'Run three paid model calls on synthetic fixture images only'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -134,4 +139,38 @@ jobs:
         shell: pwsh
         run: |
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-reference-test
+          exit $LASTEXITCODE
+
+  model-bridge:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --features visual-ocr
+      - name: Compile native procedural fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Capture and upload approval boundaries (no API calls)
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-model-test
+          exit $LASTEXITCODE
+      - name: Explicit live synthetic model evaluation
+        if: github.event_name == 'workflow_dispatch' && inputs.live_model
+        env:
+          OPENDIVE_API_KEY: ${{ secrets.OPENDIVE_VISION_API_KEY }}
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-model-live
           exit $LASTEXITCODE

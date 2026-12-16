@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -15,9 +15,9 @@ k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
 k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
 CB=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM);u.EnumChildWindows.argtypes=[W.HWND,CB,W.LPARAM]
 class Session:
- def __init__(self,goals=False):self.goals=goals
+ def __init__(self,goals=False,visual_model=False,env=None):self.goals=goals;self.visual_model=visual_model;self.env=env
  def __enter__(self):
-  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else [])+(["--visual-model"] if self.visual_model else []),env=self.env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
   self.q=queue.Queue()
   def pump():
    for l in self.p.stdout:self.q.put(l)
@@ -25,7 +25,7 @@ class Session:
   threading.Thread(target=pump,daemon=True).start()
   assert self.read()["ready"];self.pid=None;self.seq=0;return self
  def read(self):
-  l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
+  l=self.q.get(timeout=45);assert l is not None,"session ended";return json.loads(l)
  def record_timing(self,action,reply,started):
   # Broker micros includes worker IPC, native preparation, dispatch and
   # verification. Approval-to-reply wall time additionally includes stdin
@@ -466,6 +466,68 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def visual_model_test(live=False):
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    if live:assert os.environ.get("OPENDIVE_API_KEY"),"live synthetic vision test requires separately provisioned API key"
+    env=dict(os.environ)
+    if not live:env.pop("OPENDIVE_API_KEY",None)
+    env["OPENDIVE_VISION_MODEL"]="gpt-6-luna"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in enumerate(("live",)*3 if live else ("no_opt_in","capture_declined","upload_declined","missing_key","protected"),2001):
+        child=subprocess.Popen([fixture,str(seed),"grounding",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"case":case,"seed":seed,"verified":False,"live_inference":live,"qualification":False}
+        try:
+            time.sleep(.5)
+            with Session(goals=True,visual_model=case!="no_opt_in",env=env) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"]
+                req={"request":"visual_model","request":{"capture":{"window":root,"process_created":created(child.pid)},"query":"Locate the custom-drawn Export label near the top of this synthetic test window."}}
+                # The protocol uses a distinct request tag and body field.
+                req={"request":"visual_model","ground":req["request"]}
+                def send(v):s.p.stdin.write(v+"\n");s.p.stdin.flush()
+                send(json.dumps(req));v=s.read()
+                if case=="no_opt_in":
+                    assert v["goal_done"] and not v["ok"] and "not enabled" in v["error"],v
+                else:
+                    assert v["approval_required"] and v["action"]["type"]=="desktop_visual_model_image",v
+                    send("n" if case=="capture_declined" else "y")
+                    v=s.read()
+                    if case=="capture_declined":
+                        assert v["goal_done"] and not v["ok"] and "action declined" in v["error"],v
+                    elif case=="protected":
+                        assert not v["ok"] and "protected or unverified capture policy" in v["error"],v
+                        done=s.read();assert done["goal_done"] and not done["ok"],done
+                    else:
+                        assert v["ok"] and "image" not in v["observation"],v
+                        upload=s.read()
+                        assert upload["approval_required"] and upload["kind"]=="visual_model_upload" and upload["model"]=="gpt-6-luna",upload
+                        assert upload["encoded_bytes"]>0 and len(upload["image_sha256_base64"])==64 and "image" not in upload,upload
+                        send("n" if case=="upload_declined" else "y")
+                        done=s.read();assert done["goal_done"],done
+                        if case=="upload_declined":assert not done["ok"] and "upload declined" in done["error"],done
+                        elif case=="missing_key":assert not done["ok"] and "API key not configured" in done["error"],done
+                        else:
+                            assert done["ok"],done
+                            result=done["observation"]
+                            assert not result["input_dispatched"] and not result["executable_target"] and not result["task_outcome_verified"],result
+                            box=result["candidate_frame_box"];assert box is not None,result
+                            x=80+(seed%5)*37
+                            cx=box["x"]+box["width"]/2;cy=box["y"]+box["height"]/2
+                            assert x<=cx<=x+180 and 60<=cy<=110,("model target center outside rendered label",box,x)
+                            row.update(inference_us=result["inference_us"],input_tokens=result["input_tokens"],output_tokens=result["output_tokens"])
+                n=C.c_size_t();assert u.SendMessageTimeoutW(root["handle"],0x8000+83,0,0,3,1000,C.byref(n)) and n.value==1,"unexpected click"
+                row["verified"]=True
+        except Exception as e:row["error"]=repr(e)[:1200]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G4_MODEL_TRIAL",json.dumps(row),flush=True)
+    print("G4_MODEL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"live_inference":live,"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 def visual_reference_test():
     import os
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
@@ -1184,6 +1246,8 @@ if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
+if a.visual_model_test or a.visual_model_live:
+    visual_model_test(live=a.visual_model_live);raise SystemExit(0)
 if a.visual_reference_test:
     visual_reference_test();raise SystemExit(0)
 if a.visual_watch_test:

@@ -1,4 +1,4 @@
-//! Interactive trusted desktop broker. No model, workspace writes or implicit
+//! Interactive trusted desktop broker. No implicit model calls, workspace writes or
 //! approval. A single bounded stdin reader owns framing and consent replies.
 use anyhow::{ensure,Result,Context};
 use crate::{engine::{Action,Plan,Cancel,MAX_STEPS},policy::{Mode,Policy},worker::PersistentDesktop};
@@ -72,13 +72,13 @@ pub fn cli()->Result<()>{
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{VisualModel{request:crate::visual_model::GroundRequest},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+    enum Frame{VisualModel{ground:crate::visual_model::GroundRequest},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
         let result=match serde_json::from_slice::<Frame>(&raw)?{
             Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},
-            Frame::VisualModel{request}=>(||->Result<serde_json::Value>{
+            Frame::VisualModel{ground:request}=>(||->Result<serde_json::Value>{
                 ensure!(visual_model&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"visual model session not enabled");
                 request.validate()?;let model=crate::visual_model::model_name()?;
                 ensure!(steps.get()+2<=MAX_STEPS,"insufficient action budget");
