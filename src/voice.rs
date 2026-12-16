@@ -4,7 +4,7 @@ use anyhow::{ensure,Result,Context};
 use std::{io::{BufRead,BufReader,Read},path::Path,process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
 // Explicit click-to-talk transcripts can only select read-only local workspace
 // actions. Never interpret dictated text as approval, shell code or a plan.
-fn spoken_intent(text:&str)->Option<String>{
+pub(crate) fn spoken_intent(text:&str)->Option<String>{
     if text.is_empty() || !text.is_ascii() || text.chars().any(char::is_control) {return None;}
     let text=text.trim().to_ascii_lowercase();
     if matches!(text.as_str(),"list files"|"show files"|"list the files"|"show the directory"|"list directory"|"list"){return Some("list".into());}

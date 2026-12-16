@@ -1,5 +1,6 @@
 """Pipecat v1.18.0 services and OpenDive's bounded protocol adapter."""
 from pathlib import Path
+import sys
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
     Frame, InterruptionFrame, TranscriptionFrame, TTSSpeakFrame,
@@ -45,6 +46,10 @@ class ProtocolProcessor(FrameProcessor):
                 if decision=='request':
                     await self.push_frame(TTSSpeakFrame(text=ACK,append_to_context=False))
                 elif decision=='stop':
+                    # Fixed diagnostic marker, no raw microphone transcript.
+                    from bridge import normalize, STOP_WORDS
+                    if normalize(frame.text) in STOP_WORDS:
+                        print('G5_SPOKEN_STOP_CONFIRMED',file=sys.stderr,flush=True)
                     await self.push_frame(InterruptionFrame())
                 # No raw transcript sent to the client or fed to another model.
                 return

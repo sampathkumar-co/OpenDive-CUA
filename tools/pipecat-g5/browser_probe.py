@@ -10,14 +10,21 @@ import threading
 import time
 import wave
 from baseline import pcm
+from intent_score import score
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('assets',type=Path);p.add_argument('output',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('assets',type=Path);p.add_argument('output',type=Path);p.add_argument('fixtures',type=Path);a=p.parse_args()
     a.output.mkdir(exist_ok=False)
     wav=(a.output/'virtual-mic.wav').resolve()
     # Fixed generated utterances and silence. Does not inject remote playback
     # acoustically; no claim of echo rejection. Browser captures via its fake mic.
-    raw=bytes(16000*2*6)+pcm('list files')+bytes(16000*2*4)+pcm('stop now')+bytes(16000*2*6)
+    # Use the recorded diagnostic Kokoro fixtures for a transport smoke test;
+    # the old eSpeak recognition failures remain in the command stress suite.
+    def fixture(name):
+        with wave.open(str(a.fixtures/name),'rb') as f:
+            if (f.getnchannels(),f.getsampwidth(),f.getframerate())!=(1,2,16000): raise ValueError('bad fixture format')
+            return f.readframes(f.getnframes())
+    raw=bytes(16000*2*6)+fixture('00-kokoro-source.wav')+bytes(16000*2*4)+fixture('04-kokoro-source.wav')+bytes(16000*2*6)
     with wave.open(str(wav),'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(raw)
     env=os.environ.copy();env.update(OPENDIVE_PIPECAT_ASSETS=str(a.assets.resolve()),HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
     proc=subprocess.Popen([sys.executable,'-E','-s',str(Path(__file__).with_name('live.py')),'--live-local-mic'],env=env,
@@ -62,7 +69,9 @@ def main():
         result['all_events']=events
         result['exit_code']=proc.returncode
         result['diagnostics']=diagnostics[-20:]
-        result['command_ok']=any(e['event']=='TEXT list files' for e in result.get('voice_events_before_ui_stop',[]))
+        request_events=[e['event'] for e in result.get('voice_events_before_ui_stop',[]) if e['event'].startswith('TEXT ')]
+        result['command_ok'],result['actual_plan']=score('list files',request_events)
+        result['semantic_stop_marker']='G5_SPOKEN_STOP_CONFIRMED' in diagnostics
         result['stop_observed_before_button']=any(e['event']=='STOP' for e in result.get('voice_events_before_ui_stop',[]))
         # STOP may be a fault/disconnect, so never equate this event with
         # confirmed semantic recognition without independent cause evidence.
