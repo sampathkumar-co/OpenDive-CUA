@@ -4,7 +4,7 @@ WM_GETTEXT, and verifies process termination. Unsupported tasks remain failures.
 """
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time
 from ctypes import wintypes as W
-assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_DISPOSABLE_WINDOWS_G2")=="1"
+assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_DISPOSABLE_WINDOWS_G2")=="1"
 p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);a=p.parse_args()
 assert 1<=a.repetitions<=5
 binary=str(pathlib.Path(a.binary).resolve())

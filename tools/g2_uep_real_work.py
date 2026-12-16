@@ -6,7 +6,7 @@ scored work. These are known development tasks, not a blind holdout.
 """
 import argparse,ctypes as C,json,os,pathlib,queue,subprocess,tempfile,threading,time,zipfile,math
 from ctypes import wintypes as W
-assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_REAL_WORK_CI")=="1"
+assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_REAL_WORK_CI")=="1"
 p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--out",required=True);a=p.parse_args()
 binary=str(pathlib.Path(a.binary).resolve());out=pathlib.Path(a.out);out.mkdir(parents=True,exist_ok=True)
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)

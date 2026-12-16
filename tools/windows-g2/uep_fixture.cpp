@@ -72,6 +72,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
+ if(!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))return 17;
  unsigned seed=std::wcstoul(cmd,nullptr,10);std::mt19937 rng(seed);
  WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"ODProceduralFixture";c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;

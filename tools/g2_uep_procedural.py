@@ -397,7 +397,7 @@ def hit_test():
                 with Session() as s:
                     roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
                     root=roots[0]
-                    if u.GetForegroundWindow()!=root["handle"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1":
+                    if u.GetForegroundWindow()!=root["handle"] and (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1":
                         # Explicitly disposable CI, exact test-owned window only.
                         u.SetForegroundWindow(root["handle"]);time.sleep(.2)
                     assert u.GetForegroundWindow()==root["handle"],"test-owned root not foreground; no focus takeover"
@@ -429,7 +429,7 @@ def hit_test():
     assert all(r["verified"] for r in rows)
 def preview_test():
     import os,hashlib
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1","preview campaign only on disposable CI"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1","preview campaign only on disposable CI"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     rows=[]
@@ -468,7 +468,7 @@ def preview_test():
     assert all(r["verified"] for r in rows)
 def visual_model_test(live=False):
     import os
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     if live:assert os.environ.get("OPENDIVE_API_KEY"),"live synthetic vision test requires separately provisioned API key"
     env=dict(os.environ)
     if not live:env.pop("OPENDIVE_API_KEY",None)
@@ -530,7 +530,7 @@ def visual_model_test(live=False):
 
 def visual_reference_test():
     import os
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     rows=[]
@@ -574,7 +574,7 @@ def visual_reference_test():
 
 def visual_watch_test():
     import os
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     rows=[]
@@ -641,7 +641,7 @@ def visual_watch_test():
 
 def visual_ground_test():
     import os
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     u.GetWindowRect.argtypes=[W.HWND,C.POINTER(W.RECT)];u.GetWindowRect.restype=W.BOOL
@@ -747,7 +747,7 @@ def visual_ground_test():
 
 def visual_delta_test():
     import os
-    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    assert (os.environ.get("GITHUB_ACTIONS")=="true" or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")=="1") and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     rows=[]

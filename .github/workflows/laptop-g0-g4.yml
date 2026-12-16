@@ -1,0 +1,47 @@
+name: Pinned integrated G0-G4 laptop test bundle
+on:
+  push:
+    branches: [research/g0-g4-laptop-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage separately versioned fixture
+        shell: pwsh
+        run: Copy-Item tools/windows-g2/uep_fixture.cpp "$env:RUNNER_TEMP/uep_fixture.cpp"
+      - uses: actions/checkout@v4
+        with:
+          ref: 'a19969cb48102ad48af782e5a44b8def4b7c4f7b'
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --all-features
+      - name: Stage native production executable and independent test fixture
+        shell: cmd
+        run: |
+          mkdir physical-bin
+          copy target\release\opendive.exe physical-bin\opendive.exe
+          cl /nologo /EHsc /std:c++17 /O2 /MT "%RUNNER_TEMP%\uep_fixture.cpp" /Fe:physical-bin\uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++20 /O2 /MT /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_bench.cpp /Fe:physical-bin\ocr_bench.exe /link windowsapp.lib
+      - name: Provenance and binary hashes
+        shell: pwsh
+        run: |
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          "${{ github.sha }}" | Set-Content physical-bin/harness-source.txt
+          Get-FileHash Cargo.lock -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Set-Content physical-bin/lock.sha256
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g0-g4-laptop-native
+          path: physical-bin/
+          if-no-files-found: error
