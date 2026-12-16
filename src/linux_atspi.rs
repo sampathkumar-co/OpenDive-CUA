@@ -15,6 +15,12 @@ type GetChild=unsafe extern "C" fn(Obj,c_int,*mut ErrPtr)->Obj;
 type GetPid=unsafe extern "C" fn(Obj,*mut ErrPtr)->u32;
 type Free=unsafe extern "C" fn(Obj);
 static SESSION:Mutex<()>=Mutex::new(());
+#[derive(Debug)]
+struct ChildDisappeared;
+impl std::fmt::Display for ChildDisappeared{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("accessible child disappeared")}
+}
+impl std::error::Error for ChildDisappeared{}
 struct Api{
     _lib:Obj,init:unsafe extern "C" fn()->c_int,exit:unsafe extern "C" fn()->c_int,
     timeout:unsafe extern "C" fn(c_int,c_int),desktop:unsafe extern "C" fn(c_int)->Obj,
@@ -64,7 +70,7 @@ impl Api{
     fn child(&self,p:Obj,i:usize)->Result<Owned<'_>>{
         let mut e=null_mut();let q=unsafe{(self.child)(p,i as c_int,&mut e)};
         if let Err(err)=self.error(e){if !q.is_null(){unsafe{(self.unref)(q)}};return Err(err);}
-        ensure!(!q.is_null(),"accessible child disappeared");Ok(Owned{api:self,p:q})
+        if q.is_null(){return Err(ChildDisappeared.into());}Ok(Owned{api:self,p:q})
     }
     fn pid(&self,p:Obj)->Result<u32>{
         let mut e=null_mut();let n=unsafe{(self.pid)(p,&mut e)};self.error(e)?;ensure!(n>0,"invalid accessible pid");Ok(n)
@@ -279,7 +285,37 @@ mod fixture_tests{
         target:Owned<'a>,edit:Owned<'a>,text:Owned<'a>,
         set:FixtureSetText,read:FixtureGetText,
     }
+    // Test-only, bounded observation restart. Never retries a dispatch,
+    // remote error, identity mismatch, or uncertain postcondition.
+    fn restart_read<T>(mut read:impl FnMut()->Result<T>)->Result<T>{
+        for attempt in 0..3{
+            match read(){
+                Ok(v)=>return Ok(v),
+                Err(e) if e.downcast_ref::<ChildDisappeared>().is_some()&&attempt<2=>{
+                    eprintln!("G2_ATSPI_OBSERVATION_RESTART attempt={} reason=child_disappeared",attempt+1);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                },
+                Err(e)=>return Err(e),
+            }
+        }
+        unreachable!()
+    }
+    #[test]
+    fn observation_restart_is_bounded_and_only_for_disappeared_child(){
+        let mut n=0;
+        let out=restart_read(||{n+=1;if n<3{Err(ChildDisappeared.into())}else{Ok(7)}}).unwrap();
+        assert_eq!((n,out),(3,7));
+        n=0;
+        assert!(restart_read(||->Result<()>{n+=1;Err(ChildDisappeared.into())}).is_err());
+        assert_eq!(n,3);
+        n=0;
+        assert!(restart_read(||->Result<()>{n+=1;anyhow::bail!("stale identity")}).is_err());
+        assert_eq!(n,1);
+    }
     fn resolve_prepared_text<'a>(api:&'a Api,app:&Owned<'a>,pid:u32,path:&[u32],name:&str)->Result<Owned<'a>>{
+        restart_read(||resolve_text_once(api,app,pid,path,name))
+    }
+    fn resolve_text_once<'a>(api:&'a Api,app:&Owned<'a>,pid:u32,path:&[u32],name:&str)->Result<Owned<'a>>{
         ensure!(!path.is_empty()&&path.len()<=MAX_DEPTH,"invalid text path");
         let mut current=None;
         for &i in path{
@@ -340,22 +376,7 @@ mod fixture_tests{
             ensure!(!p.is_null(),"missing fixture text ABI: {}",$n);
             unsafe{std::mem::transmute::<*mut c_void,$t>(p)}
         }};}
-        let resolve=||->Result<Owned<'_>>{
-            ensure!(!path.is_empty()&&path.len()<=MAX_DEPTH,"invalid path");
-            let mut current=None;
-            for &i in path{
-                let parent=current.as_ref().map(|o:&Owned<'_>|o.p).unwrap_or(app.p);
-                ensure!((i as usize)<api.children(parent)?,"stale text path");
-                current=Some(api.child(parent,i as usize)?);
-            }
-            let target=current.ok_or_else(||anyhow::anyhow!("missing text target"))?;
-            unsafe{(api.clear)(target.p);}
-            let role=api.string(target.p,api.role,128)?;
-            ensure!(matches!(role.as_str(),"text"|"entry"),"not a permitted text role: {role}");
-            let actual_pid=api.pid(target.p)?;let actual_name=api.string(target.p,api.name,512)?;
-            ensure!(actual_pid==pid&&actual_name==name,"stale text identity: pid_match={}, name_match={}",actual_pid==pid,actual_name==name);
-            Ok(target)
-        };
+        let resolve=||resolve_prepared_text(api,app,pid,path,name);
         ensure!(value.len()<=256,"fixture value too large");
         let phase=Instant::now();let target=resolve()?;let resolve_us=phase.elapsed().as_micros();let phase=Instant::now();
         let get_edit=sym!("atspi_accessible_get_editable_text_iface",GetIface);
