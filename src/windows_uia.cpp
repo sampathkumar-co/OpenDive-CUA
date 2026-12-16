@@ -49,11 +49,12 @@ bool value_string(OdNode& n,BSTR v,bool generic){
     if(!generic)copy_bstr(n.value,v);return true;
 }
 struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
+struct IdentityUnavailable:std::runtime_error{using std::runtime_error::runtime_error;};
 void runtime_id(IUIAutomationElement* e,OdNode& n){
-    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");need(a.p&&SafeArrayGetDim(a.p)==1,"bad UIA runtime ID");
+    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");if(!a.p||SafeArrayGetDim(a.p)!=1)throw IdentityUnavailable("bad UIA runtime ID");
     LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
-    need(hi>=lo,"empty UIA runtime ID");
-    if(int64_t(hi)-lo>=32)throw std::runtime_error("UIA runtime ID length "+std::to_string(int64_t(hi)-lo+1)+" exceeds 32");
+    if(hi<lo)throw IdentityUnavailable("empty UIA runtime ID");
+    if(int64_t(hi)-lo>=32)throw IdentityUnavailable("UIA runtime ID length "+std::to_string(int64_t(hi)-lo+1)+" exceeds 32");
     n.n=hi-lo+1;
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
@@ -401,7 +402,7 @@ bool report_grid(HWND root,DWORD pid,HWND h);
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
-extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,OdNode* parent_out,uint32_t cached_mode,const uint16_t* exact_id) noexcept {
+extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,uint32_t* identity_skipped,OdNode* parent_out,uint32_t cached_mode,const uint16_t* exact_id) noexcept {
     try{
         need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
         HWND root=reinterpret_cast<HWND>(h);
@@ -412,7 +413,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"page first child");
         need(cached_mode<=3,"unknown page discovery mode");
         ComPtr<IUIAutomationCacheRequest> cache;if(cached_mode&1)cache=capability_cache();
-        uint32_t i=0;*count=0;*skipped=0;
+        uint32_t i=0;*count=0;*skipped=0;*identity_skipped=0;
         while(child&&i<offset){ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page skip");child=next;++i;}
         need(i==offset,"stale page offset");
         while(child&&i<offset+limit&&i<512){
@@ -420,6 +421,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
             hr(child->get_CurrentProcessId(&cp),"page PID");
             if(DWORD(cp)==pid){hr(child->get_CurrentIsPassword(&password),"page password");hr(child->get_CurrentIsOffscreen(&off),"page visibility");}
             if(DWORD(cp)==pid&&!password&&!off){
+              try{
                 OdNode n{};bool candidate=true;
                 if(exact_id){
                     Bstr id;hr(child->get_CurrentAutomationId(&id.p),"search exact ID");
@@ -443,6 +445,12 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                 if(cached_mode&2){ComPtr<IUIAutomationElement> first;hr(walker->GetFirstChildElement(child.Get(),first.GetAddressOf()),"search child presence");if(first)n.flags|=1024;}
                 n.path_len=length+1;std::copy(path,path+length,n.path);n.path[length]=i;
                 out[(*count)++]=n;
+              }catch(const IdentityUnavailable&){
+                // An invalid ID never becomes a target or a traversable parent.
+                // Record the inaccessible branch explicitly; all other errors
+                // still fail the entire page. Never substitute a synthetic ID.
+                ++*skipped;++*identity_skipped;
+              }
             }else ++*skipped;
             ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"page sibling");child=next;++i;
         }

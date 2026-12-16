@@ -76,7 +76,7 @@ pub fn propose(page:&Value,q:&Query)->Result<Value>{
     }
     ranked.sort_by(|a,b|b.0.cmp(&a.0));
     let top_count=ranked.first().map(|a|ranked.iter().take_while(|b|b.0==a.0).count()).unwrap_or(0);
-    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"page_local_top_tie_count":top_count,"status":if top_count==0{"no_candidate"}else if top_count>1{"ambiguous"}else{"candidate_requires_review"},"candidates":ranked.into_iter().map(|(_,x)|x).collect::<Vec<_>>(),"next_offset":page["next_offset"],"parent_runtime":page["parent_runtime"],"parent_name":parent,"siblings_complete":page["siblings_complete"],"budget_exhausted":page["budget_exhausted"],"skipped":page["skipped"]}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"page_local_top_tie_count":top_count,"status":if top_count==0{"no_candidate"}else if top_count>1{"ambiguous"}else{"candidate_requires_review"},"candidates":ranked.into_iter().map(|(_,x)|x).collect::<Vec<_>>(),"next_offset":page["next_offset"],"parent_runtime":page["parent_runtime"],"parent_name":parent,"siblings_complete":page["siblings_complete"],"budget_exhausted":page["budget_exhausted"],"skipped":page["skipped"],"identity_skipped":page["identity_skipped"]}))
 }
 #[cfg(test)]
 mod tests{
@@ -123,12 +123,13 @@ fn rank(n:&Value)->(bool,bool,u64,bool){
 pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Value>{
     use std::{collections::VecDeque,time::{Instant,Duration}};
     req.validate()?;let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
-    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
+    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut identity_skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
     let base=req.root.path.len();
     while let Some(page)=pending.pop_front(){
         if pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
         let v=read(&page)?;pages+=1;
         skipped+=v["skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing skipped count"))?;
+        identity_skipped+=v["identity_skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing identity skip count"))?;
         sibling_cut|=v["budget_exhausted"].as_bool().unwrap_or(true);
         let result=propose(&v,&req.query)?;
         candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().cloned());
@@ -153,6 +154,17 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
     let count=candidates.len();let tied=candidates.first().map(|x|candidates.iter().take_while(|y|rank(y)==rank(x)).count()).unwrap_or(0);
     candidates.truncate(16);
     // No global uniqueness assertion even when this bounded traversal ends.
-    let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut;
-    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"skipped":skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
+    let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut&&identity_skipped==0;
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"skipped":skipped,"identity_skipped":identity_skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
+}
+
+#[cfg(test)]
+mod identity_tests{
+    use super::*;
+    #[test]fn incomplete_provider_branch_never_claims_complete_search(){
+        let req:SearchRequest=serde_json::from_value(json!({"root":{"window":{"handle":1,"pid":2,"class":"test","name":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"read_text"},"max_pages":2,"max_depth":2,"cached":false})).unwrap();
+        let result=search_with(&req,|_|Ok(json!({"nodes":[],"skipped":1,"identity_skipped":1,"budget_exhausted":false,"next_offset":null,"parent_runtime":[42,1],"parent_name":"test"}))).unwrap();
+        assert_eq!(result["identity_skipped"],1);assert_eq!(result["visible_traversal_exhausted"],false);assert_eq!(result["whole_tree_complete"],false);
+        assert_eq!(result["authorization"],"proposal_only");
+    }
 }

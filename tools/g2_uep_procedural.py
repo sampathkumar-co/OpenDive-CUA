@@ -323,7 +323,7 @@ def cache_ab():
                     results={}
                     for kind in order:results[kind]=s.act({"type":kind,"request":q})
                     x=results["desktop_uia_page"];y=results["desktop_uia_cached_page"]
-                    for key in ("nodes","skipped","parent_runtime","parent_name","next_offset","siblings_complete","budget_exhausted"):
+                    for key in ("nodes","skipped","identity_skipped","parent_runtime","parent_name","next_offset","siblings_complete","budget_exhausted"):
                         assert x[key]==y[key],("cache divergence",key)
                     assert "UEP_PRIVATE_CANARY_9381" not in json.dumps(y)
                     live.append(x["observation_us"]);cached.append(y["observation_us"])
@@ -510,7 +510,7 @@ def search_ab():
                     for mode in order:
                         req["exact_prefilter"]=mode;pair[mode]=s.act({"type":"desktop_uia_search","request":req})
                     a0,a1=pair[False],pair[True]
-                    for key in ("candidates","candidate_count","top_tie_count","visible_traversal_exhausted","pages","visited_nodes","skipped","pending_pages","status"):
+                    for key in ("candidates","candidate_count","top_tie_count","visible_traversal_exhausted","pages","visited_nodes","skipped","identity_skipped","pending_pages","status"):
                         assert a0[key]==a1[key],("prefilter divergence",key)
                     assert a1["visible_traversal_exhausted"] and a1["candidate_count"]==1 and a1["metadata_only_nodes"]>=95
                     assert u.GetDlgCtrlID(a1["candidates"][0]["target"]["native_handle"])==expected

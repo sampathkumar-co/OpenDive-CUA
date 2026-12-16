@@ -149,7 +149,7 @@ def read_document(row,td,native=False):
             else:
                 q={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
                 result=s.act({"type":"desktop_uia_search","request":{"root":q,"query":{"capability":"read_text"},"max_pages":24,"max_depth":10,"cached":False}})
-                row["discovery"]={k:result[k] for k in ("pages","visited_nodes","skipped","visible_traversal_exhausted","candidate_count","status")}
+                row["discovery"]={k:result[k] for k in ("pages","visited_nodes","skipped","identity_skipped","visible_traversal_exhausted","candidate_count","status")}
                 matches=[n for n in result["candidates"] if n["role"] in (50004,50030)]
                 assert result["visible_traversal_exhausted"] and result["candidate_count"]==result["returned_candidates"] and len(matches)==1,("document candidate count or incomplete search",result["status"],len(matches))
                 r=s.act({"type":"desktop_uia_read_pattern","target":matches[0]["target"],"pattern":"text"})
