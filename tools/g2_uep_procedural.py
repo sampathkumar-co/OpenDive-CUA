@@ -915,8 +915,90 @@ def structured_grid_workflow():
         print("UEP_STRUCTURED_GRID_WORKFLOW_RESULT",json.dumps(row),flush=True)
         assert row["verified"]
 
+
+def pinned_grid_ab():
+    # Paired complete same-container cell-read workflows; fresh sessions,
+    # equal coordinates/oracles, order alternates across test-owned apps.
+    # Deliberately keep ordinary rediscovery semantics as a separate route.
+    import tempfile,statistics
+    rows=[]
+    for seed in (1301,1302,1303,1304):
+        with tempfile.TemporaryDirectory(prefix="od-pinned-grid-") as directory:
+            oracle=pathlib.Path(directory)/"grid.json"
+            script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
+            child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            row={"seed":seed,"verified":False,"qualification":False}
+            try:
+                deadline=time.monotonic()+10
+                while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
+                assert oracle.exists(),"WPF fixture readiness unavailable"
+                truth=json.loads(oracle.read_text(encoding="utf-8"))
+                coordinates=random.Random(seed).sample([(r,0) for r in range(truth["rows"])],3)
+                order=["ordinary","pinned"] if seed%2 else ["pinned","ordinary"]
+                outputs={};elapsed={};counts={};targets={}
+                for route in order:
+                    with Session(goals=True) as session:
+                        roots=[x for x in session.act({"type":"desktop_window_graph"})["windows"] if x["window"]["pid"]==child.pid]
+                        assert len(roots)==1
+                        root=roots[0]["window"];creation=created(child.pid)
+                        assert creation==roots[0]["process_created"]
+                        scope={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                        query={"capability":"read_grid","automation_id":"uep-grid"}
+                        observed_targets=[]
+                        def discover(action):
+                            assert action["type"]=="desktop_uia_search"
+                            assert action["request"]["root"]==scope and action["request"]["query"]==query
+                        def read_cell(action,r,c):
+                            assert action["type"]=="desktop_uia_grid_cell" and action["row"]==r and action["column"]==c
+                            t=action["target"]
+                            assert t["root"]==root and t["process_created"]==creation and t["automation_id"]=="uep-grid"
+                            observed_targets.append(t)
+                            if route=="pinned":assert t==observed_targets[0],"pinned grid identity changed"
+                        goals=[{"scope":scope,"query":query,"desired":{"kind":"read_grid_cell","row":r,"column":c}} for r,c in coordinates]
+                        checks=[]
+                        for r,c in coordinates:
+                            if route=="ordinary" or not checks:checks.append(discover)
+                            checks.append(lambda action,r=r,c=c:read_cell(action,r,c))
+                        if route=="ordinary":
+                            frame={"request":"workflow","workflow":{"goals":goals}}
+                        else:
+                            frame={"request":"grid_read_series","series":{"scope":scope,"query":query,"cells":[{"row":r,"column":c} for r,c in coordinates]}}
+                        start=time.perf_counter_ns();result,trace=session.goal(frame,checks);elapsed[route]=(time.perf_counter_ns()-start)//1000
+                        assert len(trace)==len(checks)
+                        summary=result["observation"]
+                        if route=="pinned":
+                            assert summary["verified_cells"]==3 and summary["discovery_count"]==1 and summary["selector_semantics"]=="same_pinned_grid_instance"
+                            assert not summary["global_uniqueness_rechecked_after_first_cell"]
+                            reads=trace[1:]
+                        else:
+                            assert summary["verified_goals"]==3
+                            reads=trace[1::2]
+                        assert len(reads)==3
+                        for (r,c),observed in zip(coordinates,reads):
+                            assert observed["row"]==r and observed["column"]==c
+                            assert observed["authorization"]=="observation_only" and not observed["executable_target"]
+                            assert truth["cells"][r][c] in (observed["cell"]["name"],observed["cell"]["value"])
+                        outputs[route]=[(v["row"],v["column"],v["cell"]["name"],v["cell"]["value"]) for v in reads]
+                        counts[route]=len(trace);targets[route]=observed_targets
+                assert outputs["ordinary"]==outputs["pinned"]
+                assert counts=={"ordinary":6,"pinned":4}
+                # Cross-session UIA runtime IDs can be ephemeral; the
+                # independent app oracle, not equality of those IDs, is
+                # the cross-route outcome comparator.
+                row.update(verified=True,order=order,ordinary_us=elapsed["ordinary"],pinned_us=elapsed["pinned"],ordinary_actions=6,pinned_actions=4)
+            except Exception as e:row["error"]=repr(e)[:2000]
+            finally:
+                if child.poll() is None:child.terminate();child.wait(timeout=5)
+                if child.stderr:
+                    err=child.stderr.read().decode(errors="replace")
+                    if err:row["fixture_stderr"]=err[-1000:]
+            rows.append(row);print("UEP_PINNED_GRID_AB_TRIAL",json.dumps(row),flush=True)
+    good=[r for r in rows if r["verified"]]
+    print("UEP_PINNED_GRID_AB_RESULT",json.dumps({"planned":len(rows),"verified":len(good),"ordinary_median_us":statistics.median(r["ordinary_us"] for r in good) if good else None,"pinned_median_us":statistics.median(r["pinned_us"] for r in good) if good else None,"qualification":False,"scope":"same WPF grid instance; full approved read workflow, excludes app launch and initial inventory"}),flush=True)
+    assert len(good)==len(rows)
+
 if a.wpf_provider:
-    wpf_provider_tests();structured_grid_workflow();raise SystemExit(0)
+    wpf_provider_tests();structured_grid_workflow();pinned_grid_ab();raise SystemExit(0)
 if a.patterns_only:
     pattern_tests();read_pattern_tests();raise SystemExit(0)
 graph_test()
