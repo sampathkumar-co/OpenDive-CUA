@@ -6,6 +6,8 @@ OpenDive is an open-source AI computer-use project by [sampathkumar-co](https://
 
 Official repository: [sampathkumar-co/Opendive](https://github.com/sampathkumar-co/Opendive).
 
+Project website: [OpenDive](https://opendive-project-site.vercel.app/).
+
 ## Run
 Install stable Rust. Use an existing test directory, never a sensitive folder.
 
