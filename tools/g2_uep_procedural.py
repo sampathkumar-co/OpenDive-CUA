@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -466,6 +466,56 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def visual_delta_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed in (1601,1602,1603):
+        child=subprocess.Popen([fixture,f"{seed} preview"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"verified":False,"qualification":False}
+        try:
+            time.sleep(.4)
+            with Session() as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"]
+                req={"window":root,"process_created":created(child.pid),"max_edge":192}
+                action={"type":"desktop_visual_delta","request":req}
+                def check(v):
+                    assert v["authorization"]=="observation_only" and not v["input_dispatched"]
+                    assert "pixels" not in v and not v["qualification"]
+                first=s.act(action);check(first)
+                assert first["baseline_reset"] and first["changed_regions"] is None
+                same=s.act(action);check(same)
+                assert not same["baseline_reset"] and same["changed_regions"]==[]
+                # Test fixture only: independent application-side change.
+                n=C.c_size_t()
+                assert u.SendMessageTimeoutW(root["handle"],0x8000+82,0,0,3,1000,C.byref(n)) and n.value==1
+                changed=s.act(action);check(changed)
+                assert not changed["baseline_reset"]
+                # Independent geometry oracle: derive affected sampled pixels
+                # from the renderer's source midpoint and scaling, then tiles.
+                w,h=changed["width"],changed["height"]
+                sw,sh=changed["source"]["width"],changed["source"]["height"]
+                expected={(x//32,y//32) for y in range(h) for x in range(w) if x*sw//w<sw//2 and y*sh//h<sh//2}
+                actual={(r["x"]//32,r["y"]//32) for r in changed["changed_regions"]}
+                assert actual==expected,(actual,expected)
+                stable=s.act(action);check(stable)
+                assert stable["changed_regions"]==[]
+                # A changed capture resolution is a new baseline, not an
+                # assertion that the old and new frames are comparable.
+                reset=s.act({"type":"desktop_visual_delta","request":dict(req,max_edge=128)});check(reset)
+                assert reset["baseline_reset"] and reset["changed_regions"] is None
+                row.update(verified=True,changed_tiles=len(actual),capture_us=changed["capture_us"],delta_us=changed["changed_region_us"])
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G4_NATIVE_DELTA_TRIAL",json.dumps(row),flush=True)
+    print("G4_NATIVE_DELTA_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 def search_test():
     rows=[]
     for seed in range(601,607):
@@ -917,6 +967,8 @@ if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
+if a.visual_delta_test:
+    visual_delta_test();raise SystemExit(0)
 if a.preview_test:
     preview_test();raise SystemExit(0)
 if a.hit_test:

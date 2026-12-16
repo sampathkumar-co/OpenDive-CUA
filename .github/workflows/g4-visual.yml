@@ -1,0 +1,49 @@
+name: G4 visual change detection development
+on:
+  push:
+    branches: [development/g4-visual-fallback]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo test --release --locked --no-default-features visual_delta::tests -- --nocapture
+  native-preview-delta:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --no-default-features
+      - name: Compile native procedural fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Existing preview and protection regression
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --preview-test
+          exit $LASTEXITCODE
+      - name: Actual approved window deltas
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-delta-test
+          exit $LASTEXITCODE

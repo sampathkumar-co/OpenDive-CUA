@@ -11,15 +11,17 @@
 #include <cstdlib>
 #include <string>
 static bool preview_mode=false;
+static bool preview_changed=false;
 void paint_preview(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);int mx=r.right/2,my=r.bottom/2;
  RECT boxes[]={{0,0,mx,my},{mx,0,r.right,my},{0,my,mx,r.bottom},{mx,my,r.right,r.bottom}};
- COLORREF colors[]={RGB(220,30,40),RGB(30,200,70),RGB(20,80,220),RGB(240,210,30)};
+ COLORREF colors[]={preview_changed?RGB(70,90,120):RGB(220,30,40),RGB(30,200,70),RGB(20,80,220),RGB(240,210,30)};
  for(int i=0;i<4;++i){HBRUSH b=CreateSolidBrush(colors[i]);FillRect(dc,&boxes[i],b);DeleteObject(b);}
 }
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
  if(preview_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_preview(w,dc);EndPaint(w,&ps);return 0;}
+ if(preview_mode&&m==WM_APP+82){preview_changed=!preview_changed;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
  if(m==WM_APP+81){NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,w,OBJID_CLIENT,CHILDID_SELF);return 1;}
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
