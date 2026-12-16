@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstring>
 #include <cstdint>
+#include <cstdio>
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 extern "C" {
@@ -254,36 +255,55 @@ POINT surface_point(HWND root,DWORD pid,POINT screen){
     return client;
 }
 extern "C" const char* od_surface_invoke(uintptr_t h,uint32_t pid,int32_t x,int32_t y,const OdNode* witness,const uint16_t* expected,const uint16_t* after,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify) noexcept{
-    bool attempted=false;
+    bool attempted=false;const char* phase="initial";
     try{
         need(witness&&dispatch&&prepare&&verify,"surface parameters missing");
         auto overall=Clock::now();PhysicalDpiScope dpi;
         HWND root=reinterpret_cast<HWND>(h);POINT screen{x,y};
-        auto initial=scan(root,pid,false);auto w=exact_from(initial,pid,*witness);
+        phase="witness preflight";auto initial=scan(root,pid,false);auto w=exact_from(initial,pid,*witness);
         need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"surface witness precondition");
         fresh(root,pid,w,*witness);
-        auto pt=surface_point(root,pid,screen);
+        phase="surface hit";auto pt=surface_point(root,pid,screen);
         OdNode state{};need(node(w.e.Get(),pid,state,true)&&text_eq(state.value,expected),"surface witness changed");
         // Last scope check immediately before sending to this specific HWND.
         pt=surface_point(root,pid,screen);
         LPARAM packed=MAKELPARAM(pt.x,pt.y);DWORD_PTR response=0;
         auto start=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
-        attempted=true;
+        phase="down";attempted=true;
         need(SendMessageTimeoutW(root,WM_LBUTTONDOWN,MK_LBUTTON,packed,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,200,&response)!=0,"surface down delivery uncertain");
         // Do not send another message if the window or point changed after down.
-        auto next=surface_point(root,pid,screen);
+        phase="after down scope";auto next=surface_point(root,pid,screen);
         need(next.x==pt.x&&next.y==pt.y,"surface changed after down");
-        need(SendMessageTimeoutW(root,WM_LBUTTONUP,0,packed,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,200,&response)!=0,"surface up delivery uncertain");
+        phase="up";need(SendMessageTimeoutW(root,WM_LBUTTONUP,0,packed,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,200,&response)!=0,"surface up delivery uncertain");
         auto sent=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(sent-start).count();
         auto deadline=sent+std::chrono::milliseconds(700);
+        phase="witness verification";
         do{
-            OdNode actual{};
-            if(node(w.e.Get(),pid,actual,true)&&text_eq(actual.value,after)){
-                OdNode key=*witness;if(key.role==50020)std::memcpy(key.name,actual.name,sizeof(key.name));
-                fresh(root,pid,w,key);*verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-sent).count();return nullptr;
+            // Fresh bounded tree, unique stable identity and original element.
+            auto current=scan(root,pid,false);const Item* candidate=nullptr;
+            for(const auto& c:current){
+                if(c.n.n!=witness->n||c.n.role!=witness->role||
+                   !std::equal(c.n.runtime,c.n.runtime+c.n.n,witness->runtime)||
+                   std::memcmp(c.n.id,witness->id,sizeof(c.n.id))!=0)continue;
+                need(candidate==nullptr,"surface witness ambiguous");candidate=&c;
+            }
+            if(candidate){
+                BOOL same=FALSE;hr(session().uia->CompareElements(w.e.Get(),candidate->e.Get(),&same),"surface witness comparison");
+                need(same,"surface witness replaced");
+                OdNode actual{};
+                if(node(candidate->e.Get(),pid,actual,true)&&text_eq(actual.value,after)){
+                    OdNode key=*witness;if(key.role==50020)std::memcpy(key.name,actual.name,sizeof(key.name));
+                    need(identity(actual,key),"surface witness identity changed");
+                    fresh(root,pid,*candidate,key);
+                    *verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-sent).count();return nullptr;
+                }
             }
             Sleep(5);
         }while(Clock::now()<deadline);
         return "surface witness postcondition failed; outcome uncertain";
+     }catch(const std::exception& e){
+        static thread_local char msg[240];
+        std::snprintf(msg,sizeof(msg),"surface %s at %s: %.110s",attempted?"outcome uncertain":"preflight refused",phase,e.what());
+        return msg;
     }catch(...){return attempted?"surface dispatch failed; outcome uncertain":"surface preflight refused";}
 }

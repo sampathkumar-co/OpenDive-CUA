@@ -67,10 +67,12 @@ def main():
                             if case=='surface_stale':evidence['image_sha256']='0'*64
                             request={'evidence':evidence,'witness':target('Ready'),'expected':'Wrong' if case=='surface_wrong_witness' else 'Ready','value':'Never' if case=='surface_wrong_postcondition' else 'Done'}
                             executed=internal('surface_invoke',request=request)
+                            row['worker_reply']=executed;row['click_count']=send(hwnd,0x8000+83)-1
                             if case=='surface_invoke':
+                                assert executed.get('kind')=='value',executed
                                 assert executed['value']['verified'] and executed['value']['root_hit_verified'] and executed['value']['witness_verified'] and not executed['value']['global_input_dispatched'],executed
                             else:assert executed.get('kind')=='error',executed
-                            assert send(hwnd,0x8000+83)==(2 if case in ('surface_invoke','surface_wrong_postcondition') else 1),executed
+                            assert row['click_count']==(1 if case in ('surface_invoke','surface_wrong_postcondition') else 0),executed
                             row['verified']=True;row['synthetic_model_proposal']=True;row['actual_native_worker']=True
                         elif case.startswith('model_bind_'):
                             # Synthetic proposal from independent fixture geometry; no provider/model call.
