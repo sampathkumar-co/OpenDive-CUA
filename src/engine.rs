@@ -71,10 +71,10 @@ impl Plan {
             if let Action::Create{text,..} = a { ensure!(text.len() <= 65536, "payload exceeds limit"); }
             if let Action::DesktopObserve{pid,samples}=a {ensure!(*pid>0&&(1..=crate::controls::MAX_SAMPLES).contains(samples),"invalid desktop observation scope");}
             if let Action::DesktopEditControls{window}=a {crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;}
-                Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
-                Action::DesktopNativeDocumentRead{target}=>target.validate()?,
             if let Action::DesktopSetText{target,expected,value}=a {target.validate()?;ensure!(expected!=value && [expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged text");}
             match a {
+                Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
+                Action::DesktopNativeDocumentRead{target}=>target.validate()?,
                 Action::DesktopHostedDiscover{host}=>{crate::semantic::Snapshot{windows:vec![host.clone()],truncated:false}.validate()?;ensure!(host.class=="ApplicationFrameWindow","not a supported host");},
                 Action::DesktopHostedObserve{scope}=>scope.validate()?,
                 Action::DesktopWindowPreview{request}=>request.validate()?,
