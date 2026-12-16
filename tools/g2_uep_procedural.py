@@ -694,8 +694,74 @@ def workflow_test():
 
 if a.goal_test:
     goal_test();label_goal_test();workflow_test();raise SystemExit(0)
+
+def batch_search_ab():
+    # Paired cloud benchmark, including cold first access, no warm-up
+    # exclusions. It measures discovery, not native mutation dispatch.
+    import statistics
+    rows=[]
+    keys=("candidates","candidate_count","top_tie_count","visible_traversal_exhausted",
+          "pages","visited_nodes","skipped","identity_skipped","pending_pages","status")
+    for seed in range(1101,1107):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"verified":False,"pairs":[]}
+        try:
+            time.sleep(.35)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid]
+                assert len(roots)==1
+                root=roots[0];before=state(root)
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                ids=random.Random(seed).sample(sorted(before),3)
+                for n in (2,4):
+                    # The four-query workload includes an absent selector.
+                    # Its absence must agree across both routes.
+                    wanted=ids[:2] if n==2 else ids+[99999]
+                    queries=[{"capability":"set_value","automation_id":str(i)} for i in wanted]
+                    budget={"root":q,"max_pages":24,"max_depth":8}
+                    order=["separate","batch"] if (seed+n//2)%2 else ["batch","separate"]
+                    observations={};wall={}
+                    for mode in order:
+                        start=time.perf_counter_ns()
+                        if mode=="separate":
+                            out=[s.act({"type":"desktop_uia_search","request":dict(budget,query=x,cached=False,exact_prefilter=True)}) for x in queries]
+                        else:
+                            result=s.act({"type":"desktop_uia_search_batch","request":dict(budget,queries=queries)})
+                            assert result["authorization"]=="proposal_only" and result["shared_traversal"]
+                            out=result["results"];assert len(out)==n
+                        wall[mode]=(time.perf_counter_ns()-start)//1000
+                        observations[mode]=out
+                    for id,left,right in zip(wanted,observations["separate"],observations["batch"]):
+                        for key in keys:assert left[key]==right[key],("batch divergence",id,key)
+                        assert right["authorization"]=="proposal_only" and right["visible_traversal_exhausted"]
+                        if id in before:
+                            assert right["candidate_count"]==1
+                            candidate=right["candidates"][0]
+                            assert u.GetDlgCtrlID(candidate["target"]["native_handle"])==id
+                            assert candidate["observed_value"]==before[id] and not candidate["value_omitted"]
+                        else:assert right["candidate_count"]==0
+                    assert state(root)==before,"discovery changed native state"
+                    row["pairs"].append({"queries":n,"order":order,"separate_wall_us":wall["separate"],
+                        "batch_wall_us":wall["batch"],"separate_observation_us":sum(x["observation_us"] for x in observations["separate"]),
+                        "batch_observation_us":observations["batch"][0]["observation_us"]})
+                row["verified"]=True
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_BATCH_AB_TRIAL",json.dumps(row),flush=True)
+    for n in (2,4):
+        matched=[p for r in rows if r["verified"] for p in r["pairs"] if p["queries"]==n]
+        summary={"queries":n,"planned":len(rows),"matched":len(matched),"qualification":False,"default_changed":False,
+                 "scope":"read-only discovery; not native dispatch or end-to-end task speed"}
+        for key in ("separate_wall_us","batch_wall_us","separate_observation_us","batch_observation_us"):
+            vals=sorted(p[key] for p in matched)
+            summary[key+"_median"]=statistics.median(vals) if vals else None
+            summary[key+"_p95"]=vals[math.ceil(.95*len(vals))-1] if vals else None
+        print("UEP_BATCH_AB_RESULT",json.dumps(summary),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.search_ab:
-    search_ab();raise SystemExit(0)
+    search_ab();batch_search_ab();raise SystemExit(0)
 if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
