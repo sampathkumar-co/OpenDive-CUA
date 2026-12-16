@@ -60,6 +60,13 @@ jobs:
         run: |
           set -euo pipefail
           python tools/pipecat-g5/prepare_assets.py /tmp/opendive-voice-assets g5-pipecat-evidence/assets.json
+      - name: Trace exact input to Whisper and compare independent synthetic audio sources
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/diagnose_stt.py /tmp/opendive-voice-assets g5-pipecat-evidence/stt-diagnosis 2>&1 | tee g5-pipecat-evidence/stt-diagnosis.log
       - name: Actual local STT and TTS baseline then adapter integration
         env:
           HF_HUB_OFFLINE: '1'
