@@ -16,6 +16,7 @@ pub enum Desired{
     HorizontalScroll{value:UiaNumber},
     VerticalScroll{value:UiaNumber},
     Invoke{witness:Query,value:String},
+    InvokeAppear{witness_id:String,expected_name:String},
     ReadText,
     ReadGrid,
     ReadGridCell{row:u32,column:u32},
@@ -24,7 +25,7 @@ pub enum Desired{
 impl Desired{
     fn capability(&self)->Capability{match self{
         Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
-        Self::Invoke{..}=>Capability::Invoke,
+        Self::Invoke{..}|Self::InvokeAppear{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
 }
@@ -34,7 +35,8 @@ pub struct Goal{pub scope:UiaPageRequest,pub query:Query,pub desired:Desired,#[s
 impl Goal{
     pub fn validate(&self)->Result<()>{
         self.scope.validate()?;self.query.validate()?;
-        ensure!(self.scope.path.is_empty()&&self.scope.offset==0&&self.scope.limit==16,"goal requires approved root scope");
+        ensure!(self.scope.offset==0&&self.scope.limit==16,"goal requires full first page of approved scope");
+        // A non-root page carries an observed runtime identity; native discovery rechecks it.
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
         if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
         if let Desired::HorizontalScroll{value}|Desired::VerticalScroll{value}=&self.desired{ensure!((0.0..=100.0).contains(&f64::from(*value)),"scroll goal outside percentage bounds");}
@@ -42,6 +44,11 @@ impl Goal{
             ensure!(*row<=i32::MAX as u32&&*column<=i32::MAX as u32,"grid coordinate overflow");
         }
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
+        if let Desired::InvokeAppear{witness_id,expected_name}=&self.desired{
+            ensure!(self.scope.hosted.is_some(),"appearance goal uses existing hosted-button verifier only");
+            ensure!(!witness_id.is_empty()&&witness_id.len()<=64&&witness_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'),"invalid appearance witness ID");
+            ensure!(!expected_name.is_empty()&&expected_name.encode_utf16().count()<=256&&!expected_name.contains('\0'),"invalid appearance witness label");
+        }
         if self.batch_discovery.unwrap_or(false){ensure!(matches!(&self.desired,Desired::Invoke{witness,..} if self.query.automation_id.is_some()&&witness.automation_id.is_some()),"batch goal requires exact-ID invoke and witness");}
         Ok(())
     }
@@ -68,18 +75,26 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
     ensure!(hits.len()==1,"goal has no unique exact candidate");
     Ok(hits[0].clone())
 }
+fn verify_scope(t:&UiaTarget,scope:&UiaPageRequest)->Result<()>{
+    t.validate()?;
+    ensure!(t.root==scope.window&&t.hosted==scope.hosted&&t.process_created==scope.process_created,"goal target outside scope");
+    let path=t.tree_path.as_ref().context("structured goal target missing observed tree path")?;
+    ensure!(path.starts_with(&scope.path)&&path.len()>scope.path.len(),"goal target outside approved container subtree");
+    Ok(())
+}
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
-    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:if q.automation_id.is_some()&&matches!(q.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText){64}else{24},max_depth:12,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
+    let depth=(crate::semantic::UIA_MAX_PATH-g.scope.path.len()).min(12) as u8;
+    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:if q.automation_id.is_some()&&matches!(q.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText){64}else{24},max_depth:depth,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
     let (discovery,witness_observation)=if g.batch_discovery.unwrap_or(false){
         let Desired::Invoke{witness,..}=&g.desired else{unreachable!()};
-        let v=checked(Action::DesktopUiaSearchBatch{request:crate::uep_resolver::BatchRequest{root:g.scope.clone(),queries:vec![g.query.clone(),witness.clone()],max_pages:24,max_depth:12}},&mut execute)?;
+        let v=checked(Action::DesktopUiaSearchBatch{request:crate::uep_resolver::BatchRequest{root:g.scope.clone(),queries:vec![g.query.clone(),witness.clone()],max_pages:24,max_depth:depth}},&mut execute)?;
         ensure!(v["authorization"]=="proposal_only"&&v["shared_traversal"]==true,"batch observation scope");
         let r=v["results"].as_array().context("missing batch results")?;ensure!(r.len()==2,"batch result count");(r[0].clone(),Some(r[1].clone()))
     }else{(checked(search(&g.query),&mut execute)?,None)};
     let n=exact_candidate(&discovery,g).context("structured target discovery")?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
-    t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");
+    verify_scope(&t,&g.scope)?;
     ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
     let bool_state=|k:&str|n["observed_patterns"][k].as_bool().context("missing boolean precondition");
     let action=match &g.desired{
@@ -101,11 +116,15 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
             let wg=Goal{scope:g.scope.clone(),query:witness.clone(),desired:Desired::ReadText,batch_discovery:None};
             let w=exact_candidate(&wobs,&wg)?;
             let target:UiaTarget=serde_json::from_value(w["target"].clone())?;
-            target.validate()?;ensure!(target.root==g.scope.window&&target.hosted==g.scope.hosted&&target.process_created==g.scope.process_created,"goal witness outside scope");
+            verify_scope(&target,&g.scope)?;
             ensure!(w["name"].as_str()==Some(target.name.as_str())&&w["automation_id"].as_str()==Some(target.automation_id.as_str())&&w["role"].as_i64()==Some(target.role as i64),"goal witness identity mismatch");
             ensure!(w["value_omitted"]==false,"witness value omitted");
             let old=w["observed_value"].as_str().context("missing invoke witness precondition")?;
             Action::DesktopUiaInvoke{target:t,witness:target,expected:old.into(),value:value.clone()}
+        },
+        Desired::InvokeAppear{witness_id,expected_name}=>{
+            crate::semantic::validate_appearance(&t,witness_id,expected_name)?;
+            Action::DesktopUiaInvokeAppear{target:t,witness_id:witness_id.clone(),expected_name:expected_name.clone()}
         },
         Desired::ReadText=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Text},
         Desired::ReadGrid=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Grid},
@@ -121,7 +140,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     if let Desired::ReadGridCell{row,column}=&g.desired {
         validate_cell_result(&result,*row,*column)?;
     }
-    Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
+    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
 }
 
 // A bounded ordered workflow, not an autonomous natural-language planner.
@@ -278,6 +297,31 @@ mod tests{
     fn obs(c:Vec<Value>,complete:bool)->Value{json!({"verified":true,"authorization":"proposal_only","visible_traversal_exhausted":complete,"candidate_count":c.len(),"candidates":c})}
     #[test]fn observed_precondition_compiles(){let mut calls=0;let r=run(&goal(),|a|{calls+=1;match a{Action::DesktopUiaSearch{..}=>Ok(obs(vec![candidate()],true)),Action::DesktopUiaSetValue{expected,value,..}=>{assert_eq!(expected,"old");assert_eq!(value,"new");Ok(json!({"verified":true}))},_=>panic!()}}).unwrap();assert_eq!(calls,2);assert_eq!(r["automatic_approval"],false);}
     #[test]fn refuse_ambiguity_and_incomplete(){for (c,complete) in [(vec![candidate(),candidate()],true),(vec![candidate()],false),(vec![],true)]{let mut calls=0;assert!(run(&goal(),|_|{calls+=1;Ok(obs(c.clone(),complete))}).is_err());assert_eq!(calls,1);}}
+    #[test]fn scoped_goal_uses_pinned_container_and_refuses_outside_targets(){
+        let mut g=goal();g.scope.path=vec![5];g.scope.parent_runtime=vec![42,7];
+        let mut c=candidate();c["target"]["tree_path"]=json!([5,0]);
+        let mut calls=0;
+        let result=run(&g,|a|{
+            calls+=1;
+            match a{
+                Action::DesktopUiaSearch{request}=>{assert_eq!(request.root,g.scope);Ok(obs(vec![c.clone()],true))},
+                Action::DesktopUiaSetValue{target,..}=>{assert_eq!(target.tree_path.as_deref(),Some(&[5,0][..]));Ok(json!({"verified":true}))},
+                _=>panic!("unexpected action"),
+            }
+        }).unwrap();
+        assert_eq!(calls,2);assert_eq!(result["discovery_scope"],"pinned_container_descendants");
+        for bad in [json!([6,0]),json!([5]),json!(null)]{
+            c["target"]["tree_path"]=bad;let mut calls=0;
+            assert!(run(&g,|_|{calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());assert_eq!(calls,1);
+        }
+        g.scope.parent_runtime.clear();
+        assert!(run(&g,|_|panic!("unidentified subtree must fail before dispatch")).is_err());
+    }
+    #[test]fn appearance_goal_rejects_unhosted_scope_before_dispatch(){
+        let mut g=goal();g.query.capability=Capability::Invoke;
+        g.desired=Desired::InvokeAppear{witness_id:"new_status".into(),expected_name:"Ready".into()};
+        assert!(run(&g,|_|panic!("unhosted appearance verifier unavailable")).is_err());
+    }
     #[test]fn refuse_foreign_target(){let mut c=candidate();c["target"]["process_created"]=json!(7);let mut calls=0;assert!(run(&goal(),|_|{calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());assert_eq!(calls,1);}
 
     #[test]
