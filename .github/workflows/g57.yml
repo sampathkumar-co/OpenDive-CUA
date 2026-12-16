@@ -6,6 +6,7 @@ on:
       - 'tools/windows-g5/g57*.py'
       - 'tools/windows-g5/test_g57.py'
       - 'tools/windows-g5/test_g57_adapter.py'
+      - 'tools/windows-g5/test_g57_timing.py'
       - '.github/workflows/g57.yml'
   workflow_dispatch:
 permissions:
@@ -42,6 +43,7 @@ jobs:
           mkdir -p g57-preflight
           python -m py_compile tools/windows-g5/g57*.py tools/windows-g5/test_g57*.py
           python tools/windows-g5/test_g57_adapter.py 2>&1 | tee g57-preflight/adapter.log
+          python tools/windows-g5/test_g57_timing.py 2>&1 | tee g57-preflight/timing.log
           python tools/windows-g5/test_g57.py /tmp/dtln/pretrained_models/dtln_aec_128 2>&1 | tee g57-preflight/neural.log
           sha256sum /tmp/dtln/pretrained_models/dtln_aec_128_*.tflite > g57-preflight/models.sha256
           python -m pip freeze > g57-preflight/dependencies.txt

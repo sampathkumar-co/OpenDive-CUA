@@ -28,7 +28,7 @@ class DTLN:
             if tuple(ins[1]["shape"])!=tuple(outs[1]["shape"]):
                 raise ValueError("unexpected recurrent state")
 
-    def apply(self, render, mic):
+    def apply(self, render, mic, timing=None):
         if len(render)!=len(mic) or not len(mic) or len(mic)%HOP:
             raise ValueError("unaligned mono streams")
         if not np.all(np.isfinite(render)) or not np.all(np.isfinite(mic)):
@@ -48,6 +48,7 @@ class DTLN:
         def shape(x):
             return np.asarray(x,dtype=np.float32).reshape(1,1,-1)
         for offset in range(0,len(mic),HOP):
+            if timing is not None: timing.begin()
             capture[:-HOP] = capture[HOP:]
             reference[:-HOP] = reference[HOP:]
             capture[-HOP:] = mic[offset:offset+HOP]
@@ -61,6 +62,7 @@ class DTLN:
             overlap[-HOP:] = 0
             overlap += enhanced
             result[offset:offset+HOP] = overlap[:HOP]
+            if timing is not None: timing.end()
         if not np.all(np.isfinite(result)):
             raise RuntimeError("invalid model output")
         return result
