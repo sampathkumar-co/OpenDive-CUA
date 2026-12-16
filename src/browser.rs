@@ -10,6 +10,7 @@ const MAX_STEPS:usize=32;
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 enum Action{
+    Observe,Open{url:String},Finish,
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
     Fill{id:String,value:String},
@@ -42,6 +43,8 @@ impl Plan{
         ensure!(self.version==1&&(1..=MAX_STEPS).contains(&self.steps.len()),"invalid browser plan version or size");
         for a in &self.steps{
             match a{
+                Action::Observe|Action::Finish=>{},
+                Action::Open{url}=>validate_url(url,origin)?,
                 Action::Navigate{url,expected_title}=>{validate_url(url,origin)?;ensure!(expected_title.len()<=4096,"title budget");},
                 Action::ApiGet{url,expected}=>{validate_url(url,origin)?;ensure!(serde_json::to_vec(expected)?.len()<=4096,"API expectation budget");},
                 Action::Read{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
@@ -55,11 +58,12 @@ impl Plan{
 }
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
-    let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;
+    let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;let mut interactive=false;
     while let Some(a)=args.next(){match a.as_str(){
         "--origin"=>{ensure!(origin.is_none(),"duplicate origin");origin=Some(args.next().context("missing origin")?);},
         "--python"=>{ensure!(python.is_none(),"duplicate python");python=Some(PathBuf::from(args.next().context("missing python")?));},
         "--plan"=>{ensure!(plans.len()<32,"maximum 32 workflows per browser lifetime");plans.push(PathBuf::from(args.next().context("missing plan")?));},
+        "--session"=>{ensure!(!interactive,"duplicate session flag");interactive=true;},
         "--execute"=>execute=true,"--trusted-local-browser"=>trusted=true,
         "--trusted-network-fixture"=>network_fixture=true,
         "--transport"=>transport=args.next().context("missing transport")?,
@@ -79,24 +83,53 @@ pub fn cli()->Result<()>{
         }
     }
     ensure!(matches!(transport.as_str(),"playwright"|"local_http"|"proxy_http"|"proxy_direct"),"unknown transport");
-    ensure!(!plans.is_empty(),"browser requires --plan");
+    ensure!(interactive==plans.is_empty(),"choose exactly one of --session or --plan");
+    ensure!(!interactive||execute,"browser session requires --execute");
     let mut batch=Vec::new();let mut total=0usize;
     for path in plans{
         let mut data=Vec::new();std::fs::File::open(path)?.take((MAX_PLAN+1) as u64).read_to_end(&mut data)?;
         total+=data.len();ensure!(data.len()<=MAX_PLAN&&total<=1048576,"browser plan exceeds budget");
-        let plan:Plan=serde_json::from_slice(&data)?;plan.validate(&origin)?;batch.push(plan);
+        let plan:Plan=serde_json::from_slice(&data)?;plan.validate(&origin)?;ensure!(!plan.steps.iter().any(|a|matches!(a,Action::Finish)),"finish is session-only");batch.push(plan);
     }
     ensure!(!execute||trusted||network_fixture,"execution requires explicit trusted browser scope");
-    println!("{}",serde_json::json!({"execute":execute,"origin":origin,"transport":transport,"plans":batch}));
+    if interactive{batch.push(Plan{version:1,steps:vec![]});}
+    else{println!("{}",serde_json::json!({"execute":execute,"origin":origin,"transport":transport,"plans":batch}));}
     if !execute{return Ok(());}
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(any(target_os="linux",windows))] {run(&python,&origin,&transport,&batch,&cancel)}
+    #[cfg(any(target_os="linux",windows))] {run(&python,&origin,&transport,&batch,&cancel,interactive)}
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
+// One bounded, cancellation-aware input frame. Only one reader at a
+// time; timeout/EOF/denial is terminal and drops the supervised worker.
 #[cfg(any(target_os="linux",windows))]
-fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
+fn read_session_frame(limit:usize,cancel:&Cancel)->Result<Vec<u8>>{
+    use std::{io::{self,BufRead,Read},sync::mpsc,time::{Instant,Duration}};
+    let (tx,rx)=mpsc::sync_channel(1);
+    let reader=std::thread::Builder::new().name("browser-session-input".into()).spawn(move||{
+        let result=(||->Result<Vec<u8>>{
+            let stdin=io::stdin();let mut input=stdin.lock().take((limit+1) as u64);
+            let mut bytes=Vec::new();input.read_until(b'\n',&mut bytes)?;
+            ensure!(bytes.len()<=limit&&bytes.last()==Some(&b'\n'),"invalid or closed browser session frame");
+            Ok(bytes)
+        })();
+        let _=tx.send(result);
+    })?;
+    let start=Instant::now();
+    loop{
+        cancel.check()?;
+        let left=Duration::from_secs(120).saturating_sub(start.elapsed());
+        ensure!(!left.is_zero(),"browser session input deadline");
+        match rx.recv_timeout(left.min(Duration::from_millis(20))){
+            Ok(v)=>{reader.join().map_err(|_|anyhow::anyhow!("browser input reader panicked"))?;cancel.check()?;return v},
+            Err(mpsc::RecvTimeoutError::Timeout)=>{},
+            Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("browser input disconnected"),
+        }
+    }
+}
+#[cfg(any(target_os="linux",windows))]
+fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel,interactive:bool)->Result<()>{
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
     use std::os::unix::process::CommandExt;
@@ -111,11 +144,28 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
         while Instant::now()<deadline{if matches!(self.0.try_wait(),Ok(Some(_))){return;}std::thread::sleep(Duration::from_millis(2));}
     }}
     let mut worker=None;
+    if interactive{
+        println!("{}",serde_json::json!({"ready":true,"origin":origin,"max_actions":MAX_STEPS,"session_only":true,"task_outcome_verified":false}));
+        std::io::stdout().flush()?;
+    }
     for (task_index,plan) in batch.iter().enumerate(){
       let task_start=Instant::now();
-      for (index,a) in plan.steps.iter().enumerate(){
+      for index in 0..MAX_STEPS{
         cancel.check()?;
-        ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",serde_json::to_string(a)?),cancel)?,"browser action declined");
+        let owned;
+        let a=if interactive{
+            owned=serde_json::from_slice::<Action>(&read_session_frame(8192,cancel)?)?;
+            Plan{version:1,steps:vec![owned.clone()]}.validate(origin)?;
+            ensure!(index+1<MAX_STEPS||matches!(owned,Action::Finish),"session action budget requires finish");
+            println!("{}",serde_json::json!({"approval_required":true,"step":index+1,"action":owned}));
+            std::io::stdout().flush()?;
+            ensure!(std::str::from_utf8(&read_session_frame(128,cancel)?)?.trim()=="y","browser action declined");
+            &owned
+        }else{
+            let Some(a)=plan.steps.get(index) else{break};
+            ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",serde_json::to_string(a)?),cancel)?,"browser action declined");
+            a
+        };
         cancel.check()?;
         if worker.is_none(){
             // Embedded audited source, not a script resolved from the workspace.
@@ -180,7 +230,7 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             tx.try_send(b"OPENDIVE_BROWSER_GO_V1\n".to_vec()).map_err(|_|anyhow::anyhow!("browser startup channel unavailable"))?;
             worker=Some((child,tx,reply_rx,pid));
         }
-        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let last=index+1==plan.steps.len();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
+        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let last=if interactive{matches!(a,Action::Finish)}else{index+1==plan.steps.len()};let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a}))?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
         let bytes=loop{
@@ -199,7 +249,12 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
         #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
         ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
+        if interactive{std::io::stdout().flush()?;if last{
+            println!("{}",serde_json::json!({"session_closed":true,"context_closed":true,"task_outcome_verified":false,"actions":index+1}));
+            std::io::stdout().flush()?;return Ok(());
+        }}
       }
+      ensure!(!interactive,"browser session exhausted without finish");
       println!("{}",serde_json::json!({"route":"browser_task","task":task_index+1,"task_us":task_start.elapsed().as_micros(),"verified":true}));
     }Ok(())
 }
