@@ -5,7 +5,8 @@ Run only on an authorized interactive test machine. No global input or clipboard
 """
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");p.add_argument("--structured-goals",action="store_true");a=p.parse_args()
+assert not (a.binary_operations and a.structured_goals),"appearance witness goals not implemented"
 assert 1<=a.repetitions<=5
 binary=str(pathlib.Path(a.binary).resolve())
 CASES={
@@ -53,7 +54,7 @@ def oracle(hwnd,id="CalculatorResults"):
     return json.loads(ps(f"Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); $p=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'{id}'); $v=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$p); if($v.Count -ne 1){{throw 'display ambiguous'}}; $v.Item(0).Current.Name | ConvertTo-Json -Compress"))
 class Session:
     def __enter__(self):
-        self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+        self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if a.structured_goals else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
         self.q=queue.Queue()
         def pump():
             for l in self.p.stdout:self.q.put(l)
@@ -63,12 +64,37 @@ class Session:
     def read(self):
         line=self.q.get(timeout=20);assert line is not None,"session ended";return json.loads(line)
     def act(self,a):
-        self.p.stdin.write(json.dumps(a)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
+        frame={"request":"action","action":a} if globals()["a"].structured_goals else a
+        self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
         self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read();assert v["ok"],v
         o=v["observation"];self.seq+=1
         if self.pid is None:self.pid=o["worker_pid"]
         assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
         return o
+    def invoke_goal(self,scope,id,old,value):
+        q={"window":scope["child"],"hosted":scope,"process_created":scope["child_created"],"path":[],"parent_runtime":[],"offset":0,"limit":16}
+        query={"capability":"invoke","automation_id":id};witness={"capability":"read","automation_id":"CalculatorResults"}
+        frame={"request":"goal","goal":{"scope":q,"query":query,"desired":{"kind":"invoke","witness":witness,"value":value}}}
+        self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();observed=[]
+        start=time.perf_counter_ns()
+        while True:
+            v=self.read()
+            if v.get("goal_done"):
+                assert v["ok"] and len(observed)==3,v
+                return v["observation"]["result"],(time.perf_counter_ns()-start)//1000
+            assert v["approval_required"] and len(observed)<3,v
+            action=v["action"]
+            if len(observed)<2:
+                assert action["type"]=="desktop_uia_search" and action["request"]["root"]==q
+                assert action["request"]["query"]==(query if not observed else witness)
+            else:
+                assert action["type"]=="desktop_uia_invoke" and action["target"]["automation_id"]==id
+                assert action["target"]["hosted"]==scope and action["witness"]["hosted"]==scope
+                assert action["witness"]["automation_id"]=="CalculatorResults" and action["expected"]==old and action["value"]==value
+            self.p.stdin.write("y\n");self.p.stdin.flush();r=self.read();assert r["ok"],r
+            o=r["observation"];self.seq+=1
+            assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+            observed.append(o)
     def __exit__(self,*_):
         self.p.stdin.close()
         try:self.p.wait(timeout=10)
@@ -78,7 +104,7 @@ def pick(cs,id):
     assert len(v)==1,("missing/ambiguous target",id);return v[0]
 def goal(case,steps,rep):
     assert not calc_pids(),"pre-existing calculator process; no action"
-    host=None;owned=None;scope=None;dispatch=[];start=time.perf_counter_ns()
+    host=None;owned=None;scope=None;dispatch=[];goal_us=[];start=time.perf_counter_ns()
     try:
         subprocess.Popen([os.path.join(os.environ["SystemRoot"],"System32","calc.exe")])
         with Session() as s:
@@ -109,12 +135,14 @@ def goal(case,steps,rep):
                 expected="Display is "+value
                 t=pick(cs,id);assert t["invoke"]
                 display=pick(cs,"CalculatorResults")
-                v=s.act({"type":"desktop_uia_invoke","target":t["target"],"witness":display["target"],"expected":display["value"],"value":expected})
+                if a.structured_goals:
+                    v,elapsed=s.invoke_goal(scope,id,display["value"],expected);goal_us.append(elapsed)
+                else:v=s.act({"type":"desktop_uia_invoke","target":t["target"],"witness":display["target"],"expected":display["value"],"value":expected})
                 dispatch.append(v["dispatch_us"])
                 assert oracle(scope["child"]["handle"])==expected,"independent display mismatch"
                 cs=s.act(observe)["controls"]
                 assert pick(cs,"CalculatorResults")["value"]==expected
-            return {"case":case,"rep":rep,"verified":True,"dispatch_us":dispatch,"elapsed_us":(time.perf_counter_ns()-start)//1000}
+            return {"case":case,"rep":rep,"verified":True,"dispatch_us":dispatch,"goal_us":goal_us,"elapsed_us":(time.perf_counter_ns()-start)//1000}
     finally:
         if host and owned and k.WaitForSingleObject(owned,0)==258:
             h=host["handle"];title=C.create_unicode_buffer(256);u.GetWindowTextW(h,title,256)

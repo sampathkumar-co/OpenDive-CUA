@@ -13,6 +13,7 @@ pub enum Desired{
     Select,
     Expand{value:bool},
     Range{value:UiaNumber},
+    Invoke{witness:Query,value:String},
     ReadText,
     ReadGrid,
     ReadTable,
@@ -20,6 +21,7 @@ pub enum Desired{
 impl Desired{
     fn capability(&self)->Capability{match self{
         Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,
+        Self::Invoke{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
 }
@@ -31,7 +33,8 @@ impl Goal{
         self.scope.validate()?;self.query.validate()?;
         ensure!(self.scope.path.is_empty()&&self.scope.offset==0&&self.scope.limit==16,"goal requires approved root scope");
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
-        if let Desired::Text{value}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
+        if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
+        if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
         Ok(())
     }
 }
@@ -55,7 +58,8 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
 }
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
-    let discovery=checked(Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:g.query.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:g.query.automation_id.as_ref().map(|_|true),exact_name:g.query.name.as_ref().map(|_|true)}},&mut execute)?;
+    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
+    let discovery=checked(search(&g.query),&mut execute)?;
     let n=exact_candidate(&discovery,g)?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");
@@ -72,6 +76,18 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         Desired::Select=>Action::DesktopUiaTransition{target:t,change:UiaTransition::SelectItem{expected:bool_state("select_item")?,value:true}},
         Desired::Expand{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::ExpandCollapse{expected:bool_state("expand_collapse")?,value:*value}},
         Desired::Range{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::RangeValue{expected:UiaNumber::try_from(n["observed_patterns"]["range_value"]["value"].as_f64().context("missing range precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
+        Desired::Invoke{witness,value}=>{
+            let wobs=checked(search(witness),&mut execute)?;
+            // The witness is independently resolved against the same scope.
+            let wg=Goal{scope:g.scope.clone(),query:witness.clone(),desired:Desired::ReadText};
+            let w=exact_candidate(&wobs,&wg)?;
+            let target:UiaTarget=serde_json::from_value(w["target"].clone())?;
+            target.validate()?;ensure!(target.root==g.scope.window&&target.hosted==g.scope.hosted&&target.process_created==g.scope.process_created,"goal witness outside scope");
+            ensure!(w["name"].as_str()==Some(target.name.as_str())&&w["automation_id"].as_str()==Some(target.automation_id.as_str())&&w["role"].as_i64()==Some(target.role as i64),"goal witness identity mismatch");
+            ensure!(w["value_omitted"]==false,"witness value omitted");
+            let old=w["observed_value"].as_str().context("missing invoke witness precondition")?;
+            Action::DesktopUiaInvoke{target:t,witness:target,expected:old.into(),value:value.clone()}
+        },
         Desired::ReadText=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Text},
         Desired::ReadGrid=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Grid},
         Desired::ReadTable=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Table},
