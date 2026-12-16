@@ -27,7 +27,7 @@ impl Desired{
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Goal{pub scope:UiaPageRequest,pub query:Query,pub desired:Desired}
+pub struct Goal{pub scope:UiaPageRequest,pub query:Query,pub desired:Desired,#[serde(default,skip_serializing_if="Option::is_none")]pub batch_discovery:Option<bool>}
 impl Goal{
     pub fn validate(&self)->Result<()>{
         self.scope.validate()?;self.query.validate()?;
@@ -35,6 +35,7 @@ impl Goal{
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
         if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
+        if self.batch_discovery.unwrap_or(false){ensure!(matches!(&self.desired,Desired::Invoke{witness,..} if self.query.automation_id.is_some()&&witness.automation_id.is_some()),"batch goal requires exact-ID invoke and witness");}
         Ok(())
     }
 }
@@ -59,7 +60,12 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
     let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
-    let discovery=checked(search(&g.query),&mut execute)?;
+    let (discovery,witness_observation)=if g.batch_discovery.unwrap_or(false){
+        let Desired::Invoke{witness,..}=&g.desired else{unreachable!()};
+        let v=checked(Action::DesktopUiaSearchBatch{request:crate::uep_resolver::BatchRequest{root:g.scope.clone(),queries:vec![g.query.clone(),witness.clone()],max_pages:24,max_depth:12}},&mut execute)?;
+        ensure!(v["authorization"]=="proposal_only"&&v["shared_traversal"]==true,"batch observation scope");
+        let r=v["results"].as_array().context("missing batch results")?;ensure!(r.len()==2,"batch result count");(r[0].clone(),Some(r[1].clone()))
+    }else{(checked(search(&g.query),&mut execute)?,None)};
     let n=exact_candidate(&discovery,g)?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");
@@ -77,9 +83,9 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         Desired::Expand{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::ExpandCollapse{expected:bool_state("expand_collapse")?,value:*value}},
         Desired::Range{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::RangeValue{expected:UiaNumber::try_from(n["observed_patterns"]["range_value"]["value"].as_f64().context("missing range precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
         Desired::Invoke{witness,value}=>{
-            let wobs=checked(search(witness),&mut execute)?;
+            let wobs=match witness_observation{Some(v)=>v,None=>checked(search(witness),&mut execute)?};
             // The witness is independently resolved against the same scope.
-            let wg=Goal{scope:g.scope.clone(),query:witness.clone(),desired:Desired::ReadText};
+            let wg=Goal{scope:g.scope.clone(),query:witness.clone(),desired:Desired::ReadText,batch_discovery:None};
             let w=exact_candidate(&wobs,&wg)?;
             let target:UiaTarget=serde_json::from_value(w["target"].clone())?;
             target.validate()?;ensure!(target.root==g.scope.window&&target.hosted==g.scope.hosted&&target.process_created==g.scope.process_created,"goal witness outside scope");
@@ -93,7 +99,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         Desired::ReadTable=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Table},
     };
     let result=checked(action,&mut execute)?;
-    Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false}))
+    Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
 }
 // Generic document route: native and semantic provider alternatives;
 // scope and identity are checked before separately approved read.

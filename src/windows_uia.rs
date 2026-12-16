@@ -23,7 +23,7 @@ extern "C"{
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
-    fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_id:*const u16,exact_name:*const u16)->*const c_char;
+    fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
@@ -76,15 +76,16 @@ pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":expected}))
 }
 
-pub fn page(req:&UiaPageRequest)->Result<Value>{page_mode(req,false,false,None,None)}
-pub fn cached_page(req:&UiaPageRequest)->Result<Value>{page_mode(req,true,false,None,None)}
-fn page_mode(req:&UiaPageRequest,cached:bool,children:bool,exact_id:Option<&str>,exact_name:Option<&str>)->Result<Value>{
-    let filter=exact_id.map(wide);let name_filter=exact_name.map(wide);
+pub fn page(req:&UiaPageRequest)->Result<Value>{page_mode(req,false,false,&[],None)}
+pub fn cached_page(req:&UiaPageRequest)->Result<Value>{page_mode(req,true,false,&[],None)}
+fn page_mode(req:&UiaPageRequest,cached:bool,children:bool,exact_ids:&[&str],exact_name:Option<&str>)->Result<Value>{
+    ensure!(exact_ids.len()<=4,"exact ID filter budget");
+    let filters:Vec<_>=exact_ids.iter().map(|s|wide(s)).collect();let pointers:Vec<_>=filters.iter().map(|s|s.as_ptr()).collect();let name_filter=exact_name.map(wide);
     let start=std::time::Instant::now();
     req.validate()?;let root=&req.window;scope_check(root,req.hosted.as_ref())?;
     let(p,created)=process(root.pid)?;ensure!(created==req.process_created,"stale page process");
     let mut nodes=vec![empty();req.limit as usize];let mut parent=empty();let(mut count,mut next,mut skipped,mut identity_skipped)=(0,0,0,0);
-    check(unsafe{od_uia_page(hwnd(root.handle)? as usize,root.pid,req.path.as_ptr(),req.path.len() as u32,req.parent_runtime.as_ptr(),req.parent_runtime.len() as u32,req.offset,req.limit as u32,nodes.as_mut_ptr(),&mut count,&mut next,&mut skipped,&mut identity_skipped,&mut parent,(cached as u32)|((children as u32)<<1),filter.as_ref().map_or(std::ptr::null(),|v|v.as_ptr()),name_filter.as_ref().map_or(std::ptr::null(),|v|v.as_ptr()))})?;
+    check(unsafe{od_uia_page(hwnd(root.handle)? as usize,root.pid,req.path.as_ptr(),req.path.len() as u32,req.parent_runtime.as_ptr(),req.parent_runtime.len() as u32,req.offset,req.limit as u32,nodes.as_mut_ptr(),&mut count,&mut next,&mut skipped,&mut identity_skipped,&mut parent,(cached as u32)|((children as u32)<<1),pointers.as_ptr(),pointers.len() as u32,name_filter.as_ref().map_or(std::ptr::null(),|v|v.as_ptr()))})?;
     ensure!(count<=req.limit as u32&&count+skipped<=req.limit as u32&&identity_skipped<=skipped&&(1..=32).contains(&parent.n),"invalid native page reply");
     let mut out=Vec::new();
     for n in &nodes[..count as usize]{
@@ -180,7 +181,8 @@ pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
     req.validate()?;
     let filter=if req.exact_prefilter.unwrap_or(false){req.query.automation_id.as_deref()}else{None};
     let name_filter=if req.exact_name.unwrap_or(false){req.query.name.as_deref()}else{None};
-    crate::uep_resolver::search_with(req,|page|page_mode(page,req.cached,true,filter,name_filter))
+    let ids:Vec<_>=filter.into_iter().collect();
+    crate::uep_resolver::search_with(req,|page|page_mode(page,req.cached,true,&ids,name_filter))
 }
 
 // Capability routing is observation-only. Prefer a directly verifiable
@@ -220,4 +222,11 @@ pub fn document_candidates(req:&crate::semantic::DocumentCandidatesRequest)->Res
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document candidate process exited");
     let count=details["candidate_count"].as_u64().unwrap_or(candidates.len() as u64);
     Ok(json!({"verified":true,"authorization":"proposal_only","route":route,"status":if count==0{"no_candidate_in_observed_scope"}else if count>1{"ambiguous"}else{"candidate_requires_review"},"candidate_count":count,"candidates":candidates,"details":details,"whole_tree_complete":false,"content_read":route=="uia_text","document_content_returned":false,"observation_us":start.elapsed().as_micros()}))
+}
+
+pub fn search_batch(req:&crate::uep_resolver::BatchRequest)->Result<Value>{
+    let requests=req.requests()?;
+    let ids:Vec<_>=req.queries.iter().map(|q|q.automation_id.as_deref().expect("validated ID")).collect();
+    let result=crate::uep_resolver::search_multi_with(&requests,|page|page_mode(page,false,true,&ids,None))?;
+    Ok(json!({"verified":true,"authorization":"proposal_only","results":result,"shared_traversal":true}))
 }

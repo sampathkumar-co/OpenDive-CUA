@@ -5,7 +5,8 @@ Run only on an authorized interactive test machine. No global input or clipboard
 """
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");p.add_argument("--structured-goals",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");p.add_argument("--structured-goals",action="store_true");p.add_argument("--batch-discovery",action="store_true");a=p.parse_args()
+assert not a.batch_discovery or a.structured_goals
 assert not (a.binary_operations and a.structured_goals),"appearance witness goals not implemented"
 assert 1<=a.repetitions<=5
 binary=str(pathlib.Path(a.binary).resolve())
@@ -75,16 +76,21 @@ class Session:
         q={"window":scope["child"],"hosted":scope,"process_created":scope["child_created"],"path":[],"parent_runtime":[],"offset":0,"limit":16}
         query={"capability":"invoke","automation_id":id};witness={"capability":"read","automation_id":"CalculatorResults"}
         frame={"request":"goal","goal":{"scope":q,"query":query,"desired":{"kind":"invoke","witness":witness,"value":value}}}
+        batch=globals()["a"].batch_discovery
+        if batch:frame["goal"]["batch_discovery"]=True
+        count=2 if batch else 3
         self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();observed=[]
         start=time.perf_counter_ns()
         while True:
             v=self.read()
             if v.get("goal_done"):
-                assert v["ok"] and len(observed)==3,v
+                assert v["ok"] and len(observed)==count,v
                 return v["observation"]["result"],(time.perf_counter_ns()-start)//1000
-            assert v["approval_required"] and len(observed)<3,v
+            assert v["approval_required"] and len(observed)<count,v
             action=v["action"]
-            if len(observed)<2:
+            if batch and not observed:
+                assert action["type"]=="desktop_uia_search_batch" and action["request"]["root"]==q and action["request"]["queries"]==[query,witness]
+            elif not batch and len(observed)<2:
                 assert action["type"]=="desktop_uia_search" and action["request"]["root"]==q
                 assert action["request"]["query"]==(query if not observed else witness)
             else:

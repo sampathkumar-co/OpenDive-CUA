@@ -122,10 +122,15 @@ impl SearchRequest{
 fn rank(n:&Value)->(bool,bool,u64,bool){
     (n["exact_id"].as_bool().unwrap_or(false),n["exact_name"].as_bool().unwrap_or(false),n["token_coverage_permille"].as_u64().unwrap_or(0),n["role_hint_match"].as_bool().unwrap_or(false))
 }
-pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Value>{
+pub fn search_with(req:&SearchRequest,read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Value>{
+    Ok(search_multi_with(std::slice::from_ref(req),read)?.remove(0))
+}
+pub fn search_multi_with(requests:&[SearchRequest],mut read:impl FnMut(&crate::semantic::UiaPageRequest)->Result<Value>)->Result<Vec<Value>>{
     use std::{collections::VecDeque,time::{Instant,Duration}};
-    req.validate()?;let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
-    let mut seen=BTreeSet::new();let mut candidates=Vec::new();let mut pages=0u8;let mut skipped=0u64;let mut identity_skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
+    ensure!((1..=4).contains(&requests.len()),"search batch budget");let req=&requests[0];
+    for r in requests{r.validate()?;ensure!(r.root==req.root&&r.max_pages==req.max_pages&&r.max_depth==req.max_depth&&r.cached==req.cached,"search batch scope or budget mismatch");}
+    let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
+    let mut seen=BTreeSet::new();let mut all_candidates:Vec<Vec<Value>>=vec![Vec::new();requests.len()];let mut pages=0u8;let mut skipped=0u64;let mut identity_skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
     let base=req.root.path.len();
     while let Some(page)=pending.pop_front(){
         if pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
@@ -133,8 +138,10 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
         skipped+=v["skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing skipped count"))?;
         identity_skipped+=v["identity_skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing identity skip count"))?;
         sibling_cut|=v["budget_exhausted"].as_bool().unwrap_or(true);
-        let result=propose(&v,&req.query)?;
-        candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().filter(|n|!req.exact_name.unwrap_or(false)||n["name"].as_str()==req.query.name.as_deref()).cloned());
+        for (r,candidates) in requests.iter().zip(all_candidates.iter_mut()){
+            let result=propose(&v,&r.query)?;
+            candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().filter(|n|!r.exact_name.unwrap_or(false)||n["name"].as_str()==r.query.name.as_deref()).cloned());
+        }
         if let Some(next)=v["next_offset"].as_u64(){
             ensure!(next>page.offset as u64&&next<crate::semantic::UIA_MAX_SIBLINGS as u64,"invalid search continuation");
             let mut continuation=page.clone();continuation.offset=next as u32;
@@ -152,12 +159,16 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
             child.validate()?;pending.push_back(child);
         }
     }
+    let elapsed=start.elapsed().as_micros();let mut results=Vec::new();
+    for (req,mut candidates) in requests.iter().zip(all_candidates){
     candidates.sort_by(|a,b|rank(b).cmp(&rank(a)));
     let count=candidates.len();let tied=candidates.first().map(|x|candidates.iter().take_while(|y|rank(y)==rank(x)).count()).unwrap_or(0);
     candidates.truncate(16);
     // No global uniqueness assertion even when this bounded traversal ends.
     let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut&&identity_skipped==0;
-    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"exact_name":req.exact_name.unwrap_or(false),"skipped":skipped,"identity_skipped":identity_skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
+    results.push(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"exact_name":req.exact_name.unwrap_or(false),"skipped":skipped,"identity_skipped":identity_skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":elapsed}));
+    }
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -168,5 +179,22 @@ mod identity_tests{
         let result=search_with(&req,|_|Ok(json!({"nodes":[],"skipped":1,"identity_skipped":1,"budget_exhausted":false,"next_offset":null,"parent_runtime":[42,1],"parent_name":"test"}))).unwrap();
         assert_eq!(result["identity_skipped"],1);assert_eq!(result["visible_traversal_exhausted"],false);assert_eq!(result["whole_tree_complete"],false);
         assert_eq!(result["authorization"],"proposal_only");
+    }
+}
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchRequest{
+    pub root:crate::semantic::UiaPageRequest,pub queries:Vec<Query>,pub max_pages:u8,pub max_depth:u8
+}
+impl BatchRequest{
+    pub fn requests(&self)->Result<Vec<SearchRequest>>{
+        ensure!((2..=4).contains(&self.queries.len()),"batch requires two to four exact-ID queries");
+        let mut out=Vec::new();
+        for q in &self.queries{
+            ensure!(q.automation_id.is_some(),"batch requires exact automation IDs");
+            let r=SearchRequest{root:self.root.clone(),query:q.clone(),max_pages:self.max_pages,max_depth:self.max_depth,cached:false,exact_prefilter:Some(true),exact_name:q.name.as_ref().map(|_|true)};
+            r.validate()?;out.push(r);
+        }Ok(out)
     }
 }
