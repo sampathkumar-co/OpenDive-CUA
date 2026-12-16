@@ -26,10 +26,24 @@ class Session:
   assert self.read()["ready"];self.pid=None;self.seq=0;return self
  def read(self):
   l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
+ def record_timing(self,action,reply,started):
+  # Broker micros includes worker IPC, native preparation, dispatch and
+  # verification. Approval-to-reply wall time additionally includes stdin
+  # and stdout transport. Neither is the exact dispatch-ack timestamp.
+  o=reply.get("observation") or {}
+  if "dispatch_us" not in o and reply.get("ok") is True and action["type"]!="desktop_uia_indexed_search":return
+  print("UEP_ACTION_TIMING",json.dumps({
+   "action":action["type"],"ok":reply.get("ok") is True,"step":reply.get("step"),
+   "native_call_us":o.get("dispatch_us"),"native_prepare_us":o.get("prepare_us"),
+   "native_verify_us":o.get("verify_us"),"broker_roundtrip_us":reply.get("micros"),
+   "approval_to_reply_us":(time.perf_counter_ns()-started)//1000,
+   "dispatch_ack_measured":False,"qualification":False
+  }),flush=True)
  def act(self,a,deny=False):
   frame={"request":"action","action":a} if self.goals else a
   self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
-  self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
+  started=time.perf_counter_ns();self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
+  self.record_timing(a,v,started)
   if deny:
    assert not v["ok"],("unsafe success",v);return v["error"]
   assert v["ok"],v
@@ -47,7 +61,8 @@ class Session:
     return v,trace
    assert v["approval_required"] and len(trace)<len(allowed),v
    action=v["action"];check=allowed[len(trace)];check(action)
-   self.p.stdin.write("y\n");self.p.stdin.flush();r=self.read()
+   started=time.perf_counter_ns();self.p.stdin.write("y\n");self.p.stdin.flush();r=self.read()
+   self.record_timing(action,r,started)
    assert r["ok"],r
    o=r["observation"];self.seq+=1
    assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
@@ -800,8 +815,33 @@ def indexed_search_test():
                 after_action=s.act(action)
                 assert not after_action["index_hit"]
                 assert after_action["candidates"]==full["candidates"] and state(root)==before
+                # Changing the query cannot reuse the previous proposal.
+                other=next(i for i in sorted(before) if i!=id)
+                other_req=dict(req,query=dict(req["query"],automation_id=str(other)))
+                other_result=s.act({"type":"desktop_uia_indexed_search","request":other_req})
+                assert not other_result["index_hit"] and other_result["candidate_count"]==1
+                assert u.GetDlgCtrlID(other_result["candidates"][0]["target"]["native_handle"])==other
+                again=s.act(action)
+                assert not again["index_hit"] and again["candidates"]==full["candidates"]
+                # External mutation of the test-owned HWND. A live hint or
+                # fallback must return the new value, never old cached text.
+                h=again["candidates"][0]["target"]["native_handle"]
+                value=f"External change {seed}";buf=C.create_unicode_buffer(value);result=C.c_size_t()
+                assert u.SendMessageTimeoutW(h,0x000C,0,C.addressof(buf),3,1000,C.byref(result)) and result.value
+                expected=dict(before);expected[id]=value
+                assert state(root)==expected
+                updated=s.act(action)
+                assert updated["candidate_count"]==1 and updated["candidates"][0]["observed_value"]==value
+                assert updated["candidates"][0]["target"]==again["candidates"][0]["target"]
+                assert updated["authorization"]=="proposal_only" and state(root)==expected
+                # Same HWND/PID with a forged process-creation identity
+                # must fail closed, not fall back to another live process.
+                stale=dict(req,root=dict(q,process_created=q["process_created"]+1))
+                s.act({"type":"desktop_uia_indexed_search","request":stale},deny=True)
+                assert state(root)==expected
                 row.update(verified=True,full_us=full["observation_us"],hint_us=hit["observation_us"],
-                           event_invalidated=True,action_invalidated=True,unchanged_state=True)
+                           event_invalidated=True,action_invalidated=True,query_invalidated=True,
+                           live_value_verified=True,stale_creation_denied=True,unchanged_state=True)
         except Exception as e:row["error"]=repr(e)[:2000]
         finally:
             if child.poll() is None:child.terminate();child.wait(timeout=5)
