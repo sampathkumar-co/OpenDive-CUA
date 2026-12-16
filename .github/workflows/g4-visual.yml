@@ -67,7 +67,19 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build real Windows Graphics Capture probe
         shell: cmd
-        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib winmm.lib windowsapp.lib
+        run: cl /nologo /EHsc /std:c++20 /O2 /MT /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib winmm.lib windowsapp.lib
+      - name: Preserve pinned physical-test probe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force physical-probe | Out-Null
+          Copy-Item wgc_probe.exe physical-probe/
+          git rev-parse HEAD | Set-Content physical-probe/source.txt
+          Get-FileHash physical-probe/wgc_probe.exe -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Set-Content physical-probe/wgc_probe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wgc-physical-probe-${{ matrix.os }}
+          path: physical-probe/
+          if-no-files-found: error
       - name: Capture owned 1080p window, event driven
         shell: pwsh
         run: |

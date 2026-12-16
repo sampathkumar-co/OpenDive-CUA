@@ -39,6 +39,11 @@ LRESULT CALLBACK paint(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_CLOSE){DestroyWindow(h);return 0;}
     return DefWindowProcW(h,m,w,l);
 }
+struct PhysicalDpiGuard{
+    DPI_AWARENESS_CONTEXT prior=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    PhysicalDpiGuard(){require(prior!=nullptr,"physical DPI context unavailable");}
+    ~PhysicalDpiGuard(){SetThreadDpiAwarenessContext(prior);}
+};
 struct WindowGuard{HWND h=nullptr;~WindowGuard(){if(h)DestroyWindow(h);}};
 struct EventGuard{HANDLE h=nullptr;~EventGuard(){if(h)CloseHandle(h);}};
 struct TimerPeriod{bool active=false;explicit TimerPeriod(bool enable){if(enable)active=timeBeginPeriod(1)==TIMERR_NOERROR;}~TimerPeriod(){if(active)timeEndPeriod(1);}};
@@ -60,6 +65,7 @@ int main(int argc,char** argv){
         bool small_window=std::strcmp(variant,"small")==0;
         if(small_window){W=640;H=360;}
         const int requested_w=W,requested_h=H;
+        phase="physical DPI context";PhysicalDpiGuard dpi;
         phase="WinRT initialization";
         init_apartment(apartment_type::multi_threaded);
         phase="support query";
@@ -82,6 +88,9 @@ int main(int argc,char** argv){
         HRESULT flush=DwmFlush();
         RECT rect{};require(GetWindowRect(window.h,&rect)!=0,"window bounds unavailable");
         std::printf("G4_WGC_WINDOW variant=%s actual=%ldx%ld visible=%d foreground=%d dwm_flush=0x%08X\n",variant,rect.right-rect.left,rect.bottom-rect.top,IsWindowVisible(window.h),GetForegroundWindow()==window.h,unsigned(flush));std::fflush(stdout);
+        RECT physical{};check_hresult(DwmGetWindowAttribute(window.h,DWMWA_EXTENDED_FRAME_BOUNDS,&physical,sizeof(physical)));
+        std::printf("G4_WGC_PHYSICAL variant=%s window_dpi=%u dwm=%ldx%ld\n",variant,GetDpiForWindow(window.h),physical.right-physical.left,physical.bottom-physical.top);std::fflush(stdout);
+        require(physical.right-physical.left==requested_w&&physical.bottom-physical.top==requested_h,"physical window geometry differs from requested size");
         DWORD pid=0,affinity=0;GetWindowThreadProcessId(window.h,&pid);
         require(pid==GetCurrentProcessId()&&GetWindowDisplayAffinity(window.h,&affinity)&&affinity==WDA_NONE,"capture ownership or protection check failed");
         // No monitor fallback. Explicitly select the known, owned HWND.
@@ -93,6 +102,7 @@ int main(int argc,char** argv){
         std::printf("G4_WGC_STAGE variant=%s CreateForWindow=ok\n",variant);std::fflush(stdout);
         phase="item size";
         auto size=item.Size();
+        std::printf("G4_WGC_ITEM variant=%s actual=%dx%d\n",variant,size.Width,size.Height);std::fflush(stdout);
         require(size.Width==requested_w&&size.Height==requested_h,"capture item geometry differs from requested size");
         phase="D3D11 device";
         com_ptr<ID3D11Device> device;com_ptr<ID3D11DeviceContext> context;
