@@ -59,6 +59,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     let n=exact_candidate(&discovery,g)?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");
+    ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
     let bool_state=|k:&str|n["observed_patterns"][k].as_bool().context("missing boolean precondition");
     let action=match &g.desired{
         Desired::Text{value}=>{
@@ -95,7 +96,9 @@ pub fn read_document(req:&DocumentCandidatesRequest,mut execute:impl FnMut(&Acti
             Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Text}},
         _=>anyhow::bail!("unsupported document route")
     };
-    Ok(json!({"verified":true,"goal_kind":"document_read","result":checked(a,&mut execute)?,"model_calls":0,"automatic_approval":false}))
+    let result=checked(a,&mut execute)?;
+    let truncated=result.get("truncated").or_else(||result.pointer("/state/truncated")).and_then(Value::as_bool).context("missing document completeness flag")?;
+    Ok(json!({"verified":true,"goal_kind":"document_read","complete_document":!truncated,"result":result,"model_calls":0,"automatic_approval":false}))
 }
 #[cfg(test)]
 mod tests{

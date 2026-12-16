@@ -161,6 +161,13 @@ jobs:
           New-Item -ItemType Directory -Force uep-evidence | Out-Null
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --search-ab --seeds 10 2>&1 | Tee-Object uep-evidence/search-ab.txt
           exit $LASTEXITCODE
+      - name: Closed-loop structured goal execution
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --goal-test 2>&1 | Tee-Object uep-evidence/goal-test.txt
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

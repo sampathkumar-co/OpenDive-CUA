@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -15,8 +15,9 @@ k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
 k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
 CB=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM);u.EnumChildWindows.argtypes=[W.HWND,CB,W.LPARAM]
 class Session:
+ def __init__(self,goals=False):self.goals=goals
  def __enter__(self):
-  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
   self.q=queue.Queue()
   def pump():
    for l in self.p.stdout:self.q.put(l)
@@ -26,7 +27,8 @@ class Session:
  def read(self):
   l=self.q.get(timeout=20);assert l is not None,"session ended";return json.loads(l)
  def act(self,a,deny=False):
-  self.p.stdin.write(json.dumps(a)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
+  frame={"request":"action","action":a} if self.goals else a
+  self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();v=self.read();assert v["approval_required"] and v["action"]==a,v
   self.p.stdin.write("y\n");self.p.stdin.flush();v=self.read()
   if deny:
    assert not v["ok"],("unsafe success",v);return v["error"]
@@ -35,6 +37,21 @@ class Session:
   if self.pid is None:self.pid=o["worker_pid"]
   assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
   return o
+ def goal(self,frame,allowed,deny=False):
+  assert self.goals
+  self.p.stdin.write(json.dumps(frame)+"\n");self.p.stdin.flush();trace=[]
+  while True:
+   v=self.read()
+   if v.get("goal_done"):
+    assert v["ok"]!=deny,v
+    return v,trace
+   assert v["approval_required"] and len(trace)<len(allowed),v
+   action=v["action"];check=allowed[len(trace)];check(action)
+   self.p.stdin.write("y\n");self.p.stdin.flush();r=self.read()
+   assert r["ok"],r
+   o=r["observation"];self.seq+=1
+   assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+   trace.append(o)
  def __exit__(self,*_):
   self.p.stdin.close()
   try:self.p.wait(timeout=10)
@@ -546,6 +563,44 @@ def search_ab():
     def p95(v):return sorted(v)[math.ceil(.95*len(v))-1] if v else None
     print("UEP_SEARCH_AB_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"matched_pairs":len(x),"live_median_us":statistics.median(x) if x else None,"prefilter_median_us":statistics.median(y) if y else None,"live_p95_us":p95(x),"prefilter_p95_us":p95(y),"default_changed":False}),flush=True)
     assert all(r["verified"] for r in rows)
+def goal_test():
+    rows=[]
+    for seed in range(801,807):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"seed":seed,"verified":False}
+        try:
+            time.sleep(.3)
+            with Session(goals=True) as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
+                root=roots[0];before=state(root);rng=random.Random(seed);ids=rng.sample(sorted(before),2)
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                timings=[]
+                for j,id in enumerate([ids[0],ids[1],ids[0]]):
+                    value=f"Updated {seed}/{j}"
+                    goal={"scope":q,"query":{"capability":"set_value","automation_id":str(id)},"desired":{"kind":"text","value":value}}
+                    def discover(a):
+                        assert a["type"]=="desktop_uia_search" and a["request"]["root"]==q and a["request"]["query"]==goal["query"]
+                    def mutate(a):
+                        assert a["type"]=="desktop_uia_set_value" and a["target"]["root"]==root
+                        assert u.GetDlgCtrlID(a["target"]["native_handle"])==id and a["expected"]==before[id] and a["value"]==value
+                    start=time.perf_counter_ns()
+                    v,tr=s.goal({"request":"goal","goal":goal},[discover,mutate])
+                    assert len(tr)==2 and not v["observation"]["automatic_approval"] and v["observation"]["model_calls"]==0
+                    before[id]=value;assert state(root)==before
+                    timings.append({"total_us":(time.perf_counter_ns()-start)//1000,"discovery_us":v["observation"]["discovery_us"],"dispatch_us":tr[1]["dispatch_us"]})
+                # Invalid automation ID must never cause mutation or substitution.
+                goal={"scope":q,"query":{"capability":"set_value","automation_id":"99999"},"desired":{"kind":"text","value":"unsafe"}}
+                v,tr=s.goal({"request":"goal","goal":goal},[discover],deny=True)
+                assert len(tr)==1 and state(root)==before
+                r.update(verified=True,goals=3,missing_target_denied=True,timings=timings)
+        except Exception as e:r["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_GOAL_TRIAL",json.dumps(r),flush=True)
+    print("UEP_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"verified_goals":sum(r.get("goals",0) for r in rows),"missing_target_denials":sum(r.get("missing_target_denied",False) for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+if a.goal_test:
+    goal_test();raise SystemExit(0)
 if a.search_ab:
     search_ab();raise SystemExit(0)
 if a.document_test:
