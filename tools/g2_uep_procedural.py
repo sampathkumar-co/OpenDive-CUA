@@ -223,7 +223,7 @@ def wpf_provider_tests():
     import tempfile
     rows=[]
     with tempfile.TemporaryDirectory(prefix="od-wpf-provider-") as directory:
-        for case in ("text","grid","table","grid_item","grid_cell"):
+        for case in ("text","grid","table","grid_item","grid_cell","routed_text"):
             oracle=pathlib.Path(directory)/(case+".json")
             script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
             child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
@@ -243,7 +243,7 @@ def wpf_provider_tests():
                     # Discover from actual paginated ControlView, not a
                     # precomputed runtime path or fabricated UIA target.
                     pending=[([],[])];matches=[];pages=0
-                    wanted="uep-document" if case=="text" else "uep-grid"
+                    wanted="uep-document" if case in ("text","routed_text") else "uep-grid"
                     while pending and not matches:
                         path,runtime=pending.pop(0);offset=0
                         while offset is not None:
@@ -256,6 +256,12 @@ def wpf_provider_tests():
                             offset=v["next_offset"]
                     assert len(matches)==1,("provider control discovery",wanted,len(matches))
                     node=matches[0]
+                    if case=="routed_text":
+                        proposed=s.act({"type":"desktop_document_candidates","request":{"window":root,"process_created":creation,"multiline":True}})
+                        assert proposed["route"]=="uia_text" and proposed["authorization"]=="proposal_only" and not proposed["content_read"],proposed["route"]
+                        matches=[x for x in proposed["candidates"] if x["target"]==node["target"]]
+                        assert len(matches)==1,"router did not return known exact provider document"
+                        node=dict(node,target=matches[0]["target"])
                     if case=="grid_item":
                         pending=[(node["path"],node["runtime"])];found=[]
                         while pending and not found:
@@ -281,11 +287,12 @@ def wpf_provider_tests():
                         continue_case=True
                     else:continue_case=False
                     if not continue_case:
-                        assert node["patterns"][case+"_available"],("provider pattern missing",case)
-                        result=s.act({"type":"desktop_uia_read_pattern","target":node["target"],"pattern":case})
+                        pattern="text" if case=="routed_text" else case
+                        assert node["patterns"][pattern+"_available"],("provider pattern missing",pattern)
+                        result=s.act({"type":"desktop_uia_read_pattern","target":node["target"],"pattern":pattern})
                         assert result["provider_pattern"] and result["route"]=="uia_pattern",result
                         state=result["state"]
-                        if case=="text":
+                        if case in ("text","routed_text"):
                             assert state["truncated"] and state["text"]==truth["text"][:2048],"provider text mismatch"
                         elif case=="grid_item":
                             # This is a coordinate-bounds check, not independent
@@ -469,6 +476,8 @@ def document_test():
                 controls=v["controls"]
                 if case=="classic_prefix":
                     t=next(n for n in controls if n["control_id"]==4007)
+                    routed=s.act({"type":"desktop_document_candidates","request":{"window":root,"process_created":created(child.pid),"multiline":True}})
+                    assert routed["route"]=="native_document" and routed["authorization"]=="proposal_only" and routed["candidate_count"]==1 and routed["candidates"][0]["target"]==t and not routed["content_read"]
                     out=s.act({"type":"desktop_native_document_read","target":t})
                     buf=C.create_unicode_buffer(3000);n=C.c_size_t()
                     assert u.SendMessageTimeoutW(t["handle"],13,len(buf),C.addressof(buf),3,1000,C.byref(n))

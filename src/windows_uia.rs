@@ -181,3 +181,41 @@ pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
     let filter=if req.exact_prefilter.unwrap_or(false){req.query.automation_id.as_deref()}else{None};
     crate::uep_resolver::search_with(req,|page|page_mode(page,req.cached,true,filter))
 }
+
+// Capability routing is observation-only. Prefer a directly verifiable
+// standard native document control where present. Do not silently pick
+// among multiple controls, read their contents, or grant mutation authority.
+pub fn document_candidates(req:&crate::semantic::DocumentCandidatesRequest)->Result<Value>{
+    use crate::uep_resolver::{Capability,Query,SearchRequest};
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale document candidate process");
+    let start=std::time::Instant::now();
+    let native=crate::windows_edit::document_controls(&req.window)?;
+    let controls:Vec<crate::semantic::NativeDocumentTarget>=serde_json::from_value(native["controls"].clone())?;
+    let mut candidates=Vec::new();
+    for t in controls{
+        ensure!(t.root==req.window&&t.process_created==created,"native document candidate scope mismatch");
+        if t.multiline==req.multiline||!req.multiline{
+            candidates.push(json!({"route":"native_document","target":t}));
+        }
+    }
+    let (route,details)=if candidates.is_empty(){
+        let q=SearchRequest{
+            root:UiaPageRequest{window:req.window.clone(),hosted:None,process_created:created,path:vec![],parent_runtime:vec![],offset:0,limit:16},
+            query:Query{capability:Capability::ReadText,name:None,automation_id:None,role_hint:None,parent_name:None},
+            max_pages:24,max_depth:10,cached:false,exact_prefilter:None,
+        };
+        let result=search(&q)?;
+        // Document roles are semantic evidence, not proof of multiline.
+        // Preserve all read-text candidates rather than guess which one.
+        for x in result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("missing document candidates"))?{
+            candidates.push(json!({"route":"uia_text","target":x["target"],"role":x["role"],"name":x["name"]}));
+        }
+        ("uia_text",json!({"candidate_count":result["candidate_count"],"visible_traversal_exhausted":result["visible_traversal_exhausted"],"identity_skipped":result["identity_skipped"],"multiline_verified":false,"returned_candidates":result["returned_candidates"]}))
+    }else{
+        ("native_document",json!({"candidate_count":candidates.len(),"native_inventory_complete":true,"uia_alternatives_examined":false,"multiline_verified":req.multiline}))
+    };
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document candidate process exited");
+    let count=details["candidate_count"].as_u64().unwrap_or(candidates.len() as u64);
+    Ok(json!({"verified":true,"authorization":"proposal_only","route":route,"status":if count==0{"no_candidate_in_observed_scope"}else if count>1{"ambiguous"}else{"candidate_requires_review"},"candidate_count":count,"candidates":candidates,"details":details,"whole_tree_complete":false,"content_read":false,"observation_us":start.elapsed().as_micros()}))
+}

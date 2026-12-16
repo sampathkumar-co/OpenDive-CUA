@@ -139,11 +139,13 @@ def read_document(row,td,native=False):
         with Session() as s:
             root,creation=root_for(s,child)
             if native:
-                result=s.act({"type":"desktop_native_document_controls","window":root})
-                matches=[t for t in result["controls"] if t["multiline"]]
-                row["native_candidate_count"]=len(matches)
-                assert len(matches)==1,"ambiguous native document control"
-                r=s.act({"type":"desktop_native_document_read","target":matches[0]})
+                result=s.act({"type":"desktop_document_candidates","request":{"window":root,"process_created":creation,"multiline":True}})
+                assert result["authorization"]=="proposal_only" and not result["content_read"]
+                row["candidate_route"]=result["route"];row["candidate_count"]=result["candidate_count"]
+                assert result["candidate_count"]==1 and len(result["candidates"])==1,"ambiguous document control"
+                chosen=result["candidates"][0]
+                assert chosen["route"]=="native_document","expected supported native document route in this campaign"
+                r=s.act({"type":"desktop_native_document_read","target":chosen["target"]})
                 assert not r["truncated"] and normalize(r["text"])==normalize(path.read_text(encoding="utf-8")),("native document content mismatch",r)
                 row.update(verified=True,scope="actual document source content; native Unicode document route",route=r["adapter"],trace=s.trace)
             else:

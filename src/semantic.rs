@@ -231,3 +231,16 @@ impl NativeDocumentTarget{
         ensure!(self.process_created>0&&self.handle>0&&self.parent>0&&self.thread>0&&self.handle!=self.root.handle&&native_document_class(&self.class),"invalid native document identity");Ok(())
     }
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentCandidatesRequest{
+    pub window:Window,pub process_created:u64,
+    pub multiline:bool,
+}
+impl DocumentCandidatesRequest{
+    pub fn validate(&self)->Result<()>{
+        Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0,"invalid document candidate scope");Ok(())
+    }
+}
