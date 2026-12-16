@@ -1,0 +1,23 @@
+const {trial}=require('./g52');
+const assert=require('node:assert/strict');
+(async()=>{
+  const buf=Buffer.alloc(64000);
+  buf.fill(7,0,4*640);
+  buf.fill(7,10*640,14*640);
+  let n=0;
+  const a=await trial(buf,true,false,async()=>++n===1?'stale':'new');
+  const b=await trial(buf,false,false,async()=>'new');
+  assert.equal(a.calls.length,2);
+  assert.equal(a.calls[0].aborted,true);
+  assert.equal(b.calls.length,1);
+  assert.deepEqual(a.submissions,b.submissions);
+  assert.equal(a.results[0].text,'new');
+  assert.equal(a.submissions[0]-a.calls[1].end,2240);
+  let fallback=0;
+  const c=await trial(buf,true,false,async()=>++fallback<=2?'':'retry');
+  assert.equal(c.results[0].text,'retry');
+  assert.equal(c.calls.length,3);
+  const silent=await trial(Buffer.alloc(64000),true,false,async()=>{throw Error('unexpected')});
+  assert.equal(silent.calls.length,0);
+  console.log('Stale, final-only, overlap, fallback and silence checks passed');
+})();

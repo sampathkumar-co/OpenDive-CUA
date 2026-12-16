@@ -1,0 +1,52 @@
+name: G5.2 OpenSky local Whisper replay
+on:
+  push:
+    branches: [development/g5-voice]
+    paths:
+      - 'tools/windows-g5/opensky/**'
+      - 'tools/windows-g5/g52.*'
+      - 'tools/windows-g5/test_g52.js'
+      - 'tools/windows-g5/g51_diagnostic.py'
+      - 'tools/windows-g5/test_g51.py'
+      - 'tools/windows-g5/test_g51_diagnostic.py'
+      - '.github/workflows/g52.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install distribution WebRTC headers and build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ pkg-config libwebrtc-audio-processing-dev libabsl-dev nodejs bzip2 libgomp1 libspeexdsp1 python3-venv ca-certificates curl
+          python3 -m venv /tmp/g51
+          /tmp/g51/bin/pip install numpy==2.3.5 sherpa-onnx==2.0.4
+      - name: Compile and check native stream processing
+        run: |
+          pkg-config --modversion webrtc-audio-processing-1
+          g++ -std=c++17 -O2 -fPIC -shared tools/windows-g5/g51.cpp -o g51.so $(pkg-config --cflags --libs webrtc-audio-processing-1)
+          node tools/windows-g5/test_g52.js
+          /tmp/g51/bin/python tools/windows-g5/test_g51.py
+          /tmp/g51/bin/python tools/windows-g5/test_g51_diagnostic.py
+          /tmp/g51/bin/python research/g5-audit-a/verify.py
+      - name: Replay retired data with checksum and exact input checks
+        run: |
+          curl -fsSL --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+          curl -fsSL --proto '=https' --retry 3 --max-time 240 -o whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2
+          tar -xjf whisper.tar.bz2 --no-same-owner --no-same-permissions sherpa-onnx-whisper-tiny.en/tiny.en-encoder.int8.onnx sherpa-onnx-whisper-tiny.en/tiny.en-decoder.int8.onnx sherpa-onnx-whisper-tiny.en/tiny.en-tokens.txt
+          /tmp/g51/bin/python -u tools/windows-g5/g52.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g52-whisper
+          path: g52-output/
+          if-no-files-found: warn
