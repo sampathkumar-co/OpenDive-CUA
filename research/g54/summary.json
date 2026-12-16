@@ -1,0 +1,266 @@
+[
+  {
+    "route": "near",
+    "mode": "native",
+    "kind": "negative",
+    "n": 120,
+    "paused": 0,
+    "confirmed": 0,
+    "no_final": 120
+  },
+  {
+    "route": "near",
+    "mode": "native",
+    "kind": "other",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 89,
+    "exact": 18
+  },
+  {
+    "route": "near",
+    "mode": "native",
+    "kind": "stop",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 9,
+    "no_final": 104,
+    "exact": 9,
+    "pause250": 105,
+    "confirm250": 0,
+    "confirm1200": 0
+  },
+  {
+    "route": "near",
+    "mode": "bounded",
+    "kind": "negative",
+    "n": 120,
+    "paused": 0,
+    "confirmed": 0,
+    "no_final": 120
+  },
+  {
+    "route": "near",
+    "mode": "bounded",
+    "kind": "other",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 0,
+    "exact": 70
+  },
+  {
+    "route": "near",
+    "mode": "bounded",
+    "kind": "stop",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 56,
+    "no_final": 0,
+    "exact": 56,
+    "pause250": 105,
+    "confirm250": 0,
+    "confirm1200": 48
+  },
+  {
+    "route": "webrtc",
+    "mode": "native",
+    "kind": "negative",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 120
+  },
+  {
+    "route": "webrtc",
+    "mode": "native",
+    "kind": "other",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 100,
+    "exact": 11
+  },
+  {
+    "route": "webrtc",
+    "mode": "native",
+    "kind": "stop",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 1,
+    "no_final": 111,
+    "exact": 1,
+    "pause250": 53,
+    "confirm250": 0,
+    "confirm1200": 0
+  },
+  {
+    "route": "webrtc",
+    "mode": "bounded",
+    "kind": "negative",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 102
+  },
+  {
+    "route": "webrtc",
+    "mode": "bounded",
+    "kind": "other",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 0,
+    "no_final": 85,
+    "exact": 16
+  },
+  {
+    "route": "webrtc",
+    "mode": "bounded",
+    "kind": "stop",
+    "n": 120,
+    "paused": 120,
+    "confirmed": 6,
+    "no_final": 91,
+    "exact": 6,
+    "pause250": 53,
+    "confirm250": 0,
+    "confirm1200": 1
+  },
+  {
+    "route": "paced",
+    "mode": "native",
+    "kind": "stop",
+    "n": 12,
+    "paused": 12,
+    "confirmed": 0,
+    "no_final": 12,
+    "exact": 0,
+    "pause250": 6,
+    "confirm250": 0,
+    "confirm1200": 0
+  },
+  {
+    "route": "paced",
+    "mode": "bounded",
+    "kind": "stop",
+    "n": 12,
+    "paused": 12,
+    "confirmed": 0,
+    "no_final": 10,
+    "exact": 0,
+    "pause250": 6,
+    "confirm250": 0,
+    "confirm1200": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "control",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "negated",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "partial",
+    "n": 3,
+    "paused": 3,
+    "confirmed": 1,
+    "no_final": 2
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "positive",
+    "n": 15,
+    "paused": 15,
+    "confirmed": 8,
+    "no_final": 0,
+    "exact": 8
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "quoted",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "native",
+    "kind": "similar",
+    "n": 15,
+    "paused": 15,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "control",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "negated",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "partial",
+    "n": 3,
+    "paused": 3,
+    "confirmed": 3,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "positive",
+    "n": 15,
+    "paused": 15,
+    "confirmed": 8,
+    "no_final": 0,
+    "exact": 8
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "quoted",
+    "n": 9,
+    "paused": 9,
+    "confirmed": 0,
+    "no_final": 0
+  },
+  {
+    "route": "synthetic",
+    "mode": "bounded",
+    "kind": "similar",
+    "n": 15,
+    "paused": 15,
+    "confirmed": 0,
+    "no_final": 0
+  }
+]
