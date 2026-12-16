@@ -772,8 +772,60 @@ if a.hit_test:
     hit_test();raise SystemExit(0)
 if a.cache_ab:
     cache_ab();raise SystemExit(0)
+
+def structured_grid_workflow():
+    # Real WPF GridPattern provider, independently populated application
+    # state, fresh semantic discovery for each separately approved read.
+    # Known fixture, not an unseen application or qualification trial.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="od-grid-workflow-") as directory:
+        oracle=pathlib.Path(directory)/"grid.json"
+        script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
+        child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        row={"verified":False,"qualification":False}
+        try:
+            deadline=time.monotonic()+10
+            while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
+            assert oracle.exists(),"WPF fixture readiness unavailable"
+            truth=json.loads(oracle.read_text(encoding="utf-8"))
+            with Session(goals=True) as s:
+                roots=[x for x in s.act({"type":"desktop_window_graph"})["windows"] if x["window"]["pid"]==child.pid]
+                assert len(roots)==1
+                root=roots[0]["window"];creation=created(child.pid)
+                assert creation==roots[0]["process_created"]
+                scope={"window":root,"process_created":creation,"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                query={"capability":"read_grid","automation_id":"uep-grid"}
+                coordinates=[(0,0),(2,0)]
+                goals=[];checks=[]
+                def discover(action):
+                    assert action["type"]=="desktop_uia_search"
+                    assert action["request"]["root"]==scope and action["request"]["query"]==query
+                def read_cell(action,r,c):
+                    assert action["type"]=="desktop_uia_grid_cell" and action["row"]==r and action["column"]==c
+                    assert action["target"]["root"]==root and action["target"]["automation_id"]=="uep-grid"
+                    assert action["target"]["process_created"]==creation
+                for r,c in coordinates:
+                    goals.append({"scope":scope,"query":query,"desired":{"kind":"read_grid_cell","row":r,"column":c}})
+                    checks.extend([discover,lambda action,r=r,c=c:read_cell(action,r,c)])
+                start=time.perf_counter_ns()
+                result,trace=s.goal({"request":"workflow","workflow":{"goals":goals}},checks)
+                assert len(trace)==4 and result["observation"]["verified_goals"]==2
+                for (r,c),observed in zip(coordinates,trace[1::2]):
+                    assert observed["row"]==r and observed["column"]==c
+                    assert observed["authorization"]=="observation_only" and not observed["executable_target"]
+                    assert truth["cells"][r][c] in (observed["cell"]["name"],observed["cell"]["value"])
+                row.update(verified=True,actions=len(trace),cells=len(coordinates),elapsed_us=(time.perf_counter_ns()-start)//1000)
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+            if child.stderr:
+                err=child.stderr.read().decode(errors="replace")
+                if err:row["fixture_stderr"]=err[-1000:]
+        print("UEP_STRUCTURED_GRID_WORKFLOW_RESULT",json.dumps(row),flush=True)
+        assert row["verified"]
+
 if a.wpf_provider:
-    wpf_provider_tests();raise SystemExit(0)
+    wpf_provider_tests();structured_grid_workflow();raise SystemExit(0)
 if a.patterns_only:
     pattern_tests();read_pattern_tests();raise SystemExit(0)
 graph_test()
