@@ -77,6 +77,28 @@ class Broker(unittest.TestCase):
         self.assertTrue(rows[0]['execute'])
         self.assertTrue(rows[-1]['ok'])
         self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_approved_isolated_read(self):
+        # Same voice request and explicit approval, but actual AppContainer worker.
+        # Retain original trusted-mode test independently, even if it fails.
+        p=self.launch(extra=('--execute','--isolated'))
+        out,err=p.communicate(input='y\n',timeout=30)
+        self.assertEqual(p.returncode,0,err)
+        rows=[json.loads(x) for x in out.splitlines()]
+        self.assertTrue(rows[-1]['ok'])
+        self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_direct_typed_read_control(self):
+        # Distinguish the voice protocol from the underlying filesystem worker.
+        # Run both modes even if the first fails.
+        for mode in ('--trusted-workspace','--isolated'):
+            with self.subTest(mode=mode):
+                p=subprocess.run([str(EXE),str(self.workspace),'--intent','read notes.txt',
+                    '--execute',mode],input='y\n',capture_output=True,text=True,
+                    encoding='utf8',errors='replace',timeout=30)
+                print('G5_TYPED_READ '+json.dumps(dict(mode=mode,exit=p.returncode,
+                    stderr=p.stderr)),flush=True)
+                self.assertEqual(p.returncode,0,p.stderr)
+                rows=[json.loads(x) for x in p.stdout.splitlines()]
+                self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
     def test_stop_while_approval_pending(self):
         p=self.launch(extra=('--execute','--trusted-workspace'))
         lines=queue.Queue()

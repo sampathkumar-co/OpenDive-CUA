@@ -137,7 +137,7 @@ fn perform(req:Request)->Result<Value>{
             let plan=Plan{version:1,steps:vec![action]};
             policy.preflight(&plan)?;
             #[cfg(windows)]
-            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter().context("enter reduced worker token")?)}else{None};
             #[cfg(windows)]
             if isolated{crate::windows_appcontainer::verify_current(identity,plan.steps[0].writes())?;}
             #[cfg(target_os="linux")]
@@ -147,7 +147,7 @@ fn perform(req:Request)->Result<Value>{
                 if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
             }
             #[cfg(windows)]
-            let workspace=if isolated{Workspace::open_container_root(&root,identity)?}else{Workspace::open(&root)?};
+            let workspace=if isolated{Workspace::open_container_root(&root,identity).context("open isolated worker workspace")?}else{Workspace::open(&root).context("open trusted worker workspace")?};
             #[cfg(not(windows))]
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
@@ -189,7 +189,7 @@ pub fn entry()->Result<()>{
     ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
     let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
         Ok(value)=>Reply::Value{value},
-        Err(e)=>Reply::Error{message:e.to_string()},
+        Err(e)=>Reply::Error{message:format!("{e:#}")},
     };
     let b=serde_json::to_vec(&reply)?;
     ensure!(b.len()<=MAX_REPLY,"worker response exceeds limit");

@@ -1,4 +1,4 @@
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Result, Context};
 use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
 const MAX_READ: u64=32768;
 pub fn validate_path(s:&str)->Result<()> {
@@ -37,13 +37,13 @@ fn checked_linux_metadata(fd: &std::os::fd::OwnedFd) -> Result<rustix::fs::FileT
 }
 impl Workspace {
     pub fn open(root:&Path)->Result<Self>{
-        let m=fs::symlink_metadata(root)?;
+        let m=fs::symlink_metadata(root).context("inspect workspace root metadata")?;
         ensure!(ordinary(&m)&&m.is_dir(),"workspace must be a real directory");
         #[cfg(windows)]
-        let windows_root=crate::windows_fs::pin(root,Some(true))?;
-        let root = fs::canonicalize(root)?;
+        let windows_root=crate::windows_fs::pin(root,Some(true)).context("pin workspace root")?;
+        let root = fs::canonicalize(root).context("canonicalize workspace root")?;
         #[cfg(windows)]
-        ensure!(crate::windows_fs::identity(&windows_root)?==crate::windows_fs::identity(&crate::windows_fs::pin(&root,Some(true))?)?,"root changed while opening");
+        ensure!(crate::windows_fs::identity(&windows_root)?==crate::windows_fs::identity(&crate::windows_fs::pin(&root,Some(true)).context("pin canonical workspace root")?)?,"root changed while opening");
         #[cfg(target_os = "linux")]
         let directory = {
             use rustix::fs::{fstat, open, Mode, OFlags};
@@ -89,10 +89,10 @@ impl Workspace {
         validate_path(s)?;
         // Retain each ancestor handle until the operation and verification
         // finish. A renamed absolute-path ancestor cannot redirect traversal.
-        let mut pins=vec![self.windows_root.try_clone()?];
+        let mut pins=vec![self.windows_root.try_clone().context("duplicate pinned workspace root")?];
         if let Some((parent,_))=s.rsplit_once('/'){
             for p in parent.split('/'){
-                let next=crate::windows_fs::relative_pin(pins.last().unwrap(),p,Some(true))?;
+                let next=crate::windows_fs::relative_pin(pins.last().unwrap(),p,Some(true)).context("pin relative parent")?;
                 pins.push(next);
             }
         }
@@ -105,7 +105,7 @@ impl Workspace {
             let f=self.windows_root.try_clone()?;
             crate::windows_fs::check(&f,directory)?;f
         }else{
-            crate::windows_fs::relative_pin(pins.last().unwrap(),s.rsplit('/').next().unwrap(),directory)?
+            crate::windows_fs::relative_pin(pins.last().unwrap(),s.rsplit('/').next().unwrap(),directory).context("pin relative target")?
         };
         Ok((pins,target))
     }
@@ -200,7 +200,7 @@ impl Workspace {
     #[cfg(windows)]
     pub fn read(&self,s:&str)->Result<String>{
         let (_pins,file)=self.windows_target(s,Some(false))?;
-        let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b)?;
+        let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b).context("read pinned file")?;
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");Ok(String::from_utf8(b)?)
     }
     #[cfg(not(any(target_os = "linux",windows)))]

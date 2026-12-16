@@ -37,7 +37,9 @@ jobs:
           git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
           git -C /tmp/pipecat checkout --detach FETCH_HEAD
           test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
-          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner]' pytest pytest-asyncio playwright
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio playwright
+          python -m pip check
+          python -c "import soxr; print('soxr', soxr.__version__)"
           python -m pip freeze > g5-pipecat-evidence/dependencies.txt
           git -C /tmp/pipecat rev-parse HEAD > g5-pipecat-evidence/upstream-revision.txt
           lscpu > g5-pipecat-evidence/cpu.txt

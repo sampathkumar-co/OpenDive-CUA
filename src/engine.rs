@@ -131,8 +131,8 @@ impl<D: Desktop> Engine<D> {
             match result {
                 Ok(v) => emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:true,observation:v}),
                 Err(e) => {
-                    emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:false,observation:json!({"error":e.to_string()})});
-                    bail!("step {} failed; no automatic replay: {}",i+1,e)
+                    emit(Event{step:i+1,route,micros:t.elapsed().as_micros(),ok:false,observation:json!({"error":format!("{e:#}")})});
+                    bail!("step {} failed; no automatic replay: {:#}",i+1,e)
                 }
             }
         }
