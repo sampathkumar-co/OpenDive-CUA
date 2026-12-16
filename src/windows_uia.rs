@@ -136,5 +136,5 @@ pub fn grid_cell(t:&UiaTarget,row:u32,column:u32)->Result<Value>{
     check(unsafe{od_uia_grid_cell(hwnd(t.root.handle)? as usize,t.root.pid,&target,row as i32,column as i32,&mut out)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"grid process exited");
     ensure!((1..=32).contains(&out.n),"grid cell runtime identity");
-    Ok(json!({"verified":true,"adapter":"native_uia_grid_cell","authorization":"observation_only","row":row,"column":column,"cell":{"runtime":&out.runtime[..out.n as usize],"role":out.role,"name":text(&out.name)?,"automation_id":text(&out.id)?,"value":if out.flags&8!=0{Some(text(&out.value)?)}else{None},"value_omitted":out.flags&128!=0},"executable_target":false}))
+    Ok(json!({"verified":true,"adapter":"native_uia_grid_cell","authorization":"observation_only","row":row,"column":column,"cell_identity":"logical_grid_coordinate","provider_identity_stable":out.flags&512!=0,"cell":{"runtime":if out.flags&512!=0{Some(&out.runtime[..out.n as usize])}else{None},"role":out.role,"name":text(&out.name)?,"automation_id":text(&out.id)?,"value":if out.flags&8!=0{Some(text(&out.value)?)}else{None},"value_omitted":out.flags&128!=0},"executable_target":false}))
 }

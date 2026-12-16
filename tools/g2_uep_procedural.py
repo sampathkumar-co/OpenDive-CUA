@@ -273,10 +273,11 @@ def wpf_provider_tests():
                     if case=="grid_cell":
                         assert node["patterns"]["grid_available"]
                         result=s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":2,"column":0})
-                        assert result["authorization"]=="observation_only" and not result["executable_target"]
+                        assert result["authorization"]=="observation_only" and not result["executable_target"] and result["cell_identity"]=="logical_grid_coordinate"
+                        if not result["provider_identity_stable"]:assert result["cell"]["runtime"] is None
                         assert result["cell"]["value"]==truth["cells"][2][0] or result["cell"]["name"]==truth["cells"][2][0],("grid cell content mismatch",result["cell"],truth["cells"][2][0])
                         s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":truth["rows"],"column":0},deny=True)
-                        row.update(verified=True,route="uia_grid_cell",pages=pages,scope="independent application cell content",out_of_bounds_denied=True)
+                        row.update(verified=True,route="uia_grid_cell",pages=pages,scope="independent application cell content",out_of_bounds_denied=True,provider_identity_stable=result["provider_identity_stable"])
                         continue_case=True
                     else:continue_case=False
                     if not continue_case:

@@ -659,14 +659,17 @@ extern "C" const char* od_uia_grid_cell(uintptr_t h,uint32_t pid,const OdNode* t
         auto again=grid_item_at(root,pid,fresh,row,col);same=FALSE;hr(session().uia->CompareElements(first.e.Get(),again.e.Get(),&same),"cell identity comparison");
         // Provider identity is distinct from the logical row/column address.
         // Report the precise mismatch, without exposing cell content.
-        need(same,"grid cell CompareElements mismatch");
-        need(first.n.n==again.n.n&&std::equal(first.n.runtime,first.n.runtime+first.n.n,again.n.runtime),"grid cell runtime ID changed");
+        // This operation observes a logical address, not an actionable element.
+        // A provider can return fresh ephemeral objects for the same cell.
+        // Keep the exact container, coordinates, role and content requirements.
+        // Never export such a runtime ID as a mutation selector.
+        const bool stable=same&&first.n.n==again.n.n&&std::equal(first.n.runtime,first.n.runtime+first.n.n,again.n.runtime);
         need(first.n.role==again.n.role,"grid cell role changed");
         need(std::memcmp(first.n.name,again.n.name,sizeof(first.n.name))==0,"grid cell name changed");
         need(std::memcmp(first.n.id,again.n.id,sizeof(first.n.id))==0,"grid cell AutomationId changed");
         need(first.n.flags==again.n.flags,"grid cell value availability changed");
         need(std::memcmp(first.n.value,again.n.value,sizeof(first.n.value))==0,"grid cell value changed");
-        *out=again.n;return nullptr;
+        *out=again.n;if(stable)out->flags|=512;return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA grid cell query: %.190s",e.what());return msg;}
     catch(...){return "UIA grid cell query failed";}
 }
