@@ -97,5 +97,5 @@ pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
    std::thread::sleep(Duration::from_millis(100));
   }
  })();
- verified.context("activation attempted; outcome uncertain; no process will be terminated or automatically controlled")
+ verified.map_err(|e|anyhow::anyhow!("activation attempted; returned_pid={pid}; outcome uncertain: {e:#}; no process will be terminated or automatically controlled"))
 }
