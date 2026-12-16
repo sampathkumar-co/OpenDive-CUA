@@ -763,7 +763,9 @@ impl SkillQuery{
 pub(crate) enum SkillProposal{
     Plan{plan:Plan},
     Reuse{handle:String,bindings:Bindings},
-    Abstain,
+    // Struct variant (not unit variant): serde's internally tagged unit
+    // variants can silently discard unknown fields.
+    Abstain{},
 }
 fn validate_agent_plan(plan:&Plan,names:&[String])->Result<()>{
     crate::planner::validate_voice_context_plan(plan,Some(names))?;
@@ -773,7 +775,7 @@ fn validate_agent_plan(plan:&Plan,names:&[String])->Result<()>{
 pub(crate) fn validate_skill_proposal(q:&SkillQuery,p:&SkillProposal)->Result<Option<Plan>>{
     q.validate()?;
     let plan=match p{
-        SkillProposal::Abstain=>return Ok(None),
+        SkillProposal::Abstain{}=>return Ok(None),
         SkillProposal::Plan{plan}=>plan.clone(),
         SkillProposal::Reuse{handle,bindings}=>{
             let c=q.candidates.iter().find(|c|c.handle==*handle).context("model selected an unoffered skill")?;
@@ -883,6 +885,40 @@ fn execute_agent_plan(workspace:&Workspace,plan:&Plan,policy:Policy,cancel:&Canc
             }
             Ok(v)
         })
+}
+
+/// Shared G6/G7 planner boundary. This session exposes proposals only.
+/// Opening/learning requires caller-owned explicit consent; the caller must
+/// independently verify actual execution before learning.
+pub(crate) struct SkillSession{store:Store,scope:String}
+impl SkillSession{
+    pub(crate) fn open(path:&Path,w:&Workspace)->Result<Self>{
+        Ok(Self{store:Store::open(path,w)?,scope:scope(w)?})
+    }
+    pub(crate) fn query(&self,intent:String,root_names:Vec<String>,use_skills:bool)->Result<SkillQuery>{
+        let q=SkillQuery{intent,root_names,candidates:if use_skills{self.store.model_candidates(&self.scope)?}else{vec![]}};
+        q.validate()?;Ok(q)
+    }
+    pub(crate) fn materialize(&self,q:&SkillQuery,p:&SkillProposal)->Result<Option<Plan>>{
+        let result=validate_skill_proposal(q,p)?;
+        if let SkillProposal::Reuse{handle,bindings}=p{
+            let stored=self.store.load_handle(handle,&self.scope)?.context("selected skill missing")?;
+            ensure!(Some(stored.instantiate(bindings)?)==result,"stored skill differs from proposal");
+        }
+        Ok(result)
+    }
+    pub(crate) fn reuse_exact_structure(&self,plan:&Plan)->Result<Option<Plan>>{
+        let (candidate,bindings)=Skill::induce_filesystem(plan,self.scope.clone())?;
+        let Some(stored)=self.store.load_handle(&candidate.handle()?,&self.scope)? else{return Ok(None)};
+        let result=stored.instantiate(&bindings)?;
+        ensure!(&result==plan,"learned plan differs from requested typed structure");
+        Ok(Some(result))
+    }
+    pub(crate) fn learn_verified(&mut self,plan:&Plan)->Result<bool>{
+        let (s,_)=Skill::induce_filesystem(plan,self.scope.clone())?;
+        let id=format!("auto-{}",&s.handle()?[..40]);
+        self.store.insert_verified(&id,s)
+    }
 }
 
 fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
@@ -1067,13 +1103,17 @@ mod tests{
         let reuse=SkillProposal::Reuse{handle:candidate.handle.clone(),bindings:b.clone()};
         assert_eq!(validate_skill_proposal(&q,&reuse).unwrap(),Some(p.clone()));
         assert_eq!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:p.clone()}).unwrap(),Some(p));
-        assert!(validate_skill_proposal(&q,&SkillProposal::Abstain).unwrap().is_none());
+        assert!(validate_skill_proposal(&q,&SkillProposal::Abstain{}).unwrap().is_none());
         let mut wrong=b.clone();wrong.insert("s1_path".into(),"missing".into());
         assert!(validate_skill_proposal(&q,&SkillProposal::Reuse{handle:candidate.handle.clone(),bindings:wrong}).is_err());
         assert!(validate_skill_proposal(&q,&SkillProposal::Reuse{handle:"b".repeat(64),bindings:b.clone()}).is_err());
         assert!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:Plan{version:1,steps:vec![Action::Mkdir{path:"reports".into()}]}}).is_err());
         assert!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:Plan{version:1,steps:vec![Action::Read{path:"index.txt".into()}]}}).is_err());
         assert!(serde_json::from_str::<SkillProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+        assert!(matches!(serde_json::from_str::<SkillProposal>(r#"{"kind":"abstain"}"#).unwrap(),SkillProposal::Abstain{}));
+        assert!(serde_json::from_str::<SkillProposal>(r#"{"kind":"abstain","kind":"plan"}"#).is_err());
+        assert!(serde_json::from_str::<SkillProposal>(r#"{"kind":"reuse","handle":"x","bindings":{},"approve":true}"#).is_err());
+        assert!(serde_json::from_str::<SkillProposal>(r#"{"kind":"plan","plan":{"version":1,"steps":[]},"approve":true}"#).is_err());
         let cold=SkillQuery{candidates:vec![],..q};
         assert!(validate_skill_proposal(&cold,&reuse).is_err());
     }
