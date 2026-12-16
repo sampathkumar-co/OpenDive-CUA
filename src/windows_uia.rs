@@ -29,7 +29,7 @@ pub fn observe(root:&Window)->Result<Value>{
         out.push(json!({"target":t,"value":if n.flags&46!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0}));
     }
     root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited");
-    Ok(json!({"verified":true,"adapter":"native_uia","controls":out}))
+    Ok(json!({"verified":true,"adapter":"native_uia","process_created":created,"controls":out}))
 }
 pub fn change(t:&UiaTarget,op:i32,expected:&str,value:&str,witness:Option<&UiaTarget>)->Result<Value>{
     change_verified(t,op,expected,value,value,witness)
@@ -43,3 +43,63 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition}))
 }
+
+// Ported scoped observation-only OCR from G4 e6be936ecf1daed43bf32dd3af015d2b73153921.
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_ground(_:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    anyhow::bail!("local visual OCR feature unavailable")
+}
+#[cfg(feature="visual-ocr")]
+pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    use anyhow::Context;
+    use crate::visual_grounding::{Line,Word,RegionInput};
+    #[repr(C)]
+    #[derive(Clone)]
+    struct RawWord{line:u32,x:u32,y:u32,w:u32,h:u32,text:[u16;257]}
+    #[repr(C)]
+    #[derive(Default)]
+    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32}
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
+    req.validate()?;root_check(&req.window)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
+    let start=std::time::Instant::now();
+    let mut raw=vec![RawWord{line:0,x:0,y:0,w:0,h:0,text:[0;257]};512];
+    let mut info=Info::default();
+    let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info)})?;
+    root_check(&req.window)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
+    ensure!(info.count as usize<=raw.len(),"visual word count invalid");
+    let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
+    let whole_frame=info.crop_x==0&&info.crop_y==0&&info.crop_w==info.w&&info.crop_h==info.h;
+    ensure!(req.region.is_none_or(|r|r==observed_region),"visual crop mismatch");
+    let mut lines:Vec<Line>=Vec::new();
+    let mut prior=None;
+    for w in &raw[..info.count as usize]{
+        ensure!(w.line<128&&prior.is_none_or(|v|v<=w.line),"invalid OCR line ordering");
+        while lines.len()<=w.line as usize{lines.push(Line{words:Vec::new()});}
+        lines[w.line as usize].words.push(Word{text:text(&w.text)?,bounds:RegionInput{x:w.x,y:w.y,width:w.w,height:w.h}});
+        prior=Some(w.line);
+    }
+    let begin=std::time::Instant::now();
+    let grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
+    let grounding_us=begin.elapsed().as_micros();
+    // Never emit full recognized text. All visual-only boxes remain proposals.
+    let mut point=None;
+    let fused=false;
+    if grounding.candidates.len()==1{
+        let r=grounding.candidates[0];
+        let x=info.x.checked_add((r.x+r.width/2) as i32).context("visual x overflow")?;
+        let y=info.y.checked_add((r.y+r.height/2) as i32).context("visual y overflow")?;
+        ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual coordinate budget");
+        point=Some(json!({"x":x,"y":y}));
+    }
+    root_check(&req.window)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
+    Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
+        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,
+        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
+        "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
+        "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
+        "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,
+        "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
+}
+

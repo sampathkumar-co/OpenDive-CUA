@@ -15,6 +15,7 @@ ureq = { version = "2", features = ["json"], optional = true }
 [features]
 default = ["model"]
 model = ["dep:ureq"]
+visual-ocr = []
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }

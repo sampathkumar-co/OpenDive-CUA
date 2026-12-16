@@ -1,0 +1,326 @@
+// Explicitly approved, observation-only single-window WGC + local OCR.
+// This is a one-shot adapter, not the continuous 60 FPS capture session.
+// No monitor capture, focus takeover, raw image files or network path.
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <dwmapi.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Globalization.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Graphics.Imaging.h>
+#include <winrt/Windows.Media.Ocr.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <chrono>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <vector>
+#include <cstring>
+#include <cstdio>
+#include <cstdint>
+#include <stdexcept>
+using namespace winrt;
+using namespace winrt::Windows::Graphics::Capture;
+using namespace winrt::Windows::Graphics::DirectX;
+using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
+using namespace winrt::Windows::Graphics::Imaging;
+using namespace winrt::Windows::Media::Ocr;
+using namespace winrt::Windows::Storage::Streams;
+using Clock=std::chrono::steady_clock;
+namespace {
+void need(bool b,const char* m){if(!b)throw std::runtime_error(m);}
+struct Apartment{Apartment(){init_apartment(apartment_type::multi_threaded);}~Apartment(){uninit_apartment();}};
+// Reuse only non-window resources on the supervised worker thread.
+// Apartment outlives COM objects. No frame pool, session, image, word,
+// screenshot, or window identity is kept here between approvals.
+struct Resources{
+    Apartment apartment;
+    com_ptr<ID3D11Device> device;
+    com_ptr<ID3D11DeviceContext> context;
+    IDirect3DDevice graphics{nullptr};
+    OcrEngine ocr{nullptr};
+    void ensure_graphics(){
+        if(graphics){
+            check_hresult(device->GetDeviceRemovedReason());
+            return;
+        }
+        com_ptr<ID3D11Device> d;com_ptr<ID3D11DeviceContext> ctx;D3D_FEATURE_LEVEL level{};
+        auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,d.put(),&level,ctx.put());
+        if(FAILED(result)){
+            d=nullptr;ctx=nullptr;
+            check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,d.put(),&level,ctx.put()));
+        }
+        auto dxgi=d.as<IDXGIDevice>();com_ptr<::IInspectable> inspectable;
+        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
+        auto projected=inspectable.as<IDirect3DDevice>();
+        device=std::move(d);context=std::move(ctx);graphics=std::move(projected);
+    }
+    void ensure_ocr(){
+        if(!ocr)ocr=OcrEngine::TryCreateFromLanguage(winrt::Windows::Globalization::Language(L"en-US"));
+        need(bool(ocr),"local English OCR unavailable");
+    }
+};
+Resources& resources(){static thread_local Resources r;return r;}
+struct Dpi{
+    DPI_AWARENESS_CONTEXT previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    Dpi(){need(previous!=nullptr,"physical DPI context unavailable");}
+    ~Dpi(){SetThreadDpiAwarenessContext(previous);}
+};
+struct Event{HANDLE h=CreateEventW(nullptr,FALSE,FALSE,nullptr);~Event(){if(h)CloseHandle(h);}};
+template<class T>struct Close{T& v;~Close(){try{if(v)v.Close();}catch(...){}}};
+struct Mapped{ID3D11DeviceContext* ctx;ID3D11Texture2D* tex;~Mapped(){ctx->Unmap(tex,0);}};
+struct Geometry{int32_t x,y,w,h;};
+bool same(const Geometry& a,const Geometry& b){return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;}
+Geometry geometry(HWND hwnd,DWORD pid){
+    DWORD owner=0;GetWindowThreadProcessId(hwnd,&owner);
+    need(IsWindow(hwnd)&&owner==pid&&GetAncestor(hwnd,GA_ROOT)==hwnd&&GetForegroundWindow()==hwnd&&IsWindowVisible(hwnd)&&!IsIconic(hwnd),"visual scope requires approved foreground window");
+    DWORD affinity=0;need(GetWindowDisplayAffinity(hwnd,&affinity)!=0&&affinity==WDA_NONE,"protected or unverified capture policy");
+    DWORD cloaked=0;check_hresult(DwmGetWindowAttribute(hwnd,DWMWA_CLOAKED,&cloaked,sizeof(cloaked)));need(cloaked==0,"cloaked window denied");
+    RECT r{};check_hresult(DwmGetWindowAttribute(hwnd,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r)));
+    int64_t w=int64_t(r.right)-r.left,h=int64_t(r.bottom)-r.top;
+    need(w>0&&h>0&&w<=4096&&h<=4096&&w*h<=1920*1080,"visual source exceeds pixel budget");
+    return {r.left,r.top,int32_t(w),int32_t(h)};
+}
+}
+extern "C" {
+struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
+struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;};
+}
+namespace {
+std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,const char*& phase){
+        auto& r=resources();
+        phase="capture item";
+        need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
+        auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+        GraphicsCaptureItem item{nullptr};check_hresult(factory->CreateForWindow(hwnd,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
+        auto size=item.Size();need(size.Width==g.w&&size.Height==g.h,"WGC geometry differs from physical window bounds");
+        phase="D3D11 device";
+        r.ensure_graphics();
+        auto& device=r.device;auto& context=r.context;auto& graphics=r.graphics;
+        phase="frame pool";
+        auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
+        Close<Direct3D11CaptureFramePool> pool_close{pool};
+        auto wake=std::make_shared<Event>();need(wake->h!=nullptr,"capture event unavailable");
+        auto arrived=pool.FrameArrived(auto_revoke,[wake](auto const&,auto const&){SetEvent(wake->h);});
+        auto session=pool.CreateCaptureSession(item);Close<GraphicsCaptureSession> session_close{session};
+        session.IsCursorCaptureEnabled(false);
+        phase="first frame";
+        session.StartCapture();
+        Direct3D11CaptureFrame frame{nullptr};
+        auto deadline=Clock::now()+std::chrono::milliseconds(1500);
+        while(Clock::now()<deadline){
+            auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
+            auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(remaining,1,100)));
+            need(wait==WAIT_OBJECT_0||wait==WAIT_TIMEOUT,"capture wait failed");
+            need(same(g,geometry(hwnd,pid)),"capture scope or geometry changed");
+            if(wait==WAIT_OBJECT_0){frame=pool.TryGetNextFrame();if(frame)break;}
+        }
+        need(bool(frame),"no frame within bounded wait");
+        Close<Direct3D11CaptureFrame> frame_close{frame};
+        auto content=frame.ContentSize();need(content.Width==g.w&&content.Height==g.h,"frame geometry changed");
+        phase="texture readback";
+        auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+        com_ptr<ID3D11Texture2D> texture;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
+        D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
+        need(desc.Width==uint32_t(g.w)&&desc.Height==uint32_t(g.h)&&desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&desc.MipLevels==1&&desc.ArraySize==1&&desc.SampleDesc.Count==1,"unexpected frame texture");
+        desc.Width=crop_w;desc.Height=crop_h;desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
+        D3D11_BOX box{crop_x,crop_y,0,crop_x+crop_w,crop_y+crop_h,1};
+        context->CopySubresourceRegion(staging.get(),0,0,0,0,texture.get(),0,&box);
+        std::vector<uint8_t> pixels(size_t(crop_w)*crop_h*4);
+        D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
+        {
+            Mapped guard{context.get(),staging.get()};need(mapped.RowPitch>=crop_w*4,"invalid row pitch");
+            for(uint32_t y=0;y<crop_h;y++)std::memcpy(pixels.data()+size_t(y)*crop_w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(crop_w)*4);
+        }
+        frame.Close();frame=nullptr;
+        arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
+        need(same(g,geometry(hwnd,pid)),"capture scope changed");
+        return pixels;
+}
+}
+static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
+    const char* phase="initialization";
+    try{
+        need(words&&info&&cap>0&&cap<=512,"visual word output budget");
+        *info={};
+        auto start=Clock::now();
+        Dpi dpi;
+        HWND hwnd=reinterpret_cast<HWND>(handle);
+        phase="scope";
+        auto g=geometry(hwnd,pid);
+        if(crop_w==0&&crop_h==0&&crop_x==0&&crop_y==0){crop_w=g.w;crop_h=g.h;}
+        need(crop_w>0&&crop_h>0&&uint64_t(crop_x)+crop_w<=uint32_t(g.w)&&uint64_t(crop_y)+crop_h<=uint32_t(g.h),"crop outside approved frame");
+        phase="worker resources";
+        auto& r=resources();
+        const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
+        auto pixels=capture_pixels(hwnd,pid,g,crop_x,crop_y,crop_w,crop_h,phase);
+        auto captured=Clock::now();
+        phase="local OCR";
+        r.ensure_ocr();auto& engine=r.ocr;
+        need(crop_w<=OcrEngine::MaxImageDimension()&&crop_h<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
+        SoftwareBitmap image(BitmapPixelFormat::Bgra8,crop_w,crop_h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
+        DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(pixels.data(),pixels.data()+pixels.size()));image.CopyFromBuffer(writer.DetachBuffer());
+        auto recognized=engine.RecognizeAsync(image).get();
+        // Bounded transient word metadata goes only to the local Rust
+        // matcher. The broker never serializes the full OCR transcript.
+        uint32_t line_index=0,count=0;
+        for(auto const& line:recognized.Lines()){
+            need(line_index<128,"OCR line budget");
+            for(auto const& word:line.Words()){
+                need(count<cap,"OCR word budget");auto text=word.Text();auto r=word.BoundingRect();
+                need(text.size()>0&&text.size()<=256&&std::isfinite(r.X)&&std::isfinite(r.Y)&&std::isfinite(r.Width)&&std::isfinite(r.Height)&&r.Width>0&&r.Height>0&&r.X>=0&&r.Y>=0&&r.X+r.Width<=crop_w&&r.Y+r.Height<=crop_h,"invalid OCR word geometry or length");
+                auto left=uint32_t(std::floor(r.X)),top=uint32_t(std::floor(r.Y));
+                auto right=uint32_t(std::ceil(r.X+r.Width)),bottom=uint32_t(std::ceil(r.Y+r.Height));
+                need(right<=crop_w&&bottom<=crop_h&&right>left&&bottom>top,"OCR box outside frame");
+                auto& out=words[count++];out={};out.line=line_index;out.x=left+crop_x;out.y=top+crop_y;out.w=right-left;out.h=bottom-top;
+                std::memcpy(out.text,text.c_str(),text.size()*sizeof(wchar_t));
+            }
+            ++line_index;
+        }
+        need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
+        auto finished=Clock::now();
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused),crop_x,crop_y,crop_w,crop_h};
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
+    catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual observation refused at %s: %.130s",phase,e.what());return msg;}
+    catch(...){return "visual observation failed";}
+}
+
+
+// A separately approved bounded continuous observation. The callback is
+// synchronous and sees only packed pixels for the duration of the call.
+// No WGC session, frame, or pixel buffer survives the request.
+extern "C" {
+struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us;};
+typedef int (*OdFrameConsumer)(void*,uint32_t,uint32_t,const uint8_t*,size_t);
+}
+extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,OdFrameConsumer consume,void* state,OdWatchInfo* out) noexcept{
+    const char* phase="scope";
+    try{
+        need(out&&consume&&state&&duration>=250&&duration<=2000,"invalid watch budget");
+        *out={};auto started=Clock::now();
+        Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);auto g=geometry(hwnd,pid);
+        phase="resources";
+        auto& r=resources();r.ensure_graphics();
+        need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
+        auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+        GraphicsCaptureItem item{nullptr};
+        check_hresult(factory->CreateForWindow(hwnd,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
+        auto size=item.Size();need(size.Width==g.w&&size.Height==g.h,"watch geometry differs from physical window bounds");
+        phase="session";
+        auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(r.graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
+        Close<Direct3D11CaptureFramePool> pool_close{pool};
+        auto wake=std::make_shared<Event>();need(wake->h!=nullptr,"watch event unavailable");
+        auto arrived=pool.FrameArrived(auto_revoke,[wake](auto const&,auto const&){SetEvent(wake->h);});
+        auto session=pool.CreateCaptureSession(item);Close<GraphicsCaptureSession> session_close{session};session.IsCursorCaptureEnabled(false);
+        D3D11_TEXTURE2D_DESC desc{};desc.Width=g.w;desc.Height=g.h;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        com_ptr<ID3D11Texture2D> staging;check_hresult(r.device->CreateTexture2D(&desc,nullptr,staging.put()));
+        std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
+        std::vector<uint64_t> times;times.reserve(512);
+        need(same(g,geometry(hwnd,pid)),"watch scope changed before capture");
+        phase="start";
+        session.StartCapture();
+        auto begin=Clock::now(),deadline=begin+std::chrono::milliseconds(duration);
+        long long previous=-1;uint32_t frames=0,duplicates=0;
+        while(Clock::now()<deadline){
+            phase="wait";
+            auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
+            auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(left,1,25)));
+            need(wait==WAIT_OBJECT_0||wait==WAIT_TIMEOUT,"watch event wait failed");
+            need(same(g,geometry(hwnd,pid)),"watch scope or geometry changed");
+            if(wait!=WAIT_OBJECT_0)continue;
+            for(int i=0;i<2&&Clock::now()<deadline;i++){
+                phase="frame";
+                auto frame=pool.TryGetNextFrame();if(!frame)break;
+                Close<Direct3D11CaptureFrame> close{frame};
+                auto stamp=frame.SystemRelativeTime().count();
+                need(stamp>=previous,"watch timestamp regressed");
+                if(stamp==previous){++duplicates;continue;}previous=stamp;
+                auto content=frame.ContentSize();need(content.Width==g.w&&content.Height==g.h,"watch frame geometry changed");
+                need(frames<512,"watch frame budget exceeded");
+                auto copy_start=Clock::now();
+                auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+                com_ptr<ID3D11Texture2D> tex;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),tex.put_void()));
+                D3D11_TEXTURE2D_DESC actual{};tex->GetDesc(&actual);
+                need(actual.Width==desc.Width&&actual.Height==desc.Height&&actual.Format==desc.Format&&actual.MipLevels==1&&actual.ArraySize==1&&actual.SampleDesc.Count==1,"watch texture mismatch");
+                phase="readback";
+                r.context->CopyResource(staging.get(),tex.get());
+                D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(r.context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
+                {
+                    Mapped guard{r.context.get(),staging.get()};need(mapped.RowPitch>=uint32_t(g.w*4),"watch row pitch");
+                    for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);
+                }
+                times.push_back(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-copy_start).count()));
+                need(same(g,geometry(hwnd,pid)),"watch scope changed during readback");
+                phase="delta consumer";
+                need(consume(state,g.w,g.h,pixels.data(),pixels.size())==1,"watch delta consumer refused frame");
+                ++frames;
+            }
+        }
+        auto end=Clock::now();
+        phase="close";arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
+        need(same(g,geometry(hwnd,pid)),"watch scope changed before completion");
+        need(frames>=1,"no observed frame");
+        std::sort(times.begin(),times.end());
+        *out={g.x,g.y,uint32_t(g.w),uint32_t(g.h),frames,duplicates,
+            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end-begin).count()),
+            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(begin-started).count()),times[(times.size()*95+99)/100-1]};
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual watch refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
+    catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual watch refused at %s: %.130s",phase,e.what());return msg;}
+    catch(...){return "visual watch failed";}
+}
+
+
+// Explicit resource preparation without inspecting any desktop pixels.
+// Synthetic blank image forces the OCR runtime's lazy initialization.
+// No capture session, window identity or user data survives preparation.
+extern "C" const char* od_visual_prepare(uint64_t* graphics_us,uint64_t* ocr_us) noexcept{
+    try{
+        need(graphics_us&&ocr_us,"prepare output missing");
+        auto start=Clock::now();auto& r=resources();r.ensure_graphics();
+        auto ready=Clock::now();r.ensure_ocr();
+        SoftwareBitmap image(BitmapPixelFormat::Bgra8,64,64,BitmapAlphaMode::Ignore);
+        Close<SoftwareBitmap> close{image};
+        std::vector<uint8_t> blank(64*64*4,255);
+        DataWriter data;data.WriteBytes(array_view<const uint8_t>(blank.data(),blank.data()+blank.size()));image.CopyFromBuffer(data.DetachBuffer());
+        auto result=r.ocr.RecognizeAsync(image).get();
+        need(result.Lines().Size()==0,"synthetic warmup unexpectedly contains words");
+        *graphics_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(ready-start).count());
+        *ocr_us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-ready).count());
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[128];std::snprintf(msg,sizeof(msg),"visual prepare refused HRESULT 0x%08X",unsigned(e.code().value));return msg;}
+    catch(...){return "visual prepare failed";}
+}
+
+extern "C" {
+struct OdReferenceInfo{int32_t x,y;uint32_t w,h,crop_x,crop_y,crop_w,crop_h;uint64_t capture_us;};
+}
+// Only a local caller-supplied buffer; never serializes screen pixels.
+extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_t cx,uint32_t cy,uint32_t cw,uint32_t ch,uint8_t* out,size_t capacity,OdReferenceInfo* info) noexcept{
+    const char* phase="scope";
+    try{
+        need(info&&out,"reference output unavailable");*info={};
+        auto start=Clock::now();Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
+        auto g=geometry(hwnd,pid);
+        if(cx==0&&cy==0&&cw==0&&ch==0){cw=g.w;ch=g.h;}
+        need(cw>0&&ch>0&&uint64_t(cx)+cw<=uint32_t(g.w)&&uint64_t(cy)+ch<=uint32_t(g.h)&&uint64_t(cw)*ch*4<=capacity,"reference crop outside frame");
+        auto pixels=capture_pixels(hwnd,pid,g,cx,cy,cw,ch,phase);
+        need(same(g,geometry(hwnd,pid)),"reference scope changed");
+        std::memcpy(out,pixels.data(),pixels.size());
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),cx,cy,cw,ch,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count())};
+        return nullptr;
+    }catch(const hresult_error& e){static thread_local char msg[180];std::snprintf(msg,sizeof(msg),"reference observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
+    catch(const std::exception& e){static thread_local char msg[220];std::snprintf(msg,sizeof(msg),"reference observation refused at %s: %.120s",phase,e.what());return msg;}
+    catch(...){return "reference observation failed";}
+}

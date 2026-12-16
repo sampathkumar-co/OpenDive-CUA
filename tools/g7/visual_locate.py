@@ -1,0 +1,81 @@
+"""Actual G7 semantic-first visual locate on the reused G4 native fixture.
+No input dispatch; independent native geometry and click-count oracle.
+"""
+import argparse,ctypes as C,json,os,subprocess,tempfile,time
+from ctypes import wintypes as W
+from pathlib import Path
+def main():
+    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
+    if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('hosted Windows only')
+    exe=a.exe.resolve();fixture=a.fixture.resolve();a.out.mkdir(exist_ok=False,parents=True)
+    u=C.WinDLL('user32',use_last_error=True)
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    u.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)];u.ClientToScreen.restype=W.BOOL
+    u.SetThreadDpiAwarenessContext.argtypes=[W.HANDLE];u.SetThreadDpiAwarenessContext.restype=W.HANDLE
+    u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
+    def send(hwnd,msg):
+        n=C.c_size_t();assert u.SendMessageTimeoutW(hwnd,msg,0,0,3,1000,C.byref(n));return n.value
+    def call(cmd,answers):
+        r=subprocess.run(cmd,input=answers,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=60)
+        return dict(exit=r.returncode,stderr=r.stderr,rows=[json.loads(x) for x in r.stdout.splitlines() if x.strip()])
+    previous=u.SetThreadDpiAwarenessContext(C.c_void_p(-4));assert previous
+    rows=[]
+    try:
+        with tempfile.TemporaryDirectory(prefix='g7-visual-') as td:
+            root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
+            pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
+            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied'),1701):
+                mode=case if case in ('unique','duplicate','missing','protected') else 'unique'
+                child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                row=dict(case=case,verified=False)
+                try:
+                    time.sleep(.5)
+                    for _ in range(10):
+                        inv=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'y\n')
+                        assert inv['exit']==0,inv['stderr']
+                        windows=[x for v in inv['rows'] if v.get('route')=='desktop' for x in v['observation']['windows'] if x['pid']==child.pid]
+                        if len(windows)==1:break
+                        time.sleep(.1)
+                    else:raise RuntimeError('fixture window missing')
+                    win=windows[0];hwnd=win['handle']
+                    if u.GetForegroundWindow()!=hwnd:u.SetForegroundWindow(hwnd);time.sleep(.2)
+                    assert u.GetForegroundWindow()==hwnd
+                    assert send(hwnd,0x8000+83)==1
+                    x=send(hwnd,0x8000+84)-1;assert x==80+(seed%5)*37
+                    req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case=='missing' else 'Apply' if case=='semantic' else 'Export',
+                         'visual_fallback':case!='disabled'}
+                    rf.write_text(json.dumps(req),encoding='utf8')
+                    result=call([str(exe),'adaptive','--visual-locate',str(rf)],'y\ny\nn\n' if case=='denied' else 'y\n'*3)
+                    row['result']=result
+                    located=[v for v in result['rows'] if v.get('event')=='locate_observation']
+                    assert all(v.get('input_dispatched') is False and v.get('executable_target') is False and v.get('task_completed') is False for v in located)
+                    if case in ('protected','disabled','denied'):
+                        msg={'protected':'protected or unverified capture policy','disabled':'visual fallback not enabled','denied':'visual observation denied'}[case]
+                        assert result['exit']!=0 and not located and msg in result['stderr'],result
+                    elif case=='semantic':
+                        assert result['exit']==0 and len(located)==1 and located[0]['route']=='semantic' and located[0]['status']=='unique_proposal_requires_review',result
+                    else:
+                        assert result['exit']==0 and len(located)==1 and located[0]['route']=='visual_ocr',result
+                        assert any(v.get('event')=='semantic_miss' for v in result['rows'])
+                        obs=located[0]['observation'];n={'unique':1,'duplicate':2,'missing':0}[case]
+                        assert len(obs['candidates'])==n and obs['authorization']=='proposal_only' and not obs['input_dispatched'] and not obs['executable_target'] and not obs['transcript_returned'],obs
+                        assert not any(k in obs for k in ('pixels','words','image'))
+                        origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+                        centers=sorted([(obs['source']['x']+b['x']+b['width']//2,obs['source']['y']+b['y']+b['height']//2) for b in obs['candidates']],key=lambda p:p[1])
+                        for (cx,cy),y in zip(centers,[60,120]):
+                            assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(centers,x,origin.x,origin.y)
+                        row.update(candidates=n,capture_us=obs['capture_us'],perception_us=obs['perception_us'])
+                    assert send(hwnd,0x8000+83)==1
+                    row['verified']=True
+                except Exception as ex:row['error']=repr(ex)[:2000]
+                finally:
+                    if child.poll() is None:child.terminate();child.wait(timeout=5)
+                rows.append(row);print('G7_VISUAL_LOCATE_TRIAL '+json.dumps(row),flush=True)
+    finally:u.SetThreadDpiAwarenessContext(previous)
+    summary=dict(scope='reused G4 native fixture, observation only',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
+    (a.out/'trials.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
+    (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
+    print('G7_VISUAL_LOCATE '+json.dumps(summary),flush=True)
+    if not all(x['verified'] for x in rows):raise SystemExit(1)
+if __name__=='__main__':main()

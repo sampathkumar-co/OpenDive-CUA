@@ -630,8 +630,77 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
+/// Semantic-first locate request. No mutation is supported here. A visual
+/// match cannot authorize a click, assert persistence, or teach a skill.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocateRequest{
+    window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
+}
+fn validate_locate_query(query:&str)->Result<()>{
+    ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
+    Ok(())
+}
+#[cfg(windows)]
+fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
+    use crate::semantic::{Snapshot,UiaTarget};
+    ensure!(a.len()==2,"usage: opendive adaptive --visual-locate REQUEST");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[1]))?.take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=65536,"locate request budget");
+    let r:LocateRequest=serde_json::from_slice(&bytes)?;
+    validate_locate_query(&r.query)?;r.window.validate()?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let start=Instant::now();
+    ensure!(consent(&format!("Inspect desktop for selected window? {}",serde_json::to_string(&r.window)?),&cancel)?,"window discovery denied");
+    let mut worker=crate::worker::PersistentDesktop::start(policy,&cancel)?;
+    let initial=worker.action(&Action::DesktopInspect,policy,&cancel)?;
+    let snap:Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
+    snap.validate()?;ensure!(!snap.truncated,"incomplete window inventory");
+    let candidates=snap.windows.iter().filter(|w|w.pid==r.window.pid&&w.class==r.window.class&&w.name==r.window.name).collect::<Vec<_>>();
+    ensure!(candidates.len()==1,"selected window absent or ambiguous");
+    let window=candidates[0].clone();
+    let observe=Action::DesktopUiaObserve{window:window.clone()};
+    ensure!(consent(&format!("Inspect exact selected window controls? {}",serde_json::to_string(&observe)?),&cancel)?,"semantic observation denied");
+    let result=worker.action(&observe,policy,&cancel)?;
+    ensure!(result["verified"]==true,"unverified native observation");
+    let created=result["process_created"].as_u64().filter(|n|*n>0).context("missing observed process identity")?;
+    let controls=result["controls"].as_array().context("missing native controls")?;
+    let mut exact=Vec::new();
+    for c in controls{
+        let t:UiaTarget=serde_json::from_value(c["target"].clone())?;
+        t.validate()?;
+        ensure!(t.root==window&&t.process_created==created,"foreign native observation");
+        if t.name==r.query{exact.push(json!({"name":t.name,"automation_id":t.automation_id,"role":t.role}));}
+    }
+    if !exact.is_empty(){
+        println!("{}",json!({"event":"locate_observation","route":"semantic","status":if exact.len()==1{"unique_proposal_requires_review"}else{"ambiguous"},
+            "candidates":exact,"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+        return Ok(());
+    }
+    println!("{}",json!({"event":"semantic_miss","scope":"supported observed UIA control subset","input_dispatched":false}));
+    ensure!(r.visual_fallback,"visual fallback not enabled");
+    ensure!(cfg!(feature="visual-ocr"),"local visual OCR feature unavailable");
+    let request=crate::visual_grounding::VisualGroundRequest{window,process_created:created,query:r.query,region:None};
+    let action=Action::DesktopVisualGround{request};
+    ensure!(consent(&format!("Capture selected window locally for OCR proposal only? {}",serde_json::to_string(&action)?),&cancel)?,"visual observation denied");
+    cancel.check()?;
+    let observed=worker.action(&action,policy,&cancel)?;
+    cancel.check()?;
+    ensure!(observed["verified"]==true&&observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false&&observed["executable_target"]==false&&observed["transcript_returned"]==false,"invalid visual observation contract");
+    println!("{}",json!({"event":"locate_observation","route":"visual_ocr","observation":observed,
+        "input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--visual-locate"){
+        #[cfg(windows)]
+        return locate_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("visual locate currently Windows-only");
+    }
     if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
     if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
         #[cfg(windows)]
@@ -791,6 +860,11 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn visual_locate_query_budget(){
+        assert!(validate_locate_query("Export PDF").is_ok());
+        for bad in ["","a\nb","one two three four five six seven eight nine"]{assert!(validate_locate_query(bad).is_err());}
+    }
     #[test]
     fn routing_is_scope_bound_and_abstains(){
         let q=RouteQuery{intent:"Inspect the current report".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Report files".into()}]};

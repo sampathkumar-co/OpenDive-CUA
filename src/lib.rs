@@ -34,3 +34,6 @@ pub mod voice;
 pub mod skills;
 
 pub mod adaptive;
+
+pub mod visual_delta;
+pub mod visual_grounding;
