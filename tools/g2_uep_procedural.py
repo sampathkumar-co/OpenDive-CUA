@@ -773,7 +773,6 @@ def appearance_goal_test():
     # A real Win32 control is created by the application on invocation.
     # Independent HWND oracle counts clicks and reads the witness label.
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
-    u.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,C.c_int];u.GetWindowTextW.restype=C.c_int
     u.IsWindowVisible.argtypes=[W.HWND];u.IsWindowVisible.restype=W.BOOL
     rows=[]
     for seed in (1501,1502,1503):
@@ -787,7 +786,8 @@ def appearance_goal_test():
                     h=u.GetDlgItem(root["handle"],id)
                     assert h and u.IsWindowVisible(h)
                     buf=C.create_unicode_buffer(128)
-                    assert u.GetWindowTextW(h,buf,len(buf))>0
+                    n=C.c_size_t()
+                    assert u.SendMessageTimeoutW(h,13,len(buf),C.addressof(buf),3,1000,C.byref(n)) and n.value>0
                     return buf.value
                 assert not u.GetDlgItem(root["handle"],4101) and text(4102)=="0"
                 q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
