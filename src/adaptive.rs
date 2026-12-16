@@ -237,12 +237,16 @@ fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"browser request budget");
     let r:BrowserNaturalRequest=serde_json::from_slice(&bytes)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_browser_natural(Path::new(&a[1]),Path::new(&a[2]),r,origin,python,&cancel,0)
+}
+#[cfg(any(target_os="linux",windows))]
+fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize)->Result<()>{
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
     let start=Instant::now();
-    let w=Workspace::open(Path::new(&a[1]))?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    ensure!(consent("Open dedicated trusted browser skill cache?",&cancel)?,"cache denied");
-    let mut session=SkillSession::open_browser(Path::new(&a[2]),&w,origin)?;
+    let w=Workspace::open(workspace)?;
+    ensure!(consent("Open dedicated trusted browser skill cache?",cancel)?,"cache denied");
+    let mut session=SkillSession::open_browser(cache,&w,origin)?;
     let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
     let verified=crate::browser::run_observed(python,origin,navigation,|controls|{
         let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
@@ -262,7 +266,7 @@ fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     }
     cancel.check()?;
     println!("{}",json!({"event":"adaptive_browser_completed","source":"model_observed_browser_plan","verified":true,
-        "plan":verified,"model_calls":1,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+        "plan":verified,"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
@@ -418,12 +422,16 @@ fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"desktop request budget");
     let r:DesktopNaturalRequest=serde_json::from_slice(&bytes)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_desktop_natural(Path::new(&a[1]),Path::new(&a[2]),r,&cancel,0)
+}
+#[cfg(windows)]
+fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize)->Result<()>{
     r.window.validate()?;
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
-    let start=Instant::now();let w=Workspace::open(Path::new(&a[1]))?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    ensure!(consent("Open dedicated trusted desktop skill cache?",&cancel)?,"cache denied");
-    let mut session=SkillSession::open_desktop(Path::new(&a[2]),&w,&r.window)?;
+    let start=Instant::now();let w=Workspace::open(workspace)?;
+    ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
+    let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
     let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
         let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
         ensure!(consent(&format!("Send exact desktop intent and observed control metadata to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"desktop model consent denied");
@@ -442,7 +450,7 @@ fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     }
     cancel.check()?;
     println!("{}",json!({"event":"adaptive_desktop_completed","source":"model_observed_desktop_plan","verified":true,
-        "steps":verified.len(),"model_calls":1,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+        "steps":verified.len(),"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
@@ -489,8 +497,142 @@ fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
+/// Route selection is distinct from action planning. Only caller-offered
+/// scopes can be selected, and route selection is never action approval.
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum Route{Filesystem,Browser,Desktop}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteOffer{route:Route,label:String}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RouteQuery{intent:String,offers:Vec<RouteOffer>}
+impl RouteQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid routing intent");
+        ensure!((1..=3).contains(&self.offers.len()),"invalid route count");
+        let mut routes=BTreeSet::new();
+        for offer in &self.offers{
+            ensure!(routes.insert(offer.route)&&!offer.label.trim().is_empty()&&offer.label.len()<=512&&!offer.label.chars().any(char::is_control),"invalid route offer");
+        }
+        Ok(())
+    }
+    fn local_route(&self)->Result<Option<Route>>{
+        self.validate()?;
+        Ok(if self.offers.len()==1{Some(self.offers[0].route)}else{None})
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum RouteProposal{Select{route:Route},Abstain{}}
+pub(crate) fn validate_route_proposal(q:&RouteQuery,p:&RouteProposal)->Result<Option<Route>>{
+    q.validate()?;
+    match p{
+        RouteProposal::Select{route}=>{
+            ensure!(q.offers.iter().any(|o|o.route==*route),"model selected unoffered route");
+            Ok(Some(*route))
+        }
+        RouteProposal::Abstain{}=>Ok(None),
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilesystemOffer{label:String,#[serde(default)] model_recovery:bool}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserOffer{label:String,origin:String,url:String,expected_title:String,python:std::path::PathBuf}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopOffer{label:String,window:crate::skills::DesktopWindow}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoutedRequest{
+    intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+    #[serde(default)] filesystem:Option<FilesystemOffer>,
+    #[serde(default)] browser:Option<BrowserOffer>,
+    #[serde(default)] desktop:Option<DesktopOffer>,
+}
+impl RoutedRequest{
+    fn query(&self)->Result<RouteQuery>{
+        let mut offers=Vec::new();
+        if let Some(f)=&self.filesystem{offers.push(RouteOffer{route:Route::Filesystem,label:f.label.clone()});}
+        if let Some(b)=&self.browser{
+            ensure!(cfg!(any(target_os="linux",windows)),"browser route unsupported on this platform");
+            crate::browser::validate_origin(&b.origin)?;
+            ensure!(b.python.is_absolute()&&b.python.is_file(),"explicit absolute browser interpreter required");
+            crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Navigate{url:b.url.clone(),expected_title:b.expected_title.clone()}]}.validate(&b.origin)?;
+            offers.push(RouteOffer{route:Route::Browser,label:b.label.clone()});
+        }
+        if let Some(d)=&self.desktop{
+            ensure!(cfg!(windows),"native desktop route unsupported on this platform");
+            d.window.validate()?;
+            offers.push(RouteOffer{route:Route::Desktop,label:d.label.clone()});
+        }
+        let q=RouteQuery{intent:self.intent.clone(),offers};q.validate()?;Ok(q)
+    }
+}
+fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --route WORKSPACE CACHE REQUEST --cloud (model feature required)");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"routing request budget");
+    let r:RoutedRequest=serde_json::from_slice(&bytes)?;
+    let q=r.query()?;
+    let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();
+    let (route,calls)=if let Some(route)=q.local_route()?{(route,0)}else{
+        ensure!(consent(&format!("Send exact instruction and offered route labels to OpenAI for route selection? {}",serde_json::to_string(&q)?),&cancel)?,"routing model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"route_selection"}));
+        let p=worker::route_cloud(&q,&cancel)?;
+        (validate_route_proposal(&q,&p)?.context("model abstained from routing")?,1)
+    };
+    // Confirm the actual selected scope locally, not only a model-visible
+    // label. Never execute another route if the selected one fails.
+    let scope=match route{
+        Route::Filesystem=>json!({"workspace":workspace}),
+        Route::Browser=>{
+            let b=r.browser.as_ref().context("browser scope missing")?;
+            json!({"origin":b.origin,"url":b.url,"expected_title":b.expected_title,"python":b.python})
+        }
+        Route::Desktop=>json!({"window":r.desktop.as_ref().context("desktop scope missing")?.window}),
+    };
+    ensure!(consent(&format!("Use selected route {} with this exact local scope? {}",serde_json::to_string(&route)?,scope),&cancel)?,"selected route declined");
+    cancel.check()?;
+    println!("{}",json!({"event":"route_selected","route":route,"routing_model_calls":calls}));
+    match route{
+        Route::Filesystem=>{
+            let f=r.filesystem.context("filesystem scope missing")?;
+            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,model_recovery:f.model_recovery,initial_plan:None},true,&cancel,calls)?;
+        }
+        Route::Browser=>{
+            #[cfg(any(target_os="linux",windows))]
+            {
+                let b=r.browser.context("browser scope missing")?;
+                run_browser_natural(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},&b.origin,&b.python,&cancel,calls)?;
+            }
+            #[cfg(not(any(target_os="linux",windows)))]
+            anyhow::bail!("browser route unavailable");
+        }
+        Route::Desktop=>{
+            #[cfg(windows)]
+            {
+                let d=r.desktop.context("desktop scope missing")?;
+                run_desktop_natural(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},&cancel,calls)?;
+            }
+            #[cfg(not(windows))]
+            anyhow::bail!("desktop route unavailable");
+        }
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
     if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
         #[cfg(windows)]
         return desktop_natural_cli(&a);
@@ -519,6 +661,10 @@ pub fn cli()->Result<()>{
         "usage: opendive adaptive --trusted-workspace WORKSPACE CACHE REQUEST [--cloud]");
     let cloud=a.len()==5;
     let request=read_request(Path::new(&a[3]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0)
+}
+fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize)->Result<()>{
     ensure!(cloud==matches!(&request,Request::Natural{..}),"natural mode requires explicit cloud; structured mode is offline");
     ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
     match &request{
@@ -526,14 +672,13 @@ pub fn cli()->Result<()>{
         Request::Natural{intent,..}=>ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),"invalid model request"),
     }
     let start=Instant::now();
-    let w=Workspace::open(Path::new(&a[1]))?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let w=Workspace::open(workspace)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
     policy.validate()?;
     ensure!(consent("Open dedicated trusted skill cache?",&cancel)?,"cache denied");
     cancel.check()?;
-    let mut session=SkillSession::open(Path::new(&a[2]),&w)?;
-    let mut run=Run{w:&w,policy,cancel:&cancel,dispatches:0,recoveries:0};
+    let mut session=SkillSession::open(cache,&w)?;
+    let mut run=Run{w:&w,policy,cancel,dispatches:0,recoveries:0};
     let names=run.observe("initial grounding")?;
     let mut recovery_intent=None;
     let (plan,goals,learn,source,mut model_calls)=match request{
@@ -639,13 +784,27 @@ pub fn cli()->Result<()>{
     }
     cancel.check()?;
     println!("{}",json!({"event":"completed","verified":true,"plan":verified,"source":source,
-        "model_calls":model_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
+        "model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
         "learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn routing_is_scope_bound_and_abstains(){
+        let q=RouteQuery{intent:"Inspect the current report".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Report files".into()}]};
+        assert_eq!(q.local_route().unwrap(),Some(Route::Filesystem));
+        assert_eq!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Filesystem}).unwrap(),Some(Route::Filesystem));
+        assert!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Desktop}).is_err());
+        assert!(validate_route_proposal(&q,&RouteProposal::Abstain{}).unwrap().is_none());
+        let mut multi=q.clone();multi.offers.push(RouteOffer{route:Route::Browser,label:"Report form".into()});
+        assert!(multi.local_route().unwrap().is_none());
+        multi.offers.push(multi.offers[0].clone());assert!(multi.validate().is_err());
+        for bad in [r#"{"kind":"abstain","approve":true}"#,r#"{"kind":"select","route":"browser","url":"http://outside/"}"#,r#"{"kind":"select","route":"shell"}"#]{
+            assert!(serde_json::from_str::<RouteProposal>(bad).is_err());
+        }
+    }
     #[test]
     fn desktop_proposals_bind_local_state_and_reject_ungrounded_actions(){
         let q:DesktopQuery=serde_json::from_value(json!({"intent":"Set title and enable option","controls":[
