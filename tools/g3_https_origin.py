@@ -76,12 +76,23 @@ def bounded_body(r):
     if r.status!=200:raise ValueError("non-200 or redirect denied")
     headers=r.getheaders()
     values=lambda name:[v for k,v in headers if k.lower()==name]
-    if values("transfer-encoding") or any(v.lower()!="identity" for v in values("content-encoding")):
-        raise ValueError("unsupported transfer encoding")
+    transfer=values("transfer-encoding")
+    encoding=values("content-encoding")
+    if len(encoding)>1 or any(v.strip().lower()!="identity" for v in encoding):
+        raise ValueError("unsupported content encoding")
+    if transfer and (len(transfer)!=1 or transfer[0].strip().lower()!="chunked" or values("content-length") or not r.chunked):
+        raise ValueError("ambiguous or unsupported transfer encoding")
     if len(values("content-type"))!=1:raise ValueError("missing or duplicate content type")
     media=values("content-type")[0].split(";",1)[0].strip().lower()
     if media not in ("text/html","text/plain","application/json"):raise ValueError("unsupported media")
     lengths=values("content-length")
+    if transfer:
+        # Use the standard library's chunk decoder, not a new HTTP parser.
+        # A single extra decoded byte detects oversize without reading all
+        # chunks. The external smoke process retains its hard time limit.
+        raw=r.read(MAX_BODY+1)
+        if len(raw)>MAX_BODY:raise ValueError("decoded response exceeds budget")
+        return media,raw
     if len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,6}",lengths[0]) or int(lengths[0])>MAX_BODY:
         raise ValueError("invalid or unbounded response length")
     raw=r.read(int(lengths[0]))
@@ -127,4 +138,18 @@ if __name__=="__main__":
             self.assertEqual(bounded_body(Response(200,base,b"abc")),("text/plain",b"abc"))
             for status,headers,body in [(302,base,b"abc"),(200,base+[("Content-Length","3")],b"abc"),(200,base+[("Transfer-Encoding","chunked")],b"abc"),(200,base,b"ab"),(200,[("Content-Type","text/plain"),("Content-Length","65537")],b"")]:
                 with self.assertRaises(ValueError):bounded_body(Response(status,headers,body))
+        def test_real_chunk_decoder(self):
+            import io
+            class Wire:
+                def __init__(self,data):self.data=data
+                def makefile(self,*_):return io.BytesIO(self.data)
+            def response(chunks,extra=b""):
+                wire=b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n"+extra+b"\r\n"+chunks
+                r=http.client.HTTPResponse(Wire(wire));r.begin();return r
+            self.assertEqual(bounded_body(response(b"3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")),("text/plain",b"abcde"))
+            for extra in (b"Content-Length: 5\r\n",b"Transfer-Encoding: chunked\r\n",b"Content-Encoding: gzip\r\n"):
+                with self.subTest(extra=extra),self.assertRaises(ValueError):
+                    bounded_body(response(b"5\r\nabcde\r\n0\r\n\r\n",extra))
+            with self.assertRaises(http.client.IncompleteRead):bounded_body(response(b"5\r\nab"))
+            with self.assertRaises(ValueError):bounded_body(response(b"10001\r\n"+b"x"*65537+b"\r\n0\r\n\r\n"))
     unittest.main()
