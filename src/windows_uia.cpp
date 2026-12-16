@@ -25,8 +25,13 @@ void hr(HRESULT h,const char* m){need(SUCCEEDED(h),m);}
 struct Session {
     ComPtr<IUIAutomation> uia;
     Session(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"UIA COM init failed");
-        try{hr(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
-        catch(...){CoUninitialize();throw;}}
+        try{
+            hr(CoCreateInstance(__uuidof(CUIAutomation8),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");
+            ComPtr<IUIAutomation2> bounded;hr(uia.As(&bounded),"UIA timeout interface unavailable");
+            hr(bounded->put_ConnectionTimeout(1000),"UIA connection timeout");
+            hr(bounded->put_TransactionTimeout(1500),"UIA transaction timeout");
+        }
+        catch(...){uia.Reset();CoUninitialize();throw;}}
     ~Session(){uia.Reset();CoUninitialize();}
 };
 Session& session(){static thread_local Session s;return s;}
@@ -59,17 +64,33 @@ void runtime_id(IUIAutomationElement* e,OdNode& n){
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
 bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50029;}
-bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false){
+bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false,IUIAutomationElement* cached=nullptr){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
     hr(e->get_CurrentProcessId(&p),"UIA PID query");
     if(DWORD(p)!=pid)return false;
-    hr(e->get_CurrentControlType(&t),"UIA type query");if(!role_ok(t)&&!(generic&&t>=50000&&t<=50040))return false;
     hr(e->get_CurrentIsPassword(&password),"UIA password query");if(password)return false;
     hr(e->get_CurrentIsOffscreen(&off),"UIA visibility query");if(off)return false;
-    hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");if(!enabled)return false;
+    if(cached){
+        // Cache only proposal metadata. Live process/privacy/visibility checks
+        // above and the fresh identity at dispatch remain mandatory.
+        int owner=0;BOOL secret=TRUE,hidden=TRUE;
+        hr(cached->get_CachedProcessId(&owner),"cached PID");
+        hr(cached->get_CachedIsPassword(&secret),"cached password");
+        hr(cached->get_CachedIsOffscreen(&hidden),"cached visibility");
+        need(DWORD(owner)==pid&&!secret&&!hidden,"cached scope changed");
+        hr(cached->get_CachedControlType(&t),"cached UIA type");
+        hr(cached->get_CachedIsEnabled(&enabled),"cached UIA enabled");
+    }else{
+        hr(e->get_CurrentControlType(&t),"UIA type query");
+        hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");
+    }
+    if(!role_ok(t)&&!(generic&&t>=50000&&t<=50040))return false;
+    if(!enabled)return false;
     n={};n.role=t;n.flags=1;
     runtime_id(e,n);
-    Bstr name,id;hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");
+    Bstr name,id;
+    if(cached){hr(cached->get_CachedName(&name.p),"cached UIA name");hr(cached->get_CachedAutomationId(&id.p),"cached UIA automation ID");}
+    else{hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");}
     if(generic){if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p))return false;}else{copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);}
     if(with_value){
         if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");if(value_string(n,value.p,generic))n.flags|=2;}}}
@@ -349,6 +370,8 @@ ComPtr<IUIAutomationCacheRequest> capability_cache(){
     hr(session().uia->CreateCacheRequest(cache.GetAddressOf()),"capability cache creation");
     hr(cache->put_TreeScope(TreeScope_Element),"capability cache scope");
     for(auto id:capability_properties)hr(cache->AddProperty(id),"capability cache property");
+    const PROPERTYID metadata[]={UIA_ProcessIdPropertyId,UIA_IsPasswordPropertyId,UIA_IsOffscreenPropertyId,UIA_ControlTypePropertyId,UIA_IsEnabledPropertyId,UIA_NamePropertyId,UIA_AutomationIdPropertyId};
+    for(auto id:metadata)hr(cache->AddProperty(id),"metadata cache property");
     return cache;
 }
 // Unknown cached properties never imply unsupported capabilities.
@@ -437,6 +460,10 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     size_t len=0;while(exact_name[len])++len;
                     candidate=SysStringLen(name.p)==len&&(len==0||std::memcmp(name.p,exact_name,len*2)==0);
                 }
+                ComPtr<IUIAutomationElement> cached;
+                // Only build a cache after the live page has excluded foreign,
+                // offscreen and password nodes. No value/text pattern caching.
+                if(candidate&&cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded metadata and capability cache refresh");
                 if(!candidate){
                     // The exact ID/name filters have already excluded this
                     // element from EVERY query in this traversal. Keep the
@@ -447,9 +474,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     hr(child->get_CurrentControlType(&n.role),"page role");
                     runtime_id(child.Get(),n);
                     n.flags|=2048;
-                }else if(node(child.Get(),pid,n,true,true)){
-                    ComPtr<IUIAutomationElement> cached;
-                    if(cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded capability cache refresh");
+                }else if(node(child.Get(),pid,n,true,true,cached.Get())){
                     extended_patterns(child.Get(),n,0xffffffffu,cached.Get());
                     n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
                     if(n.hwnd){auto h=reinterpret_cast<HWND>(static_cast<uintptr_t>(n.hwnd));if(classic_text(root,pid,h))n.capabilities|=65536u;if(report_grid(root,pid,h))n.capabilities|=131072u;}
