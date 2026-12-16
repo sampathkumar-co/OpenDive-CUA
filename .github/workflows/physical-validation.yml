@@ -1,0 +1,65 @@
+name: Pinned Windows physical validation binaries
+on:
+  push:
+    branches: [research/physical-validation-20261216]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  g4-probe:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e6be936ecf1daed43bf32dd3af015d2b73153921'
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile WGC and local OCR probes
+        shell: cmd
+        run: |
+          mkdir physical-bin
+          cl /nologo /EHsc /std:c++20 /O2 /MT /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:physical-bin\wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib winmm.lib windowsapp.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /EHsc /std:c++20 /O2 /MT /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_probe.cpp /Fe:physical-bin\ocr_probe.exe /link user32.lib gdi32.lib windowsapp.lib
+      - name: Manifest
+        shell: pwsh
+        run: |
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4-physical-binaries
+          path: physical-bin/
+          if-no-files-found: error
+  g7-native:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'fc3bdfbc9222e732a4d0df93efae5840865ddfe4'
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --features visual-ocr
+      - name: Compile disposable fixture and stage binary
+        shell: cmd
+        run: |
+          mkdir physical-bin
+          copy target\release\opendive.exe physical-bin\opendive.exe
+          cl /nologo /EHsc /std:c++17 /O2 /MT tools\g7\visual_fixture.cpp /Fe:physical-bin\g7_visual_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Manifest
+        shell: pwsh
+        run: |
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          rustc -V | Set-Content physical-bin/toolchain.txt
+          Get-FileHash Cargo.lock -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Set-Content physical-bin/lock.sha256
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g7-physical-binaries
+          path: physical-bin/
+          if-no-files-found: error

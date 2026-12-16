@@ -5,8 +5,8 @@ import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time
 from ctypes import wintypes as W
 from pathlib import Path
 def main():
-    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
-    if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('hosted Windows only')
+    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);p.add_argument('--physical-validation',action='store_true');a=p.parse_args()
+    if os.name!='nt' or (os.environ.get('GITHUB_ACTIONS')!='true' and not a.physical_validation):raise RuntimeError('requires hosted Windows or explicit physical-validation opt-in')
     exe=a.exe.resolve();fixture=a.fixture.resolve();a.out.mkdir(exist_ok=False,parents=True)
     u=C.WinDLL('user32',use_last_error=True)
     u.GetForegroundWindow.restype=W.HWND
@@ -163,7 +163,7 @@ def main():
                     if child.poll() is None:child.terminate();child.wait(timeout=5)
                 rows.append(row);print('G7_VISUAL_LOCATE_TRIAL '+json.dumps(row),flush=True)
     finally:u.SetThreadDpiAwarenessContext(previous)
-    summary=dict(scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
+    summary=dict(environment='physical_windows' if a.physical_validation else 'hosted_windows',scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
     (a.out/'trials.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
     (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
     print('G7_VISUAL_LOCATE '+json.dumps(summary),flush=True)
