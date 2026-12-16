@@ -18,13 +18,14 @@ pub enum Desired{
     Invoke{witness:Query,value:String},
     ReadText,
     ReadGrid,
+    ReadGridCell{row:u32,column:u32},
     ReadTable,
 }
 impl Desired{
     fn capability(&self)->Capability{match self{
         Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
         Self::Invoke{..}=>Capability::Invoke,
-        Self::ReadText=>Capability::ReadText,Self::ReadGrid=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
+        Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
@@ -37,6 +38,9 @@ impl Goal{
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
         if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
         if let Desired::HorizontalScroll{value}|Desired::VerticalScroll{value}=&self.desired{ensure!((0.0..=100.0).contains(&f64::from(*value)),"scroll goal outside percentage bounds");}
+        if let Desired::ReadGridCell{row,column}=&self.desired{
+            ensure!(*row<=i32::MAX as u32&&*column<=i32::MAX as u32,"grid coordinate overflow");
+        }
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
         if self.batch_discovery.unwrap_or(false){ensure!(matches!(&self.desired,Desired::Invoke{witness,..} if self.query.automation_id.is_some()&&witness.automation_id.is_some()),"batch goal requires exact-ID invoke and witness");}
         Ok(())
@@ -102,9 +106,21 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         },
         Desired::ReadText=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Text},
         Desired::ReadGrid=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Grid},
+        Desired::ReadGridCell{row,column}=>{
+            // A native list-view dimensions fallback does not implement
+            // the semantic UIA GridPattern coordinate contract.
+            ensure!(n["observed_patterns"]["grid_available"]==true,"grid cell requires a genuine GridPattern provider");
+            Action::DesktopUiaGridCell{target:t,row:*row,column:*column}
+        },
         Desired::ReadTable=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Table},
     };
     let result=checked(action,&mut execute)?;
+    if let Desired::ReadGridCell{row,column}=&g.desired {
+        ensure!(result["authorization"]=="observation_only"&&result["executable_target"]==false&&
+            result["cell_identity"]=="logical_grid_coordinate"&&result["row"].as_u64()==Some(*row as u64)&&
+            result["column"].as_u64()==Some(*column as u64)&&result["cell"].is_object()&&
+            result["cell"]["value_omitted"]==false,"grid cell observation incomplete or outside requested coordinate");
+    }
     Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
 }
 
@@ -327,5 +343,42 @@ mod tests{
         g.query.capability=Capability::VerticalScroll;
         g.desired=Desired::VerticalScroll{value:UiaNumber::try_from(101.0).unwrap()};
         assert!(run(&g, |_|panic!("invalid scroll must not dispatch")).is_err());
+    }
+
+    #[test]
+    fn grid_cell_goal_checks_native_provider_and_coordinate() {
+        let mut g=goal();
+        g.query.capability=Capability::ReadGrid;
+        g.desired=Desired::ReadGridCell{row:2,column:1};
+        let mut c=candidate();
+        c["observed_patterns"]=json!({"grid_available":true});
+        let mut calls=0;
+        let good=json!({"verified":true,"authorization":"observation_only","executable_target":false,
+            "cell_identity":"logical_grid_coordinate","row":2,"column":1,"cell":{"value":"12","value_omitted":false}});
+        let result=run(&g,|a|{
+            calls+=1;
+            match a{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+                Action::DesktopUiaGridCell{row,column,..}=>{
+                    assert_eq!((*row,*column),(2,1));Ok(good.clone())
+                }
+                _=>panic!("unexpected grid action")
+            }
+        }).unwrap();
+        assert_eq!(calls,2);assert_eq!(result["result"]["cell"]["value"],"12");
+        for (key,value) in [("row",json!(3)),("executable_target",json!(true)),("authorization",json!("mutation"))] {
+            let mut bad=good.clone();bad[key]=value;
+            assert!(run(&g,|a|match a{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+                Action::DesktopUiaGridCell{..}=>Ok(bad.clone()),
+                _=>panic!()
+            }).is_err());
+        }
+        c["observed_patterns"]=json!({"native_report_available":true,"grid_available":false});
+        let mut denied_calls=0;
+        assert!(run(&g,|_|{denied_calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());
+        assert_eq!(denied_calls,1);
+        g.desired=Desired::ReadGridCell{row:u32::MAX,column:0};
+        assert!(run(&g,|_|panic!("overflow must fail before discovery")).is_err());
     }
 }
