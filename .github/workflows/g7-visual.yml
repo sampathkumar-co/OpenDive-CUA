@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: '3.12'
       - uses: ilammy/msvc-dev-cmd@v1
-      - run: cargo build --release --locked --no-default-features --features visual-ocr
+      - run: cargo build --release --locked --features visual-ocr
       - name: Compile original G4 disposable fixture
         shell: cmd
         run: cl /nologo /EHsc /std:c++17 /O2 tools\g7\visual_fixture.cpp /Fe:g7_visual_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS

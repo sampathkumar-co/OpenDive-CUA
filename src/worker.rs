@@ -20,6 +20,8 @@ enum Request{
     BrowserCloud{query:crate::adaptive::BrowserQuery},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
+    VisualCapture{capture:crate::visual_model::ImageRequest},
+    VisionCloud{model:String,query:String,image:crate::visual_model::Image},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -175,6 +177,19 @@ pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Re
     crate::adaptive::validate_route_proposal(query,&proposal)?;
     Ok(proposal)
 }
+#[cfg(windows)]
+pub(crate) fn capture_visual(capture:&crate::visual_model::ImageRequest,cancel:&Cancel)->Result<Value>{
+    capture.validate()?;
+    invoke(&Request::VisualCapture{capture:capture.clone()},cancel,Duration::from_secs(15))
+}
+#[cfg(windows)]
+pub(crate) fn vision_cloud(model:&str,query:&str,image:&crate::visual_model::Image,cancel:&Cancel)->Result<Value>{
+    crate::visual_model::validate_model_name(model)?;image.validate()?;
+    let result=invoke(&Request::VisionCloud{model:model.into(),query:query.into(),image:image.clone()},cancel,Duration::from_secs(35))?;
+    let p:crate::visual_model::Proposal=serde_json::from_value(result["proposal"].clone())?;p.validate()?;
+    ensure!(result["model"]==model,"vision worker model mismatch");
+    Ok(result)
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
@@ -183,6 +198,11 @@ fn perform(req:Request)->Result<Value>{
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
+        Request::VisualCapture{capture}=>{
+            #[cfg(windows)] {crate::windows_uia::visual_model_image(&capture)}
+            #[cfg(not(windows))] {let _=capture;bail!("visual capture is Windows-only")}
+        },
+        Request::VisionCloud{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};

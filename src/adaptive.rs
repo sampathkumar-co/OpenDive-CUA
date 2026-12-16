@@ -636,6 +636,7 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
 #[serde(deny_unknown_fields)]
 struct LocateRequest{
     window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
+    #[serde(default)] vision_region:Option<crate::visual_grounding::RegionInput>,
 }
 fn validate_locate_query(query:&str)->Result<()>{
     ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
@@ -644,11 +645,14 @@ fn validate_locate_query(query:&str)->Result<()>{
 #[cfg(windows)]
 fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     use crate::semantic::{Snapshot,UiaTarget};
-    ensure!(a.len()==2,"usage: opendive adaptive --visual-locate REQUEST");
+    ensure!(a.len()==2||a.len()==3&&a[2]=="--cloud","usage: opendive adaptive --visual-locate REQUEST [--cloud]");
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[1]))?.take(65537).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=65536,"locate request budget");
     let r:LocateRequest=serde_json::from_slice(&bytes)?;
     validate_locate_query(&r.query)?;r.window.validate()?;
+    let vision=a.len()==3;
+    ensure!(vision==r.vision_region.is_some(),"vision requires explicit cloud flag and selected crop");
+    if let Some(region)=r.vision_region{region.validate(4096,4096)?;ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let start=Instant::now();
@@ -681,13 +685,36 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     println!("{}",json!({"event":"semantic_miss","scope":"supported observed UIA control subset","input_dispatched":false}));
     ensure!(r.visual_fallback,"visual fallback not enabled");
     ensure!(cfg!(feature="visual-ocr"),"local visual OCR feature unavailable");
-    let request=crate::visual_grounding::VisualGroundRequest{window,process_created:created,query:r.query,region:None};
+    let request=crate::visual_grounding::VisualGroundRequest{window:window.clone(),process_created:created,query:r.query.clone(),region:None};
     let action=Action::DesktopVisualGround{request};
     ensure!(consent(&format!("Capture selected window locally for OCR proposal only? {}",serde_json::to_string(&action)?),&cancel)?,"visual observation denied");
     cancel.check()?;
     let observed=worker.action(&action,policy,&cancel)?;
     cancel.check()?;
     ensure!(observed["verified"]==true&&observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false&&observed["executable_target"]==false&&observed["transcript_returned"]==false,"invalid visual observation contract");
+    if let Some(region)=r.vision_region.filter(|_|observed["status"]=="not_found_in_observed_text"){
+        // Explicit human-selected crop only. UIA cannot guarantee the absence
+        // of sensitive pixels in arbitrary custom-rendered applications.
+        let capture=crate::visual_model::ImageRequest{window,process_created:created,region:Some(region)};
+        ensure!(consent(&format!("Capture selected crop locally for visual model proposal? {}",serde_json::to_string(&capture)?),&cancel)?,"vision capture denied");
+        cancel.check()?;
+        let local=worker::capture_visual(&capture,&cancel)?;
+        ensure!(local["verified"]==true&&local["authorization"]=="local_observation_only"&&local["input_dispatched"]==false&&local["raw_frame_files_retained"]==0,"invalid local capture contract");
+        let actual:crate::visual_grounding::RegionInput=serde_json::from_value(local["observed_region"].clone())?;
+        ensure!(actual==region,"vision crop changed");
+        let image:crate::visual_model::Image=serde_json::from_value(local["image"].clone())?;
+        image.validate()?;ensure!(image.width==region.width&&image.height==region.height,"vision image size changed");
+        let model=crate::visual_model::model_name()?;
+        ensure!(consent(&format!("Send captured {}x{} crop and query {:?} to OpenAI model {:?}? Pixels may contain private information: approve only if the selected crop is safe to share. No raw pixels will be printed.",image.width,image.height,r.query,model),&cancel)?,"vision transmission denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
+        let result=worker::vision_cloud(&model,&r.query,&image,&cancel)?;
+        cancel.check()?;
+        let proposal:crate::visual_model::Proposal=serde_json::from_value(result["proposal"].clone())?;
+        let mapped=proposal.map(actual)?;
+        println!("{}",json!({"event":"locate_observation","route":"visual_model","proposal":proposal,"candidate":mapped,"coordinate_space":"frame_pixels","observed_region":actual,"source":local["source"],"capture_us":local["capture_us"],"model":model,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":1,"elapsed_us":start.elapsed().as_micros()}));
+        return Ok(());
+    }
     println!("{}",json!({"event":"locate_observation","route":"visual_ocr","observation":observed,
         "input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
