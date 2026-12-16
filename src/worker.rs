@@ -96,7 +96,13 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
             ensure!(status.success(),"worker exited unsuccessfully; outcome uncertain");
             break;
         }
-        std::thread::sleep(POLL);
+        #[cfg(windows)] {
+            let left=deadline.saturating_sub(start.elapsed());
+            // Wait for either cancellation or process exit. Short bounded
+            // intervals also cover an exceptional failure to signal the event.
+            cancel.wait_process(running.child.as_ref().unwrap(),left.min(Duration::from_millis(50)))?;
+        }
+        #[cfg(not(windows))] std::thread::sleep(POLL);
     }
     let write_result=receive(wrx,start,deadline,cancel)?;
     let read_result=receive(rrx,start,deadline,cancel)?;

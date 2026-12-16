@@ -109,8 +109,43 @@ impl Plan {
     }
     pub fn reusable(&self) -> bool { self.steps.iter().all(Action::reusable) }
 }
-#[derive(Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+// A manual-reset event gives Windows supervisors a cancellation wakeup
+// without changing the terminal atomic flag or the Linux signal handler.
+#[cfg(windows)]
+mod cancel_event {
+    use std::{ffi::c_void,os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle}};
+    use anyhow::{ensure,Result,Context};
+    type H=*mut c_void;
+    #[link(name="kernel32")] extern "system"{
+        fn CreateEventW(attributes:*mut c_void,manual:i32,initial:i32,name:*const u16)->H;
+        fn SetEvent(event:H)->i32;
+        fn WaitForMultipleObjects(count:u32,handles:*const H,all:i32,ms:u32)->u32;
+    }
+    pub fn create()->Option<OwnedHandle>{
+        let h=unsafe{CreateEventW(std::ptr::null_mut(),1,0,std::ptr::null())};
+        if h.is_null(){None}else{Some(unsafe{OwnedHandle::from_raw_handle(h)})}
+    }
+    pub fn signal(event:&Option<OwnedHandle>){
+        if let Some(h)=event{unsafe{SetEvent(h.as_raw_handle());}}
+    }
+    pub fn wait(event:&Option<OwnedHandle>,process:H,left:std::time::Duration)->Result<bool>{
+        let event=event.as_ref().context("Windows cancellation event unavailable")?;
+        // Cancellation wins if both handles are signalled.
+        let handles=[event.as_raw_handle(),process];
+        let ms=left.as_millis().max(1).min(u32::MAX as u128-1) as u32;
+        match unsafe{WaitForMultipleObjects(2,handles.as_ptr(),0,ms)}{
+            0=>anyhow::bail!("active worker cancelled; outcome uncertain"),
+            1=>Ok(true),
+            258=>Ok(false),
+            _=>{ensure!(false,"worker/cancel wait failed: {}",std::io::Error::last_os_error());unreachable!()}
+        }
+    }
+}
+#[derive(Clone)]
+pub struct Cancel(Arc<AtomicBool>,#[cfg(windows)] Arc<Option<std::os::windows::io::OwnedHandle>>);
+impl Default for Cancel{
+    fn default()->Self{Self(Arc::new(AtomicBool::new(false)),#[cfg(windows)] Arc::new(cancel_event::create()))}
+}
 // The Linux CLI signal handler performs only a lock-free atomic store.
 // No background signal thread is needed, including during approval.
 #[cfg(target_os="linux")]
@@ -132,7 +167,17 @@ pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
     Ok(())
 }
 impl Cancel {
-    pub fn stop(&self) { self.0.store(true, Ordering::SeqCst); }
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+        #[cfg(windows)] cancel_event::signal(&self.1);
+    }
+    #[cfg(windows)]
+    pub(crate) fn wait_process(&self,process:&std::process::Child,left:std::time::Duration)->Result<bool>{
+        use std::os::windows::io::AsRawHandle;
+        self.check()?;
+        let exited=cancel_event::wait(&self.1,process.as_raw_handle(),left)?;
+        self.check()?;Ok(exited)
+    }
     pub fn check(&self) -> Result<()> {
         #[cfg(target_os="linux")]
         ensure!(!CLI_INTERRUPTED.load(Ordering::SeqCst),"cancelled");
