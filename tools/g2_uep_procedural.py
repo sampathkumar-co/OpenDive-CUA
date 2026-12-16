@@ -637,8 +637,63 @@ def label_goal_test():
         rows.append(r);print("UEP_LABEL_GOAL_TRIAL",json.dumps(r),flush=True)
     print("UEP_LABEL_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+
+def workflow_test():
+    # Development only: fixture layouts are known and expected results
+    # come from the independent native whole-window state oracle.
+    rows=[]
+    for seed in range(1001,1007):
+        for negative in (False,True):
+            child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            row={"seed":seed,"negative":negative,"verified":False}
+            try:
+                time.sleep(.35)
+                with Session(goals=True) as s:
+                    roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid]
+                    assert len(roots)==1
+                    root=roots[0];expected=state(root)
+                    first,second=random.Random(seed).sample(sorted(expected),2)
+                    q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                    ids=[first,99999 if negative else second,first]
+                    goals=[];checks=[]
+                    def discovery_check(action,query):
+                        assert action["type"]=="desktop_uia_search"
+                        assert action["request"]["root"]==q and action["request"]["query"]==query
+                        assert state(root)==expected,"previous goal not independently verified"
+                    def mutation_check(action,id,value):
+                        assert action["type"]=="desktop_uia_set_value" and action["target"]["root"]==root
+                        assert u.GetDlgCtrlID(action["target"]["native_handle"])==id
+                        assert action["expected"]==expected[id] and action["value"]==value
+                        expected[id]=value
+                    for j,id in enumerate(ids):
+                        query={"capability":"set_value","automation_id":str(id)}
+                        value=f"Workflow {seed}/{j}"
+                        goals.append({"scope":q,"query":query,"desired":{"kind":"text","value":value}})
+                        if negative and j==2:continue
+                        checks.append(lambda action,query=query:discovery_check(action,query))
+                        if not (negative and j==1):
+                            checks.append(lambda action,id=id,value=value:mutation_check(action,id,value))
+                    start=time.perf_counter_ns()
+                    result,trace=s.goal({"request":"workflow","workflow":{"goals":goals}},checks,deny=negative)
+                    assert len(trace)==(3 if negative else 6)
+                    assert state(root)==expected,"final native state mismatch"
+                    if negative:
+                        assert "stopped at goal 2" in result["error"] and "1 earlier goals verified" in result["error"]
+                    else:
+                        out=result["observation"]
+                        assert out["verified_goals"]==3 and not out["automatic_approval"] and not out["atomic"]
+                        assert out["verification_scope"]=="each_goal_at_completion_not_simultaneous_final_state"
+                    row.update(verified=True,actions=len(trace),elapsed_us=(time.perf_counter_ns()-start)//1000,
+                               dispatch_us=[o["dispatch_us"] for o in trace if "dispatch_us" in o])
+            except Exception as e:row["error"]=repr(e)[:2000]
+            finally:
+                if child.poll() is None:child.terminate();child.wait(timeout=5)
+            rows.append(row);print("UEP_WORKFLOW_TRIAL",json.dumps(row),flush=True)
+    print("UEP_WORKFLOW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.goal_test:
-    goal_test();label_goal_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();raise SystemExit(0)
 if a.search_ab:
     search_ab();raise SystemExit(0)
 if a.document_test:
