@@ -1,4 +1,10 @@
 $ErrorActionPreference='Stop'
+# Use desktop CLR with the .NET Framework compiler, even when called from pwsh.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File $PSCommandPath
+    if ($LASTEXITCODE -ne 0) { throw 'Desktop Framework voice build failed' }
+    return
+}
 Add-Type -AssemblyName System.Speech
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $speech = [System.Speech.Recognition.SpeechRecognitionEngine].Assembly.Location
