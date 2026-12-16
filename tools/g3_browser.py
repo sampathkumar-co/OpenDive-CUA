@@ -284,9 +284,36 @@ class Browser:
         if not 1<=len(value)<=64 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in value):
             raise ValueError("invalid exact attribute selector")
         return attr,value
+    def semantic_locator(self,s):
+        import unicodedata
+        roles={"button","link","checkbox","radio","textbox","combobox","listbox","heading","status","spinbutton"}
+        def check_name(name):
+            if not (1<=len(name)<=160 and len(name.encode("utf-8"))<=512 and name.strip()==name and not any(unicodedata.category(c)=="Cc" for c in name)):
+                raise ValueError("invalid semantic name")
+        if s.startswith("label:"):
+            name=s[6:];check_name(name)
+            return self.page.get_by_label(name,exact=True)
+        if s.startswith("unique_role:"):
+            role=s[12:]
+            if role not in roles:raise ValueError("unsupported role")
+            return self.page.get_by_role(role)
+        if s.startswith("role:"):
+            role,sep,name=s[5:].partition(":")
+            if not sep or role not in roles:raise ValueError("unsupported role")
+            check_name(name)
+            return self.page.get_by_role(role,name=name,exact=True)
+        return None
     def locator(self,s):
-        # Only fixed attributes with bounded ASCII identifiers. No CSS/XPath
-        # from a caller; retain the actual node and require unique resolution.
+        # Only fixed exact attribute, accessible role or label queries.
+        # Retain a concrete handle, not an auto-retrying action locator.
+        loc=self.semantic_locator(s)
+        if loc is not None:
+            if loc.count()!=1:raise ValueError("missing or ambiguous semantic target")
+            node=loc.element_handle(timeout=1500)
+            if node is None:raise ValueError("semantic target disappeared")
+            try:self.revalidate(node,s)
+            except Exception:node.dispose();raise
+            return node
         attr,value=self.selector(s)
         nodes=self.page.query_selector_all('['+attr+'="'+value+'"]')
         if len(nodes)!=1:
@@ -295,10 +322,20 @@ class Browser:
         return nodes[0]
     def revalidate(self,node,s):
         if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
-        attr,value=self.selector(s)
-        if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
-            raise ValueError("stale or ambiguous DOM target")
-        if node.get_attribute("type") in ("password","hidden","file") or not node.is_visible():raise ValueError("unsafe DOM target")
+        loc=self.semantic_locator(s)
+        if loc is not None:
+            # A newly resolved matching node is not authority to act.
+            # Require the original live handle AND unique matching query.
+            if loc.count()!=1 or not loc.evaluate("(el, pinned) => el === pinned",arg=node,timeout=1500) or loc.count()!=1:
+                raise ValueError("stale or ambiguous semantic target")
+        else:
+            attr,value=self.selector(s)
+            if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
+                raise ValueError("stale or ambiguous DOM target")
+        if not node.evaluate("""el => el.isConnected && el.ownerDocument===document &&
+            el.getRootNode()===document && !el.closest('[inert],[aria-hidden="true"]') &&
+            !['password','hidden','file'].includes((el.getAttribute('type')||'').toLowerCase())""") or not node.is_visible():
+            raise ValueError("unsafe DOM target")
     def observe_page(self):
         # Fixed audited DOM observation, never caller-supplied JS.
         # Only main-document visible controls, no hidden/password/file values,
@@ -317,9 +354,33 @@ class Browser:
             if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
             const attrs=[['dom_id:',el.id],['name:',el.getAttribute('name')],['',el.getAttribute('data-testid')]];
             const selectors=attrs.filter(x=>valid(x[1])).map(x=>x[0]+x[1]);
+            const label=el.getAttribute('aria-label')||Array.from(el.labels||[]).slice(0,3).filter(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible').map(l=>l.innerText).join(' ')||(['a','button','h1','h2','h3','output','p','span','div'].includes(tag)?el.innerText:'');
+            // These are proposals, not verified accessible names. Exact
+            // Playwright role/label resolution is checked at action time.
+            const name=String(label||'').trim().split(/\\s+/).join(' ');
+            const safeName=name.length>0&&name.length<=160&&new TextEncoder().encode(name).length<=512;
+            let role='';
+            if(tag==='button')role='button';
+            else if(tag==='a'&&el.hasAttribute('href'))role='link';
+            else if(tag==='textarea')role='textbox';
+            else if(tag==='select')role=el.multiple||el.size>1?'listbox':'combobox';
+            else if(tag==='output')role='status';
+            else if(['h1','h2','h3'].includes(tag))role='heading';
+            else if(tag==='input'){
+              if(['checkbox','radio'].includes(type))role=type;
+              else if(['button','submit','reset'].includes(type))role='button';
+              else if(type==='number')role='spinbutton';
+              else if(['','text','email','tel','url'].includes(type))role='textbox';
+            }
+            const declared=el.getAttribute('role');
+            if(['button','link','checkbox','radio','textbox','combobox','listbox','heading','status','spinbutton'].includes(declared))role=declared;
+            if(safeName&&['input','textarea','select'].includes(tag))selectors.push('label:'+name);
+            if(role){
+              if(safeName)selectors.push('role:'+role+':'+name);
+              selectors.push('unique_role:'+role);
+            }
             if(!selectors.length)continue;
             if(nodes.length>=48){omitted++;continue;}
-            const label=el.getAttribute('aria-label')||Array.from(el.labels||[]).slice(0,3).filter(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible').map(l=>l.innerText).join(' ')||(['a','button','h1','h2','h3','output','p','span','div'].includes(tag)?el.innerText:'');
             const item={selectors,tag,type,label:short(label),disabled:el.matches(':disabled')||el.getAttribute('aria-disabled')==='true'};
             if(tag==='input'&&['checkbox','radio'].includes(type))item.checked=el.checked;
             if(tag==='select'){
