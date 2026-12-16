@@ -17,6 +17,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
       - name: Populate locked dependency cache
         run: cargo fetch --locked
       - name: Collect locked, offline build and test evidence

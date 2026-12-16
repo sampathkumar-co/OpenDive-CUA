@@ -32,6 +32,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
  if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;return 0;}
  if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
+ if(grounding_mode&&m==WM_APP+84)return grounding_x+1;
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
  if(preview_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_preview(w,dc);EndPaint(w,&ps);return 0;}
  if(preview_mode&&m==WM_APP+82){preview_changed=!preview_changed;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}

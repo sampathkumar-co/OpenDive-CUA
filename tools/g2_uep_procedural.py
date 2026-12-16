@@ -478,7 +478,7 @@ def visual_ground_test():
     rows=[]
     try:
         for seed,case in enumerate(("unique","duplicate","missing","native_fusion","wrong_native","protected","stale_process"),1701):
-            child=subprocess.Popen([fixture,f"{seed} grounding {case}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            child=subprocess.Popen([fixture,str(seed),"grounding",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             row={"case":case,"verified":False,"qualification":False}
             try:
                 time.sleep(.5)
@@ -490,6 +490,10 @@ def visual_ground_test():
                         n=C.c_size_t()
                         assert u.SendMessageTimeoutW(root["handle"],0x8000+83,0,0,3,1000,C.byref(n)) and n.value==1,"unexpected native click"
                     untouched()
+                    pos=C.c_size_t()
+                    assert u.SendMessageTimeoutW(root["handle"],0x8000+84,0,0,3,1000,C.byref(pos))
+                    assert pos.value==81+(seed%5)*37,("fixture seed mismatch",seed,pos.value)
+                    row["fixture_x"]=pos.value-1
                     creation=created(child.pid)
                     req={"window":root,"process_created":creation,"query":"Absent" if case=="missing" else "Export"}
                     if case=="stale_process":req["process_created"]+=1
@@ -518,10 +522,11 @@ def visual_ground_test():
                             pt=v["physical_point"];assert rect.left<=pt["x"]<rect.right and rect.top<=pt["y"]<rect.bottom
                         elif n:
                             origin=W.POINT(0,0);assert u.ClientToScreen(root["handle"],C.byref(origin))
-                            x=80+(seed%5)*37
+                            x=row["fixture_x"]
                             expected_y=[60] if n==1 else [60,120]
                             centers=sorted((v["source"]["x"]+b["x"]+b["width"]//2,v["source"]["y"]+b["y"]+b["height"]//2) for b in v["candidates"])
                             centers.sort(key=lambda pt:pt[1])
+                            row["observed_centers"]=centers
                             for (cx,cy),y in zip(centers,expected_y):
                                 assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(cx,cy,origin.x,origin.y,x,y)
                             assert (v["physical_point"] is not None)==(n==1)
