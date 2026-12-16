@@ -1,0 +1,14 @@
+# G6 phase 1 — typed transferable skills
+Base: b069dfcc811763920bb235d62c8fdbb59a37cb4b (G5 integrated voice candidate; G5 qualification still open). G6 development does not certify G2/G3 or weaken any frozen thresholds.
+
+## Design
+The previous memory cache remains unchanged. Separate explicit local skill CLI uses observed successful read-only action plans, full-field parameter bindings, exact round-trip validation, scope bound to workspace canonical path and filesystem identity, fresh per-action approval, supervised production worker and checked result types. Training occurs only after verified execution and separate storage consent. A recipe stores typed list/exists operations, slot names and hashed scope; no concrete training bindings, raw observations, prompts or model-generated code. No unsafe string interpolation, heuristic fuzzy reuse, hidden model call or replay across scope. This is structural transfer with explicit task ID/parameters, not automatic natural-language retrieval or self-training. Unsupported actions fail closed. Each replay checks actual results again.
+
+Example (existing dedicated sibling cache and workspace directories, JSON binding file {"directory":"reports"} and plan {"version":1,"steps":[{"type":"list","path":"reports"}]}):
+    opendive skill --trusted-workspace train WORKSPACE CACHE my-skill bindings.json plan.json
+    opendive skill --trusted-workspace replay WORKSPACE CACHE my-skill new-bindings.json
+
+No raw observations written to skill records; CLI emits SHA256 of actual observations for synthetic verification. Cache is trusted single-writer only; exclusive create-new lock, no auto-unlock after crash, fail closed on malformed entries/unknown files, bounded 512 records, 8 KiB per record, conservative 64 MiB aggregate reservation, deterministic oldest-first eviction. Actual allocated bytes measured separately on Unix, including directory and lock. Filesystem metadata outside tree, unusual allocation units, hostile same-user modification and Windows allocated size are not yet qualified. Checksums detect corruption, not malicious cache rewrite. Do not claim hostile cache isolation.
+
+## Evaluation
+Real Rust CLI on Linux/Windows, 100 explicit training IDs and 100 changed binding variants with checked observation hashes, deny/cross-scope/path/missing controls, stored content inspection. Structures repeat; not 100 independent desktop/browser skills. 10k unique cache IDs stress one template, NOT 10k distinct learned workflows. No simulated model delay or claimed model-call reduction; both paths make zero model calls. Need native/browser parameterized adapters, semantic retrieval/ambiguity rejection, independently held-out workflows, real cold/warm planner comparison, allocation and privacy review, G2/G3 qualification. G6 remains unpassed.

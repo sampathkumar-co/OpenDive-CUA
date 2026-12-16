@@ -1,0 +1,58 @@
+name: G6 phase 1 parameterized skill transfer
+on:
+  push:
+    branches: [development/g6-workflow-learning]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked --no-default-features
+      - name: Typed skill and storage regressions
+        run: cargo test --locked --no-default-features --lib skills::tests -- --nocapture
+      - name: Actual supervised transfer and consent regression
+        run: python tools/g6/transfer.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g6-transfer-${{ runner.os }}
+          path: g6-evidence/
+          if-no-files-found: warn
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OPENDIVE_G6_STRESS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: 10000 distinct cache identifiers, retained failures
+        run: |
+          set -euo pipefail
+          mkdir -p g6-storage
+          cargo test --locked --no-default-features --lib skills::tests::ten_thousand_storage_insertions -- --exact --nocapture 2>&1 | tee g6-storage/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g6-storage
+          path: g6-storage/

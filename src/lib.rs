@@ -30,3 +30,5 @@ pub mod browser;
 
 #[cfg(windows)]
 pub mod voice;
+
+pub mod skills;
