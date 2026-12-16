@@ -38,6 +38,37 @@ using Clock=std::chrono::steady_clock;
 namespace {
 void need(bool b,const char* m){if(!b)throw std::runtime_error(m);}
 struct Apartment{Apartment(){init_apartment(apartment_type::multi_threaded);}~Apartment(){uninit_apartment();}};
+// Reuse only non-window resources on the supervised worker thread.
+// Apartment outlives COM objects. No frame pool, session, image, word,
+// screenshot, or window identity is kept here between approvals.
+struct Resources{
+    Apartment apartment;
+    com_ptr<ID3D11Device> device;
+    com_ptr<ID3D11DeviceContext> context;
+    IDirect3DDevice graphics{nullptr};
+    OcrEngine ocr{nullptr};
+    void ensure_graphics(){
+        if(graphics){
+            check_hresult(device->GetDeviceRemovedReason());
+            return;
+        }
+        com_ptr<ID3D11Device> d;com_ptr<ID3D11DeviceContext> ctx;D3D_FEATURE_LEVEL level{};
+        auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,d.put(),&level,ctx.put());
+        if(FAILED(result)){
+            d=nullptr;ctx=nullptr;
+            check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,d.put(),&level,ctx.put()));
+        }
+        auto dxgi=d.as<IDXGIDevice>();com_ptr<::IInspectable> inspectable;
+        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
+        auto projected=inspectable.as<IDirect3DDevice>();
+        device=std::move(d);context=std::move(ctx);graphics=std::move(projected);
+    }
+    void ensure_ocr(){
+        if(!ocr)ocr=OcrEngine::TryCreateFromLanguage(winrt::Windows::Globalization::Language(L"en-US"));
+        need(bool(ocr),"local English OCR unavailable");
+    }
+};
+Resources& resources(){static thread_local Resources r;return r;}
 struct Dpi{
     DPI_AWARENESS_CONTEXT previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Dpi(){need(previous!=nullptr,"physical DPI context unavailable");}
@@ -61,7 +92,7 @@ Geometry geometry(HWND hwnd,DWORD pid){
 }
 extern "C" {
 struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
-struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;};
+struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;};
 }
 static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
 extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
@@ -69,26 +100,22 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
     try{
         need(words&&info&&cap>0&&cap<=512,"visual word output budget");
         *info={};
-        Apartment apartment;Dpi dpi;
-        HWND hwnd=reinterpret_cast<HWND>(handle);
         auto start=Clock::now();
+        Dpi dpi;
+        HWND hwnd=reinterpret_cast<HWND>(handle);
         phase="scope";
         auto g=geometry(hwnd,pid);
+        phase="worker resources";
+        auto& r=resources();
+        const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
         phase="capture item";
         need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         GraphicsCaptureItem item{nullptr};check_hresult(factory->CreateForWindow(hwnd,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
         auto size=item.Size();need(size.Width==g.w&&size.Height==g.h,"WGC geometry differs from physical window bounds");
         phase="D3D11 device";
-        com_ptr<ID3D11Device> device;com_ptr<ID3D11DeviceContext> context;D3D_FEATURE_LEVEL level{};
-        auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),&level,context.put());
-        if(FAILED(result)){
-            device=nullptr;context=nullptr;
-            check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0|D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),&level,context.put()));
-        }
-        auto dxgi=device.as<IDXGIDevice>();com_ptr<::IInspectable> inspectable;
-        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
-        auto graphics=inspectable.as<IDirect3DDevice>();
+        r.ensure_graphics();
+        auto& device=r.device;auto& context=r.context;auto& graphics=r.graphics;
         phase="frame pool";
         auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
         Close<Direct3D11CaptureFramePool> pool_close{pool};
@@ -129,7 +156,7 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         need(same(g,geometry(hwnd,pid)),"capture scope changed");
         auto captured=Clock::now();
         phase="local OCR";
-        auto engine=OcrEngine::TryCreateFromLanguage(winrt::Windows::Globalization::Language(L"en-US"));need(bool(engine),"local English OCR unavailable");
+        r.ensure_ocr();auto& engine=r.ocr;
         need(uint32_t(g.w)<=OcrEngine::MaxImageDimension()&&uint32_t(g.h)<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
         SoftwareBitmap image(BitmapPixelFormat::Bgra8,g.w,g.h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
         DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(pixels.data(),pixels.data()+pixels.size()));image.CopyFromBuffer(writer.DetachBuffer());
@@ -152,7 +179,7 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         }
         need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
         auto finished=Clock::now();
-        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count())};
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused)};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual observation refused at %s: %.130s",phase,e.what());return msg;}

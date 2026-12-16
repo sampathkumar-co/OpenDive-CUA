@@ -532,6 +532,22 @@ def visual_ground_test():
                             assert (v["physical_point"] is not None)==(n==1)
                         else:assert v["physical_point"] is None
                         row.update(candidates=n,capture_us=v["capture_us"],perception_us=v["perception_us"],observation_us=v["observation_us"])
+                        assert not v["graphics_reused"] and not v["ocr_reused"],"new worker unexpectedly reused resources"
+                        if case=="unique":
+                            # Each request gets separate consent, a new capture
+                            # session and a fresh frame; only device/OCR reused.
+                            warm=[]
+                            for _ in range(10):
+                                again=s.act(action)
+                                assert again["graphics_reused"] and again["ocr_reused"]
+                                assert again["status"]=="unique_proposal_requires_review" and len(again["candidates"])==1
+                                assert not again["input_dispatched"] and not again["executable_target"] and not again["transcript_returned"]
+                                pt=again["physical_point"]
+                                assert origin.x+x<=pt["x"]<=origin.x+x+180 and origin.y+60<=pt["y"]<=origin.y+110
+                                untouched()
+                                warm.append({"capture_us":again["capture_us"],"perception_us":again["perception_us"],"observation_us":again["observation_us"]})
+                            row["warm_samples"]=warm
+                            print("G4_SCOPED_WARM_COMPONENT",json.dumps({"samples":len(warm),"cold_perception_us":v["perception_us"],"warm_perception_median_us":sorted(t["perception_us"] for t in warm)[len(warm)//2],"warm_capture_median_us":sorted(t["capture_us"] for t in warm)[len(warm)//2],"warm_observation_max_us":max(t["observation_us"] for t in warm),"qualification":False}),flush=True)
                     untouched();row["verified"]=True
             except Exception as e:row["error"]=repr(e)[:2000]
             finally:

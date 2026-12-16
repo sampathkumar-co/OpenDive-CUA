@@ -40,3 +40,7 @@ The WGC diagnostic compiler failure was caused by the Windows RPC `small` macro;
 ## Integrated adapter initial validation and repairs
 
 0cb3ffd: scoped WGC/OCR 6/7; duplicate count correct, but first center outside expected fixture location. Python passed the combined seed/mode as a single quoted command-line argument, while fixture wcstoul expects a leading digit. Corrected invocation to separate arguments and added independent fixture message for actual x position, asserted equal to the prescribed seed. Geometry assertion unchanged; original failure preserved. All-feature CI failed due to missing MSVC SDK environment; Windows CI now explicitly initializes it, and build.rs can also derive cppwinrt from cc's selected MSVC INCLUDE environment without mixing SDK versions. Cold first perception 261.095 ms; subsequent separate-process samples 10–11 ms. These are not a p95 campaign. Revalidation pending.
+
+## Worker resource reuse
+
+Added worker-thread-local D3D11 device/context and local OCR engine reuse, with lifetime-balanced WinRT apartment. Each approved observation still creates and closes its own capture item/pool/session, checks identity and geometry, and captures a fresh frame; no window, pixels, OCR words or permissions cached. Device loss fails closed. Added ten separately approved same-window warm observations with native geometry and zero-click oracles, explicit reuse flags, and distinct cold/warm timing. This does not eliminate the first cold startup cost or implement continuous capture. Revalidation pending.

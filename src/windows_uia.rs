@@ -225,7 +225,7 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
     struct RawWord{line:u32,x:u32,y:u32,w:u32,h:u32,text:[u16;257]}
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64}
+    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32}
     extern "C"{fn od_visual_ocr(handle:usize,pid:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
@@ -264,6 +264,7 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
         "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
         "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
+        "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
         "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
 }
 
