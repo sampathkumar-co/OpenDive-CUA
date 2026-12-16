@@ -760,8 +760,57 @@ def batch_search_ab():
         print("UEP_BATCH_AB_RESULT",json.dumps(summary),flush=True)
     assert all(r["verified"] for r in rows)
 
+
+def indexed_search_test():
+    # Process-scoped subscription plus live native page revalidation.
+    # Only test-owned fixture, no user desktop or personal data.
+    rows=[]
+    for seed in (1201,1202,1203):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"verified":False,"qualification":False}
+        try:
+            time.sleep(.5)
+            with Session() as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid]
+                assert len(roots)==1
+                root=roots[0];before=state(root)
+                id=random.Random(seed).choice(sorted(before))
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                req={"root":q,"query":{"capability":"set_value","automation_id":str(id)},"max_pages":24,"max_depth":12,"cached":False,"exact_prefilter":True}
+                action={"type":"desktop_uia_indexed_search","request":req}
+                full=s.act(action)
+                assert not full["index_hit"] and full["index_stored"] and full["visible_traversal_exhausted"]
+                hit=s.act(action)
+                assert hit["index_hit"] and not hit["visible_traversal_exhausted"] and not hit["whole_tree_complete"]
+                assert not hit["global_uniqueness_verified"] and not hit["absence_of_events_proves_unchanged"]
+                assert hit["authorization"]=="proposal_only"
+                assert hit["candidates"]==full["candidates"]
+                assert state(root)==before
+                # Test fixture emits a native process event; no OpenDive
+                # action is involved, so invalidation cannot be attributed
+                # to the broker's ordinary action-boundary invalidation.
+                out=C.c_size_t()
+                assert u.SendMessageTimeoutW(root["handle"],0x8000+81,0,0,3,1000,C.byref(out)) and out.value==1
+                time.sleep(.1)
+                after_event=s.act(action)
+                assert not after_event["index_hit"],"external WinEvent did not invalidate"
+                assert after_event["candidates"]==full["candidates"]
+                # An unrelated approved desktop observation invalidates.
+                s.act({"type":"desktop_inspect"})
+                after_action=s.act(action)
+                assert not after_action["index_hit"]
+                assert after_action["candidates"]==full["candidates"] and state(root)==before
+                row.update(verified=True,full_us=full["observation_us"],hint_us=hit["observation_us"],
+                           event_invalidated=True,action_invalidated=True,unchanged_state=True)
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_INDEXED_TRIAL",json.dumps(row),flush=True)
+    print("UEP_INDEXED_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.search_ab:
-    search_ab();batch_search_ab();raise SystemExit(0)
+    search_ab();batch_search_ab();indexed_search_test();raise SystemExit(0)
 if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
