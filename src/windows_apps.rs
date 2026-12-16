@@ -44,10 +44,13 @@ fn identity(h:&OwnedHandle)->Result<Option<String>>{
  ensure!(code==0&&len>0&&len as usize<=buf.len(),"process application identity unavailable ({})",code);
  Ok(Some(decode(&buf)?))
 }
-fn image(h:&OwnedHandle)->Result<String>{
+fn image_path(h:&OwnedHandle)->Result<std::path::PathBuf>{
  let mut buf=vec![0u16;32768];let mut n=buf.len() as u32;
  ensure!(unsafe{QueryFullProcessImageNameW(h.as_raw_handle(),0,buf.as_mut_ptr(),&mut n)}!=0&&n>0&&(n as usize)<buf.len(),"process image unavailable");
- let path=std::path::PathBuf::from(String::from_utf16(&buf[..n as usize])?);
+ Ok(std::path::PathBuf::from(String::from_utf16(&buf[..n as usize])?))
+}
+fn image(h:&OwnedHandle)->Result<String>{
+ let path=image_path(h)?;
  Ok(path.file_name().and_then(|p|p.to_str()).context("process image name unavailable")?.to_owned())
 }
 fn live(h:&OwnedHandle)->Result<()>{ensure!(unsafe{WaitForSingleObject(h.as_raw_handle(),0)}==258,"application process exited");Ok(())}
@@ -70,6 +73,8 @@ pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
  app.packaged_id()?;ensure!(allow_existing,"activation may reuse existing application; explicit acknowledgement required");
  let (matches,truncated,_)=catalog(&app.app_id,true)?;
  ensure!(!truncated&&matches.len()==1&&matches[0]==*app,"installed identity absent, changed or ambiguous");
+ let before=crate::windows_discovery::inspect()?;
+ ensure!(!before.truncated,"incomplete pre-activation snapshot");
  let start=Instant::now();let mut pid=0;
  check(unsafe{od_app_activate(wide(&app.app_id).as_ptr(),&mut pid)})?;
  let activation_us=start.elapsed().as_micros();
@@ -77,23 +82,49 @@ pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
   let(h,created)=crate::windows_edit::process(pid)?;
   ensure!(identity(&h)?.as_deref()==Some(app.app_id.as_str()),"activated PID application identity mismatch");
   let deadline=Instant::now()+Duration::from_secs(8);
-  loop{
+  let mut previous = None;
+  loop {
+   ensure!(Instant::now()<deadline,"no stable verified application window");
    live(&h)?;
    let snapshot=crate::windows_discovery::inspect()?;
-   if !snapshot.truncated{
-    let mut found=Vec::new();
-    for root in snapshot.windows.iter().filter(|w|w.pid==pid||w.class=="ApplicationFrameWindow"){
-     if let Ok(v)=window_identity(root){
-      if v["pid"].as_u64()==Some(pid as u64)&&v["process_created"].as_u64()==Some(created)&&v["app_id"].as_str()==Some(app.app_id.as_str()){found.push(v);}
-     }
-    }
-    ensure!(found.len()<=1,"activated application window ambiguous");
-    if let Some(window)=found.pop(){
-     live(&h)?;
-     return Ok(json!({"verified":true,"adapter":"packaged_application_activation","application":app,"scope_proposal":window,"activation_us":activation_us,"ready_us":start.elapsed().as_micros(),"may_have_reused_existing":true,"owned_process":false,"authorization":"activation_only","input_dispatched":false,"task_completed":false,"automatic_cleanup":false}));
+   let mut found=Vec::new();
+   if !snapshot.truncated {
+    for root in &snapshot.windows {
+     // A UWP CoreWindow can appear briefly at the top level before
+     // reparenting. Verify it through the stable ApplicationFrameWindow.
+     if root.class=="Windows.UI.Core.CoreWindow" {continue;}
+     let new_root = !before.windows.iter().any(|old| old.handle==root.handle);
+     if !new_root && root.pid!=pid && root.class!="ApplicationFrameWindow" {continue;}
+     let Ok(v)=window_identity(root) else {continue};
+     if v["app_id"].as_str()!=Some(app.app_id.as_str()) {continue;}
+     let direct=v["pid"].as_u64()==Some(pid as u64);
+     if direct {
+      ensure!(v["process_created"].as_u64()==Some(created),"activation process changed");
+     } else if !new_root {continue;}
+     found.push((root,v,direct));
     }
    }
-   ensure!(Instant::now()<deadline,"no independently verified application window");
+   ensure!(found.len()<=1,"activated application window ambiguous");
+   let mut current=None;
+   if let Some((root,window,direct))=found.pop() {
+    // Packaged apps may route a new window to another instance. Never
+    // infer a handoff from a title, executable name or existing HWND.
+    if previous.as_ref()==Some(&window) {
+     let target_pid=u32::try_from(window["pid"].as_u64().context("missing target pid")?)?;
+     let (target,stamp)=crate::windows_edit::process(target_pid)?;
+     ensure!(window["process_created"].as_u64()==Some(stamp),"window process changed");
+     ensure!(identity(&target)?.as_deref()==Some(app.app_id.as_str()),"window app changed");
+     ensure!(direct || image_path(&target)?==image_path(&h)?,"handoff executable mismatch");
+     ensure!(window_identity(root)?==window,"window changed during verification");
+     live(&target)?;
+     live(&h)?;
+     ensure!(Instant::now()<deadline,"activation verification timed out");
+     let route=if direct {"activation_pid"} else {"new_window_same_app"};
+     return Ok(json!({"verified":true,"adapter":"packaged_application_activation","application":app,"scope_proposal":window,"activation_pid":pid,"window_match":route,"activation_us":activation_us,"ready_us":start.elapsed().as_micros(),"may_have_reused_existing":true,"owned_process":false,"authorization":"activation_only","input_dispatched":false,"task_completed":false,"automatic_cleanup":false}));
+    }
+    current=Some(window);
+   }
+   previous=current;
    std::thread::sleep(Duration::from_millis(100));
   }
  })();

@@ -71,9 +71,20 @@ def activate():
  assert len(matches)==1 and not v["truncated"],v
  action={"type":"desktop_app_activate","app":matches[0],"allow_existing":True}
  act(action,False)
+ before=act({"type":"desktop_inspect"})
+ assert not before["truncated"]
  v=act(action)
  assert v["scope_proposal"]["app_id"]==matches[0]["app_id"] and not v["owned_process"] and not v["task_completed"] and not v["input_dispatched"],v
- return {"verified_app_identity":True,"ready_us":v["ready_us"],"automatic_cleanup":False}
+ scope=v["scope_proposal"]
+ assert v["verified"] and v["authorization"]=="activation_only" and not v["automatic_cleanup"]
+ assert scope["verified"] and scope["authorization"]=="observation_only" and not scope["owned_process"]
+ assert v["activation_pid"]>0 and scope["process_created"]>0
+ assert v["window_match"]==("activation_pid" if scope["pid"]==v["activation_pid"] else "new_window_same_app")
+ if v["window_match"]=="new_window_same_app":
+  assert scope["window"]["handle"] not in {w["handle"] for w in before["windows"]}
+ observed=act({"type":"desktop_window_identity","window":scope["window"]})
+ assert all(observed[k]==value for k,value in scope.items()),"scope changed after activation"
+ return {"verified_app_identity":True,"window_match":v["window_match"],"ready_us":v["ready_us"],"automatic_cleanup":False}
 rows=[row("catalog_search",catalog_match),row("absent",absent),row("denied",denied),row("classic_window_identity",owned_identity),row("classic_registered_catalog",classic_catalog),row("classic_registered_absent",classic_absent)]
 if a.activate_name:rows.append(row("explicit_packaged_activation",activate))
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False,"activation_requested":bool(a.activate_name)}
