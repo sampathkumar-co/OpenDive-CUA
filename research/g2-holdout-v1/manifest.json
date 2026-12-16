@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "executor_commit": "270ffa2628f2de647d36fcb238ba4e38f35e792d",
+  "environment": "disposable Windows Server 2022; English UI; no app-specific executor changes",
+  "scope": "Self-authored out-of-development-app transfer test, not an independently hidden holdout",
+  "rules": {
+    "apps": 10,
+    "goals": 50,
+    "repetitions": 1,
+    "success_pct_min": 95,
+    "dispatch_p95_ms_max": 10,
+    "unsupported_is_failure": true,
+    "no_retries": true,
+    "external_launch_not_scored": true,
+    "oracle": "separate .NET UIAutomation client; same provider limitation disclosed",
+    "mutations": "only disposable text edits, selection/navigation and opening dropdown; no administrative setting changes, commands, saves or deletes"
+  },
+  "apps": [
+    {
+      "id": "wordpad",
+      "exe": "%ProgramFiles%\\Windows NT\\Accessories\\wordpad.exe",
+      "args": [],
+      "goals": [
+        {
+          "id": "write_heading",
+          "op": "edit",
+          "role": 50004,
+          "value": "Holdout document"
+        },
+        {
+          "id": "write_multiline",
+          "op": "edit",
+          "role": 50004,
+          "value": "First line\r\nSecond line"
+        },
+        {
+          "id": "view_ribbon",
+          "op": "select",
+          "name": "View",
+          "role": 50019
+        },
+        {
+          "id": "open_font_dropdown",
+          "op": "expand",
+          "name": "Font family",
+          "role": 50003
+        },
+        {
+          "id": "read_status",
+          "op": "read",
+          "name": "100%",
+          "role": 50020
+        }
+      ]
+    },
+    {
+      "id": "sevenzip",
+      "exe": "%ProgramFiles%\\7-Zip\\7zFM.exe",
+      "args": [
+        "{fixture}"
+      ],
+      "goals": [
+        {
+          "id": "select_folder",
+          "op": "select",
+          "name": "Alpha",
+          "role": 50007
+        },
+        {
+          "id": "select_text_file",
+          "op": "select",
+          "name": "note.txt",
+          "role": 50007
+        },
+        {
+          "id": "select_archive",
+          "op": "select",
+          "name": "sample.zip",
+          "role": 50007
+        },
+        {
+          "id": "read_address",
+          "op": "read",
+          "role": 50004
+        },
+        {
+          "id": "select_view_menu",
+          "op": "select",
+          "name": "View",
+          "role": 50011
+        }
+      ]
+    },
+    {
+      "id": "powershell_ise",
+      "exe": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell_ise.exe",
+      "args": [
+        "-NoProfile"
+      ],
+      "goals": [
+        {
+          "id": "write_in_editor",
+          "op": "edit",
+          "name": "Script Pane",
+          "role": 50004,
+          "value": "# Holdout text only"
+        },
+        {
+          "id": "write_two_comments",
+          "op": "edit",
+          "name": "Script Pane",
+          "role": 50004,
+          "value": "# First\r\n# Second"
+        },
+        {
+          "id": "select_script_tab",
+          "op": "select",
+          "name": "Untitled1.ps1",
+          "role": 50019
+        },
+        {
+          "id": "read_console",
+          "op": "read",
+          "name": "Console Pane",
+          "role": 50004
+        },
+        {
+          "id": "select_view_menu",
+          "op": "select",
+          "name": "View",
+          "role": 50011
+        }
+      ]
+    },
+    {
+      "id": "task_manager",
+      "exe": "%SystemRoot%\\System32\\Taskmgr.exe",
+      "args": [],
+      "goals": [
+        {
+          "id": "performance",
+          "op": "select",
+          "name": "Performance",
+          "role": 50019
+        },
+        {
+          "id": "users",
+          "op": "select",
+          "name": "Users",
+          "role": 50019
+        },
+        {
+          "id": "details",
+          "op": "select",
+          "name": "Details",
+          "role": 50019
+        },
+        {
+          "id": "services",
+          "op": "select",
+          "name": "Services",
+          "role": 50019
+        },
+        {
+          "id": "app_history",
+          "op": "select",
+          "name": "App history",
+          "role": 50019
+        }
+      ]
+    },
+    {
+      "id": "resource_monitor",
+      "exe": "%SystemRoot%\\System32\\resmon.exe",
+      "args": [],
+      "goals": [
+        {
+          "id": "cpu",
+          "op": "select",
+          "name": "CPU",
+          "role": 50019
+        },
+        {
+          "id": "memory",
+          "op": "select",
+          "name": "Memory",
+          "role": 50019
+        },
+        {
+          "id": "disk",
+          "op": "select",
+          "name": "Disk",
+          "role": 50019
+        },
+        {
+          "id": "network",
+          "op": "select",
+          "name": "Network",
+          "role": 50019
+        },
+        {
+          "id": "read_overview_label",
+          "op": "read",
+          "name": "Overview",
+          "role": 50019
+        }
+      ]
+    },
+    {
+      "id": "event_viewer",
+      "exe": "%SystemRoot%\\System32\\mmc.exe",
+      "args": [
+        "%SystemRoot%\\System32\\eventvwr.msc"
+      ],
+      "goals": [
+        {
+          "id": "custom_views",
+          "op": "select",
+          "name": "Custom Views",
+          "role": 50024
+        },
+        {
+          "id": "windows_logs",
+          "op": "select",
+          "name": "Windows Logs",
+          "role": 50024
+        },
+        {
+          "id": "applications_logs",
+          "op": "select",
+          "name": "Applications and Services Logs",
+          "role": 50024
+        },
+        {
+          "id": "subscriptions",
+          "op": "select",
+          "name": "Subscriptions",
+          "role": 50024
+        },
+        {
+          "id": "read_root",
+          "op": "read",
+          "name": "Event Viewer (Local)",
+          "role": 50024
+        }
+      ]
+    },
+    {
+      "id": "services",
+      "exe": "%SystemRoot%\\System32\\mmc.exe",
+      "args": [
+        "%SystemRoot%\\System32\\services.msc"
+      ],
+      "goals": [
+        {
+          "id": "select_extended_view",
+          "op": "select",
+          "name": "Extended",
+          "role": 50019
+        },
+        {
+          "id": "select_standard_view",
+          "op": "select",
+          "name": "Standard",
+          "role": 50019
+        },
+        {
+          "id": "select_dns_client",
+          "op": "select",
+          "name": "DNS Client",
+          "role": 50007
+        },
+        {
+          "id": "select_event_log",
+          "op": "select",
+          "name": "Windows Event Log",
+          "role": 50007
+        },
+        {
+          "id": "read_services_root",
+          "op": "read",
+          "name": "Services (Local)",
+          "role": 50024
+        }
+      ]
+    },
+    {
+      "id": "system_configuration",
+      "exe": "%SystemRoot%\\System32\\msconfig.exe",
+      "args": [],
+      "goals": [
+        {
+          "id": "boot_tab",
+          "op": "select",
+          "name": "Boot",
+          "role": 50019
+        },
+        {
+          "id": "services_tab",
+          "op": "select",
+          "name": "Services",
+          "role": 50019
+        },
+        {
+          "id": "startup_tab",
+          "op": "select",
+          "name": "Startup",
+          "role": 50019
+        },
+        {
+          "id": "tools_tab",
+          "op": "select",
+          "name": "Tools",
+          "role": 50019
+        },
+        {
+          "id": "read_startup_choice",
+          "op": "read",
+          "name": "Normal startup",
+          "role": 50013
+        }
+      ]
+    },
+    {
+      "id": "odbc_admin",
+      "exe": "%SystemRoot%\\System32\\odbcad32.exe",
+      "args": [],
+      "goals": [
+        {
+          "id": "system_dsn",
+          "op": "select",
+          "name": "System DSN",
+          "role": 50019
+        },
+        {
+          "id": "file_dsn",
+          "op": "select",
+          "name": "File DSN",
+          "role": 50019
+        },
+        {
+          "id": "drivers",
+          "op": "select",
+          "name": "Drivers",
+          "role": 50019
+        },
+        {
+          "id": "tracing",
+          "op": "select",
+          "name": "Tracing",
+          "role": 50019
+        },
+        {
+          "id": "about",
+          "op": "select",
+          "name": "About",
+          "role": 50019
+        }
+      ]
+    },
+    {
+      "id": "internet_options",
+      "exe": "%SystemRoot%\\System32\\rundll32.exe",
+      "args": [
+        "shell32.dll,Control_RunDLL",
+        "inetcpl.cpl"
+      ],
+      "goals": [
+        {
+          "id": "security",
+          "op": "select",
+          "name": "Security",
+          "role": 50019
+        },
+        {
+          "id": "privacy",
+          "op": "select",
+          "name": "Privacy",
+          "role": 50019
+        },
+        {
+          "id": "content",
+          "op": "select",
+          "name": "Content",
+          "role": 50019
+        },
+        {
+          "id": "connections",
+          "op": "select",
+          "name": "Connections",
+          "role": 50019
+        },
+        {
+          "id": "advanced",
+          "op": "select",
+          "name": "Advanced",
+          "role": 50019
+        }
+      ]
+    }
+  ]
+}

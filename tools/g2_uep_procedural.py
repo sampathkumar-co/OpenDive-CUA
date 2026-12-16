@@ -263,7 +263,7 @@ def wpf_provider_tests():
             child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             row={"case":case,"verified":False}
             try:
-                deadline=time.monotonic()+10
+                deadline=time.monotonic()+30
                 while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
                 assert oracle.exists(),"provider fixture readiness unavailable"
                 truth=json.loads(oracle.read_text(encoding="utf-8"))
@@ -1328,7 +1328,7 @@ def pinned_grid_ab():
             child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             row={"seed":seed,"verified":False,"qualification":False}
             try:
-                deadline=time.monotonic()+10
+                deadline=time.monotonic()+30
                 while not oracle.exists() and time.monotonic()<deadline and child.poll() is None:time.sleep(.1)
                 assert oracle.exists(),"WPF fixture readiness unavailable"
                 truth=json.loads(oracle.read_text(encoding="utf-8"))
