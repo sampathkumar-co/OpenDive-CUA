@@ -97,7 +97,9 @@ jobs:
           $timer = $LASTEXITCODE
           & ./wgc_probe.exe app_ceiling
           $ceiling = $LASTEXITCODE
-          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small app_fast=$fast app_timer=$timer app_ceiling=$ceiling"
+          & ./wgc_probe.exe app_interval
+          $interval = $LASTEXITCODE
+          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small app_fast=$fast app_timer=$timer app_ceiling=$ceiling interval=$interval"
           exit $primary
 
   local-ocr-probe:

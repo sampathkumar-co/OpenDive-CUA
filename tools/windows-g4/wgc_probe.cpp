@@ -11,6 +11,7 @@
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
@@ -55,8 +56,9 @@ int main(int argc,char** argv){
     const char* phase="argument validation";
     const char* variant=argc==2?argv[1]:"app";
     try{
-        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0||std::strcmp(variant,"app_timer")==0||std::strcmp(variant,"app_ceiling")==0),"unknown probe variant");
-        bool timer=std::strcmp(variant,"app_timer")==0;
+        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0||std::strcmp(variant,"app_timer")==0||std::strcmp(variant,"app_ceiling")==0||std::strcmp(variant,"app_interval")==0),"unknown probe variant");
+        bool interval=std::strcmp(variant,"app_interval")==0;
+        bool timer=std::strcmp(variant,"app_timer")==0||interval;
         bool ceiling=std::strcmp(variant,"app_ceiling")==0;
         bool fast=std::strcmp(variant,"app_fast")==0||timer||ceiling;
         TimerPeriod timer_period(timer||ceiling);
@@ -136,6 +138,13 @@ int main(int argc,char** argv){
         auto session=pool.CreateCaptureSession(item);
         phase="cursor property";
         session.IsCursorCaptureEnabled(false);
+        phase="minimum frame interval";
+        if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"MinUpdateInterval")){
+            auto before=session.MinUpdateInterval();
+            if(interval)session.MinUpdateInterval(std::chrono::milliseconds(8));
+            auto after=session.MinUpdateInterval();
+            std::printf("G4_WGC_INTERVAL variant=%s default_100ns=%lld actual_100ns=%lld\n",variant,(long long)before.count(),(long long)after.count());std::fflush(stdout);
+        }else{std::printf("G4_WGC_INTERVAL variant=%s unsupported\n",variant);std::fflush(stdout);require(!interval,"minimum frame interval API unsupported");}
         D3D11_TEXTURE2D_DESC desc{};desc.Width=ceiling?1:W;desc.Height=ceiling?1:H;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         phase="staging texture";
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
