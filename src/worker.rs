@@ -189,7 +189,7 @@ pub fn entry()->Result<()>{
     ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
     let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
         Ok(value)=>Reply::Value{value},
-        Err(e)=>Reply::Error{message:e.to_string()},
+        Err(e)=>Reply::Error{message:format!("{e:#}")},
     };
     let b=serde_json::to_vec(&reply)?;
     ensure!(b.len()<=MAX_REPLY,"worker response exceeds limit");
@@ -483,7 +483,14 @@ mod windows_container_cancel{
         }
     }
     impl Drop for Load{fn drop(&mut self){self.stop.store(true,std::sync::atomic::Ordering::Relaxed);for t in self.threads.drain(..){let _=t.join();}}}
-    fn run_active(trials:usize,loaded:bool){
+    fn run_active(trials:usize,loaded:bool){ campaign(trials,loaded,false); }
+    #[test]
+    #[ignore="G5 protocol only, explicit disposable Windows CI"]
+    fn voice_stop_active_container(){
+        campaign(50,false,true);
+        campaign(50,true,true);
+    }
+    fn campaign(trials:usize,loaded:bool,voice:bool){
         let load=Load::start(loaded);
         let d=tempfile::tempdir().unwrap();let root=d.path().join("root");fs::create_dir(&root).unwrap();
         let identity=Workspace::open(&root).unwrap().identity().unwrap();
@@ -494,7 +501,7 @@ mod windows_container_cancel{
         super::cancel_profiles::grant_executable(d.path(),&exe,&sid);
         super::cancel_profiles::grant(&root,&sid,"(OI)(CI)M");
         super::cancel_profiles::low_integrity(&root);
-        let mut broker=Vec::new();let mut kernel=Vec::new();
+        let mut both=Vec::new();let mut broker=Vec::new();let mut kernel=Vec::new();
         for i in 0..trials{
             let ready=format!("ready-{i}");let late=format!("late-{i}");
             let payload=serde_json::to_vec(&serde_json::json!({"root":root,"identity":identity,"ready":ready,"late":late})).unwrap();
@@ -509,7 +516,8 @@ mod windows_container_cancel{
                             if !h.is_null(){
                                 let h=unsafe{OwnedHandle::from_raw_handle(h)};
                                 if unsafe{WaitForSingleObject(h.as_raw_handle(),0)}==258{
-                                    let sent=Instant::now();signal.stop();
+                                    let sent=Instant::now();
+                                    if voice { crate::voice::inject_stop(signal.clone()); } else { signal.stop(); }
                                     let status=unsafe{WaitForSingleObject(h.as_raw_handle(),1000)};
                                     return Some((sent,sent.elapsed().as_micros(),status));
                                 }
@@ -527,11 +535,23 @@ mod windows_container_cancel{
             assert!(!root.join(&late).exists(),"late write after cancellation");
             let broker_us=stopped.saturating_duration_since(sent).as_micros();
             broker.push(broker_us);kernel.push(dead_us);
+            if voice {
+                let elapsed=broker_us.max(dead_us);
+                both.push(elapsed);
+                println!("G5_PROTOCOL_ACTIVE_TRIAL {}",serde_json::json!({"trial":i,"loaded":loaded,"broker_us":broker_us,"container_exit_us":dead_us,"both_us":elapsed,"late_write":false}));
+            } else {
             println!("G1_ACTIVE_CONTAINER_CANCEL_TRIAL {}",serde_json::json!({"trial":i,"broker_us":broker_us,"container_exit_us":dead_us,"late_write":false}));
+            }
         }
         broker.sort_unstable();kernel.sort_unstable();
         let p95=(trials*95).div_ceil(100)-1;
+        if voice {
+            both.sort_unstable();
+            println!("G5_PROTOCOL_ACTIVE_RESULT {}",serde_json::json!({"trials":trials,"loaded":loaded,"load_threads":load.threads.len(),"both_p95_us":both[p95],"both_max_us":both[trials-1],"late_writes":0,"speech_measured":false}));
+            assert!(both[p95]<=250_000);
+        } else {
         println!("G1_ACTIVE_CONTAINER_CANCEL_RESULT {}",serde_json::json!({"trials":trials,"loaded":loaded,"load_threads":load.threads.len(),"broker_p95_us":broker[p95],"container_exit_p95_us":kernel[p95],"broker_max_us":broker[trials-1],"container_exit_max_us":kernel[trials-1],"late_writes":0}));
+        }
         assert!(broker[p95]<=250_000&&kernel[p95]<=250_000);
         drop(profiles);
     }

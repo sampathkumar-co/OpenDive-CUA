@@ -1,0 +1,124 @@
+"""Windows broker subprocess tests. Injected protocol, not voice qualification."""
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+EXE=Path(sys.argv.pop(1)).resolve()
+FIXTURE="""import os,sys,time,pathlib
+assert sys.argv[1:]==['--live-local-mic']
+root=pathlib.Path(os.environ['G5_FIXTURE_ROOT'])
+(root/'started').touch()
+mode=os.environ['G5_FIXTURE_MODE']
+if mode=='eof': sys.exit(0)
+if mode=='invalid': print('TEXT mkdir blocked',flush=True)
+else: print('TEXT read file notes dot txt',flush=True)
+for i in range(200):
+    if (root/'stop').exists():
+        print('STOP',flush=True)
+        time.sleep(10)
+        break
+    time.sleep(.05)
+"""
+class Broker(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.workspace=self.root/'workspace'
+        self.workspace.mkdir()
+        (self.workspace/'notes.txt').write_text('G5 fixture verified',encoding='utf8')
+        self.helper=self.root/'fixture.py'
+        self.helper.write_text(FIXTURE,encoding='utf8')
+    def launch(self,mode='valid',extra=()):
+        env=os.environ.copy()
+        env.update(G5_FIXTURE_ROOT=str(self.root),G5_FIXTURE_MODE=mode)
+        p=subprocess.Popen([str(EXE),str(self.workspace),'--voice-helper',sys.executable,
+                            '--voice-script',str(self.helper),*extra],env=env,
+                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                           text=True,encoding='utf8',errors='replace')
+        self.addCleanup(self.cleanup,p)
+        return p
+    @staticmethod
+    def cleanup(p):
+        if p.poll() is None: p.kill()
+        p.communicate(timeout=10)
+    def test_dry_run(self):
+        p=self.launch()
+        out,err=p.communicate(timeout=15)
+        self.assertEqual(p.returncode,0,err)
+        report=json.loads(out)
+        self.assertFalse(report['execute'])
+        self.assertEqual(report['plan']['steps'],[{'type':'read','path':'notes.txt'}])
+    def test_reject_write_and_eof(self):
+        for mode in ('invalid','eof'):
+            with self.subTest(mode=mode):
+                p=self.launch(mode)
+                out,err=p.communicate(timeout=15)
+                self.assertNotEqual(p.returncode,0)
+                self.assertEqual(out.strip(),'')
+                self.assertFalse((self.workspace/'blocked').exists())
+    def test_cloud_rejected_before_capture(self):
+        p=self.launch(extra=('--cloud',))
+        out,err=p.communicate(timeout=15)
+        self.assertNotEqual(p.returncode,0)
+        self.assertFalse((self.root/'started').exists())
+    def test_approved_read(self):
+        p=self.launch(extra=('--execute','--trusted-workspace'))
+        out,err=p.communicate(input='y\n',timeout=15)
+        self.assertEqual(p.returncode,0,err)
+        rows=[json.loads(x) for x in out.splitlines()]
+        self.assertTrue(rows[0]['execute'])
+        self.assertTrue(rows[-1]['ok'])
+        self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_approved_isolated_read(self):
+        # Same voice request and explicit approval, but actual AppContainer worker.
+        # Retain original trusted-mode test independently, even if it fails.
+        p=self.launch(extra=('--execute','--isolated'))
+        out,err=p.communicate(input='y\n',timeout=30)
+        self.assertEqual(p.returncode,0,err)
+        rows=[json.loads(x) for x in out.splitlines()]
+        self.assertTrue(rows[-1]['ok'])
+        self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_direct_typed_read_control(self):
+        # Distinguish the voice protocol from the underlying filesystem worker.
+        # Run both modes even if the first fails.
+        for mode in ('--trusted-workspace','--isolated'):
+            with self.subTest(mode=mode):
+                p=subprocess.run([str(EXE),str(self.workspace),'--intent','read notes.txt',
+                    '--execute',mode],input='y\n',capture_output=True,text=True,
+                    encoding='utf8',errors='replace',timeout=30)
+                print('G5_TYPED_READ '+json.dumps(dict(mode=mode,exit=p.returncode,
+                    stderr=p.stderr)),flush=True)
+                self.assertEqual(p.returncode,0,p.stderr)
+                rows=[json.loads(x) for x in p.stdout.splitlines()]
+                self.assertEqual(rows[-1]['observation']['text'],'G5 fixture verified')
+    def test_stop_while_approval_pending(self):
+        p=self.launch(extra=('--execute','--trusted-workspace'))
+        lines=queue.Queue()
+        def read():
+            for line in p.stderr: lines.put(line)
+        t=threading.Thread(target=read,daemon=True)
+        t.start()
+        deadline=time.monotonic()+12
+        while True:
+            remaining=deadline-time.monotonic()
+            self.assertGreater(remaining,0,'approval not reached')
+            if 'Approve exact action?' in lines.get(timeout=remaining): break
+        start=time.perf_counter()
+        (self.root/'stop').touch()
+        p.wait(timeout=5)
+        elapsed=(time.perf_counter()-start)*1000
+        t.join(timeout=2)
+        out=p.stdout.read()
+        self.assertNotEqual(p.returncode,0)
+        self.assertEqual(len(out.splitlines()),1,'unexpected action result')
+        self.assertEqual((self.workspace/'notes.txt').read_text(),'G5 fixture verified')
+        print('G5_BROKER_STOP '+json.dumps(dict(scope='injected_fixture_stop_to_process_exit',ms=elapsed)),flush=True)
+if __name__=='__main__':unittest.main(verbosity=2)

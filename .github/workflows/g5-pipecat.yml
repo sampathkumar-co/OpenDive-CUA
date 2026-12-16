@@ -1,7 +1,16 @@
 name: G5 Pipecat local voice baseline and integration
 on:
   push:
-    branches: [development/g5-pipecat]
+    branches: [development/g5-pipecat, integration/unified-remediation-v1]
+    paths:
+      - 'tools/pipecat-g5/**'
+      - 'tools/windows-g5/test_g5_broker.py'
+      - 'src/voice.rs'
+      - 'src/worker.rs'
+      - 'src/engine.rs'
+      - 'src/main.rs'
+      - 'src/workspace.rs'
+      - '.github/workflows/g5-pipecat.yml'
   workflow_dispatch:
 permissions:
   contents: read
