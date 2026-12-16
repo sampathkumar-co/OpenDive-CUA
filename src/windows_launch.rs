@@ -104,3 +104,73 @@ pub fn launch(app:ScopedApp)->Result<Value>{
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// A user-approved installed image, never a command string or a file association.
+/// No arguments, elevation request, delegated window adoption or launch replay.
+pub fn registered(app:&crate::app_identity::ClassicRegistration,sha256:&str)->Result<Value>{
+    use std::{fs::OpenOptions,os::windows::fs::{OpenOptionsExt,MetadataExt},path::Path};
+    use sha2::{Digest,Sha256};
+    app.validate_launch(sha256)?;
+    in_job(unsafe{GetCurrentProcess()})?;
+    crate::windows_classic::revalidate(app)?;
+    ensure!(!existing(&app.executable_name)?,"already running; no reuse");
+    let path=Path::new(&app.registered_path);
+    let dir=path.parent().context("installation directory")?;
+    // Hold the file and parent directories against replacement while starting.
+    let mut locks=Vec::new();
+    for parent in dir.ancestors().collect::<Vec<_>>().into_iter().rev().skip(1){
+        let lock=OpenOptions::new().access_mode(0x80).share_mode(3)
+            .custom_flags(0x02000000|0x00200000).open(parent)?;
+        let m=lock.metadata()?;
+        ensure!(m.is_dir()&&m.file_attributes()&0x400==0,"indirect installation directory");
+        locks.push(lock);
+    }
+    ensure!(!locks.is_empty(),"installation at drive root denied");
+    let mut file=OpenOptions::new().read(true).share_mode(1).custom_flags(0x00200000).open(path)?;
+    let m=file.metadata()?;
+    ensure!(m.is_file()&&m.file_attributes()&0x400==0&&m.len()<=256*1024*1024,"unsupported registered file");
+    let mut hasher=Sha256::new();
+    std::io::copy(&mut file,&mut hasher)?;
+    ensure!(format!("{:x}",hasher.finalize()).eq_ignore_ascii_case(sha256),"approved image digest changed");
+    let before=crate::windows_discovery::inspect()?;
+    ensure!(!before.truncated,"incomplete prelaunch inventory");
+    crate::windows_classic::revalidate(app)?;
+    let start=Instant::now();
+    let child=Command::new(path).current_dir(dir).creation_flags(0x4)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut owned=OwnedApp(child,None);
+    owned.1=Some(crate::windows_job::Job::attach(&owned.0)?);
+    let pid=owned.0.id();
+    let (process,created)=crate::windows_edit::process(pid)?;
+    let mut buf=vec![0u16;32768];let mut n=buf.len() as u32;
+    ensure!(unsafe{QueryFullProcessImageNameW(process.as_raw_handle(),0,buf.as_mut_ptr(),&mut n)}!=0
+        && (n as usize)<buf.len() && String::from_utf16(&buf[..n as usize])?==app.registered_path,
+        "suspended image does not match approval");
+    ensure!(owned.1.as_ref().unwrap().contains_process(&process)?,"process not in owned job");
+    crate::windows_job::Job::resume_suspended(&owned.0)?;
+    let dispatch=start.elapsed().as_micros();
+    let mut previous=None;
+    while start.elapsed()<Duration::from_secs(10){
+        ensure!(owned.0.try_wait()?.is_none(),"registered launcher exited or delegated");
+        let snapshot=crate::windows_discovery::inspect()?;
+        ensure!(!snapshot.truncated,"incomplete inventory after launch");
+        let mut candidates=snapshot.windows.into_iter().filter(|w|w.pid==pid&&!w.name.is_empty()
+            && !before.windows.iter().any(|b|b.handle==w.handle));
+        let first=candidates.next();
+        let current=if candidates.next().is_none(){first}else{None};
+        if current.is_some()&&current==previous {
+            let window=current.unwrap();
+            crate::windows_edit::root_check(&window)?;
+            ensure!(crate::windows_edit::process(pid)?.1==created&&owned.0.try_wait()?.is_none(),
+                    "registered process changed");
+            APPS.with(|a|a.borrow_mut().push(owned));
+            return Ok(json!({"verified":true,"adapter":"scoped_registered_launch","window":window,
+                "process_created":created,"dispatch_us":dispatch,"ready_us":start.elapsed().as_micros(),
+                "owned_process":true,"task_completed":false,"input_dispatched":false,
+                "lifetime":"supervised plan only"}));
+        }
+        previous=current;
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    anyhow::bail!("no stable unique owned window; no automatic retry")
+}

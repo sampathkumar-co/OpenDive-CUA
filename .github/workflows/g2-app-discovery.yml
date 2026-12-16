@@ -1,7 +1,7 @@
 name: G2 native application discovery and activation
 on:
   push:
-    branches: [development/g2-application-discovery]
+    branches: [development/g2-application-discovery, research/g2-registered-20261216]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,3 +50,6 @@ jobs:
         run: |
           python tools/g2_app_catalog.py --binary target/release/opendive.exe --fixture uep_fixture.exe
           exit $LASTEXITCODE
+
+      - name: Verify registered launch against a disposable owned fixture
+        run: python tools/g2_app_catalog.py --binary target/release/opendive.exe --fixture uep_fixture.exe --test-registration

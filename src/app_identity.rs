@@ -62,3 +62,34 @@ impl ClassicRegistration{pub fn validate(&self)->Result<()>{classic_name_valid(&
     for path in [r"\\server\share\App.exe",r"C:\Windows\App.exe /q",r"C:\Windows\..\App.exe",r"C:\Temp\App.exe:other.exe",r"C:\%PATH%\App.exe",r"C:App.exe",r"C:\Temp\App .\App.exe",r"C:\Temp\App.exe\",r"C:\Temp\App.cmd"]{assert!(classic_path_valid(path).is_err(),"{path}");}
     assert!(classic_name_valid("app.exe").is_ok());assert!(classic_name_valid(r"other\app.exe").is_err());
 }
+
+impl ClassicRegistration {
+    pub fn validate_launch(&self,digest:&str)->Result<()> {
+        self.validate()?;
+        ensure!(matches!(self.source,RegistrationSource::Machine32|RegistrationSource::Machine64),
+                "only machine registrations may be launched");
+        ensure!(self.registered_path.rsplit('\\').next()==Some(self.executable_name.as_str()),
+                "registration alias or mismatched image");
+        ensure!(digest.len()==64 && digest.bytes().all(|b|b.is_ascii_hexdigit()),
+                "explicit executable SHA-256 required");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn registered_launch_is_exact_and_write_scoped(){
+    use crate::engine::Action;
+    let mut app=ClassicRegistration{source:RegistrationSource::Machine64,
+        executable_name:"Example.exe".into(),registered_path:r"C:\Program Files\Example.exe".into()};
+    let hash="a".repeat(64);
+    assert!(app.validate_launch(&hash).is_ok());
+    assert!(app.validate_launch("not a hash").is_err());
+    let a=Action::DesktopLaunchRegistered{app:app.clone(),sha256:hash.clone()};
+    assert!(a.desktop() && a.writes() && !a.reusable());
+    app.source=RegistrationSource::User64;
+    assert!(app.validate_launch(&hash).is_err());
+    app.source=RegistrationSource::Machine32;
+    app.executable_name="Other.exe".into();
+    assert!(app.validate_launch(&hash).is_err());
+}

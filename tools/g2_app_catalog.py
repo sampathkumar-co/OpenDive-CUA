@@ -4,7 +4,7 @@ Activation test is separately opted in: it may open/reuse an app, never closes i
 """
 import argparse,ctypes as C,json,os,pathlib,subprocess,time,queue,threading
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--activate-name");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--test-registration",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--activate-name");a=p.parse_args()
 assert os.name=="nt"
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 class Session:
@@ -90,3 +90,44 @@ if a.activate_name:rows.append(row("explicit_packaged_activation",activate))
 summary={"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False,"activation_requested":bool(a.activate_name)}
 print("G2_APP_RESULT",json.dumps(summary),flush=True)
 assert all(r["verified"] for r in rows)
+
+if a.test_registration:
+ assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+ import winreg,uuid,hashlib,shutil,tempfile
+ with tempfile.TemporaryDirectory() as td:
+  name="OpenDiveTest"+uuid.uuid4().hex+".exe"
+  image=pathlib.Path(td).resolve()/name
+  shutil.copyfile(fixture,image)
+  reg=r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"+"\\"+name
+  hive=winreg.HKEY_LOCAL_MACHINE
+  with winreg.CreateKeyEx(hive,reg,0,winreg.KEY_WRITE|winreg.KEY_WOW64_64KEY) as key:
+   winreg.SetValueEx(key,"",0,winreg.REG_SZ,str(image))
+  try:
+   regs=act({"type":"desktop_classic_app_catalog","query":name})["registrations"]
+   matches=[x for x in regs if x["source"]=="machine64" and x["registered_path"]==str(image)]
+   assert len(matches)==1,regs
+   action={"type":"desktop_launch_registered","app":matches[0],"sha256":hashlib.sha256(image.read_bytes()).hexdigest()}
+   act(action,False)
+   with Session() as s:
+    bad=dict(action,sha256="0"*64)
+    s.p.stdin.write(json.dumps(bad)+"\n");s.p.stdin.flush()
+    assert s.read()["action"]==bad
+    s.p.stdin.write("y\n");s.p.stdin.flush()
+    failure=s.read();assert not failure["ok"] and "digest" in failure["error"],failure
+   import ctypes as C
+   from ctypes import wintypes as W
+   k=C.WinDLL("kernel32");u=C.WinDLL("user32")
+   k.OpenProcess.restype=W.HANDLE;k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD]
+   k.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];k.CloseHandle.argtypes=[W.HANDLE]
+   with Session() as s:
+    result=s.act(action)
+    assert result["owned_process"] and not result["input_dispatched"] and not result["task_completed"]
+    w=result["window"];pid=W.DWORD()
+    assert u.GetWindowThreadProcessId(W.HWND(w["handle"]),C.byref(pid)) and pid.value==w["pid"]
+    assert w["class"]=="ODProceduralFixture"
+    h=k.OpenProcess(0x100000,False,pid.value);assert h and k.WaitForSingleObject(h,0)==258
+   try:assert k.WaitForSingleObject(h,5000)==0
+   finally:k.CloseHandle(h)
+   print("G2_REGISTERED_RESULT denial digest identity cleanup passed",flush=True)
+  finally:
+   winreg.DeleteKeyEx(hive,reg,winreg.KEY_WOW64_64KEY)

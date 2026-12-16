@@ -25,6 +25,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopWindowGraph=>crate::windows_discovery::graph(),
                 Action::DesktopEditControls{window}=>crate::windows_edit::observe(window),
                 Action::DesktopSetText{target,expected,value}=>crate::windows_edit::set_text(target,expected,value),
+                Action::DesktopLaunchRegistered{app,sha256}=>crate::windows_launch::registered(app,sha256),
                 Action::DesktopLaunchScoped{app}=>crate::windows_launch::launch(*app),
                 Action::DesktopUiaExpand{target,expected,value,native_fast}=>crate::windows_uia::change(target,if native_fast.unwrap_or(false){6}else{5},if *expected{"1"}else{"0"},if *value{"1"}else{"0"},None),
                 Action::DesktopUiaSelect{target}=>crate::windows_uia::change(target,4,"0","1",None),

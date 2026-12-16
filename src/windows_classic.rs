@@ -66,3 +66,17 @@ pub fn discover(query:&str)->Result<Value>{
  }
  Ok(json!({"verified":true,"adapter":"windows_registered_app_paths","registrations":apps,"truncated":truncated,"unresolved_views":unresolved_views,"skipped_matching_entries":skipped,"authorization":"observation_only","executable_existence_verified":false,"complete_installed_software_inventory":false,"observation_us":started.elapsed().as_micros()}))
 }
+
+pub fn revalidate(app:&ClassicRegistration)->Result<()> {
+    let view=match app.source{
+        RegistrationSource::Machine64=>0x100,
+        RegistrationSource::Machine32=>0x200,
+        _=>anyhow::bail!("machine registration required")
+    };
+    let key=open(0x80000002u32 as i32 as isize as H,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",9|view)?
+        .ok_or_else(||anyhow::anyhow!("registration view absent"))?;
+    ensure!(read_path(key.0,&app.executable_name)?.as_ref()==Some(&app.registered_path),
+        "registration absent or changed");
+    Ok(())
+}
