@@ -14,3 +14,9 @@ Base: unified remediation 2df9a67, all seven development workflows passed. Later
 - No qualification claim until G2/G3 prerequisites and all original G4 metrics pass.
 
 The existing preview is downsampled to at most 256 pixels on its longest edge, uses PrintWindow, and cannot prove renderer completeness. This first increment does not replace WGC or authorize visual input. No acceptance threshold changes.
+
+## Checkpoint 2
+
+First CI: generated 1080p tile pairs 200/200, p95 321 us, max 560 us. Existing preview tests 3/3. New native delta tests 0/3 because the worker's second action allowlist rejected the new action. Fixed both allowlists; rerun pending.
+
+Added a development-only native WGC probe using a fresh owned 1920x1080 window, D3D11 (hardware or explicitly reported WARP), two-frame free-threaded pool, event wakeup, staging readback and known-pixel oracle. No monitor capture or raw file retention. Measures actual consumed FPS and copy latency. Hosted WGC support and results are unknown until CI; this is not yet the production capture adapter, the visual model, or gate qualification.
