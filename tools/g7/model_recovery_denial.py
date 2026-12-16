@@ -36,7 +36,16 @@ def main():
                 if not line.rstrip().endswith('[y/N]'):continue
                 answer='y'
                 if line.startswith('Approve exact adaptive action') and not renamed:
-                    old.rename(new);renamed=True
+                    # Windows may briefly retain a worker's sharing lock after
+                    # initial observation. Retry only fixture rename, before
+                    # approving dispatch; no runtime retry or ACL change.
+                    until=time.monotonic()+2
+                    while True:
+                        try:
+                            old.rename(new);renamed=True;break
+                        except PermissionError as e:
+                            if os.name!='nt' or getattr(e,'winerror',None) not in (32,33) or time.monotonic()>=until:raise
+                            time.sleep(.025)
                 if line.startswith('Send exact recovery request'):
                     prompt=old.name in line and new.name in line
                     answer='n'

@@ -73,3 +73,32 @@ jobs:
           name: g7-browser-${{ runner.os }}
           path: g7-browser-evidence/
           if-no-files-found: warn
+
+  desktop-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build disposable native UIA application
+        run: |
+          cmake -S tools/windows-g2 -B build-uia -A x64
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build-uia --config Release
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - run: cargo build --locked --no-default-features
+      - name: Real native adaptive desktop control resolution
+        run: python tools/g7/desktop_recovery.py target/debug/opendive.exe build-uia/Release/opendive_uia_fixture.exe g7-desktop-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g7-desktop-Windows
+          path: g7-desktop-evidence/
+          if-no-files-found: warn

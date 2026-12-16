@@ -206,8 +206,57 @@ fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopGoal{
+    action:crate::skills::DesktopRequest,
+    #[serde(default)] alternatives:Vec<crate::skills::DesktopSelector>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopAdaptiveRequest{
+    window:crate::skills::DesktopWindow,steps:Vec<DesktopGoal>,
+    #[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+}
+#[cfg(windows)]
+fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==4,"usage: opendive adaptive --trusted-desktop WORKSPACE CACHE REQUEST");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"desktop adaptive request budget");
+    let r:DesktopAdaptiveRequest=serde_json::from_slice(&bytes)?;
+    let alternatives=r.steps.iter().map(|s|s.alternatives.clone()).collect::<Vec<_>>();
+    let requested=r.steps.into_iter().map(|s|s.action).collect::<Vec<_>>();
+    crate::skills::validate_desktop_adaptive(&requested,&alternatives)?;
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted desktop skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open_desktop(Path::new(&a[2]),&w,&r.window)?;
+    let (actions,source)=if r.use_skills{
+        match session.reuse_exact_desktop(&requested)?{Some(s)=>(s,"typed_desktop_skill"),None=>(requested,"typed_desktop_plan")}
+    }else{(requested,"typed_desktop_plan")};
+    println!("{}",json!({"event":"adaptive_desktop_planned","source":source,"requests":actions,"model_calls":0}));
+    let verified=crate::skills::execute_desktop_adaptive(&actions,&r.window,&alternatives,&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified desktop workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":source,"verified":true,"requests":verified,
+        "learned":learned,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--trusted-desktop"){
+        #[cfg(windows)]
+        return desktop_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("adaptive desktop mutation currently Windows-only");
+    }
     if a.first().is_some_and(|x|x=="--trusted-local-browser"){
         #[cfg(any(target_os="linux",windows))]
         return browser_cli(&a);

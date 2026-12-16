@@ -110,7 +110,7 @@ enum DesktopKind{SetValue,Toggle}
 struct DesktopStep{kind:DesktopKind,selector:String,expected:String,value:String}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
-struct DesktopWindow{pid:u32,class:String,name:String}
+pub(crate) struct DesktopWindow{pid:u32,class:String,name:String}
 impl DesktopWindow{
     fn validate(&self)->Result<()>{
         ensure!(self.pid>0&&!self.class.is_empty()&&!self.name.is_empty()&&
@@ -126,7 +126,7 @@ fn desktop_scope(w:&Workspace,window:&DesktopWindow)->Result<String>{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
-struct DesktopSelector{role:i32,automation_id:String,name:String}
+pub(crate) struct DesktopSelector{role:i32,automation_id:String,name:String}
 impl DesktopSelector{
     fn validate(&self,kind:DesktopKind)->Result<()>{
         ensure!(self.role==match kind{DesktopKind::SetValue=>50004,DesktopKind::Toggle=>50002},"unsupported desktop control role");
@@ -140,7 +140,7 @@ impl DesktopSelector{
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
-enum DesktopRequest{
+pub(crate) enum DesktopRequest{
     SetValue{selector:DesktopSelector,expected:String,value:String},
     Toggle{selector:DesktopSelector,expected:bool,value:bool},
 }
@@ -158,7 +158,12 @@ impl DesktopRequest{
         }
         Ok(())
     }
-    #[cfg(windows)]
+    fn kind(&self)->DesktopKind{
+        match self{Self::SetValue{..}=>DesktopKind::SetValue,Self::Toggle{..}=>DesktopKind::Toggle}
+    }
+    fn replace_selector(&mut self,new:DesktopSelector){
+        match self{Self::SetValue{selector,..}|Self::Toggle{selector,..}=>*selector=new}
+    }
     fn selector(&self)->&DesktopSelector{
         match self{Self::SetValue{selector,..}|Self::Toggle{selector,..}=>selector}
     }
@@ -207,8 +212,38 @@ fn exact_window(snapshot:&crate::semantic::Snapshot,selected:&DesktopWindow)->Re
     ensure!(matches.next().is_none(),"ambiguous selected window");
     Ok(found.clone())
 }
+pub(crate) fn validate_desktop_adaptive(requests:&[DesktopRequest],alternatives:&[Vec<DesktopSelector>])->Result<()>{
+    ensure!((1..=15).contains(&requests.len())&&requests.len()==alternatives.len(),"desktop adaptive step budget");
+    for(r,alt)in requests.iter().zip(alternatives){
+        r.validate()?;
+        ensure!(alt.len()<=2,"desktop alternative budget");
+        for(i,sel)in alt.iter().enumerate(){
+            sel.validate(r.kind())?;
+            ensure!(sel!=r.selector()&&!alt[..i].contains(sel),"duplicate desktop selector");
+        }
+    }
+    Ok(())
+}
+fn choose_desktop_selector(counts:&[usize])->Result<usize>{
+    ensure!((1..=3).contains(&counts.len()),"selector count budget");
+    for(i,n)in counts.iter().enumerate(){
+        if *n==0{continue;}
+        ensure!(*n==1,"ambiguous desktop selector; no fallback");
+        return Ok(i)
+    }
+    anyhow::bail!("no permitted desktop selector found")
+}
 #[cfg(windows)]
 fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Cancel)->Result<()>{
+    execute_desktop_inner(requests,selected,None,cancel).map(|_|())
+}
+#[cfg(windows)]
+pub(crate) fn execute_desktop_adaptive(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:&[Vec<DesktopSelector>],cancel:&Cancel)->Result<Vec<DesktopRequest>>{
+    validate_desktop_adaptive(requests,alternatives)?;
+    execute_desktop_inner(requests,selected,Some(alternatives),cancel)
+}
+#[cfg(windows)]
+fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:Option<&[Vec<DesktopSelector>]>,cancel:&Cancel)->Result<Vec<DesktopRequest>>{
     use crate::semantic::{Snapshot,UiaTarget};
     use crate::worker::PersistentDesktop;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:true};
@@ -222,21 +257,33 @@ fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Ca
     let snap:Snapshot=serde_json::from_value(serde_json::json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     let window=exact_window(&snap,selected)?;
     let mut process_created=None;
+    let mut performed=Vec::new();
     for(i,r)in requests.iter().enumerate(){
         cancel.check()?;
         let observe=Action::DesktopUiaObserve{window:window.clone()};
         ensure!(consent(&format!("Inspect exact window controls? {}",serde_json::to_string(&observe)?),cancel)?,"desktop observation denied");
         let observed=worker.action(&observe,policy,cancel)?;
         let controls=observed["controls"].as_array().context("missing fresh controls")?;
-        let mut matches=Vec::new();
+        let mut candidates=vec![r.selector().clone()];
+        if let Some(alt)=alternatives{candidates.extend_from_slice(&alt[i]);}
+        let mut observed_targets=Vec::new();
         for c in controls{
             let target:UiaTarget=serde_json::from_value(c["target"].clone())?;
             target.validate()?;
             ensure!(target.root==window,"foreign target in observation");
-            if r.selector().matches(&target){matches.push((target,c));}
+            if let Some(created)=process_created{ensure!(target.process_created==created,"desktop process replaced during workflow");}
+            else{process_created=Some(target.process_created);}
+            observed_targets.push((target,c));
         }
-        ensure!(matches.len()==1,"missing or ambiguous exact desktop control");
-        let (target,control)=matches.pop().unwrap();
+        let counts=candidates.iter().map(|sel|observed_targets.iter().filter(|(t,_)|sel.matches(t)).count()).collect::<Vec<_>>();
+        let selected_index=choose_desktop_selector(&counts)?;
+        let (target,control)=observed_targets.into_iter().find(|(t,_)|candidates[selected_index].matches(t)).context("selected target missing")?;
+        let mut resolved=r.clone();
+        resolved.replace_selector(candidates[selected_index].clone());
+        if alternatives.is_some(){
+            println!("{}",serde_json::json!({"event":"desktop_selector_resolution","step":i+1,
+                "selected":candidates[selected_index],"fallback":selected_index>0,"counts":counts}));
+        }
         if let Some(created)=process_created{ensure!(target.process_created==created,"desktop process replaced during workflow");}
         else{process_created=Some(target.process_created);}
         let action=match r{
@@ -257,8 +304,9 @@ fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Ca
         let expected=match r{DesktopRequest::SetValue{value,..}=>value.as_str(),DesktopRequest::Toggle{value,..}=>if *value{"1"}else{"0"}};
         ensure!(result["verified"].as_bool()==Some(true)&&result["value"].as_str()==Some(expected),"desktop postcondition mismatch");
         println!("{}",serde_json::json!({"step":i+1,"route":"desktop_skill","ok":true,"verified":true,"dispatch_us":result["dispatch_us"],"verify_us":result["verify_us"]}));
+        performed.push(resolved);
     }
-    Ok(())
+    Ok(performed)
 }
 #[cfg(windows)]
 fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
@@ -895,6 +943,21 @@ impl SkillSession{
     pub(crate) fn open(path:&Path,w:&Workspace)->Result<Self>{
         Ok(Self{store:Store::open(path,w)?,scope:scope(w)?})
     }
+    pub(crate) fn open_desktop(path:&Path,w:&Workspace,window:&DesktopWindow)->Result<Self>{
+        Ok(Self{store:Store::open(path,w)?,scope:desktop_scope(w,window)?})
+    }
+    pub(crate) fn reuse_exact_desktop(&self,requests:&[DesktopRequest])->Result<Option<Vec<DesktopRequest>>>{
+        let (candidate,bindings)=Skill::induce_desktop(requests,self.scope.clone())?;
+        let Some(stored)=self.store.load_handle(&candidate.handle()?,&self.scope)? else{return Ok(None)};
+        let result=stored.instantiate_desktop(&bindings)?;
+        ensure!(result.as_slice()==requests,"learned desktop structure mismatch");
+        Ok(Some(result))
+    }
+    pub(crate) fn learn_verified_desktop(&mut self,requests:&[DesktopRequest])->Result<bool>{
+        let (s,_)=Skill::induce_desktop(requests,self.scope.clone())?;
+        let id=format!("auto-{}",&s.handle()?[..40]);
+        self.store.insert_verified(&id,s)
+    }
     pub(crate) fn open_browser(path:&Path,w:&Workspace,origin:&str)->Result<Self>{
         Ok(Self{store:Store::open(path,w)?,scope:browser_scope(w,origin)?})
     }
@@ -1051,6 +1114,18 @@ mod tests{
         assert!(s.instantiate(&Bindings::new()).is_err());
         let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"click","id":"editor","verify_id":"status","expected":"test"}]})).unwrap();
         assert!(Skill::compile_browser(&mutation,&b,"a".repeat(64),origin).is_err());
+    }
+    #[test]
+    fn desktop_adaptation_rejects_ambiguity_and_invalid_alternatives(){
+        assert_eq!(choose_desktop_selector(&[0,1,1]).unwrap(),1);
+        assert!(choose_desktop_selector(&[2,1]).is_err());
+        assert!(choose_desktop_selector(&[0,0]).is_err());
+        let selector=DesktopSelector{role:50004,automation_id:"old".into(),name:"field".into()};
+        let alt=DesktopSelector{automation_id:"new".into(),..selector.clone()};
+        let requests=vec![DesktopRequest::SetValue{selector:selector.clone(),expected:"old".into(),value:"new".into()}];
+        assert!(validate_desktop_adaptive(&requests,&[vec![alt.clone()]]).is_ok());
+        assert!(validate_desktop_adaptive(&requests,&[vec![selector]]).is_err());
+        assert!(validate_desktop_adaptive(&requests,&[vec![DesktopSelector{role:50002,..alt}]]).is_err());
     }
     #[test]
     fn desktop_induction_keeps_no_target_or_state(){
