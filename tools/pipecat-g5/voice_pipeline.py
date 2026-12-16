@@ -13,7 +13,7 @@ from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.services.kokoro.tts import KokoroTTSService
 from pipecat.transcriptions.language import Language
 
-ACK = 'Request received. Review the exact action in the console. The task is awaiting your approval.'
+ACK = 'Request received. Review the console before proceeding.'
 
 def services(assets):
     assets = Path(assets).resolve()

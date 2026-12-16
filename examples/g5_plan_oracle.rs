@@ -1,6 +1,6 @@
 //! Development-only plan oracle. Uses the exact existing voice parser and offline planner.
 //! Does not launch a helper, open a workspace, grant approval or execute actions.
-pub use opendive::{engine,workspace};
+pub use opendive::{approval,engine,workspace};
 #[path="../src/voice.rs"]
 #[allow(dead_code)]
 mod voice;

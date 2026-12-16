@@ -19,6 +19,8 @@ root=pathlib.Path(os.environ['G5_FIXTURE_ROOT'])
 mode=os.environ['G5_FIXTURE_MODE']
 if mode=='eof': sys.exit(0)
 if mode=='invalid': print('TEXT mkdir blocked',flush=True)
+elif mode=='natural': print('TEXT could you show me the contents of documents',flush=True)
+elif mode=='spoken_yes': print('TEXT yes',flush=True)
 else: print('TEXT read file notes dot txt',flush=True)
 for i in range(200):
     if (root/'stop').exists():
@@ -74,6 +76,52 @@ class Broker(unittest.TestCase):
         out,err=p.communicate(timeout=15)
         self.assertNotEqual(p.returncode,0)
         self.assertFalse((self.root/'started').exists())
+    def test_opt_in_voice_cloud_fast_path_stays_local(self):
+        p=self.launch(extra=('--cloud','--voice-cloud','--trusted-workspace'))
+        out,err=p.communicate(timeout=15)
+        self.assertEqual(p.returncode,0,err)
+        self.assertEqual(json.loads(out)['source'],'offline')
+        self.assertNotIn('Send only this voice transcript',err)
+    def test_voice_cloud_denied_without_network_or_plan(self):
+        p=self.launch('natural',extra=('--cloud','--voice-cloud','--trusted-workspace'))
+        out,err=p.communicate(input='n\n',timeout=15)
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn('Send only this voice transcript to OpenAI?',err)
+        self.assertIn('voice network consent denied',err)
+        self.assertEqual(out.strip(),'')
+    def test_voice_cloud_requires_all_opt_ins(self):
+        for flags in (('--voice-cloud',),('--voice-cloud','--cloud'),
+                      ('--voice-cloud','--cloud','--isolated'),
+                      ('--voice-cloud','--cloud','--trusted-workspace','--desktop')):
+            with self.subTest(flags=flags):
+                p=self.launch('natural',extra=flags)
+                out,err=p.communicate(timeout=15)
+                self.assertNotEqual(p.returncode,0,err)
+                self.assertEqual(out.strip(),'')
+                self.assertFalse((self.root/'started').exists())
+    def test_spoken_yes_is_not_consent(self):
+        p=self.launch('spoken_yes',extra=('--cloud','--voice-cloud','--trusted-workspace'))
+        out,err=p.communicate(timeout=15)
+        self.assertNotEqual(p.returncode,0)
+        self.assertEqual(out.strip(),'')
+        self.assertNotIn('Send only this voice transcript',err)
+    def test_stop_while_voice_network_consent_pending(self):
+        p=self.launch('natural',extra=('--cloud','--voice-cloud','--trusted-workspace'))
+        lines=queue.Queue()
+        def read():
+            for line in p.stderr:lines.put(line)
+        t=threading.Thread(target=read,daemon=True);t.start()
+        deadline=time.monotonic()+12
+        while True:
+            remaining=deadline-time.monotonic()
+            self.assertGreater(remaining,0,'network consent not reached')
+            if 'Send only this voice transcript' in lines.get(timeout=remaining):break
+        start=time.perf_counter()
+        (self.root/'stop').touch()
+        p.wait(timeout=5);t.join(timeout=2)
+        self.assertNotEqual(p.returncode,0)
+        self.assertEqual(p.stdout.read().strip(),'')
+        print('G5_VOICE_CLOUD_CONSENT_STOP '+json.dumps(dict(ms=(time.perf_counter()-start)*1000)),flush=True)
     def test_approved_read(self):
         p=self.launch(extra=('--execute','--trusted-workspace'))
         out,err=p.communicate(input='y\n',timeout=15)

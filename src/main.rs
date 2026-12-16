@@ -21,10 +21,10 @@ fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
-    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY])"))?);
-    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;let mut voice_helper:Option<PathBuf>=None;let mut voice_script:Option<PathBuf>=None;
+    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY] [--cloud --voice-cloud --trusted-workspace])"))?);
+    let mut execute=false;let mut cloud=false;let mut voice_cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;let mut voice_helper:Option<PathBuf>=None;let mut voice_script:Option<PathBuf>=None;
     while let Some(a)=args.next(){match a.as_str(){
-        "--execute"=>execute=true,"--cloud"=>cloud=true,"--desktop"=>desktop=true,
+        "--execute"=>execute=true,"--cloud"=>cloud=true,"--voice-cloud"=>voice_cloud=true,"--desktop"=>desktop=true,
         "--isolated"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::Isolated);},
         "--trusted-workspace"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::TrustedWorkspace);},
         "--cache"=>cache=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing cache directory"))?)),
@@ -36,7 +36,10 @@ fn main()->Result<()>{
     }}
     ensure!(usize::from(intent.is_some())+usize::from(plan_path.is_some())+usize::from(voice_helper.is_some())==1,"choose exactly one input");
     ensure!(voice_script.is_none()||voice_helper.is_some(),"voice script requires explicit voice helper");
-    ensure!(voice_helper.is_none()||(!cloud&&cache.is_none()&&!desktop),"voice mode is local, uncached workspace only");
+    ensure!(!voice_cloud||(voice_helper.is_some()&&cloud&&mode==Some(Mode::TrustedWorkspace)&&cfg!(feature="model")),
+        "voice cloud requires explicit --cloud --voice-cloud --trusted-workspace and model support");
+    ensure!(voice_helper.is_none()||((!cloud||voice_cloud)&&cache.is_none()&&!desktop),
+        "voice mode is uncached workspace only; cloud requires explicit voice opt-in");
     ensure!(!execute||mode.is_some(),"execution requires --isolated or --trusted-workspace");
     let policy=Policy{mode:mode.unwrap_or(Mode::TrustedWorkspace),desktop,cloud,cache:cache.is_some()};
     policy.validate()?;
@@ -44,13 +47,18 @@ fn main()->Result<()>{
     // Trusted broker only; action worker confines itself before dispatch.
     let mut signal_installed=false;
     let workspace=Workspace::open(&root)?;
+    let mut voice_transcript:Option<String>=None;
     // Lifetime extends through approval and supervised execution.
     #[cfg(windows)]
     let _voice = if let Some(helper)=voice_helper.as_deref(){
         opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
         eprintln!("Local voice helper requested for one command. Follow its microphone controls; press Ctrl+C to stop. Voice never approves actions.");
-        let v=opendive::voice::Voice::start_with_script(helper,voice_script.as_deref(),&cancel)?;
-        intent=Some(v.intent()?);Some(v)
+        let v=opendive::voice::Voice::start_with_script_mode(helper,voice_script.as_deref(),&cancel,voice_cloud)?;
+        match v.intent()?{
+            opendive::voice::VoiceRequest::Offline(i)=>intent=Some(i),
+            opendive::voice::VoiceRequest::CloudTranscript(t)=>voice_transcript=Some(t),
+        }
+        Some(v)
     }else{None};
     #[cfg(not(windows))]
     ensure!(voice_helper.is_none(),"local voice helper is Windows-only");
@@ -59,7 +67,18 @@ fn main()->Result<()>{
     // Dry-run never opens/creates/evicts cache entries.
     let memory=if !execute || direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };
     let mut source="explicit";
-    let plan=if let Some(path)=plan_path{
+    let plan=if let Some(transcript)=voice_transcript.as_deref(){
+        ensure!(voice_cloud,"voice network permission missing");
+        cancel.check()?;
+        ensure!(consent(&format!("Send only this voice transcript to OpenAI? {}",serde_json::to_string(transcript)?),&cancel)?,
+            "voice network consent denied");
+        cancel.check()?;
+        source="voice_cloud";
+        let p=opendive::worker::voice_cloud(transcript,&cancel)?;
+        cancel.check()?;
+        opendive::planner::validate_voice_plan(&p)?;
+        p
+    }else if let Some(path)=plan_path{
         use std::io::Read;
         let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;
         ensure!(b.len()<=262144,"plan file too large");serde_json::from_slice::<Plan>(&b)?
@@ -75,6 +94,7 @@ fn main()->Result<()>{
         }
     };
     policy.preflight(&plan)?;
+    cancel.check()?;
     println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
     if !execute{return Ok(());}
     if !signal_installed{opendive::engine::install_cli_signal_handler(&cancel)?;}
