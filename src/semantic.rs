@@ -80,8 +80,8 @@ impl UiaTarget{
         if let Some(path)=&self.tree_path{validate_tree_path(path)?;ensure!(!path.is_empty(),"root is not an action target");}
         if let Some(scope)=&self.hosted{scope.validate()?;ensure!(scope.child==self.root&&scope.child_created==self.process_created,"hosted identity mismatch");}
         ensure!(self.native_handle.is_none_or(|h|h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid native UIA handle");
-        ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
-        ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50029)||self.tree_path.is_some()&&(50000..=50040).contains(&self.role),"unsupported UIA control role");
+        ensure!(self.selection_container_handle.is_none_or(|h|self.native_handle.is_none()&&matches!(self.role,50007|50013|50019|50024|50029)&&h>0&&h!=self.root.handle&&h<=usize::MAX as u64),"invalid selection container handle");
+        ensure!(matches!(self.role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50024|50029)||self.tree_path.is_some()&&(50000..=50040).contains(&self.role),"unsupported UIA control role");
         ensure!([&self.name,&self.automation_id].iter().all(|s|s.encode_utf16().count()<=256&&!s.contains('\0')),"invalid UIA label");
         Ok(())
     }

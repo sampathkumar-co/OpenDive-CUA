@@ -24,7 +24,7 @@ extern "C"{
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
-    fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
+    fn od_uia_observe(root:usize,pid:u32,role:i32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
 }
@@ -35,11 +35,15 @@ fn target_node(t:&UiaTarget)->Result<Node>{t.validate()?;let mut n=empty();n.hwn
 fn check(p:*const c_char)->Result<()>{if !p.is_null(){let m=unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy();anyhow::bail!("{}",m);}Ok(())}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(std::iter::once(0)).collect()}
 fn scope_check(root:&Window,hosted:Option<&HostedScope>)->Result<()>{if let Some(s)=hosted{ensure!(&s.child==root,"hosted root mismatch");crate::windows_hosted::verify(s)}else{root_check(root)}}
-pub fn observe(root:&Window)->Result<Value>{observe_scoped(root,None)}
-pub fn observe_hosted(scope:&HostedScope)->Result<Value>{observe_scoped(&scope.child,Some(scope))}
-fn observe_scoped(root:&Window,hosted:Option<&HostedScope>)->Result<Value>{
+pub fn observe(root:&Window)->Result<Value>{observe_scoped(root,None,0)}
+pub fn observe_hosted(scope:&HostedScope)->Result<Value>{observe_scoped(&scope.child,Some(scope),0)}
+pub fn observe_role(root:&Window,role:i32)->Result<Value>{
+    ensure!(role>0,"role required");
+    observe_scoped(root,None,role)
+}
+fn observe_scoped(root:&Window,hosted:Option<&HostedScope>,role:i32)->Result<Value>{
     scope_check(root,hosted)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();64];let mut count=0;
-    check(unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,nodes.as_mut_ptr(),64,&mut count)})?;
+    check(unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,role,nodes.as_mut_ptr(),64,&mut count)})?;
     ensure!(count<=64,"UIA node count");let mut out=Vec::new();
     for n in &nodes[..count as usize]{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");

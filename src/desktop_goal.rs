@@ -448,6 +448,14 @@ mod tests{
     }
 
     #[test]
+    fn reveal_grid_requires_write_approval() {
+        let target:crate::semantic::UiaTarget=serde_json::from_value(candidate()["target"].clone()).unwrap();
+        let read=Action::DesktopUiaGridCell{target:target.clone(),row:1,column:0};
+        let reveal=Action::DesktopUiaRevealGridCell{target,row:1,column:0};
+        assert!(!read.writes());
+        assert!(reveal.writes() && reveal.desktop() && !reveal.reusable());
+    }
+    #[test]
     fn grid_cell_goal_checks_native_provider_and_coordinate() {
         let mut g=goal();
         g.query.capability=Capability::ReadGrid;

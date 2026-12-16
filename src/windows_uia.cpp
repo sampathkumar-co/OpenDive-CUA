@@ -58,7 +58,7 @@ void runtime_id(IUIAutomationElement* e,OdNode& n){
     n.n=hi-lo+1;
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
-bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50029;}
+bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50024||t==50029;}
 bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
     hr(e->get_CurrentProcessId(&p),"UIA PID query");
@@ -76,7 +76,7 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool gener
         else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
         else if(t==50003){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}}
         else if(t==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
-        if(t==50007||t==50013||t==50019||t==50029){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE;hr(p->get_CurrentIsSelected(&selected),"selection state");n.value[0]=selected?'1':'0';n.flags|=32;}}
+        if(t==50007||t==50013||t==50019||t==50024||t==50029){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE;hr(p->get_CurrentIsSelected(&selected),"selection state");n.value[0]=selected?'1':'0';n.flags|=32;}}
         if(t==50000||t==50011||generic){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
         if(generic&&!(n.flags&(2|4|8|32|64|128))){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;Bstr value;if(SUCCEEDED(v->get_CurrentIsReadOnly(&ro))&&SUCCEEDED(v->get_CurrentValue(&value.p))&&value_string(n,value.p,true))n.flags|=ro?8:2;}}
     }
@@ -228,8 +228,43 @@ void fresh(HWND root,DWORD pid,const Item& old,const OdNode& target){
     if(!native_fresh(root,pid,old,target))fresh_from(scan(root,pid,false),pid,old,target);
 }
 bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret_cast<const wchar_t*>(a),reinterpret_cast<const wchar_t*>(b))==0;}
-extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
-    try{auto v=scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
+bool within_root(HWND root,DWORD pid,IUIAutomationElement* element);
+// Scope a provider query to one approved window and control type. No unrelated
+// value reads. Never accept partial output or silently drop missing identities.
+std::vector<Item> scan_role(HWND h,DWORD pid,int role){
+    need(role_ok(role),"unsupported role");
+    auto& u=session().uia;
+    ComPtr<IUIAutomationElement> root;
+    hr(u->ElementFromHandle(h,root.GetAddressOf()),"role query root");
+    int owner=0;hr(root->get_CurrentProcessId(&owner),"role query PID");
+    need(DWORD(owner)==pid,"role root changed");
+    VARIANT v{};v.vt=VT_I4;v.lVal=role;
+    ComPtr<IUIAutomationCondition> by_type,control,both;
+    hr(u->CreatePropertyCondition(UIA_ControlTypePropertyId,v,by_type.GetAddressOf()),"role filter");
+    hr(u->get_ControlViewCondition(control.GetAddressOf()),"role control view");
+    hr(u->CreateAndCondition(by_type.Get(),control.Get(),both.GetAddressOf()),"role conditions");
+    ComPtr<IUIAutomationElementArray> items;
+    hr(root->FindAll(TreeScope_Descendants,both.Get(),items.GetAddressOf()),"role enumeration");
+    int count=0;hr(items->get_Length(&count),"role count");
+    need(count>=0&&count<=64,"role budget exceeded");
+    std::vector<Item> out;
+    for(int i=0;i<count;++i){
+        Item x{};hr(items->GetElement(i,x.e.GetAddressOf()),"role item");
+        need(x.e&&within_root(h,pid,x.e.Get()),"role item outside approved scope");
+        BOOL off=TRUE,enabled=FALSE;
+        hr(x.e->get_CurrentIsOffscreen(&off),"role visibility");
+        hr(x.e->get_CurrentIsEnabled(&enabled),"role enabled");
+        if(off||!enabled)continue;
+        need(node(x.e.Get(),pid,x.n,true,true),"role identity unavailable");
+        need(x.n.role==role,"role changed");
+        x.n.hwnd=physical_handle(h,pid,x.e.Get());
+        if(!x.n.hwnd&&(x.n.flags&32))x.n.container=selection_container(h,pid,x.e.Get());
+        out.push_back(x);
+    }
+    return out;
+}
+extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,int role,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
+    try{auto v=role?scan_role(reinterpret_cast<HWND>(root),pid,role):scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(const std::exception& e){
         static thread_local char msg[256];
         std::snprintf(msg,sizeof(msg),"UIA observation failed or incomplete: %.180s",e.what());
@@ -257,10 +292,23 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         // Re-read the precondition on the retained element immediately before dispatch.
         OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true,(op==3?witness:target)->path_len!=0)&&valid_transition_state(now,op)&&text_eq(now.value,expected),"UIA precondition changed");
         phase="native dispatch";
+        ComPtr<IUIAutomationSelectionPattern> initially_empty;
         auto start=Clock::now();
         if(op==1){auto p=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);need(bool(p),"value pattern missing");BOOL ro=TRUE;hr(p->get_CurrentIsReadOnly(&ro),"readonly");need(!ro,"readonly");Bstr v;v.p=SysAllocString(reinterpret_cast<const wchar_t*>(value));need(v.p!=nullptr,"allocate UIA value");start=Clock::now();hr(p->SetValue(v.p),"set value failed");}
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
-        else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");need(!multi,"multi-select unsupported");start=Clock::now();hr(p->Select(),"select failed");}
+        else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");if(multi){
+                // Preserve concurrent selection. Never replace an existing set.
+                ComPtr<IUIAutomationElementArray> prior;
+                hr(container->GetCurrentSelection(prior.GetAddressOf()),"selection snapshot");
+                int n=-1;need(bool(prior),"selection absent");
+                hr(prior->get_Length(&n),"selection size");
+                need(n==0,"nonempty multi-selection requires separate consent");
+                initially_empty=container;
+                start=Clock::now();hr(p->AddToSelection(),"add selection failed");
+            }else{
+                start=Clock::now();hr(p->Select(),"select failed");
+            }
+        }
         else if(op==5||op==6){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");if(op==5){start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
             else{
                 need(target->hwnd,"physical combo fast path required");
@@ -282,6 +330,18 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         do{
             OdNode after{};auto& verify=op==3?w:t;
             if(node(verify.e.Get(),pid,after,true,(op==3?witness:target)->path_len!=0)&&valid_transition_state(after,op)&&text_eq(after.value,postcondition)){
+                if(initially_empty){
+                    ComPtr<IUIAutomationElementArray> selected;
+                    hr(initially_empty->GetCurrentSelection(selected.GetAddressOf()),"selection readback");
+                    int n=-1;need(bool(selected),"selection missing");
+                    hr(selected->get_Length(&n),"selected item count");
+                    need(n==1,"selection changed concurrently");
+                    ComPtr<IUIAutomationElement> chosen;
+                    hr(selected->GetElement(0,chosen.GetAddressOf()),"selected item");
+                    BOOL same=FALSE;need(bool(chosen),"selected item absent");
+                    hr(session().uia->CompareElements(chosen.Get(),verify.e.Get(),&same),"selected item comparison");
+                    need(same,"selection identity mismatch");
+                }
                 // Text witness name may legitimately change. Its runtime ID,
                 // role and automation ID must remain unchanged.
                 OdNode key=op==3?*witness:*target;

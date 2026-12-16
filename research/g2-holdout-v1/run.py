@@ -10,6 +10,11 @@ app=next(x for x in manifest["apps"] if x["id"]==a.app);out=pathlib.Path(a.out);
 assert len(manifest["apps"])==10 and sum(len(x["goals"]) for x in manifest["apps"])==50
 u=C.WinDLL("user32",use_last_error=True)
 u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]
+u.GetWindow.argtypes=[W.HWND,W.UINT];u.GetWindow.restype=W.HWND
+u.IsWindowEnabled.argtypes=[W.HWND]
+def eligible(w):
+    # Never target a disabled owner behind an active modal dialog.
+    return not u.GetWindow(w["handle"],4) and bool(u.IsWindowEnabled(w["handle"]))
 class Session:
     def __enter__(self):
         self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
@@ -63,14 +68,14 @@ def task(goal,fixture):
                 time.sleep(.5)
                 v=s.act({"type":"desktop_inspect"})
                 assert not v["truncated"],"incomplete window inventory"
-                m=[w for w in v["windows"] if w["pid"]==child.pid and w["name"]]
+                m=[w for w in v["windows"] if w["pid"]==child.pid and w["name"] and eligible(w)]
                 if len(m)==1 and previous==m[0]:root=m[0];break
                 previous=m[0] if len(m)==1 else None
                 row["window_count"]=len(m)
-            assert root,"no unique owned top-level window"
+            assert root and eligible(root),"no unique enabled ownerless application window"
             pid=W.DWORD();assert u.GetWindowThreadProcessId(root["handle"],C.byref(pid)) and pid.value==child.pid
             phase="discovery"
-            o=s.act({"type":"desktop_uia_observe","window":root})
+            o=s.act({"type":"desktop_uia_observe_role","window":root,"role":goal["role"]})
             matches=[x for x in o["controls"] if x["target"]["role"]==goal["role"] and ("name" not in goal or x["target"]["name"]==goal["name"])]
             row["executor_role_count"]=sum(x["target"]["role"]==goal["role"] for x in o["controls"])
             row["executor_exact_names"]=sum(x["target"]["name"]==goal.get("name") for x in o["controls"])

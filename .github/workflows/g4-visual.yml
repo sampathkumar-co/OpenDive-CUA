@@ -1,7 +1,7 @@
 name: G4 visual change detection development
 on:
   push:
-    branches: [development/g4-visual-fallback]
+    branches: [development/g4-visual-fallback, research/g2-qualification-20261216]
   workflow_dispatch:
     inputs:
       live_model:

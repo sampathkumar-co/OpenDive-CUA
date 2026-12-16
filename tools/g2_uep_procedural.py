@@ -297,6 +297,11 @@ def wpf_provider_tests():
                         matches=[x for x in proposed["candidates"] if x["target"]==node["target"]]
                         assert len(matches)==1,"router did not return known exact provider document"
                         node=dict(node,target=matches[0]["target"])
+                    if case=="text":
+                        filtered=s.act({"type":"desktop_uia_observe_role","window":root,"role":50004})
+                        edits=filtered["controls"]
+                        assert len(edits)==1 and edits[0]["target"]["automation_id"]=="uep-document"
+                        assert not s.act({"type":"desktop_uia_observe_role","window":root,"role":50002})["controls"]
                     if case=="grid_item":
                         pending=[(node["path"],node["runtime"])];found=[]
                         while pending and not found:
