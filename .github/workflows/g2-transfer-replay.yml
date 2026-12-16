@@ -47,6 +47,7 @@ jobs:
         with:
           name: replay-executor
           path: frozen-bin
+      - run: python -m pip install comtypes==1.4.16
       - name: Run five predeclared goals three times
         env:
           OPENDIVE_DISPOSABLE_HOLDOUT: '1'
@@ -63,3 +64,17 @@ jobs:
         with:
           name: holdout-${{ matrix.app }}
           path: holdout-evidence
+
+  score:
+    if: always()
+    needs: holdout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: holdout-*
+          path: evidence
+      - run: python3 research/g2-holdout-v1/aggregate.py evidence

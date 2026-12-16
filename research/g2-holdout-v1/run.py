@@ -39,40 +39,14 @@ class Session:
         try:self.p.wait(timeout=10)
         except subprocess.TimeoutExpired:self.p.kill();self.p.wait(timeout=5);raise
 def oracle(root,goal):
-    # Separate read-only UIA client. No OpenDive result fields passed except
-    # already verified root HWND/PID. The selector comes from the frozen goal.
-    env=dict(os.environ,OD_ORACLE_ROOT=str(root["handle"]),OD_ORACLE_PID=str(root["pid"]),OD_ORACLE_ROLE=str(goal["role"]),OD_ORACLE_NAME=goal.get("name",""),OD_ORACLE_HAS_NAME="1" if "name" in goal else "0")
-    ps=r'''
-[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
-$ErrorActionPreference='Stop'
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-$r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:OD_ORACLE_ROOT)
-if($r.Current.ProcessId -ne [int]$env:OD_ORACLE_PID){throw 'oracle root PID'}
-$condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$env:OD_ORACLE_PID)
-$nodes=$r.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
-if($nodes.Count -gt 4096){throw 'oracle inventory budget'}
-$found=@();$roles=@{};$exact=0
-foreach($n in $nodes){
-  $c=$n.Current
-  $key=[string]$c.ControlType.Id
-  $roles[$key]++
-  if($c.Name -ceq $env:OD_ORACLE_NAME){$exact++}
-  if($c.ControlType.Id -ne [int]$env:OD_ORACLE_ROLE -or $c.IsOffscreen -or !$c.IsEnabled -or $c.IsPassword){continue}
-  if($env:OD_ORACLE_HAS_NAME -eq '1' -and $c.Name -cne $env:OD_ORACLE_NAME){continue}
-  $v=$null;$s=$null;$e=$null;$pattern=$null
-  if($n.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){$v=$pattern.Current.Value}
-  $pattern=$null
-  if($n.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)){$s=$pattern.Current.IsSelected}
-  $pattern=$null
-  if($n.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pattern)){$e=$pattern.Current.ExpandCollapseState.ToString()}
-   $found+=@{name=$c.Name;automation_id=$c.AutomationId;value=$v;selected=$s;expanded=$e}
-}
-ConvertTo-Json -InputObject @{found=@($found);roles=$roles;exact=$exact;count=$nodes.Count} -Compress -Depth 4
-'''
-    r=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",ps],env=env,capture_output=True,text=True,encoding="utf-8",timeout=20)
+    import sys
+    payload=json.dumps([root["handle"],root["pid"],goal])
+    r=subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name("oracle.py")),payload],
+                     capture_output=True,text=True,encoding="utf-8",timeout=20)
     if r.returncode:raise RuntimeError("oracle unavailable: "+r.stderr[-500:])
-    diag=json.loads(r.stdout);v=diag.pop("found");assert len(v)==1,("oracle match count",len(v),diag);return v[0]
+    matches=json.loads(r.stdout)
+    assert len(matches)==1,("oracle match count",len(matches))
+    return matches[0]
 def task(goal,fixture):
     started=time.perf_counter_ns();child=None;dispatch=[];phase="launch"
     row={"app":app["id"],"goal":goal["id"],"op":goal["op"],"verified":False,"false_success":False,"dispatch_us":dispatch}
