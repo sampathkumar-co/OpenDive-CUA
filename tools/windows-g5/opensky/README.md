@@ -1,0 +1,5 @@
+# OpenSky speech comparison
+
+speech.js and LICENSE come from [saadkamal/opensky](https://github.com/saadkamal/opensky/tree/7667321e1c702a691489c7481dea411822f58c83) at 7667321e1c702a691489c7481dea411822f58c83, MIT, with final newline normalized. The replay adapter uses Speech in local transcription mode at 16 kHz on 20 ms PCM blocks. It records callbacks only. Transcription is stubbed, so no words, accuracy, cost or live action timing are evaluated. No device, model, credential, desktop control or network API is exposed to the module.
+
+Use the same retired 360 inputs as G5.1, with isolated speech as a diagnostic, raw mixed input, and WebRTC desktop AEC output. Browser device processing and the full OpenSky application are outside this test. Score the first start event as a pause against archived onset within 250 ms, including all early, late and missed cases. Preserve ordinary speech and playback negatives. Same development criterion as G5.1 before considering adoption. New speaker buckets remain unused.
