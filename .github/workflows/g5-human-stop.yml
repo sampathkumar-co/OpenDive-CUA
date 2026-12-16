@@ -1,0 +1,75 @@
+name: G5 public human stop recognition and timing
+on:
+  push:
+    branches: [development/g5-pipecat]
+    paths:
+      - 'tools/pipecat-g5/human_stop.py'
+      - '.github/workflows/g5-human-stop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  human-stop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up same CPU speech framework
+        run: |
+          set -euo pipefail
+          mkdir -p g5-human-stop-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg libespeak-ng1
+          git init /tmp/pipecat
+          git -C /tmp/pipecat remote add origin https://github.com/pipecat-ai/pipecat.git
+          git -C /tmp/pipecat fetch --depth=1 origin 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          git -C /tmp/pipecat checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/pipecat rev-parse HEAD)" = 8ffe55125d16cd5260fb4decd8cab3857f5b2879
+          python -m pip install '/tmp/pipecat[whisper,kokoro,webrtc,runner,soxr]' pytest pytest-asyncio
+          python -m pip check
+          python -m py_compile tools/pipecat-g5/human_stop.py
+          python -m pip freeze > g5-human-stop-evidence/dependencies.txt
+          lscpu > g5-human-stop-evidence/cpu.txt
+          free -m > g5-human-stop-evidence/memory.txt
+      - name: Freeze official test recordings and model before inference
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 600 https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz -o /tmp/g5-speech-commands.tar.gz
+          python tools/pipecat-g5/human_stop.py freeze /tmp/g5-speech-commands.tar.gz g5-human-stop-evidence/fixtures
+          python tools/pipecat-g5/prepare_assets.py /tmp/g5-stop-assets g5-human-stop-evidence/assets.json
+      - name: Direct human stop recognition and false stop controls
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/human_stop.py direct /tmp/g5-stop-assets g5-human-stop-evidence/fixtures g5-human-stop-evidence/direct 2>&1 | tee g5-human-stop-evidence/direct.log
+      - name: Actual paced Silero and Whisper final STOP path
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          python tools/pipecat-g5/human_stop.py paced /tmp/g5-stop-assets g5-human-stop-evidence/fixtures g5-human-stop-evidence/paced 2>&1 | tee g5-human-stop-evidence/paced.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-human-stop-evidence
+          path: |
+            g5-human-stop-evidence/*.txt
+            g5-human-stop-evidence/*.json
+            g5-human-stop-evidence/*.log
+            g5-human-stop-evidence/fixtures/manifest.json
+            g5-human-stop-evidence/direct/
+            g5-human-stop-evidence/paced/
+          if-no-files-found: warn
