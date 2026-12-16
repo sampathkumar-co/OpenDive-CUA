@@ -23,6 +23,7 @@ pub enum Action {
     DesktopUiaFindPage { request:crate::semantic::UiaPageRequest, query:crate::uep_resolver::Query },
     DesktopUiaWatch { request:crate::semantic::UiaWatchRequest },
     DesktopUiaReadPattern { target:crate::semantic::UiaTarget, pattern:crate::semantic::UiaReadPattern },
+    DesktopUiaGridCell { target:crate::semantic::UiaTarget, row:u32, column:u32 },
     DesktopUiaTransition { target:crate::semantic::UiaTarget, change:crate::semantic::UiaTransition },
     DesktopHostedDiscover { host:crate::semantic::Window },
     DesktopHostedObserve { scope:crate::semantic::HostedScope },
@@ -46,7 +47,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaFindPage{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -71,6 +72,7 @@ impl Plan {
                 Action::DesktopUiaPage{request}=>request.validate()?,
                 Action::DesktopUiaFindPage{request,query}=>{request.validate()?;query.validate()?;},
                 Action::DesktopUiaWatch{request}=>request.validate()?,
+                Action::DesktopUiaGridCell{target,row,column}=>crate::semantic::validate_grid_query(target,*row,*column)?,
                 Action::DesktopUiaReadPattern{target,..}=>{target.validate()?;ensure!(target.tree_path.is_some(),"pattern read requires discovered path");},
                 Action::DesktopUiaTransition{target,change}=>change.validate(target)?,
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,

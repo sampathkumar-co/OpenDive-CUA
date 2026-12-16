@@ -223,7 +223,7 @@ def wpf_provider_tests():
     import tempfile
     rows=[]
     with tempfile.TemporaryDirectory(prefix="od-wpf-provider-") as directory:
-        for case in ("text","grid","table","grid_item"):
+        for case in ("text","grid","table","grid_item","grid_cell"):
             oracle=pathlib.Path(directory)/(case+".json")
             script=pathlib.Path(__file__).resolve().parent/"windows-g2"/"uep_wpf_fixture.ps1"
             child=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-STA","-File",str(script),"-Oracle",str(oracle)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
@@ -270,19 +270,29 @@ def wpf_provider_tests():
                                 offset=v["next_offset"]
                         assert found,"no visible grid item provider"
                         node=found[0]
-                    assert node["patterns"][case+"_available"],("provider pattern missing",case)
-                    result=s.act({"type":"desktop_uia_read_pattern","target":node["target"],"pattern":case})
-                    assert result["provider_pattern"] and result["route"]=="uia_pattern",result
-                    state=result["state"]
-                    if case=="text":
-                        assert state["truncated"] and state["text"]==truth["text"][:2048],"provider text mismatch"
-                    elif case=="grid_item":
-                        # This is a coordinate-bounds check, not independent
-                        # evidence of the exact identity of a selected cell.
-                        assert 0<=state["row"]<truth["rows"] and 0<=state["column"]<truth["columns"] and state["row_span"]==state["column_span"]==1,state
-                    else:
-                        assert state["rows"]==truth["rows"] and state["columns"]==truth["columns"],state
-                    row.update(verified=True,route=result["route"],pages=pages,scope="coordinate bounds only" if case=="grid_item" else "independent application object state")
+                    if case=="grid_cell":
+                        assert node["patterns"]["grid_available"]
+                        result=s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":2,"column":0})
+                        assert result["authorization"]=="observation_only" and not result["executable_target"]
+                        assert result["cell"]["value"]==truth["cells"][2][0] or result["cell"]["name"]==truth["cells"][2][0],("grid cell content mismatch",result["cell"],truth["cells"][2][0])
+                        s.act({"type":"desktop_uia_grid_cell","target":node["target"],"row":truth["rows"],"column":0},deny=True)
+                        row.update(verified=True,route="uia_grid_cell",pages=pages,scope="independent application cell content",out_of_bounds_denied=True)
+                        continue_case=True
+                    else:continue_case=False
+                    if not continue_case:
+                        assert node["patterns"][case+"_available"],("provider pattern missing",case)
+                        result=s.act({"type":"desktop_uia_read_pattern","target":node["target"],"pattern":case})
+                        assert result["provider_pattern"] and result["route"]=="uia_pattern",result
+                        state=result["state"]
+                        if case=="text":
+                            assert state["truncated"] and state["text"]==truth["text"][:2048],"provider text mismatch"
+                        elif case=="grid_item":
+                            # This is a coordinate-bounds check, not independent
+                            # evidence of the exact identity of a selected cell.
+                            assert 0<=state["row"]<truth["rows"] and 0<=state["column"]<truth["columns"] and state["row_span"]==state["column_span"]==1,state
+                        else:
+                            assert state["rows"]==truth["rows"] and state["columns"]==truth["columns"],state
+                        row.update(verified=True,route=result["route"],pages=pages,scope="coordinate bounds only" if case=="grid_item" else "independent application object state")
             except Exception as e:row["error"]=repr(e)
             finally:
                 if child.poll() is None:child.terminate();child.wait(timeout=5)

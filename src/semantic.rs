@@ -194,3 +194,9 @@ impl UiaWatchRequest{
 #[serde(rename_all="snake_case")]
 pub enum UiaReadPattern{Text,Grid,GridItem,Table}
 impl UiaReadPattern{pub fn native(self)->i32{match self{Self::Text=>1,Self::Grid=>2,Self::GridItem=>3,Self::Table=>4}}}
+
+pub fn validate_grid_query(target:&UiaTarget,row:u32,column:u32)->Result<()>{
+    target.validate()?;
+    ensure!(target.tree_path.is_some(),"grid query requires discovered path");
+    ensure!(row<=i32::MAX as u32&&column<=i32::MAX as u32,"grid coordinate overflow");Ok(())
+}

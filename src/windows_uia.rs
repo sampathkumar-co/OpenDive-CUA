@@ -14,6 +14,7 @@ struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state
 #[repr(C)]
 struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
 extern "C"{
+    fn od_uia_grid_cell(root:usize,pid:u32,target:*const Node,row:i32,col:i32,out:*mut Node)->*const c_char;
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
@@ -126,4 +127,14 @@ pub fn read_pattern(t:&UiaTarget,kind:UiaReadPattern)->Result<Value>{
         UiaReadPattern::GridItem=>json!({"row":out.dimensions[0],"column":out.dimensions[1],"row_span":out.dimensions[2],"column_span":out.dimensions[3]}),
         UiaReadPattern::Table=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1],"row_or_column_major":if out.route==1{Some(out.dimensions[2])}else{None},"native_report_row_layout":out.route==3}),
     };Ok(json!({"verified":true,"adapter":"native_uia_pattern_read","route":route,"provider_pattern":out.route==1,"pattern":kind,"state":state,"authorization":"observation_only"}))
+}
+
+pub fn grid_cell(t:&UiaTarget,row:u32,column:u32)->Result<Value>{
+    crate::semantic::validate_grid_query(t,row,column)?;
+    scope_check(&t.root,t.hosted.as_ref())?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale grid process");
+    let target=target_node(t)?;let mut out=empty();
+    check(unsafe{od_uia_grid_cell(hwnd(t.root.handle)? as usize,t.root.pid,&target,row as i32,column as i32,&mut out)})?;
+    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"grid process exited");
+    ensure!((1..=32).contains(&out.n),"grid cell runtime identity");
+    Ok(json!({"verified":true,"adapter":"native_uia_grid_cell","authorization":"observation_only","row":row,"column":column,"cell":{"runtime":&out.runtime[..out.n as usize],"role":out.role,"name":text(&out.name)?,"automation_id":text(&out.id)?,"value":if out.flags&8!=0{Some(text(&out.value)?)}else{None},"value_omitted":out.flags&128!=0},"executable_target":false}))
 }

@@ -35,3 +35,6 @@ The a8cef8e run failed all three read cases before dispatch because those provid
 
 ## Distinct provider validation and native diagnostics
 Separate WPF fixture tests require actual UIA routes (no Win32 fallback accepted), with text and DataGrid dimensions read directly from the application object state. GridItem is a coordinate bounds check only, not an independent cell identity proof. These are fixed development tests. Win32 message failures now identify the actual operation, elapsed time, system error, and pre/postcondition stage; the 500 ms timeout, no retry policy, and gate thresholds remain unchanged. This is diagnostic instrumentation, not a Notepad-specific fix.
+
+## Exact grid coordinate query
+A separately approved read-only GridPattern query resolves a visible, enabled, nonpassword cell at explicit row/column coordinates. The containing grid and exact cell identity must agree across two independent resolutions; out-of-bounds, foreign, ambiguous/merged-coordinate and inaccessible cells fail. It returns observation metadata, not an executable selector, and does not explicitly realize virtualized cells. Provider GetItem may have provider-specific behavior; this is not a proof of zero side effects. WPF fixture checks cell content against application object state and rejects an out-of-range request. GridItem/virtualized mutation remains pending.

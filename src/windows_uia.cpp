@@ -628,3 +628,37 @@ extern "C" const char* od_uia_read_pattern(uintptr_t h,uint32_t pid,const OdNode
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA bounded pattern read: %.190s",e.what());return msg;}
     catch(...){return "UIA bounded pattern read failed";}
 }
+
+// Exact, read-only GridPattern coordinate query. No explicit realization,
+// scrolling, selection, or cell mutation. Virtual/hidden/unverified cells
+// are not returned as executable selectors.
+Item grid_item_at(HWND root,DWORD pid,const Item& grid,int row,int col){
+    auto p=pattern<IUIAutomationGridPattern>(grid.e.Get(),UIA_GridPatternId);need(bool(p),"grid query pattern unavailable");
+    int rows=0,cols=0;hr(p->get_CurrentRowCount(&rows),"grid query rows");hr(p->get_CurrentColumnCount(&cols),"grid query columns");
+    need(row>=0&&col>=0&&row<rows&&col<cols,"grid coordinate outside live dimensions");
+    Item x{};hr(p->GetItem(row,col,x.e.GetAddressOf()),"grid coordinate query failed");
+    need(x.e&&within_root(root,pid,x.e.Get()),"grid item outside approved root");
+    need(node(x.e.Get(),pid,x.n,false,true),"grid item is hidden, disabled, sensitive, or unsupported");
+    auto item=pattern<IUIAutomationGridItemPattern>(x.e.Get(),UIA_GridItemPatternId);need(bool(item),"grid item identity unavailable");
+    int actual_row=-1,actual_col=-1;hr(item->get_CurrentRow(&actual_row),"grid item row");hr(item->get_CurrentColumn(&actual_col),"grid item column");
+    need(actual_row==row&&actual_col==col,"grid item coordinate mismatch or merged cell");
+    ComPtr<IUIAutomationElement> parent;hr(item->get_CurrentContainingGrid(parent.GetAddressOf()),"grid item container");
+    BOOL same=FALSE;need(bool(parent),"grid item container absent");
+    hr(session().uia->CompareElements(grid.e.Get(),parent.Get(),&same),"grid container comparison");need(same,"grid item belongs to different grid");
+    auto value=pattern<IUIAutomationValuePattern>(x.e.Get(),UIA_ValuePatternId);
+    if(value){Bstr v;hr(value->get_CurrentValue(&v.p),"grid item value");
+        if(value_string(x.n,v.p,true))x.n.flags|=8;
+    }
+    return x;
+}
+extern "C" const char* od_uia_grid_cell(uintptr_t h,uint32_t pid,const OdNode* target,int row,int col,OdNode* out) noexcept{
+    try{
+        HWND root=reinterpret_cast<HWND>(h);need(target->path_len>0,"grid query requires discovered path");
+        auto grid=path_exact(root,pid,*target);auto first=grid_item_at(root,pid,grid,row,col);
+        auto fresh=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(grid.e.Get(),fresh.e.Get(),&same),"grid identity comparison");need(same,"grid replaced");
+        auto again=grid_item_at(root,pid,fresh,row,col);same=FALSE;hr(session().uia->CompareElements(first.e.Get(),again.e.Get(),&same),"cell identity comparison");
+        need(same&&identity(first.n,again.n)&&first.n.flags==again.n.flags&&std::memcmp(first.n.value,again.n.value,sizeof(first.n.value))==0,"grid cell changed");
+        *out=again.n;return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA grid cell query: %.190s",e.what());return msg;}
+    catch(...){return "UIA grid cell query failed";}
+}

@@ -38,7 +38,8 @@ $grid.ItemsSource=$table.DefaultView
 $window.Add_ContentRendered({
  $grid.UpdateLayout()
  # Read actual application object state; no accessibility API involved.
- $state=@{text=$document.Text;rows=$grid.Items.Count;columns=$grid.Columns.Count}
+ $cells=@();foreach($item in $grid.Items){$cells+=,@([string]$item.Item,[string]$item.Count,[string]$item.Status)}
+ $state=@{text=$document.Text;rows=$grid.Items.Count;columns=$grid.Columns.Count;cells=$cells}
  [System.IO.File]::WriteAllText($Oracle,($state | ConvertTo-Json -Compress),[System.Text.UTF8Encoding]::new($false))
 })
 [void]$window.ShowDialog()
