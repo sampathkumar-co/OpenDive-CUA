@@ -1,0 +1,7 @@
+# Frozen external grounding development baseline v1
+
+Official dataset: OS-Copilot/ScreenSpot-v2 revision 5efbb1f1b5463a575f2eb7bc30fe29e49c15f93c (Apache-2.0 dataset card). https://huggingface.co/datasets/OS-Copilot/ScreenSpot-v2/tree/5efbb1f1b5463a575f2eb7bc30fe29e49c15f93c
+
+Protocol fixed before results: hash seed opendive-g4-screenspot-v1-20261216. One instruction per unique screenshot, desktop and web splits, deterministic round-robin by split and element type. Exactly 200 unique images, include every selected failure and abstention. No target bbox or element-type flag passed to prediction. Original pixel xywh boxes used only for scoring. Image resized to existing 1080p pixel budget if necessary. Baseline uses local Windows OCR and mirrored exact phrase matching, a frozen lexical instruction rule, and abstains if not unique. Report text and icon separately, p95 successful OCR only with denominator, end-to-end costs, no claim of official full ScreenSpot score. No raw images in result artifacts. Public archive is temporary.
+
+This is an external development holdout, not independent G4 qualification: a screenshot cannot measure capture throughput, transient critical changes, policy or real task completion; a public dataset is not guaranteed unseen by future pretrained models. Do not tune on this selection and retest as a fresh holdout. A new disjoint selection and independent review will be required after model integration. Network/dependency failures remain blockers and must not be treated as benchmark success.

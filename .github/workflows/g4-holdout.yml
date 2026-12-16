@@ -1,0 +1,31 @@
+name: G4 external screenshot holdout development
+on:
+  push:
+    branches: [development/g4-visual-fallback]
+    paths: ['tools/g4_screenspot.py','tools/windows-g4/ocr_bench.cpp','.github/workflows/g4-holdout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-screens:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: python -m pip install Pillow==11.3.0
+      - name: Build persistent local OCR benchmark
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_bench.cpp /Fe:ocr_bench.exe /link windowsapp.lib
+      - name: Frozen 200 unique public screenshot benchmark
+        run: python tools/g4_screenspot.py --ocr ocr_bench.exe --out g4-public-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g4-public-grounding-v1
+          path: g4-public-evidence
