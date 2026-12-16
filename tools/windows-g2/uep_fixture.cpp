@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <string>
 static bool preview_mode=false;
+static bool appearance_mode=false;
+static int appearance_clicks=0;
 void paint_preview(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);int mx=r.right/2,my=r.bottom/2;
  RECT boxes[]={{0,0,mx,my},{mx,0,r.right,my},{0,my,mx,r.bottom},{mx,my,r.right,r.bottom}};
@@ -20,6 +22,12 @@ void paint_preview(HWND w,HDC dc){
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
  if(preview_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_preview(w,dc);EndPaint(w,&ps);return 0;}
+ if(appearance_mode&&m==WM_COMMAND&&LOWORD(p)==4100&&HIWORD(p)==BN_CLICKED){
+    ++appearance_clicks;
+    SetWindowTextW(GetDlgItem(w,4102),std::to_wstring(appearance_clicks).c_str());
+    if(!GetDlgItem(w,4101))CreateWindowExW(0,L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,20,100,200,30,w,(HMENU)(INT_PTR)4101,GetModuleHandleW(nullptr),nullptr);
+    return 0;
+ }
  if(m==WM_APP+81){NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,w,OBJID_CLIENT,CHILDID_SELF);return 1;}
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,p,l);
 }
@@ -34,6 +42,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos){
         if(!SetWindowDisplayAffinity(root,0x11))return 9;
     }
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
+ if(std::wstring(cmd).find(L"appearance")!=std::wstring::npos){
+    appearance_mode=true;
+    HWND trigger=CreateWindowExW(0,L"BUTTON",L"Reveal status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON|WS_TABSTOP,20,20,200,36,root,(HMENU)(INT_PTR)4100,instance,nullptr);
+    HWND counter=CreateWindowExW(0,L"STATIC",L"0",WS_CHILD|WS_VISIBLE|SS_LEFT,20,65,200,30,root,(HMENU)(INT_PTR)4102,instance,nullptr);
+    if(!trigger||!counter)return 10;
     ShowWindow(root,SW_SHOW);UpdateWindow(root);
     MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
  }
