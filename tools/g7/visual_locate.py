@@ -1,11 +1,11 @@
 """Actual G7 semantic-first visual locate on the reused G4 native fixture.
 Independent native geometry, click-count and vision consent oracles.
 """
-import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time
+import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time,traceback
 from ctypes import wintypes as W
 from pathlib import Path
 def main():
-    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);p.add_argument('--physical-validation',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);p.add_argument('--physical-validation',action='store_true');p.add_argument('--diagnostic-case');a=p.parse_args()
     if os.name!='nt' or (os.environ.get('GITHUB_ACTIONS')!='true' and not a.physical_validation):raise RuntimeError('requires hosted Windows or explicit physical-validation opt-in')
     exe=a.exe.resolve();fixture=a.fixture.resolve();a.out.mkdir(exist_ok=False,parents=True)
     u=C.WinDLL('user32',use_last_error=True)
@@ -26,6 +26,7 @@ def main():
             root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
             pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
             for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target','surface_invoke','surface_stale','surface_native_reject','surface_wrong_postcondition','surface_wrong_witness','auto_region_capture_denied','auto_region_send_denied','auto_witness_selected','auto_witness_missing','auto_region_conflict'),1701):
+                if a.diagnostic_case and case!=a.diagnostic_case:continue
                 mode=case if case in ('unique','duplicate','missing','protected') else 'witness invoke' if case.startswith('auto_witness_') else 'invoke surface' if case.startswith('surface_') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
                 child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 row=dict(case=case,verified=False)
@@ -41,7 +42,7 @@ def main():
                     else:raise RuntimeError('fixture window missing')
                     win=windows[0];hwnd=win['handle']
                     if u.GetForegroundWindow()!=hwnd:u.SetForegroundWindow(hwnd);time.sleep(.2)
-                    assert u.GetForegroundWindow()==hwnd
+                    assert u.GetForegroundWindow()==hwnd, 'fixture is not foreground; operator must start tests in foreground'
                     assert send(hwnd,0x8000+83)==1
                     x=send(hwnd,0x8000+84)-1;assert x==80+(seed%5)*37
                     if mode.startswith('invoke'):
@@ -158,14 +159,14 @@ def main():
                         assert 'png_base64' not in json.dumps(result)
                         assert send(hwnd,0x8000+83)==1
                         row['verified']=True
-                except Exception as ex:row['error']=repr(ex)[:2000]
+                except Exception as ex:row['error']=repr(ex)[:2000];row['traceback']=traceback.format_exc(limit=3)[-2000:]
                 finally:
                     if child.poll() is None:child.terminate();child.wait(timeout=5)
                 rows.append(row);print('G7_VISUAL_LOCATE_TRIAL '+json.dumps(row),flush=True)
     finally:u.SetThreadDpiAwarenessContext(previous)
-    summary=dict(environment='physical_windows' if a.physical_validation else 'hosted_windows',scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
+    summary=dict(diagnostic_subset=bool(a.diagnostic_case),environment='physical_windows' if a.physical_validation else 'hosted_windows',scope='reused G4 native fixture, observation and visual-backed typed native invoke',planned=len(rows),verified=sum(x['verified'] for x in rows),qualification=False)
     (a.out/'trials.json').write_text(json.dumps(rows,indent=2),encoding='utf8')
     (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
     print('G7_VISUAL_LOCATE '+json.dumps(summary),flush=True)
-    if not all(x['verified'] for x in rows):raise SystemExit(1)
+    if not rows or not all(x['verified'] for x in rows):raise SystemExit(1)
 if __name__=='__main__':main()

@@ -63,3 +63,30 @@ jobs:
           name: g7-physical-binaries
           path: physical-bin/
           if-no-files-found: error
+  g5-native:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '2db9eff897c955aadd9242b0bc93e60711103baa'
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --no-default-features
+      - name: Manifest
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force physical-bin | Out-Null
+          Copy-Item target/release/opendive.exe physical-bin/
+          git rev-parse HEAD | Set-Content physical-bin/source.txt
+          rustc -V | Set-Content physical-bin/toolchain.txt
+          Get-FileHash Cargo.lock -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Set-Content physical-bin/lock.sha256
+          Get-ChildItem physical-bin/*.exe | Get-FileHash -Algorithm SHA256 | Select-Object Hash,@{n='File';e={Split-Path $_.Path -Leaf}} | ConvertTo-Json -AsArray | Set-Content physical-bin/hashes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g5-physical-binaries
+          path: physical-bin/
+          if-no-files-found: error
