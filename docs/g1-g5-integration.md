@@ -1,0 +1,5 @@
+# Integrated G1–G5 candidate
+
+G4 base: e6be936ecf1daed43bf32dd3af015d2b73153921, all 8 workflows and all 8 G4 jobs passed. G5 source: b069dfcc811763920bb235d62c8fdbb59a37cb4b, Windows broker and full synthetic voice integration passed; unchanged synthetic stress workflow passed; baseline remains failed due to pinned upstream Pipecat screen-share regression. Preserve this failure and all existing gate requirements.
+
+Port current voice main/planner/helper and worker request only, alongside current Pipecat tools and oracles. Preserve G4 visual model request, G1 event-driven cancellation, G2/G3 action allowlists and all capture permission boundaries. The older G5 branch diverges 47 commits ahead and 130 behind the G4 base; no wholesale merge or obsolete experimental code promotion. G5 workspace source identical to base. Voice cloud remains separately consented, read-only workspace-only and not an autonomous desktop voice planner. Both G4 and G5 CI run on integration branch; no paid model or physical microphone access in push tests. Gate qualification remains pending; synthetic tests cannot establish real human speech performance.

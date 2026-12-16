@@ -14,6 +14,7 @@ const REAP_GRACE:Duration=Duration::from_millis(100);
 enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
+    VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     VisualModel{model:String,query:String,image:crate::visual_model::Image},
 }
 #[derive(Serialize,Deserialize)]
@@ -140,16 +141,27 @@ pub fn visual_model(model:&str,query:&str,image:crate::visual_model::Image,polic
     policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
     invoke(&Request::VisualModel{model:model.into(),query:query.into(),image},cancel,Duration::from_secs(30))
 }
+pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
+    voice_cloud_with_context(intent,None,cancel)
+}
+pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Cancel)->Result<Plan>{
+    ensure!(intent.len()<=120,"voice transcript exceeds limit");
+    if let Some(names)=context{ensure!(crate::planner::voice_inventory(names.to_vec())?==names,"invalid context inventory");}
+    let plan:Plan=serde_json::from_value(invoke(&Request::VoiceCloud{intent:intent.into(),context:context.map(|n|n.to_vec())},cancel,Duration::from_secs(35))?)?;
+    crate::planner::validate_voice_context_plan(&plan,context)?;
+    Ok(plan)
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
+        Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::VisualModel{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
             let plan=Plan{version:1,steps:vec![action]};
             policy.preflight(&plan)?;
             #[cfg(windows)]
-            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter().context("enter reduced worker token")?)}else{None};
             #[cfg(windows)]
             if isolated{crate::windows_appcontainer::verify_current(identity,plan.steps[0].writes())?;}
             #[cfg(target_os="linux")]
@@ -159,7 +171,7 @@ fn perform(req:Request)->Result<Value>{
                 if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
             }
             #[cfg(windows)]
-            let workspace=if isolated{Workspace::open_container_root(&root,identity)?}else{Workspace::open(&root)?};
+            let workspace=if isolated{Workspace::open_container_root(&root,identity).context("open isolated worker workspace")?}else{Workspace::open(&root).context("open trusted worker workspace")?};
             #[cfg(not(windows))]
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
