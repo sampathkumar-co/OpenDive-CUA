@@ -158,8 +158,7 @@ pub fn hit(t:&UiaTarget,x:i32,y:i32)->Result<Value>{
     Ok(json!({"verified":true,"adapter":"native_uia_hit","authorization":"observation_only","point":{"x":x,"y":y},"physical_pixels":true,"input_dispatched":false,"observation_us":start.elapsed().as_micros()}))
 }
 
-pub fn preview(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
-    use sha2::{Digest,Sha256};
+fn preview_frame(req:&crate::semantic::WindowPreviewRequest)->Result<(PreviewResult,Vec<u8>,u128)>{
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale preview process");
     let mut out=PreviewResult::default();let edge=req.max_edge as u32;let mut rgb=vec![0u8;(edge*edge*3) as usize];
@@ -168,11 +167,47 @@ pub fn preview(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"preview process exited");
     ensure!(out.width>0&&out.height>0&&out.width<=edge&&out.height<=edge&&out.source_width>0&&out.source_height>0,"invalid preview dimensions");
     rgb.truncate((out.width*out.height*3) as usize);
+    Ok((out,rgb,start.elapsed().as_micros()))
+}
+pub fn preview(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
+    use sha2::{Digest,Sha256};
+    let start=std::time::Instant::now();
+    let (out,rgb,_)=preview_frame(req)?;
     let digest=format!("{:x}",Sha256::digest(&rgb));
     const HEX:&[u8;16]=b"0123456789abcdef";
     let mut encoded=String::with_capacity(rgb.len()*2);
     for b in rgb{encoded.push(HEX[(b>>4) as usize] as char);encoded.push(HEX[(b&15) as usize] as char);}
     Ok(json!({"verified":true,"adapter":"win32_window_renderer_preview","authorization":"observation_only","capture_scope":"approved_client_window_only","render_complete_unproven":true,"format":"rgb24_hex","width":out.width,"height":out.height,"source":{"x":out.x,"y":out.y,"width":out.source_width,"height":out.source_height},"sha256":digest,"pixels":encoded,"observation_us":start.elapsed().as_micros(),"input_dispatched":false}))
+}
+
+// The baseline belongs to this supervised worker only. Never serialize it,
+// log pixel data, persist it, or reuse it for a different window/geometry.
+struct VisualBaseline{
+    request:crate::semantic::WindowPreviewRequest,
+    geometry:[i64;6],pixels:Vec<u8>,sampled:std::time::Instant,
+}
+thread_local!{static VISUAL_BASE:std::cell::RefCell<Option<VisualBaseline>>=const{std::cell::RefCell::new(None)};}
+pub fn visual_delta(req:&crate::semantic::WindowPreviewRequest)->Result<Value>{
+    // A failed capture invalidates the prior baseline.
+    let old=VISUAL_BASE.with(|s|s.borrow_mut().take());
+    let(out,pixels,capture_us)=preview_frame(req)?;
+    let geometry=[out.x as i64,out.y as i64,out.source_width as i64,out.source_height as i64,out.width as i64,out.height as i64];
+    let begin=std::time::Instant::now();
+    let regions=match old.as_ref(){
+        Some(b) if b.request==*req&&b.geometry==geometry&&b.sampled.elapsed()<=std::time::Duration::from_secs(10)=>{
+            Some(crate::visual_delta::changed_tiles(out.width as usize,out.height as usize,&b.pixels,&pixels)?)
+        }
+        _=>None,
+    };
+    let delta_us=begin.elapsed().as_micros();
+    VISUAL_BASE.with(|s|*s.borrow_mut()=Some(VisualBaseline{request:req.clone(),geometry,pixels,sampled:std::time::Instant::now()}));
+    Ok(json!({"verified":true,"adapter":"win32_preview_delta","authorization":"observation_only",
+        "baseline_reset":regions.is_none(),"changed_regions":regions,
+        "coordinate_space":"preview_pixels","width":out.width,"height":out.height,
+        "source":{"x":out.x,"y":out.y,"width":out.source_width,"height":out.source_height},
+        "capture_us":capture_us,"changed_region_us":delta_us,"input_dispatched":false,
+        "render_complete_unproven":true,"transient_changes_between_samples_unobserved":true,
+        "qualification":false}))
 }
 
 // One separately approved bounded search. Reuses the same page reader and

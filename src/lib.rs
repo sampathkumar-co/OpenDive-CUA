@@ -36,3 +36,5 @@ pub mod desktop_goal;
 
 #[cfg(windows)]
 pub mod voice;
+
+pub mod visual_delta;
