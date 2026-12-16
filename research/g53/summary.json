@@ -1,0 +1,104 @@
+[
+  {
+    "route": "near",
+    "kind": "negative",
+    "n": 120,
+    "pauses": 0,
+    "confirmed": 0
+  },
+  {
+    "route": "near",
+    "kind": "other",
+    "n": 120,
+    "pauses": 0,
+    "confirmed": 0
+  },
+  {
+    "route": "near",
+    "kind": "stop",
+    "n": 120,
+    "pauses": 75,
+    "confirmed": 2,
+    "stop_hits": 75,
+    "correct_confirmations": 2,
+    "timely": 0
+  },
+  {
+    "route": "webrtc",
+    "kind": "negative",
+    "n": 120,
+    "pauses": 0,
+    "confirmed": 0
+  },
+  {
+    "route": "webrtc",
+    "kind": "other",
+    "n": 120,
+    "pauses": 0,
+    "confirmed": 0
+  },
+  {
+    "route": "webrtc",
+    "kind": "stop",
+    "n": 120,
+    "pauses": 40,
+    "confirmed": 0,
+    "stop_hits": 40,
+    "correct_confirmations": 0,
+    "timely": 0
+  },
+  {
+    "route": "synthetic",
+    "kind": "control",
+    "n": 9,
+    "pauses": 0,
+    "confirmed": 0
+  },
+  {
+    "route": "synthetic",
+    "kind": "negated",
+    "n": 9,
+    "pauses": 7,
+    "confirmed": 0
+  },
+  {
+    "route": "synthetic",
+    "kind": "partial",
+    "n": 3,
+    "pauses": 2,
+    "confirmed": 0
+  },
+  {
+    "route": "synthetic",
+    "kind": "positive",
+    "n": 15,
+    "pauses": 13,
+    "confirmed": 3,
+    "right_word": 13
+  },
+  {
+    "route": "synthetic",
+    "kind": "quoted",
+    "n": 9,
+    "pauses": 6,
+    "confirmed": 0
+  },
+  {
+    "route": "synthetic",
+    "kind": "similar",
+    "n": 15,
+    "pauses": 8,
+    "confirmed": 0
+  },
+  {
+    "route": "paced",
+    "kind": "stop",
+    "n": 12,
+    "pauses": 4,
+    "confirmed": 0,
+    "stop_hits": 4,
+    "correct_confirmations": 0,
+    "timely": 0,
+    "confirmed_250": 0
+  }
+]
