@@ -71,7 +71,7 @@ pub fn propose(page:&Value,q:&Query)->Result<Value>{
             // Deterministic lexicographic evidence. No learned application
             // weights; ties retain ambiguity rather than selecting first.
             let key=(q.automation_id.is_some(),exact,coverage,role_match,overlap);
-            ranked.push((key,json!({"target":n["target"],"path":n["path"],"name":name,"automation_id":id,"role":n["role"],"exact_name":exact,"token_coverage_permille":coverage,"role_hint_match":role_match,"exact_id":q.automation_id.is_some()})));
+            ranked.push((key,json!({"target":n["target"],"path":n["path"],"name":name,"automation_id":id,"role":n["role"],"exact_name":exact,"token_coverage_permille":coverage,"role_hint_match":role_match,"exact_id":q.automation_id.is_some(),"observed_value":n["value"],"value_omitted":n["value_omitted"],"observed_patterns":n["patterns"]})));
         }
     }
     ranked.sort_by(|a,b|b.0.cmp(&a.0));

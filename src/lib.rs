@@ -31,3 +31,5 @@ pub mod browser;
 #[cfg(windows)] mod windows_hosted;
 
 pub mod uep_resolver;
+
+pub mod desktop_goal;

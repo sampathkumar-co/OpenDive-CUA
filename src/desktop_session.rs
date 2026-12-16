@@ -5,7 +5,8 @@ use crate::{engine::{Action,Plan,Cancel,MAX_STEPS},policy::{Mode,Policy},worker:
 use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
 pub fn cli()->Result<()>{
     let args:Vec<_>=std::env::args().skip(2).collect();
-    ensure!(args==["--execute","--trusted-desktop-session"],"explicit trusted desktop session required");
+    let goals=args==["--execute","--trusted-desktop-session","--goals"];
+    ensure!(goals||args==["--execute","--trusted-desktop-session"],"explicit trusted desktop session required");
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let (tx,rx)=mpsc::sync_channel::<Result<Option<Vec<u8>>>>(0);
@@ -40,10 +41,11 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;
-    for step in 1..=MAX_STEPS{
-        let Some(raw)=read(262144)? else{return Ok(())};
-        let a:Action=serde_json::from_slice(&raw)?;
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true}))?;}
+    else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
+    let mut step=0usize;
+    let mut execute=|a:&Action|->Result<serde_json::Value>{
+        ensure!(step<MAX_STEPS,"session action budget exhausted");step+=1;
         ensure!(a.desktop(),"only desktop actions allowed");
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         emit(serde_json::json!({"approval_required":true,"step":step,"action":a}))?;
@@ -52,11 +54,28 @@ pub fn cli()->Result<()>{
         cancel.check()?;
         let start=Instant::now();
         if worker.is_none(){worker=Some(PersistentDesktop::start(policy,&cancel)?);}
-        let result=worker.as_mut().unwrap().action(&a,policy,&cancel);
+        let result=worker.as_mut().unwrap().action(a,policy,&cancel);
         cancel.check()?;
         match result{
-            Ok(v)=>emit(serde_json::json!({"ok":true,"step":step,"micros":start.elapsed().as_micros(),"observation":v}))?,
-            Err(e)=>{emit(serde_json::json!({"ok":false,"step":step,"error":e.to_string()}))?;return Err(e)}
+            Ok(v)=>{emit(serde_json::json!({"ok":true,"step":step,"micros":start.elapsed().as_micros(),"observation":v}))?;Ok(v)},
+            Err(e)=>{emit(serde_json::json!({"ok":false,"step":step,"error":e.to_string()}))?;Err(e)}
+        }
+    };
+    // Separate opt-in framing. Existing clients retain the same protocol.
+    #[derive(serde::Deserialize)]
+    #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
+    enum Frame{Action{action:Action},Goal{goal:crate::desktop_goal::Goal},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest}}
+    for _ in 0..MAX_STEPS{
+        let Some(raw)=read(262144)? else{return Ok(())};
+        if !goals{execute(&serde_json::from_slice(&raw)?)?;continue;}
+        let result=match serde_json::from_slice::<Frame>(&raw)?{
+            Frame::Action{action}=>{execute(&action)?;continue},
+            Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
+            Frame::DocumentRead{scope}=>crate::desktop_goal::read_document(&scope,&mut execute),
+        };
+        match result{
+            Ok(v)=>emit(serde_json::json!({"goal_done":true,"ok":true,"observation":v}))?,
+            Err(e)=>{emit(serde_json::json!({"goal_done":true,"ok":false,"error":e.to_string()}))?;return Err(e)}
         }
     }
     Ok(())
