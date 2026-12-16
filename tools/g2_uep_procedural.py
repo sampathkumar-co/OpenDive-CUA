@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -466,6 +466,50 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def visual_reference_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in enumerate(("unique","duplicate","missing","cropped","protected","stale"),1901):
+        child=subprocess.Popen([fixture,str(seed),"visualreference",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"case":case,"verified":False,"qualification":False}
+        try:
+            time.sleep(.5)
+            with Session() as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"]
+                # Independent reference bytes, not obtained from OpenDive.
+                template=bytes(c for k in range(256) for c in ((k*17+seed*13)%251,(k*31+seed*7)%251,(k*47+seed*3)%251))
+                x=64+(seed%7)*48;y=64+(seed%5)*32
+                req={"window":root,"process_created":created(child.pid),"width":16,"height":16,"rgb_hex":template.hex()}
+                if case=="cropped":req["region"]={"x":x-8,"y":y-8,"width":32,"height":32}
+                if case=="stale":req["process_created"]+=1
+                action={"type":"desktop_visual_reference","request":req}
+                if case in ("protected","stale"):
+                    error=s.act(action,deny=True)
+                    assert ("protected or unverified capture policy" if case=="protected" else "stale reference process") in error,error
+                    row["denial"]=error
+                else:
+                    v=s.act(action)
+                    expected=[] if case=="missing" else [{"x":x,"y":y,"width":16,"height":16}]
+                    if case=="duplicate":expected.append({"x":x+300,"y":y+120,"width":16,"height":16})
+                    assert v["candidates"]==expected,v
+                    assert v["status"]==("reference_not_found" if not expected else "ambiguous" if len(expected)>1 else "unique_reference_requires_review")
+                    assert v["authorization"]=="proposal_only" and not v["input_dispatched"] and not v["executable_target"] and not v["semantic_identity_verified"] and not v["global_uniqueness_verified"]
+                    assert v["whole_frame_examined"]==(case!="cropped")
+                    assert "pixels" not in v and v["raw_frame_files_retained"]==0
+                    row.update(candidates=len(expected),capture_us=v["capture_us"],perception_us=v["perception_us"],observation_us=v["observation_us"])
+                row["verified"]=True
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G4_REFERENCE_TRIAL",json.dumps(row),flush=True)
+    print("G4_REFERENCE_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False,"semantic_model":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 def visual_watch_test():
     import os
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
@@ -1140,6 +1184,8 @@ if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
+if a.visual_reference_test:
+    visual_reference_test();raise SystemExit(0)
 if a.visual_watch_test:
     visual_watch_test();raise SystemExit(0)
 if a.visual_ground_test:

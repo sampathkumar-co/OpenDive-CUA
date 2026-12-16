@@ -12,6 +12,8 @@
 #include <string>
 static bool preview_mode=false;
 static bool grounding_mode=false,grounding_duplicate=false;
+static bool reference_mode=false,reference_duplicate=false,reference_missing=false;
+static unsigned reference_seed=0;
 static bool watch_mode=false,watch_changed=false;
 static unsigned watch_updates=0;
 static int watch_x=64,watch_y=96;
@@ -23,6 +25,22 @@ void paint_preview(HWND w,HDC dc){
  RECT boxes[]={{0,0,mx,my},{mx,0,r.right,my},{0,my,mx,r.bottom},{mx,my,r.right,r.bottom}};
  COLORREF colors[]={preview_changed?RGB(70,90,120):RGB(220,30,40),RGB(30,200,70),RGB(20,80,220),RGB(240,210,30)};
  for(int i=0;i<4;++i){HBRUSH b=CreateSolidBrush(colors[i]);FillRect(dc,&boxes[i],b);DeleteObject(b);}
+}
+void paint_reference(HWND w,HDC dc){
+ RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
+ // Arbitrary, seed-dependent colored patterns with no OCR labels.
+ int x=64+int(reference_seed%7)*48,y=64+int(reference_seed%5)*32;
+ auto draw=[&](int ox,int oy,bool distractor){
+     for(int j=0;j<16;j++)for(int i=0;i<16;i++){
+        int k=j*16+i;
+        COLORREF c=RGB((k*17+reference_seed*13)%251,(k*31+reference_seed*7)%251,(k*47+reference_seed*3)%251);
+        if(distractor&&i==8&&j==8)c^=1;
+        SetPixelV(dc,ox+i,oy+j,c);
+     }
+ };
+ if(!reference_missing)draw(x,y,false);
+ if(reference_duplicate)draw(x+300,y+120,false);
+ draw(x+300,y,true);
 }
 void paint_grounding(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
@@ -38,6 +56,7 @@ void paint_watch(HWND w,HDC dc){
  FillRect(dc,&tile,brush);DeleteObject(brush);
 }
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(reference_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_reference(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_watch(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_APP+85){watch_changed=!watch_changed;++watch_updates;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return watch_updates;}
  if(watch_mode&&m==WM_APP+86)return watch_updates+1;
@@ -58,8 +77,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(!RegisterClassW(&c))return 1;
  grounding_mode=std::wstring(cmd).find(L"grounding")!=std::wstring::npos;
  watch_mode=std::wstring(cmd).find(L"visualwatch")!=std::wstring::npos;
- HWND root=CreateWindowExW((grounding_mode||watch_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,watch_mode?960:grounding_mode?900:980,watch_mode?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
+ reference_mode=std::wstring(cmd).find(L"visualreference")!=std::wstring::npos;
+ HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(reference_mode){
+    reference_seed=seed;
+    reference_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;
+    reference_missing=std::wstring(cmd).find(L"missing")!=std::wstring::npos;
+    if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 15;
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
  if(watch_mode){
     watch_x=64+int(seed%7)*32;watch_y=96+int(seed%3)*32;
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 14;
