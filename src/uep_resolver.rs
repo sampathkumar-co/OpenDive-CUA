@@ -81,7 +81,7 @@ pub fn propose(page:&Value,q:&Query)->Result<Value>{
             // Deterministic lexicographic evidence. No learned application
             // weights; ties retain ambiguity rather than selecting first.
             let key=(q.automation_id.is_some(),exact,coverage,role_match,overlap);
-            ranked.push((key,json!({"target":n["target"],"path":n["path"],"name":name,"automation_id":id,"role":n["role"],"exact_name":exact,"token_coverage_permille":coverage,"role_hint_match":role_match,"exact_id":q.automation_id.is_some(),"observed_value":n["value"],"value_omitted":n["value_omitted"],"observed_patterns":n["patterns"],"observed_parent_name":parent})));
+            ranked.push((key,json!({"target":n["target"],"path":n["path"],"name":name,"automation_id":id,"role":n["role"],"exact_name":exact,"token_coverage_permille":coverage,"role_hint_match":role_match,"exact_id":q.automation_id.is_some(),"observed_value":n["value"],"value_omitted":n["value_omitted"],"observed_patterns":n["patterns"],"observed_parent_name":parent,"observed_parent_runtime":page["parent_runtime"]})));
         }
     }
     ranked.sort_by(|a,b|b.0.cmp(&a.0));
@@ -139,6 +139,11 @@ pub struct SearchRequest{
     #[serde(default,skip_serializing_if="Option::is_none")]pub exact_name:Option<bool>,
 }
 impl SearchRequest{
+    pub fn validate_indexed(&self)->Result<()>{
+        self.validate()?;
+        ensure!(self.root.path.is_empty()&&self.query.automation_id.is_some()&&self.exact_prefilter==Some(true),"indexed discovery requires pinned root and exact ID filter");
+        Ok(())
+    }
     pub fn validate(&self)->Result<()>{
         self.root.validate()?;self.query.validate()?;
         ensure!(!self.exact_prefilter.unwrap_or(false)||self.query.automation_id.is_some(),"exact prefilter requires automation ID");
