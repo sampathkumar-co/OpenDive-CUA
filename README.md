@@ -1,6 +1,10 @@
-# OpenDive
+# OpenDive — Rust AI Computer Use and Desktop Automation
 
 A Rust-first hybrid computer-use runtime. The objective is lower latency, predictable execution, bounded memory, and verifiable outcomes, not copying a screenshot-clicking interface.
+
+OpenDive is an open-source AI computer-use project by [sampathkumar-co](https://github.com/sampathkumar-co), exploring a low-latency alternative to OpenAI Skydive. It combines structured native execution, optional language-model planning, and action verification. The project is under active development; it does not yet claim feature parity or benchmark superiority over Skydive.
+
+Official repository: [sampathkumar-co/Opendive](https://github.com/sampathkumar-co/Opendive).
 
 ## Run
 Install stable Rust. Use an existing test directory, never a sensitive folder.
