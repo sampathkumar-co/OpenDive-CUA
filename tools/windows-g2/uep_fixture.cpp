@@ -12,6 +12,9 @@
 #include <string>
 static bool preview_mode=false;
 static bool grounding_mode=false,grounding_duplicate=false;
+static bool watch_mode=false,watch_changed=false;
+static unsigned watch_updates=0;
+static int watch_x=64,watch_y=96;
 static int grounding_clicks=0,grounding_x=80;
 static HFONT grounding_font=nullptr;
 static bool preview_changed=false;
@@ -28,7 +31,17 @@ void paint_grounding(HWND w,HDC dc){
  if(grounding_duplicate)TextOutW(dc,grounding_x,120,L"Export",6);
  SelectObject(dc,old);
 }
+void paint_watch(HWND w,HDC dc){
+ RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
+ RECT tile{watch_x,watch_y,watch_x+32,watch_y+32};
+ HBRUSH brush=CreateSolidBrush(watch_changed?RGB(20,70,180):RGB(180,70,20));
+ FillRect(dc,&tile,brush);DeleteObject(brush);
+}
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(watch_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_watch(w,dc);EndPaint(w,&ps);return 0;}
+ if(watch_mode&&m==WM_APP+85){watch_changed=!watch_changed;++watch_updates;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return watch_updates;}
+ if(watch_mode&&m==WM_APP+86)return watch_updates+1;
+ if(watch_mode&&m==WM_APP+87)return SetWindowDisplayAffinity(w,0x11)?1:0;
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
  if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;return 0;}
  if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
@@ -44,8 +57,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"ODProceduralFixture";c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  grounding_mode=std::wstring(cmd).find(L"grounding")!=std::wstring::npos;
- HWND root=CreateWindowExW(grounding_mode?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",grounding_mode?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,grounding_mode?900:980,grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
+ watch_mode=std::wstring(cmd).find(L"visualwatch")!=std::wstring::npos;
+ HWND root=CreateWindowExW((grounding_mode||watch_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,watch_mode?960:grounding_mode?900:980,watch_mode?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(watch_mode){
+    watch_x=64+int(seed%7)*32;watch_y=96+int(seed%3)*32;
+    if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 14;
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
  if(grounding_mode){
     grounding_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;
     grounding_x=80+(seed%5)*37;

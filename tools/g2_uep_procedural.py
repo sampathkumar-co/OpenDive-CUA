@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -466,6 +466,72 @@ def preview_test():
         rows.append(r);print("UEP_PREVIEW_TRIAL",json.dumps(r),flush=True)
     print("UEP_PREVIEW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
     assert all(r["verified"] for r in rows)
+def visual_watch_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in enumerate(("quiet","changing","protected","revoked","stale"),1801):
+        child=subprocess.Popen([fixture,str(seed),"visualwatch",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"case":case,"verified":False,"qualification":False}
+        thread=None;errors=[]
+        try:
+            time.sleep(.5)
+            with Session() as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"]
+                def signal(code):
+                    n=C.c_size_t()
+                    assert u.SendMessageTimeoutW(root["handle"],0x8000+code,0,0,3,1000,C.byref(n)),"fixture oracle message failed"
+                    return n.value
+                assert signal(86)==1
+                req={"window":root,"process_created":created(child.pid),"duration_ms":1800}
+                if case=="stale":req["process_created"]+=1
+                if case in ("changing","revoked"):
+                    def producer():
+                        try:
+                            # Delay to allow initial frame; each change persists
+                            # 220 ms, deliberately longer than a frame interval.
+                            time.sleep(.45)
+                            if case=="revoked":assert signal(87)==1
+                            else:
+                                for i in range(4):
+                                    assert signal(85)==i+1
+                                    time.sleep(.22)
+                        except Exception as e:errors.append(repr(e))
+                    thread=threading.Thread(target=producer);thread.start()
+                action={"type":"desktop_visual_watch","request":req}
+                if case in ("protected","revoked","stale"):
+                    err=s.act(action,deny=True)
+                    expected="stale visual watch process" if case=="stale" else "protected or unverified capture policy"
+                    assert expected in err,err
+                    row["denial"]=err
+                else:
+                    v=s.act(action)
+                    assert v["authorization"]=="observation_only" and not v["input_dispatched"] and not v["qualification"]
+                    assert v["raw_frame_files_retained"]==0 and v["transient_changes_between_samples_unobserved"]
+                    assert "pixels" not in v and v["frames"]>=1
+                    assert (v["source"]["width"],v["source"]["height"])==(960,544),v["source"]
+                    if case=="quiet":
+                        assert v["changed_regions"]==[] and v["changed_transitions"]==0,v
+                        assert signal(86)==1
+                    else:
+                        assert v["changed_regions"]==[{"x":64+(seed%7)*32,"y":96+(seed%3)*32,"width":32,"height":32}],v
+                        assert signal(86)==5 and v["changed_transitions"]>=1,v
+                    row.update({k:v[k] for k in ("frames","changed_transitions","changed_regions","consumed_fps","delta_p95_us","readback_p95_us","duration_us")})
+                    if case=="changing":row["fixture_transitions"]=4
+                if thread:thread.join(timeout=5);assert not thread.is_alive() and not errors,errors
+                row["verified"]=True
+        except Exception as e:row["error"]=repr(e)[:2500]
+        finally:
+            if thread:thread.join(timeout=5)
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G4_WATCH_TRIAL",json.dumps(row),flush=True)
+    print("G4_WATCH_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 def visual_ground_test():
     import os
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
@@ -1058,6 +1124,8 @@ if a.document_test:
     document_test();raise SystemExit(0)
 if a.search_test:
     search_test();raise SystemExit(0)
+if a.visual_watch_test:
+    visual_watch_test();raise SystemExit(0)
 if a.visual_ground_test:
     visual_ground_test();raise SystemExit(0)
 if a.visual_delta_test:
