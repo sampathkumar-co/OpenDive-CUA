@@ -2,6 +2,7 @@
 // No arbitrary selectors, commands, global keyboard, coordinates, or replay.
 #define NOMINMAX
 #include <windows.h>
+#include <commctrl.h>
 #include <UIAutomation.h>
 #include <wrl/client.h>
 #include <vector>
@@ -364,6 +365,8 @@ void extended_patterns(IUIAutomationElement* e,OdNode& n,uint32_t mask=0xfffffff
     }}
 }
 
+bool classic_text(HWND root,DWORD pid,HWND h);
+bool report_grid(HWND root,DWORD pid,HWND h);
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
@@ -388,6 +391,7 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                 if(node(child.Get(),pid,n,true,true)){
                     extended_patterns(child.Get(),n);
                     n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
+                    if(n.hwnd){auto h=reinterpret_cast<HWND>(static_cast<uintptr_t>(n.hwnd));if(classic_text(root,pid,h))n.capabilities|=65536u;if(report_grid(root,pid,h))n.capabilities|=131072u;}
                 }else{
                     // Structural metadata only. No Value or Text pattern read
                     // on unknown/disabled roles and no password labels.
@@ -539,26 +543,78 @@ extern "C" const char* od_uia_watch(uintptr_t h,uint32_t pid,uint32_t duration,O
     catch(...){return "event watch failed";}
 }
 
-extern "C" struct OdRead{int32_t dimensions[4];uint32_t truncated;uint16_t text[2049];};
+extern "C" struct OdRead{int32_t dimensions[4];uint32_t truncated,route;uint16_t text[2049];};
+// Scalar native queries only, except system-marshalled WM_GETTEXT.
+// No arbitrary message, remote allocation, pointer-valued ListView requests,
+// or application-name dispatch. Require the exact discovered physical HWND.
+bool native_class(HWND root,DWORD pid,HWND h,const wchar_t* expected){
+    wchar_t cls[128]{};return child_hwnd(root,pid,h)&&IsWindowVisible(h)&&IsWindowEnabled(h)&&GetClassNameW(h,cls,128)>0&&_wcsicmp(cls,expected)==0;
+}
+DWORD_PTR read_message(HWND h,UINT msg,WPARAM w=0,LPARAM l=0){
+    DWORD_PTR value=0;need(SendMessageTimeoutW(h,msg,w,l,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&value)!=0,"native read timeout or failure");return value;
+}
+bool classic_text(HWND root,DWORD pid,HWND h){
+    return native_class(root,pid,h,L"Edit")&&!(GetWindowLongPtrW(h,GWL_STYLE)&ES_PASSWORD);
+}
+bool report_grid(HWND root,DWORD pid,HWND h){
+    if(!native_class(root,pid,h,WC_LISTVIEWW))return false;
+    return (GetWindowLongPtrW(h,GWL_STYLE)&LVS_TYPEMASK)==LVS_REPORT;
+}
+void native_read(HWND root,DWORD pid,const OdNode& target,int op,OdRead& out){
+    need(target.hwnd!=0,"native read requires approved physical control");
+    HWND h=reinterpret_cast<HWND>(static_cast<uintptr_t>(target.hwnd));
+    if(op==1){
+        need(classic_text(root,pid,h),"no supported native text reader");
+        wchar_t first[2050]{},second[2050]{};
+        auto n=read_message(h,WM_GETTEXT,2050,reinterpret_cast<LPARAM>(first));
+        need(n<=2049&&first[n]==0&&std::find(first,first+n,L'\0')==first+n,"invalid native text reply");
+        need(classic_text(root,pid,h),"native edit identity changed");
+        auto m=read_message(h,WM_GETTEXT,2050,reinterpret_cast<LPARAM>(second));
+        need(m==n&&std::equal(first,first+n+1,second)&&classic_text(root,pid,h),"native text changed during read");
+        out.truncated=n>2048;size_t take=std::min<size_t>(n,2048);
+        if(take<n&&take&&first[take-1]>=0xD800&&first[take-1]<=0xDBFF)--take;
+        std::memcpy(out.text,first,take*2);out.route=2;
+    }else if(op==2||op==4){
+        need(report_grid(root,pid,h),"no supported native report-grid reader");
+        auto counts=[&](){
+            need(report_grid(root,pid,h),"native report identity changed");
+            HWND header=reinterpret_cast<HWND>(read_message(h,LVM_GETHEADER));
+            need(header&&native_class(root,pid,header,WC_HEADERW)&&IsChild(h,header),"unverified report header");
+            auto rows=read_message(h,LVM_GETITEMCOUNT),cols=read_message(header,HDM_GETITEMCOUNT);
+            need(rows<=INT32_MAX&&cols<=INT32_MAX,"invalid native report dimensions");
+            need(reinterpret_cast<HWND>(read_message(h,LVM_GETHEADER))==header&&report_grid(root,pid,h),"report structure changed");
+            return std::make_pair(static_cast<int32_t>(rows),static_cast<int32_t>(cols));
+        };
+        auto a=counts(),b=counts();need(a==b,"report dimensions changed during read");
+        out.dimensions[0]=a.first;out.dimensions[1]=a.second;
+        // Report view has rows of items and header-defined columns. This
+        // is a native layout observation, NOT a TablePattern claim.
+        out.dimensions[2]=0;out.route=3;
+    }else throw std::runtime_error("no native fallback for requested pattern");
+}
 extern "C" const char* od_uia_read_pattern(uintptr_t h,uint32_t pid,const OdNode* target,int op,OdRead* out) noexcept{
     try{
         need(target->path_len>0,"read requires a discovered path");HWND root=reinterpret_cast<HWND>(h);
-        auto t=path_exact(root,pid,*target);*out={};
+        auto t=path_exact(root,pid,*target);*out={};out->route=1;
         if(op==1){
-            auto p=pattern<IUIAutomationTextPattern>(t.e.Get(),UIA_TextPatternId);need(bool(p),"TextPattern unavailable");
+            auto p=pattern<IUIAutomationTextPattern>(t.e.Get(),UIA_TextPatternId);
+            if(!p){native_read(root,pid,*target,op,*out);}else{
             ComPtr<IUIAutomationTextRange> range;hr(p->get_DocumentRange(range.GetAddressOf()),"document range");need(bool(range),"document range absent");
             Bstr text;hr(range->GetText(2049,&text.p),"bounded text read");
             UINT n=SysStringLen(text.p);need(n<=2049,"provider exceeded bounded text request");
             out->truncated=n>2048;UINT take=std::min<UINT>(n,2048);
             if(take&&take<n&&text.p[take-1]>=0xD800&&text.p[take-1]<=0xDBFF)--take;
             if(take){need(std::find(text.p,text.p+take,L'\0')==text.p+take,"embedded NUL in text");std::memcpy(out->text,text.p,take*2);}
+            }
         }else if(op==2||op==4){
-            auto p=pattern<IUIAutomationGridPattern>(t.e.Get(),UIA_GridPatternId);need(bool(p),"GridPattern unavailable");
+            auto p=pattern<IUIAutomationGridPattern>(t.e.Get(),UIA_GridPatternId);
+            auto table=op==4?pattern<IUIAutomationTablePattern>(t.e.Get(),UIA_TablePatternId):ComPtr<IUIAutomationTablePattern>{};
+            if(!p||(op==4&&!table)){native_read(root,pid,*target,op,*out);}else{
             int rows=0,cols=0;hr(p->get_CurrentRowCount(&rows),"grid rows");hr(p->get_CurrentColumnCount(&cols),"grid columns");need(rows>=0&&cols>=0,"invalid grid dimensions");
             out->dimensions[0]=rows;out->dimensions[1]=cols;
             if(op==4){
-                auto table=pattern<IUIAutomationTablePattern>(t.e.Get(),UIA_TablePatternId);need(bool(table),"TablePattern unavailable");
                 RowOrColumnMajor order;hr(table->get_CurrentRowOrColumnMajor(&order),"table orientation");out->dimensions[2]=static_cast<int32_t>(order);
+            }
             }
         }else if(op==3){
             auto p=pattern<IUIAutomationGridItemPattern>(t.e.Get(),UIA_GridItemPatternId);need(bool(p),"GridItemPattern unavailable");

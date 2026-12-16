@@ -12,7 +12,7 @@ struct Node{hwnd:u64,container:u64,runtime:[i32;32],n:i32,role:i32,flags:i32,nam
 #[derive(Default)]
 struct WatchResult{seen:u32,root_events:u32,other_events:u32,structure:u32,state:u32,overflow:u32}
 #[repr(C)]
-struct ReadResult{dimensions:[i32;4],truncated:u32,text:[u16;2049]}
+struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
 extern "C"{
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
@@ -86,7 +86,7 @@ pub fn page(req:&UiaPageRequest)->Result<Value>{
             let t=UiaTarget{tree_path:Some(path.clone()),hosted:req.hosted.clone(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
             t.validate()?;target=Some(t);
         }
-        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None},"text_available":n.capabilities&256!=0,"grid_available":n.capabilities&512!=0,"grid_item_available":n.capabilities&1024!=0,"table_available":n.capabilities&2048!=0,"scroll_item_available":n.capabilities&4096!=0,"item_container_available":n.capabilities&8192!=0,"virtualized_item_available":n.capabilities&16384!=0,"legacy_accessible_available":n.capabilities&32768!=0}),"value_omitted":n.flags&128!=0,"label_omitted":n.flags&256!=0,"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+        out.push(json!({"patterns":json!({"range_value":if n.capabilities&1!=0{Some(json!({"value":n.range_value,"min":n.range_min,"max":n.range_max}))}else{None},"horizontal_scroll":if n.capabilities&2!=0{Some(n.scroll_h)}else{None},"vertical_scroll":if n.capabilities&4!=0{Some(n.scroll_v)}else{None},"expand_collapse":if n.capabilities&8!=0{Some(n.expand_state!=0.0)}else{None},"toggle":if n.capabilities&16!=0{Some(n.toggle_state!=0.0)}else{None},"select_item":if n.capabilities&32!=0{Some(n.selected_state!=0.0)}else{None},"text_available":n.capabilities&256!=0,"grid_available":n.capabilities&512!=0,"grid_item_available":n.capabilities&1024!=0,"table_available":n.capabilities&2048!=0,"scroll_item_available":n.capabilities&4096!=0,"item_container_available":n.capabilities&8192!=0,"virtualized_item_available":n.capabilities&16384!=0,"legacy_accessible_available":n.capabilities&32768!=0,"native_text_available":n.capabilities&65536!=0,"native_report_available":n.capabilities&131072!=0}),"value_omitted":n.flags&128!=0,"label_omitted":n.flags&256!=0,"path":path,"runtime":&n.runtime[..n.n as usize],"role":n.role,"name":text(&n.name)?,"automation_id":text(&n.id)?,"target":target,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     scope_check(root,req.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"page target exited");
     Ok(json!({"verified":true,"adapter":"native_uia_page","nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"parent_name":text(&parent.name)?,"parent_name_omitted":parent.flags&256!=0,"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"whole_tree_complete":false}))
@@ -116,13 +116,14 @@ pub fn watch(req:&UiaWatchRequest)->Result<Value>{
 pub fn read_pattern(t:&UiaTarget,kind:UiaReadPattern)->Result<Value>{
     t.validate()?;ensure!(t.tree_path.is_some(),"pattern read requires discovered path");
     scope_check(&t.root,t.hosted.as_ref())?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale pattern read process");
-    let n=target_node(t)?;let mut out=ReadResult{dimensions:[0;4],truncated:0,text:[0;2049]};
+    let n=target_node(t)?;let mut out=ReadResult{dimensions:[0;4],truncated:0,route:0,text:[0;2049]};
     check(unsafe{od_uia_read_pattern(hwnd(t.root.handle)? as usize,t.root.pid,&n,kind.native(),&mut out)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"pattern read target exited");
+    let route=match out.route{1=>"uia_pattern",2=>"win32_edit_read",3=>"win32_report_layout",_=>anyhow::bail!("invalid read route")};
     let state=match kind{
         UiaReadPattern::Text=>json!({"text":text(&out.text)?,"truncated":out.truncated!=0}),
         UiaReadPattern::Grid=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1]}),
         UiaReadPattern::GridItem=>json!({"row":out.dimensions[0],"column":out.dimensions[1],"row_span":out.dimensions[2],"column_span":out.dimensions[3]}),
-        UiaReadPattern::Table=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1],"row_or_column_major":out.dimensions[2]}),
-    };Ok(json!({"verified":true,"adapter":"native_uia_pattern_read","pattern":kind,"state":state,"authorization":"observation_only"}))
+        UiaReadPattern::Table=>json!({"rows":out.dimensions[0],"columns":out.dimensions[1],"row_or_column_major":if out.route==1{Some(out.dimensions[2])}else{None},"native_report_row_layout":out.route==3}),
+    };Ok(json!({"verified":true,"adapter":"native_uia_pattern_read","route":route,"provider_pattern":out.route==1,"pattern":kind,"state":state,"authorization":"observation_only"}))
 }

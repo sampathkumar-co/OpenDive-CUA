@@ -194,8 +194,12 @@ def read_pattern_tests():
                 nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
                 hwnd=u.GetDlgItem(root["handle"],4007 if case=="text" else 4008)
                 match=[n for n in nodes if n["target"] and n["target"].get("native_handle")==hwnd];assert len(match)==1,("native control not discovered",case)
-                n=match[0];assert n["patterns"][case+"_available"],("provider pattern not available",case)
-                result=s.act({"type":"desktop_uia_read_pattern","target":n["target"],"pattern":case})["state"]
+                n=match[0];provider=n["patterns"][case+"_available"]
+                fallback=n["patterns"]["native_text_available" if case=="text" else "native_report_available"]
+                assert provider or fallback,("no provider or native read capability",case)
+                observed=s.act({"type":"desktop_uia_read_pattern","target":n["target"],"pattern":case})
+                result=observed["state"];row.update(route=observed["route"],provider_pattern=observed["provider_pattern"])
+                if not observed["provider_pattern"]:assert fallback and observed["route"]==("win32_edit_read" if case=="text" else "win32_report_layout")
                 if case=="text":
                     buf=C.create_unicode_buffer(3000);count=C.c_size_t()
                     assert u.SendMessageTimeoutW(hwnd,13,len(buf),C.addressof(buf),3,1000,C.byref(count))
@@ -207,6 +211,7 @@ def read_pattern_tests():
                         out=C.c_size_t();assert h and u.SendMessageTimeoutW(h,msg,0,0,3,1000,C.byref(out));return out.value
                     assert result["rows"]==native(hwnd,0x1004)==3
                     assert result["columns"]==native(native(hwnd,0x101F),0x1200)==2
+                    if case=="table" and not observed["provider_pattern"]:assert result["native_report_row_layout"] and result["row_or_column_major"] is None
                     row.update(verified=True,state=result)
         except Exception as e:row["error"]=repr(e)
         finally:
