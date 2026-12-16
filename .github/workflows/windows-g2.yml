@@ -124,6 +124,8 @@ jobs:
           exit $LASTEXITCODE
       - name: Scoped physical-pixel hit verification
         if: always()
+        env:
+          OPENDIVE_HIT_TEST_DISPOSABLE: '1'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force uep-evidence | Out-Null

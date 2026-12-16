@@ -338,7 +338,9 @@ def cache_ab():
     print("UEP_CACHE_AB_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"matched_pairs":len(live),"live_median_us":statistics.median(live) if live else None,"cached_median_us":statistics.median(cached) if cached else None,"live_p95_us":sorted(live)[math.ceil(.95*len(live))-1] if live else None,"cached_p95_us":sorted(cached)[math.ceil(.95*len(cached))-1] if cached else None,"default_changed":False}),flush=True)
     assert all(r["verified"] for r in rows)
 def hit_test():
+    import os
     u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     u.GetWindowRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
     u.GetWindowRect.restype=W.BOOL
     u.SetThreadDpiAwarenessContext.argtypes=[W.HANDLE];u.SetThreadDpiAwarenessContext.restype=W.HANDLE
@@ -353,7 +355,11 @@ def hit_test():
                 time.sleep(.4)
                 with Session() as s:
                     roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid];assert len(roots)==1
-                    root=roots[0];assert u.GetForegroundWindow()==root["handle"],"test-owned root not foreground; no focus takeover"
+                    root=roots[0]
+                    if u.GetForegroundWindow()!=root["handle"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1":
+                        # Explicitly disposable CI, exact test-owned window only.
+                        u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                    assert u.GetForegroundWindow()==root["handle"],"test-owned root not foreground; no focus takeover"
                     q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
                     nodes=s.act({"type":"desktop_uia_page","request":q})["nodes"]
                     controls=[n["target"] for n in nodes if n["set_value"] and n["target"].get("native_handle")]
