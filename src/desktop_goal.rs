@@ -45,7 +45,9 @@ impl Goal{
         }
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
         if let Desired::InvokeAppear{witness_id,expected_name}=&self.desired{
-            ensure!(self.scope.hosted.is_some(),"appearance goal uses existing hosted-button verifier only");
+            // The appearance witness is searched in the approved window, not merely
+            // the target container. Do not silently extend a subtree approval.
+            ensure!(self.scope.path.is_empty(),"appearance goal requires approved window scope");
             ensure!(!witness_id.is_empty()&&witness_id.len()<=64&&witness_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'),"invalid appearance witness ID");
             ensure!(!expected_name.is_empty()&&expected_name.encode_utf16().count()<=256&&!expected_name.contains('\0'),"invalid appearance witness label");
         }
@@ -317,10 +319,24 @@ mod tests{
         g.scope.parent_runtime.clear();
         assert!(run(&g,|_|panic!("unidentified subtree must fail before dispatch")).is_err());
     }
-    #[test]fn appearance_goal_rejects_unhosted_scope_before_dispatch(){
+    #[test]fn appearance_goal_compiles_nonhosted_exact_button(){
         let mut g=goal();g.query.capability=Capability::Invoke;
         g.desired=Desired::InvokeAppear{witness_id:"new_status".into(),expected_name:"Ready".into()};
-        assert!(run(&g,|_|panic!("unhosted appearance verifier unavailable")).is_err());
+        let mut c=candidate();c["role"]=json!(50000);c["target"]["role"]=json!(50000);
+        let mut calls=0;
+        assert!(run(&g,|a|{
+            calls+=1;
+            match a{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+                Action::DesktopUiaInvokeAppear{target,witness_id,expected_name}=>{
+                    assert!(target.hosted.is_none());assert_eq!(witness_id,"new_status");assert_eq!(expected_name,"Ready");
+                    Ok(json!({"verified":true}))
+                }
+                _=>panic!("unexpected action")
+            }
+        }).is_ok());assert_eq!(calls,2);
+        g.scope.path=vec![0];g.scope.parent_runtime=vec![42,7];
+        assert!(run(&g,|_|panic!("window-wide witness cannot use subtree approval")).is_err());
     }
     #[test]fn refuse_foreign_target(){let mut c=candidate();c["target"]["process_created"]=json!(7);let mut calls=0;assert!(run(&goal(),|_|{calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());assert_eq!(calls,1);}
 
