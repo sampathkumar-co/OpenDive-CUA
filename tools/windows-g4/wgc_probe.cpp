@@ -48,7 +48,8 @@ int main(int argc,char** argv){
     const char* phase="argument validation";
     const char* variant=argc==2?argv[1]:"app";
     try{
-        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0),"unknown probe variant");
+        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0||std::strcmp(variant,"app_fast")==0),"unknown probe variant");
+        bool fast=std::strcmp(variant,"app_fast")==0;
         bool tool=std::strcmp(variant,"tool")==0;
         bool small_window=std::strcmp(variant,"small")==0;
         if(small_window){W=640;H=360;}
@@ -118,22 +119,36 @@ int main(int argc,char** argv){
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
         // Two WGC frames + one staging buffer; no files, full-frame readback
         // exactly once per consumed frame. Every frame timestamp is counted.
-        std::vector<uint8_t> rgb(size_t(W)*H*3);
+        // WGC produces BGRA natively. The fast route preserves all four
+        // channels and copies packed rows rather than converting every pixel.
+        const size_t channels=fast?4:3;
+        std::vector<uint8_t> pixels(size_t(W)*H*channels);
         std::vector<long long> copy_us;copy_us.reserve(512);
         phase="StartCapture";
         session.StartCapture();
         std::printf("G4_WGC_STAGE variant=%s StartCapture=ok\n",variant);std::fflush(stdout);
         const auto start=Clock::now();auto next_paint=start;
-        long long previous=-1;unsigned frames=0,color_changes=0;int last=-1;
+        long long previous=-1;unsigned frames=0,color_changes=0,duplicate_timestamps=0,paint_count=0,missed_paint_slots=0;int last=-1;
+        std::vector<long long> paint_us;paint_us.reserve(512);
         while(Clock::now()-start<std::chrono::seconds(4)){
             phase="capture loop";
             MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
             auto now=Clock::now();
-            if(now>=next_paint){++tick;InvalidateRect(window.h,nullptr,FALSE);UpdateWindow(window.h);next_paint=now+std::chrono::milliseconds(10);}
+            if(now>=next_paint){
+                auto paint_start=Clock::now();
+                ++tick;InvalidateRect(window.h,nullptr,FALSE);UpdateWindow(window.h);++paint_count;
+                paint_us.push_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-paint_start).count());
+                if(fast){
+                    // Absolute pacing avoids adding each readback delay to the
+                    // next render deadline. Never burst-render missed slots.
+                    next_paint+=std::chrono::milliseconds(8);
+                    while(next_paint<=Clock::now()){next_paint+=std::chrono::milliseconds(8);++missed_paint_slots;}
+                }else next_paint=now+std::chrono::milliseconds(10);
+            }
             require(IsWindow(window.h)&&!IsIconic(window.h),"probe window no longer usable");
             DWORD current=0;GetWindowThreadProcessId(window.h,&current);
             require(current==pid&&GetWindowDisplayAffinity(window.h,&affinity)&&affinity==WDA_NONE,"capture scope changed");
-            DWORD wait=MsgWaitForMultipleObjects(1,&signal->h,FALSE,5,QS_ALLINPUT);
+            DWORD wait=MsgWaitForMultipleObjects(1,&signal->h,FALSE,fast?1:5,QS_ALLINPUT);
             require(wait!=WAIT_FAILED,"capture event wait failed");
             if(wait!=WAIT_OBJECT_0)continue;
             // Drain at most two entries (the bounded pool capacity).
@@ -142,7 +157,9 @@ int main(int argc,char** argv){
                 auto frame=pool.TryGetNextFrame();if(!frame)break;
                 auto content=frame.ContentSize();require(content.Width==W&&content.Height==H,"frame geometry changed");
                 auto timestamp=frame.SystemRelativeTime().count();
-                require(timestamp>previous,"nonmonotonic frame timestamp");previous=timestamp;
+                require(timestamp>=previous,"regressing frame timestamp");
+                if(timestamp==previous){++duplicate_timestamps;frame.Close();continue;}
+                previous=timestamp;
                 auto begin=Clock::now();
                 phase="surface texture";
                 auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
@@ -156,17 +173,19 @@ int main(int argc,char** argv){
                     Mapped guard{context.get(),staging.get()};require(mapped.RowPitch>=W*4,"invalid row pitch");
                     for(int y=0;y<H;y++){
                         auto* src=static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch;
-                        auto* dst=rgb.data()+size_t(y)*W*3;
-                        for(int x=0;x<W;x++){dst[x*3]=src[x*4+2];dst[x*3+1]=src[x*4+1];dst[x*3+2]=src[x*4];}
+                        auto* dst=pixels.data()+size_t(y)*W*channels;
+                        if(fast)std::memcpy(dst,src,size_t(W)*4);
+                        else for(int x=0;x<W;x++){dst[x*3]=src[x*4+2];dst[x*3+1]=src[x*4+1];dst[x*3+2]=src[x*4];}
                     }
                 }
                 phase="pixel oracle";
-                size_t center=(size_t(H/2)*W+W/2)*3;
+                size_t center=(size_t(H/2)*W+W/2)*channels;
+                const auto red=pixels[center+(fast?2:0)],green=pixels[center+1],blue=pixels[center+(fast?0:2)];
                 // The known G/B channels distinguish the fixture from blank
                 // or unrelated screen content. Do not store actual frames.
-                require(rgb[center+1]==70&&rgb[center+2]==120&&rgb[center]>=32&&rgb[center]<=221,"capture pixel oracle mismatch");
-                if(last>=0&&rgb[center]!=last)++color_changes;
-                last=rgb[center];++frames;
+                require(green==70&&blue==120&&red>=32&&red<=221,"capture pixel oracle mismatch");
+                if(last>=0&&red!=last)++color_changes;
+                last=red;++frames;
                 copy_us.push_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-begin).count());
                 frame.Close();
             }
@@ -179,6 +198,9 @@ int main(int argc,char** argv){
         std::sort(copy_us.begin(),copy_us.end());
         auto p95=copy_us[(copy_us.size()*95+99)/100-1];
         std::printf("G4_WGC_PROBE {\"variant\":\"%s\",\"width\":%d,\"height\":%d,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",variant,W,H,frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false");
+        std::sort(paint_us.begin(),paint_us.end());
+        require(!paint_us.empty(),"missing paint samples");
+        std::printf("G4_WGC_PACING variant=%s paint_count=%u paint_fps=%.3f paint_p95_us=%lld missed_paint_slots=%u duplicate_timestamps=%u pixel_format=%s\n",variant,paint_count,paint_count/seconds,paint_us[(paint_us.size()*95+99)/100-1],missed_paint_slots,duplicate_timestamps,fast?"bgra32":"rgb24");
         return 0;
     }catch(const hresult_error& e){std::fprintf(stderr,"G4_WGC_BLOCKED variant=%s phase=%s HRESULT=0x%08X %ls\n",variant,phase,unsigned(e.code().value),e.message().c_str());return 1;}
     catch(const std::exception& e){std::fprintf(stderr,"G4_WGC_BLOCKED variant=%s phase=%s %s\n",variant,phase,e.what());return 1;}

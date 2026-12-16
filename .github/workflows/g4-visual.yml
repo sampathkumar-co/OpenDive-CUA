@@ -70,7 +70,9 @@ jobs:
           $tool = $LASTEXITCODE
           & ./wgc_probe.exe small
           $small = $LASTEXITCODE
-          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small"
+          & ./wgc_probe.exe app_fast
+          $fast = $LASTEXITCODE
+          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small app_fast=$fast"
           exit $primary
 
   local-ocr-probe:
