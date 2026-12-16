@@ -836,6 +836,77 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
+
+ // Explicit data-flow primitive: values are never interpreted as instructions.
+ // No cloud, cache, arbitrary destination, submit, or automatic replay.
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct TransferRequest{source:String,destination:TransferBrowser}
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct TransferBrowser{origin:String,url:String,expected_title:String,selector:String}
+ impl TransferRequest{
+    fn validate(&self)->Result<()>{
+        crate::workspace::validate_path(&self.source)?;
+        ensure!(self.source!=".","transfer source must be a file");
+        let d=&self.destination;crate::browser::validate_origin(&d.origin)?;
+        ensure!(crate::browser::id(&d.selector),"invalid destination selector");
+        crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()}]}.validate(&d.origin)?;
+        Ok(())
+    }
+ }
+ fn transfer_value(value:&str)->Result<()>{
+    ensure!(!value.is_empty()&&value.len()<=1024&&!value.chars().any(char::is_control),"transfer requires bounded single-line UTF-8 text");Ok(())
+ }
+ #[cfg(any(target_os="linux",windows))]
+ fn transfer_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==4,"usage: opendive adaptive --transfer-local WORKSPACE REQUEST PYTHON");
+    let workspace=Path::new(&a[1]);let python=Path::new(&a[3]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit trusted interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[2]))?.take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=65536,"transfer request budget");
+    let r:TransferRequest=serde_json::from_slice(&bytes)?;r.validate()?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();let w=Workspace::open(workspace)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+    let read=Action::Read{path:r.source.clone()};
+    policy.preflight(&Plan{version:1,steps:vec![read.clone()]})?;
+    ensure!(consent(&format!("Read exact source file twice for a local transfer? {}",json!({"workspace":workspace,"source":r.source})),&cancel)?,"source consent denied");
+    cancel.check()?;
+    let first=worker::action(&w,policy,&read,&cancel)?;
+    let value=first["text"].as_str().context("missing source text")?.to_owned();transfer_value(&value)?;
+    let second=worker::action(&w,policy,&read,&cancel)?;
+    ensure!(second["text"].as_str()==Some(value.as_str()),"source changed before verification");
+    cancel.check()?;
+    let digest=hash(&json!(value))?;
+    println!("{}",json!({"event":"transfer_source_verified","source":r.source,"value_sha256":digest,"bytes":value.len()}));
+    let d=r.destination;
+    let nav=crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()};
+    let fill=crate::browser::Action::Fill{id:d.selector.clone(),value:value.clone()};
+    let performed=crate::browser::run_observed(python,&d.origin,nav,|controls|{
+        let q=BrowserQuery{intent:"Transfer approved local text as literal data".into(),origin:d.origin.clone(),controls:serde_json::from_value(controls)?};
+        let steps=validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("destination unavailable")?;
+        // Browser executor separately approves the exact fill and verifies its
+        // readback within the same selected context. No model sees the bytes.
+        ensure!(consent(&format!("Transfer the verified source value to this exact local destination? {}",json!({"origin":d.origin,"url":d.url,"selector":d.selector,"value_sha256":digest,"bytes":value.len()})),&cancel)?,"transfer consent denied");
+        cancel.check()?;
+        let fresh=worker::action(&w,policy,&read,&cancel)?;
+        ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
+        Ok(steps)
+    },&cancel)?;
+    cancel.check()?;
+    ensure!(performed.steps.last()==Some(&fill),"verified destination action mismatch");
+    println!("{}",json!({"event":"transfer_verified","source":r.source,"destination":d.selector,"value_sha256":digest,"source_reads":3,"model_calls":0,"field_readback_verified":true,"browser_context_disposable":true,"persisted":false,"task_completed":false,"automatic_replay":false,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+ }
+ #[test]
+ fn transfer_bounds(){
+    assert!(transfer_value("literal data").is_ok());
+    assert!(transfer_value("").is_err());assert!(transfer_value("a\nb").is_err());assert!(transfer_value(&"x".repeat(1025)).is_err());
+    let mut r:TransferRequest=serde_json::from_value(json!({"source":"note.txt","destination":{"origin":"http://127.0.0.1:1234","url":"http://127.0.0.1:1234/form","expected_title":"Form","selector":"name:field"}})).unwrap();
+    assert!(r.validate().is_ok());r.source="../secret".into();assert!(r.validate().is_err());
+ }
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
     if a.first().is_some_and(|x|x=="--visual-locate"){
@@ -843,6 +914,12 @@ pub fn cli()->Result<()>{
         return locate_cli(&a);
         #[cfg(not(windows))]
         anyhow::bail!("visual locate currently Windows-only");
+    }
+    if a.first().is_some_and(|x|x=="--transfer-local"){
+        #[cfg(any(target_os="linux",windows))]
+        return transfer_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("local transfer unavailable");
     }
     if a.first().is_some_and(|x|x=="--workflow"){return workflow_cli(&a);}
     if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
