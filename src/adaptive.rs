@@ -637,11 +637,18 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
 struct LocateRequest{
     window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
     #[serde(default)] vision_region:Option<crate::visual_grounding::RegionInput>,
+    #[serde(default)] auto_region:bool,
     #[serde(default)] vision_invoke:Option<LocateInvoke>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LocateInvoke{witness_name:String,expected:String,value:String,#[serde(default)] custom_surface:bool}
+struct LocateInvoke{#[serde(default)] witness_name:Option<String>,expected:String,value:String,#[serde(default)] custom_surface:bool}
+// The user defines the transition. Match only a currently observed readable
+// precondition; never guess a witness or ask a model to assert completion.
+fn witness_matches(g:&LocateInvoke,t:&crate::semantic::UiaTarget,observed:&Value)->bool{
+    matches!(t.role,50004|50020)&&observed.as_str()==Some(g.expected.as_str())&&
+        g.witness_name.as_ref().is_none_or(|name|name==&t.name)
+}
 fn validate_locate_query(query:&str)->Result<()>{
     ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
     Ok(())
@@ -655,9 +662,15 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     let r:LocateRequest=serde_json::from_slice(&bytes)?;
     validate_locate_query(&r.query)?;r.window.validate()?;
     let vision=a.len()==3;
-    ensure!(vision==r.vision_region.is_some(),"vision requires explicit cloud flag and selected crop");
-    if let Some(goal)=&r.vision_invoke{ensure!(vision,"vision invocation requires explicit vision opt-in");validate_locate_query(&goal.witness_name)?;crate::semantic::validate_uia_change(&goal.expected,&goal.value)?;}
-    if let Some(region)=r.vision_region{region.validate(4096,4096)?;ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
+    ensure!(!(r.auto_region&&r.vision_region.is_some())&&vision==(r.auto_region||r.vision_region.is_some()),"vision requires explicit cloud flag and exactly one region mode");
+    if let Some(goal)=&r.vision_invoke{
+        ensure!(vision,"vision invocation requires explicit vision opt-in");
+        if let Some(name)=&goal.witness_name{validate_locate_query(name)?;}
+        else{ensure!(!goal.expected.trim().is_empty(),"automatic witness requires nonempty precondition");}
+        crate::semantic::validate_uia_change(&goal.expected,&goal.value)?;
+    }
+    if let Some(region)=r.vision_region{region.validate(4096,4096)?;}
+    if vision{ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let start=Instant::now();
@@ -680,7 +693,7 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         let t:UiaTarget=serde_json::from_value(c["target"].clone())?;
         t.validate()?;
         ensure!(t.root==window&&t.process_created==created,"foreign native observation");
-        if r.vision_invoke.as_ref().is_some_and(|g|t.name==g.witness_name)&&matches!(t.role,50004|50020){witnesses.push(t.clone());}
+        if r.vision_invoke.as_ref().is_some_and(|g|witness_matches(g,&t,&c["value"])){witnesses.push(t.clone());}
         if t.name==r.query{exact.push(json!({"name":t.name,"automation_id":t.automation_id,"role":t.role}));}
     }
     if !exact.is_empty(){
@@ -699,21 +712,25 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     let observed=worker.action(&action,policy,&cancel)?;
     cancel.check()?;
     ensure!(observed["verified"]==true&&observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false&&observed["executable_target"]==false&&observed["transcript_returned"]==false,"invalid visual observation contract");
-    if let Some(region)=r.vision_region.filter(|_|observed["status"]=="not_found_in_observed_text"){
+    if vision&&observed["status"]=="not_found_in_observed_text"{
+        let source:crate::visual_model::FrameSource=serde_json::from_value(observed["source"].clone())?;
+        let region=if r.auto_region{ensure!(observed["whole_frame_examined"]==true,"automatic region requires whole-frame observation");source.full_region()?}else{r.vision_region.context("missing explicit region")?};
         if r.vision_invoke.is_some(){ensure!(witnesses.len()==1,"independent native witness absent or ambiguous");}
-        // Explicit human-selected crop only. UIA cannot guarantee the absence
-        // of sensitive pixels in arbitrary custom-rendered applications.
+        // Region mode is explicitly selected; automatic means full selected
+        // window, never desktop. No automatic redaction or transmission.
         let capture=crate::visual_model::ImageRequest{window,process_created:created,region:Some(region)};
-        ensure!(consent(&format!("Capture selected crop locally for visual model proposal? {}",serde_json::to_string(&capture)?),&cancel)?,"vision capture denied");
+        if let Some(goal)=&r.vision_invoke{println!("{}",json!({"event":"vision_witness_selected","mode":if goal.witness_name.is_some(){"explicit"}else{"unique_precondition"},"target":witnesses[0],"input_dispatched":false}));}
+        ensure!(consent(&format!("Capture {} locally for visual model proposal? {}",if r.auto_region{"entire selected window"}else{"selected crop"},serde_json::to_string(&capture)?),&cancel)?,"vision capture denied");
         cancel.check()?;
         let local=worker::capture_visual(&capture,&cancel)?;
         ensure!(local["verified"]==true&&local["authorization"]=="local_observation_only"&&local["input_dispatched"]==false&&local["raw_frame_files_retained"]==0,"invalid local capture contract");
         let actual:crate::visual_grounding::RegionInput=serde_json::from_value(local["observed_region"].clone())?;
         ensure!(actual==region,"vision crop changed");
+        if r.auto_region{let actual_source:crate::visual_model::FrameSource=serde_json::from_value(local["source"].clone())?;ensure!(actual_source==source,"automatic region source changed");}
         let image:crate::visual_model::Image=serde_json::from_value(local["image"].clone())?;
         image.validate()?;ensure!(image.width==region.width&&image.height==region.height,"vision image size changed");
         let model=crate::visual_model::model_name()?;
-        ensure!(consent(&format!("Send captured {}x{} crop and query {:?} to OpenAI model {:?}? Pixels may contain private information: approve only if the selected crop is safe to share. No raw pixels will be printed.",image.width,image.height,r.query,model),&cancel)?,"vision transmission denied");
+        ensure!(consent(&format!("Send captured {}x{} {} and query {:?} to OpenAI model {:?}? Pixels may contain private information: approve only if this entire region is safe to share. No raw pixels will be printed.",image.width,image.height,if r.auto_region{"whole selected window"}else{"crop"},r.query,model),&cancel)?,"vision transmission denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
         let result=worker::vision_cloud(&model,&r.query,&image,&cancel)?;
@@ -923,6 +940,13 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
 }
 #[cfg(test)]
 mod tests{
+    #[test]fn visual_auto_witness_matches_observed_precondition_only(){
+        let mut g=LocateInvoke{witness_name:None,expected:"Before".into(),value:"After".into(),custom_surface:false};
+        let mut t=crate::semantic::UiaTarget{root:crate::semantic::Window{handle:1,pid:2,class:"fixture".into(),name:"fixture".into()},process_created:3,runtime:vec![1],role:50020,name:"Status".into(),automation_id:"status".into()};
+        assert!(witness_matches(&g,&t,&json!("Before")));assert!(!witness_matches(&g,&t,&json!("Other")));assert!(!witness_matches(&g,&t,&Value::Null));
+        t.role=50000;assert!(!witness_matches(&g,&t,&json!("Before")));t.role=50004;
+        g.witness_name=Some("Other".into());assert!(!witness_matches(&g,&t,&json!("Before")));g.witness_name=Some("Status".into());assert!(witness_matches(&g,&t,&json!("Before")));
+    }
     use super::*;
     #[test]
     fn visual_locate_query_budget(){

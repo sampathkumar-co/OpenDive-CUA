@@ -115,6 +115,12 @@ impl Proposal{
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameSource{pub x:i32,pub y:i32,pub width:u32,pub height:u32}
+impl FrameSource{
+    pub fn full_region(&self)->Result<RegionInput>{
+        ensure!(u64::from(self.width)*u64::from(self.height)<=MAX_PIXELS as u64,"visual frame exceeds pixel budget");
+        let r=RegionInput{x:0,y:0,width:self.width,height:self.height};r.validate(4096,4096)?;Ok(r)
+    }
+}
 #[derive(Debug,Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VisionEvidence{pub capture:ImageRequest,pub source:FrameSource,pub image_sha256:String,pub proposal:Proposal}
@@ -210,6 +216,12 @@ pub fn infer(_:&str,_:&str,_:&Image)->Result<Value>{anyhow::bail!("model feature
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn visual_auto_region_respects_frame_budget(){
+        let mut source=FrameSource{x:-100,y:30,width:1920,height:1080};
+        assert_eq!(source.full_region().unwrap(),RegionInput{x:0,y:0,width:1920,height:1080});
+        source.height=1081;assert!(source.full_region().is_err());source.height=0;assert!(source.full_region().is_err());
+        source.width=4097;source.height=1;assert!(source.full_region().is_err());
+    }
     #[test]fn visual_evidence_rejects_stale_capture_and_abstention(){
         let image=encode(20,10,&[0;800]).unwrap();
         let crop=RegionInput{x:100,y:50,width:20,height:10};

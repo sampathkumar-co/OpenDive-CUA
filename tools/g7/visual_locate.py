@@ -25,8 +25,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix='g7-visual-') as td:
             root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
             pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
-            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target','surface_invoke','surface_stale','surface_native_reject','surface_wrong_postcondition','surface_wrong_witness'),1701):
-                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke surface' if case.startswith('surface_') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
+            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target','surface_invoke','surface_stale','surface_native_reject','surface_wrong_postcondition','surface_wrong_witness','auto_region_capture_denied','auto_region_send_denied','auto_witness_selected','auto_witness_missing','auto_region_conflict'),1701):
+                mode=case if case in ('unique','duplicate','missing','protected') else 'witness invoke' if case.startswith('auto_witness_') else 'invoke surface' if case.startswith('surface_') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
                 child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 row=dict(case=case,verified=False)
                 try:
@@ -116,19 +116,29 @@ def main():
                             assert send(hwnd,0x8000+83)==(2 if case in ('invoke','wrong_postcondition') else 1),result
                             row['verified']=True
                     else:
-                        req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case in ('missing','vision_capture_denied','vision_send_denied') else 'Apply' if case in ('semantic','vision_semantic_skip') else 'Export',
+                        req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case.startswith('auto_') or case in ('missing','vision_capture_denied','vision_send_denied') else 'Apply' if case in ('semantic','vision_semantic_skip') else 'Export',
                              'visual_fallback':case!='disabled'}
-                        is_vision=case.startswith('vision_')
-                        if is_vision:req['vision_region']={'x':20,'y':20,'width':200,'height':180}
+                        is_vision=case.startswith(('vision_','auto_'))
+                        if case.startswith('auto_'):req['auto_region']=True
+                        if case.startswith('vision_') or case=='auto_region_conflict':req['vision_region']={'x':20,'y':20,'width':200,'height':180}
+                        if case.startswith('auto_witness_'):req['vision_invoke']={'expected':'Ready' if case=='auto_witness_selected' else 'Not present','value':'Done'}
                         rf.write_text(json.dumps(req),encoding='utf8')
                         args=[str(exe),'adaptive','--visual-locate',str(rf)]+(['--cloud'] if is_vision else [])
                         os.environ['OPENDIVE_VISION_MODEL']='fixture-model'
-                        answers={'denied':'y\ny\nn\n','vision_capture_denied':'y\ny\ny\nn\n','vision_send_denied':'y\ny\ny\ny\nn\n'}.get(case,'y\n'*3)
+                        answers={'denied':'y\ny\nn\n','vision_capture_denied':'y\ny\ny\nn\n','vision_send_denied':'y\ny\ny\ny\nn\n','auto_region_capture_denied':'y\ny\ny\nn\n','auto_region_send_denied':'y\ny\ny\ny\nn\n','auto_witness_selected':'y\ny\ny\nn\n'}.get(case,'y\n'*3)
                         result=call(args,answers)
                         row['result']=result
                         located=[v for v in result['rows'] if v.get('event')=='locate_observation']
                         assert all(v.get('input_dispatched') is False and v.get('executable_target') is False and v.get('task_completed') is False for v in located)
-                        if case in ('protected','disabled','denied','vision_capture_denied','vision_send_denied'):
+                        if case.startswith('auto_'):
+                            msg={'auto_region_capture_denied':'vision capture denied','auto_region_send_denied':'vision transmission denied','auto_witness_selected':'vision capture denied','auto_witness_missing':'independent native witness absent or ambiguous','auto_region_conflict':'exactly one region mode'}[case]
+                            assert result['exit']!=0 and not located and msg in result['stderr'],result
+                            if case in ('auto_region_capture_denied','auto_region_send_denied','auto_witness_selected'):assert 'entire selected window' in result['stderr'],result
+                            if case=='auto_region_send_denied':assert 'whole selected window' in result['stderr'],result
+                            selected=[v for v in result['rows'] if v.get('event')=='vision_witness_selected']
+                            if case=='auto_witness_selected':assert len(selected)==1 and selected[0]['mode']=='unique_precondition' and selected[0]['target']['name']=='Ready',result
+                            else:assert not selected,result
+                        elif case in ('protected','disabled','denied','vision_capture_denied','vision_send_denied'):
                             msg={'protected':'protected or unverified capture policy','disabled':'visual fallback not enabled','denied':'visual observation denied','vision_capture_denied':'vision capture denied','vision_send_denied':'vision transmission denied'}[case]
                             assert result['exit']!=0 and not located and msg in result['stderr'],result
                         elif case in ('semantic','vision_semantic_skip'):
