@@ -4,6 +4,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
+#include <dwmapi.h>
+#include <cstring>
 #include <dxgi1_2.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
@@ -23,7 +25,7 @@ using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;
 using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 using Clock=std::chrono::steady_clock;
-static constexpr int W=1920,H=1080;
+static int W=1920,H=1080;
 static unsigned tick=0;
 void require(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 LRESULT CALLBACK paint(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -42,52 +44,89 @@ struct Mapped{
     ID3D11DeviceContext* ctx;ID3D11Texture2D* tex;
     ~Mapped(){ctx->Unmap(tex,0);}
 };
-int main(){
+int main(int argc,char** argv){
+    const char* phase="argument validation";
+    const char* variant=argc==2?argv[1]:"app";
     try{
+        require(argc<=2&&(std::strcmp(variant,"app")==0||std::strcmp(variant,"tool")==0||std::strcmp(variant,"small")==0),"unknown probe variant");
+        bool tool=std::strcmp(variant,"tool")==0;
+        bool small=std::strcmp(variant,"small")==0;
+        if(small){W=640;H=360;}
+        const int requested_w=W,requested_h=H;
+        phase="WinRT initialization";
         init_apartment(apartment_type::multi_threaded);
+        phase="support query";
         require(GraphicsCaptureSession::IsSupported(),"WGC unsupported by hosted environment");
+        BOOL composition=FALSE;HRESULT dwm=DwmIsCompositionEnabled(&composition);
+        DWORD session_id=0;ProcessIdToSessionId(GetCurrentProcessId(),&session_id);
+        std::printf("G4_WGC_ENV variant=%s requested=%dx%d screen=%dx%d session=%lu composition=%d composition_hr=0x%08X remote=%d\n",variant,W,H,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),session_id,composition,unsigned(dwm),GetSystemMetrics(SM_REMOTESESSION));std::fflush(stdout);
+        phase="create owned window";
         WNDCLASSW cls{};cls.lpfnWndProc=paint;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"OpenDiveG4WgcOwnedProbe";
         require(RegisterClassW(&cls)!=0,"register probe class");
-        WindowGuard window{CreateWindowExW(WS_EX_TOOLWINDOW,cls.lpszClassName,L"OpenDive disposable WGC probe",WS_POPUP|WS_VISIBLE,0,0,W,H,nullptr,nullptr,cls.hInstance,nullptr)};
+        // Ordinary app-window style avoids testing only a secondary/tool surface.
+        // Keep the original tool-window variant as a differential control.
+        WindowGuard window{CreateWindowExW(tool?WS_EX_TOOLWINDOW:WS_EX_APPWINDOW,cls.lpszClassName,L"OpenDive disposable WGC probe",WS_POPUP|WS_VISIBLE,0,0,W,H,nullptr,nullptr,cls.hInstance,nullptr)};
         require(window.h!=nullptr,"create probe window");
         ShowWindow(window.h,SW_SHOW);SetForegroundWindow(window.h);UpdateWindow(window.h);
+        phase="compositor synchronization";
+        HRESULT flush=DwmFlush();
+        RECT rect{};require(GetWindowRect(window.h,&rect)!=0,"window bounds unavailable");
+        std::printf("G4_WGC_WINDOW variant=%s actual=%ldx%ld visible=%d foreground=%d dwm_flush=0x%08X\n",variant,rect.right-rect.left,rect.bottom-rect.top,IsWindowVisible(window.h),GetForegroundWindow()==window.h,unsigned(flush));std::fflush(stdout);
         DWORD pid=0,affinity=0;GetWindowThreadProcessId(window.h,&pid);
         require(pid==GetCurrentProcessId()&&GetWindowDisplayAffinity(window.h,&affinity)&&affinity==WDA_NONE,"capture ownership or protection check failed");
         // No monitor fallback. Explicitly select the known, owned HWND.
+        phase="capture item factory";
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         GraphicsCaptureItem item{nullptr};
-        check_hresult(factory->CreateForWindow(window.h,guid_of<GraphicsCaptureItem>(),put_abi(item)));
+        phase="CreateForWindow";
+        check_hresult(factory->CreateForWindow(window.h,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
+        std::printf("G4_WGC_STAGE variant=%s CreateForWindow=ok\n",variant);std::fflush(stdout);
+        phase="item size";
         auto size=item.Size();
-        require(size.Width==W&&size.Height==H,"capture item is not exactly 1920x1080");
+        require(size.Width==requested_w&&size.Height==requested_h,"capture item geometry differs from requested size");
+        phase="D3D11 device";
         com_ptr<ID3D11Device> device;com_ptr<ID3D11DeviceContext> context;
         D3D_FEATURE_LEVEL level{};
         HRESULT hr=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),&level,context.put());
         bool hardware=SUCCEEDED(hr);
+        std::printf("G4_WGC_DEVICE hardware_hr=0x%08X\n",unsigned(hr));std::fflush(stdout);
         if(!hardware){
+            phase="D3D11 WARP device";
             device=nullptr;context=nullptr;
             check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),&level,context.put()));
         }
+        phase="DXGI device";
         auto dxgi=device.as<IDXGIDevice>();com_ptr<::IInspectable> inspectable;
+        phase="CreateDirect3D11DeviceFromDXGIDevice";
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
+        phase="IDirect3DDevice projection";
         auto graphics=inspectable.as<IDirect3DDevice>();
+        phase="CreateFreeThreaded frame pool";
         auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
         // The event only wakes the consumer; no frame or HWND is accessed on
         // the callback thread. Shared ownership keeps HANDLE lifetime safe.
         auto signal=std::make_shared<EventGuard>();signal->h=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         require(signal->h!=nullptr,"create capture wake event");
+        phase="FrameArrived registration";
         auto arrived=pool.FrameArrived(auto_revoke,[signal](auto const&,auto const&){SetEvent(signal->h);});
+        phase="CreateCaptureSession";
         auto session=pool.CreateCaptureSession(item);
+        phase="cursor property";
         session.IsCursorCaptureEnabled(false);
         D3D11_TEXTURE2D_DESC desc{};desc.Width=W;desc.Height=H;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        phase="staging texture";
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
         // Two WGC frames + one staging buffer; no files, full-frame readback
         // exactly once per consumed frame. Every frame timestamp is counted.
         std::vector<uint8_t> rgb(size_t(W)*H*3);
         std::vector<long long> copy_us;copy_us.reserve(512);
+        phase="StartCapture";
         session.StartCapture();
+        std::printf("G4_WGC_STAGE variant=%s StartCapture=ok\n",variant);std::fflush(stdout);
         const auto start=Clock::now();auto next_paint=start;
         long long previous=-1;unsigned frames=0,color_changes=0;int last=-1;
         while(Clock::now()-start<std::chrono::seconds(4)){
+            phase="capture loop";
             MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
             auto now=Clock::now();
             if(now>=next_paint){++tick;InvalidateRect(window.h,nullptr,FALSE);UpdateWindow(window.h);next_paint=now+std::chrono::milliseconds(10);}
@@ -99,15 +138,18 @@ int main(){
             if(wait!=WAIT_OBJECT_0)continue;
             // Drain at most two entries (the bounded pool capacity).
             for(int i=0;i<2;i++){
+                phase="TryGetNextFrame";
                 auto frame=pool.TryGetNextFrame();if(!frame)break;
                 auto content=frame.ContentSize();require(content.Width==W&&content.Height==H,"frame geometry changed");
                 auto timestamp=frame.SystemRelativeTime().count();
                 require(timestamp>previous,"nonmonotonic frame timestamp");previous=timestamp;
                 auto begin=Clock::now();
+                phase="surface texture";
                 auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
                 com_ptr<ID3D11Texture2D> texture;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
                 D3D11_TEXTURE2D_DESC actual{};texture->GetDesc(&actual);
                 require(actual.Width==W&&actual.Height==H&&actual.Format==desc.Format&&actual.ArraySize==1&&actual.MipLevels==1,"unexpected WGC texture");
+                phase="CopyResource and Map";
                 context->CopyResource(staging.get(),texture.get());
                 D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
                 {
@@ -118,6 +160,7 @@ int main(){
                         for(int x=0;x<W;x++){dst[x*3]=src[x*4+2];dst[x*3+1]=src[x*4+1];dst[x*3+2]=src[x*4];}
                     }
                 }
+                phase="pixel oracle";
                 size_t center=(size_t(H/2)*W+W/2)*3;
                 // The known G/B channels distinguish the fixture from blank
                 // or unrelated screen content. Do not store actual frames.
@@ -129,12 +172,14 @@ int main(){
             }
         }
         double seconds=std::chrono::duration<double>(Clock::now()-start).count();
+        phase="capture teardown";
         arrived.revoke();session.Close();pool.Close();
+        phase="frame count oracle";
         require(frames>=2&&color_changes>0,"no verified changing capture frames");
         std::sort(copy_us.begin(),copy_us.end());
         auto p95=copy_us[(copy_us.size()*95+99)/100-1];
-        std::printf("G4_WGC_PROBE {\"width\":1920,\"height\":1080,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false");
+        std::printf("G4_WGC_PROBE {\"variant\":\"%s\",\"width\":%d,\"height\":%d,\"frames\":%u,\"seconds\":%.6f,\"consumed_fps\":%.3f,\"copy_p95_us\":%lld,\"changed_center_samples\":%u,\"hardware_device\":%s,\"raw_frame_files_retained\":0,\"qualification\":false}\n",variant,W,H,frames,seconds,frames/seconds,p95,color_changes,hardware?"true":"false");
         return 0;
-    }catch(const hresult_error& e){std::fprintf(stderr,"G4_WGC_BLOCKED HRESULT=0x%08X %ls\n",unsigned(e.code().value),e.message().c_str());return 1;}
-    catch(const std::exception& e){std::fprintf(stderr,"G4_WGC_BLOCKED %s\n",e.what());return 1;}
+    }catch(const hresult_error& e){std::fprintf(stderr,"G4_WGC_BLOCKED variant=%s phase=%s HRESULT=0x%08X %ls\n",variant,phase,unsigned(e.code().value),e.message().c_str());return 1;}
+    catch(const std::exception& e){std::fprintf(stderr,"G4_WGC_BLOCKED variant=%s phase=%s %s\n",variant,phase,e.what());return 1;}
 }

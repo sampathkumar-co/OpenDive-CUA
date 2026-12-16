@@ -58,9 +58,17 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build real Windows Graphics Capture probe
         shell: cmd
-        run: cl /nologo /EHsc /std:c++17 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib windowsapp.lib
+        run: cl /nologo /EHsc /std:c++17 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib windowsapp.lib
       - name: Capture owned 1080p window, event driven
         shell: pwsh
         run: |
-          & ./wgc_probe.exe
-          exit $LASTEXITCODE
+          # Run fixed differential controls regardless of primary result.
+          # Only the 1080p ordinary app trial determines primary success.
+          & ./wgc_probe.exe app
+          $primary = $LASTEXITCODE
+          & ./wgc_probe.exe tool
+          $tool = $LASTEXITCODE
+          & ./wgc_probe.exe small
+          $small = $LASTEXITCODE
+          Write-Output "G4_WGC_DIFFERENTIAL app=$primary tool=$tool small=$small"
+          exit $primary
