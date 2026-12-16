@@ -6,6 +6,7 @@ on:
       - 'tools/windows-g5/g56.py'
       - 'tools/windows-g5/g56.cpp'
       - 'tools/windows-g5/g56_enable_linear.py'
+      - 'tools/windows-g5/test_g56_patch.py'
       - 'tools/windows-g5/test_g56.py'
       - '.github/workflows/g56.yml'
   workflow_dispatch:
@@ -36,7 +37,13 @@ jobs:
           cd /tmp/g56-src
           apt-get source webrtc-audio-processing=1.3-3
           cd webrtc-audio-processing-1.3
+          mkdir -p "$GITHUB_WORKSPACE/g56-build"
+          src=webrtc/modules/audio_processing/audio_processing_impl.cc
+          cp "$src" "$GITHUB_WORKSPACE/g56-build/original-source.cc"
+          python3 "$GITHUB_WORKSPACE/tools/windows-g5/test_g56_patch.py"
           python3 "$GITHUB_WORKSPACE/tools/windows-g5/g56_enable_linear.py" .
+          cp "$src" "$GITHUB_WORKSPACE/g56-build/modified-source.cc"
+          diff -u "$GITHUB_WORKSPACE/g56-build/original-source.cc" "$src" > "$GITHUB_WORKSPACE/g56-build/export.patch" || test "$?" -eq 1
           DEB_BUILD_OPTIONS="nocheck parallel=2" dpkg-buildpackage -b -us -uc
           cd ..
           mkdir -p /tmp/g56-lib
@@ -46,7 +53,6 @@ jobs:
           printf 'LD_LIBRARY_PATH=%s\n' "$libdir" >> "$GITHUB_ENV"
           mkdir -p "$GITHUB_WORKSPACE/g56-build"
           sha256sum "$libdir"/libwebrtc-audio-processing-1.so.* > "$GITHUB_WORKSPACE/g56-build/library.sha256"
-          cp webrtc-audio-processing-1.3/webrtc/modules/audio_processing/audio_processing_impl.cc "$GITHUB_WORKSPACE/g56-build/modified-source.cc"
       - name: Build existing native WebRTC pipeline
         run: |
           apt-get update -qq
