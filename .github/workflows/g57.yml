@@ -1,0 +1,51 @@
+name: G5.7 pretrained neural echo cancellation
+on:
+  push:
+    branches: [development/g5-voice]
+    paths:
+      - 'tools/windows-g5/g57*.py'
+      - 'tools/windows-g5/test_g57.py'
+      - '.github/workflows/g57.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      TF_NUM_INTRAOP_THREADS: '1'
+      TF_NUM_INTEROP_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download pinned upstream model and CPU inference runtime
+        run: |
+          set -euo pipefail
+          python -m pip install tensorflow-cpu==2.20.0 numpy==2.3.5
+          git init /tmp/dtln
+          git -C /tmp/dtln remote add origin https://github.com/breizhn/DTLN-aec.git
+          git -C /tmp/dtln fetch --depth=1 origin 9d24e128b4f409db18227b8babb343016625921f
+          git -C /tmp/dtln checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/dtln rev-parse HEAD)" = 9d24e128b4f409db18227b8babb343016625921f
+          python tools/windows-g5/test_g57.py /tmp/dtln/pretrained_models/dtln_aec_128
+      - name: Paired development replay
+        run: |
+          set -euo pipefail
+          curl -fsSL --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+          python tools/windows-g5/g57.py mini.zip /tmp/dtln/pretrained_models/dtln_aec_128 g57-output
+          sha256sum /tmp/dtln/pretrained_models/dtln_aec_128_*.tflite mini.zip > g57-output/assets.sha256
+          python -m pip freeze > g57-output/dependencies.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g57-paired
+          path: g57-output/
+          if-no-files-found: warn
