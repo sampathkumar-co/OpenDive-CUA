@@ -5,24 +5,31 @@ pub const TILE:usize=32;
 pub const MAX_PIXELS:usize=1920*1080;
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize)]
 pub struct Region{pub x:u32,pub y:u32,pub width:u32,pub height:u32}
-fn frame_len(w:usize,h:usize)->Result<usize>{
+fn frame_len(w:usize,h:usize,channels:usize)->Result<usize>{
     ensure!(w>0&&h>0&&w<=4096&&h<=4096,"invalid visual frame dimensions");
     let n=w.checked_mul(h).ok_or_else(||anyhow::anyhow!("visual frame overflow"))?;
-    ensure!(n<=MAX_PIXELS,"visual frame exceeds pixel budget");Ok(n*3)
+    ensure!(n<=MAX_PIXELS,"visual frame exceeds pixel budget");Ok(n*channels)
 }
 // Exact byte comparisons, not hashes or thresholds. Report every changed
 // tile, including one-pixel changes and partial tiles at the frame edges.
 pub fn changed_tiles(w:usize,h:usize,before:&[u8],after:&[u8])->Result<Vec<Region>>{
-    let n=frame_len(w,h)?;
-    ensure!(before.len()==n&&after.len()==n,"invalid RGB frame length");
+    changed_packed(w,h,3,before,after)
+}
+/// Native WGC BGRA bytes, including alpha, compared exactly.
+pub fn changed_bgra(w:usize,h:usize,before:&[u8],after:&[u8])->Result<Vec<Region>>{
+    changed_packed(w,h,4,before,after)
+}
+fn changed_packed(w:usize,h:usize,channels:usize,before:&[u8],after:&[u8])->Result<Vec<Region>>{
+    let n=frame_len(w,h,channels)?;
+    ensure!(before.len()==n&&after.len()==n,"invalid packed frame length");
     let mut regions=Vec::new();
-    let stride=w*3;
+    let stride=w*channels;
     for y in (0..h).step_by(TILE){
         let end_y=(y+TILE).min(h);
         for x in (0..w).step_by(TILE){
             let end_x=(x+TILE).min(w);
             let changed=(y..end_y).any(|row|{
-                let start=row*stride+x*3;let end=row*stride+end_x*3;
+                let start=row*stride+x*channels;let end=row*stride+end_x*channels;
                 before[start..end]!=after[start..end]
             });
             if changed{regions.push(Region{x:x as u32,y:y as u32,width:(end_x-x) as u32,height:(end_y-y) as u32});}
@@ -30,9 +37,60 @@ pub fn changed_tiles(w:usize,h:usize,before:&[u8],after:&[u8])->Result<Vec<Regio
     }
     Ok(regions)
 }
+#[derive(Debug,Clone,PartialEq,Eq,serde::Serialize,serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualWatchRequest{
+    pub window:crate::semantic::Window,pub process_created:u64,pub duration_ms:u32,
+}
+impl VisualWatchRequest{
+    pub fn validate(&self)->Result<()>{
+        crate::semantic::Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
+        ensure!(self.process_created>0&&(250..=2000).contains(&self.duration_ms),"invalid visual watch duration or identity");Ok(())
+    }
+}
+/// State is confined to a single approved observation. Never persist it or
+/// reuse it for another window. The union describes only sampled transitions.
+pub struct WatchAccumulator{
+    width:usize,height:usize,previous:Vec<u8>,
+    union:std::collections::BTreeSet<(u32,u32)>,
+    pub frames:u32,pub transitions:u32,pub delta_us:Vec<u128>,
+}
+impl WatchAccumulator{
+    pub fn new()->Self{Self{width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
+    pub fn push(&mut self,w:usize,h:usize,pixels:&[u8])->Result<()>{
+        ensure!(self.frames<512&&pixels.len()==frame_len(w,h,4)?,"visual frame budget");
+        if self.frames==0{
+            self.width=w;self.height=h;self.previous=pixels.to_vec();
+        }else{
+            ensure!(w==self.width&&h==self.height,"visual watch geometry changed");
+            let start=std::time::Instant::now();
+            let changed=changed_bgra(w,h,&self.previous,pixels)?;
+            self.delta_us.push(start.elapsed().as_micros());
+            if !changed.is_empty(){self.transitions+=1;}
+            for region in changed{self.union.insert((region.y,region.x));}
+            self.previous.copy_from_slice(pixels);
+        }
+        self.frames+=1;Ok(())
+    }
+    pub fn regions(&self)->Vec<Region>{
+        self.union.iter().map(|&(y,x)|Region{x,y,width:(self.width-x as usize).min(TILE) as u32,height:(self.height-y as usize).min(TILE) as u32}).collect()
+    }
+}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn native_bgra_watch_union_and_reversion(){
+        let(w,h)=(65,33);let a=vec![0;w*h*4];let mut b=a.clone();
+        let mut watch=WatchAccumulator::new();
+        watch.push(w,h,&a).unwrap();
+        b[(32*w+64)*4+3]=1;watch.push(w,h,&b).unwrap();
+        watch.push(w,h,&a).unwrap();watch.push(w,h,&a).unwrap();
+        assert_eq!(watch.frames,4);assert_eq!(watch.transitions,2);
+        assert_eq!(watch.regions(),vec![Region{x:64,y:32,width:1,height:1}]);
+        assert_eq!(watch.delta_us.len(),3);
+        assert!(watch.push(1,1,&[0;4]).is_err());
+    }
     #[test]
     fn exact_edge_and_single_channel_changes(){
         let(w,h)=(65,33);let a=vec![0;w*h*3];let mut b=a.clone();

@@ -48,3 +48,7 @@ Added worker-thread-local D3D11 device/context and local OCR engine reuse, with 
 ## C++20 compatibility repair
 
 29c763d passed all five G4 development jobs. Scoped grounding 7/7; ten fresh same-worker observations median perception 5.116 ms, median capture 71.162 ms, max complete observation 91.946 ms; initial cold perception 317.698 ms. Native delta and OCR regression passed. Windows latest all-feature compiler rejected experimental coroutine STL1011 under C++17. Use C++20 for WinRT components and probes, without suppressing deprecation diagnostics. Ordinary WGC 42.714 FPS; fast BGRA 37.467 FPS, neither satisfies 60 FPS. Revalidation pending.
+
+## Bounded event-driven visual watch
+
+Added `desktop_visual_watch` (opt-in visual-ocr feature), separately approved 250–2000 ms WGC session, two-frame pool, one staging texture and packed BGRA readback into exact Rust tile comparison. Scope and physical geometry checked before, during and after capture; unique timestamps counted, duplicate timestamps excluded. Returns union of changed tiles across sampled transitions, consumed FPS and readback/delta p95, no screenshots or input. All capture state expires at request completion; worker supervision remains the outer deadline. No guarantee of observing transient changes between samples; not yet a 60 FPS or critical-change qualification. Native tests pending.

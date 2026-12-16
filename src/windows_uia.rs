@@ -268,6 +268,46 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
         "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
 }
 
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_watch(_:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
+    anyhow::bail!("local visual capture feature unavailable")
+}
+#[cfg(feature="visual-ocr")]
+pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
+    use crate::visual_delta::{WatchAccumulator,MAX_PIXELS};
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64}
+    type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize)->i32;
+    extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
+    // C++ invokes synchronously on the same thread. The pixel slice lives
+    // only for the callback; the accumulator owns a bounded previous copy.
+    extern "C" fn frame(state:*mut c_void,w:u32,h:u32,pixels:*const u8,len:usize)->i32{
+        if state.is_null()||pixels.is_null()||len>MAX_PIXELS*4{return 0;}
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+            let a=unsafe{&mut *state.cast::<WatchAccumulator>()};
+            let data=unsafe{std::slice::from_raw_parts(pixels,len)};
+            i32::from(a.push(w as usize,h as usize,data).is_ok())
+        })).unwrap_or(0)
+    }
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual watch process");
+    let mut info=Info::default();let mut acc=WatchAccumulator::new();
+    check(unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,frame,(&mut acc as *mut WatchAccumulator).cast(),&mut info)})?;
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual watch process exited");
+    ensure!(info.frames==acc.frames&&info.frames>0&&info.elapsed_us>0,"watch frame accounting mismatch");
+    acc.delta_us.sort_unstable();
+    let p95=if acc.delta_us.is_empty(){None}else{Some(acc.delta_us[(acc.delta_us.len()*95).div_ceil(100)-1])};
+    let regions=acc.regions();
+    Ok(json!({"verified":true,"adapter":"wgc_bounded_visual_watch","authorization":"observation_only",
+        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"frames":info.frames,
+        "duplicate_timestamps":info.duplicates,"changed_transitions":acc.transitions,"changed_regions":regions,
+        "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames)*1_000_000.0/info.elapsed_us as f64,
+        "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"input_dispatched":false,"raw_frame_files_retained":0,
+        "transient_changes_between_samples_unobserved":true,"qualification":false}))
+}
+
 // One separately approved bounded search. Reuses the same page reader and
 // deterministic proposal engine; does not make a match executable.
 pub fn search(req:&crate::uep_resolver::SearchRequest)->Result<Value>{
