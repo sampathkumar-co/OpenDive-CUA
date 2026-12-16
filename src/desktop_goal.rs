@@ -13,6 +13,8 @@ pub enum Desired{
     Select,
     Expand{value:bool},
     Range{value:UiaNumber},
+    HorizontalScroll{value:UiaNumber},
+    VerticalScroll{value:UiaNumber},
     Invoke{witness:Query,value:String},
     ReadText,
     ReadGrid,
@@ -20,7 +22,7 @@ pub enum Desired{
 }
 impl Desired{
     fn capability(&self)->Capability{match self{
-        Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,
+        Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
         Self::Invoke{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
@@ -34,6 +36,7 @@ impl Goal{
         ensure!(self.scope.path.is_empty()&&self.scope.offset==0&&self.scope.limit==16,"goal requires approved root scope");
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
         if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
+        if let Desired::HorizontalScroll{value}|Desired::VerticalScroll{value}=&self.desired{ensure!((0.0..=100.0).contains(&f64::from(*value)),"scroll goal outside percentage bounds");}
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
         if self.batch_discovery.unwrap_or(false){ensure!(matches!(&self.desired,Desired::Invoke{witness,..} if self.query.automation_id.is_some()&&witness.automation_id.is_some()),"batch goal requires exact-ID invoke and witness");}
         Ok(())
@@ -52,7 +55,8 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
     let hits:Vec<_>=list.iter().filter(|n|
         g.query.automation_id.as_ref().is_none_or(|id|n["automation_id"].as_str()==Some(id))&&
         g.query.name.as_ref().is_none_or(|name|n["name"].as_str()==Some(name))&&
-        g.query.role_hint.is_none_or(|role|n["role"].as_i64()==Some(role as i64))
+        g.query.role_hint.is_none_or(|role|n["role"].as_i64()==Some(role as i64))&&
+        g.query.parent_name.as_ref().is_none_or(|name|n["observed_parent_name"].as_str()==Some(name))
     ).collect();
     ensure!(hits.len()==1,"goal has no unique exact candidate");
     Ok(hits[0].clone())
@@ -82,6 +86,8 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
         Desired::Select=>Action::DesktopUiaTransition{target:t,change:UiaTransition::SelectItem{expected:bool_state("select_item")?,value:true}},
         Desired::Expand{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::ExpandCollapse{expected:bool_state("expand_collapse")?,value:*value}},
         Desired::Range{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::RangeValue{expected:UiaNumber::try_from(n["observed_patterns"]["range_value"]["value"].as_f64().context("missing range precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
+        Desired::HorizontalScroll{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::HorizontalScroll{expected:UiaNumber::try_from(n["observed_patterns"]["horizontal_scroll"].as_f64().context("missing horizontal scroll precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
+        Desired::VerticalScroll{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::VerticalScroll{expected:UiaNumber::try_from(n["observed_patterns"]["vertical_scroll"].as_f64().context("missing vertical scroll precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
         Desired::Invoke{witness,value}=>{
             let wobs=match witness_observation{Some(v)=>v,None=>checked(search(witness),&mut execute)?};
             // The witness is independently resolved against the same scope.
@@ -279,5 +285,47 @@ mod tests{
         let w = Workflow { goals: vec![goal(); 8] };
         assert!(w.validate().is_ok());
         assert_eq!(w.max_actions(), 24);
+    }
+
+    #[test]
+    fn exact_goal_parent_context_cannot_be_fuzzy_or_omitted() {
+        let mut g=goal();
+        g.query.parent_name=Some("Pane A".into());
+        for parent in [None,Some("Pane-A"),Some("Pane B")] {
+            let mut c=candidate();
+            if let Some(p)=parent {c["observed_parent_name"]=json!(p);}
+            let mut calls=0;
+            assert!(run(&g, |_|{calls+=1;Ok(obs(vec![c.clone()],true))}).is_err());
+            assert_eq!(calls,1);
+        }
+    }
+    #[test]
+    fn scroll_goals_compile_fresh_axis_preconditions() {
+        for horizontal in [false,true] {
+            let mut g=goal();
+            let value=UiaNumber::try_from(75.0).unwrap();
+            g.query.capability=if horizontal{Capability::HorizontalScroll}else{Capability::VerticalScroll};
+            g.desired=if horizontal{Desired::HorizontalScroll{value}}else{Desired::VerticalScroll{value}};
+            let mut c=candidate();
+            c["observed_patterns"]=json!({"horizontal_scroll":10.0,"vertical_scroll":20.0});
+            let mut calls=0;
+            let result=run(&g,|a|{
+                calls+=1;
+                match a{
+                    Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+                    Action::DesktopUiaTransition{change,..}=>{
+                        assert_eq!(change.native(),if horizontal{(2,10.0,75.0)}else{(3,20.0,75.0)});
+                        Ok(json!({"verified":true}))
+                    }
+                    _=>panic!("unexpected action"),
+                }
+            }).unwrap();
+            assert_eq!(calls,2);
+            assert_eq!(result["verified"],true);
+        }
+        let mut g=goal();
+        g.query.capability=Capability::VerticalScroll;
+        g.desired=Desired::VerticalScroll{value:UiaNumber::try_from(101.0).unwrap()};
+        assert!(run(&g, |_|panic!("invalid scroll must not dispatch")).is_err());
     }
 }
