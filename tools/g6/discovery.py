@@ -36,7 +36,8 @@ def main():
             p=subprocess.run(cmd,input=answers,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=45)
             return dict(exit=p.returncode,rows=[json.loads(x) for x in p.stdout.splitlines() if x.strip()],
                 stderr=p.stderr,elapsed_ms=(time.perf_counter()-start)*1000)
-        trained=[];replayed=[];log=a.out/'trials.jsonl'
+        trained=[];replayed=[];typed_replayed=[];typed_ms=[];separate_ms=[];log=a.out/'trials.jsonl'
+        af=root/'agent.json'
         for row in cases:
             write(pf,{'version':1,'steps':row['train']})
             result=call('train-auto',pf,answers='y\n'*6)
@@ -57,7 +58,14 @@ def main():
                 ok=run['exit']==0 and len(actions)==4 and all(x.get('ok') is True for x in actions) and run['rows'][0].get('plan')=={'version':1,'steps':row['variant']}
             else:run=None
             replayed.append(ok)
-            with log.open('a',encoding='utf8') as f:print(json.dumps(dict(id=row['id'],replay_ok=ok,discovery=found,replay=run)),file=f)
+            write(af,{'kind':'typed','goal':row['goal'],'bindings':row['bindings']})
+            typed=call('agent',af,answers='y\n'*5)
+            typed_rows=typed['rows']
+            typed_ok=typed['exit']==0 and bool(typed_rows) and typed_rows[0].get('plan')=={'version':1,'steps':row['variant']} and typed_rows[-1].get('verified') is True and typed_rows[-1].get('model_calls')==0
+            typed_replayed.append(typed_ok)
+            if typed_ok and ok:
+                typed_ms.append(typed['elapsed_ms']);separate_ms.append(found['elapsed_ms']+run['elapsed_ms'])
+            with log.open('a',encoding='utf8') as f:print(json.dumps(dict(id=row['id'],replay_ok=ok,discovery=found,replay=run,typed_ok=typed_ok,typed=typed)),file=f)
         write(qf,cases[0]['goal']);write(bf,cases[0]['bindings'])
         handle=call('resolve',qf)['rows'][0]['handle']
         denied=call('replay-handle',handle,bf,answers='y\nn\n')
@@ -71,11 +79,21 @@ def main():
             empty_cross_catalog=cross_catalog['exit']==0 and cross_catalog['rows'][0]['total']==0,
             unknown_goal=miss['exit']==0 and miss['rows'][0]['status']=='miss' and miss['rows'][0]['handle'] is None,
             mutation_rejected=bad['exit']!=0 and not (w/'blocked').exists())
+        write(af,{'kind':'natural','intent':'Inspect my files','use_skills':True})
+        no_cloud=call('agent',af,answers='y\n'*8)
+        controls['natural_without_cloud_rejected']=no_cloud['exit']!=0 and not no_cloud['rows']
+        write(af,{'kind':'typed','goal':{'operations':['api_get'],'slots':[]},'bindings':{}})
+        unknown=call('agent',af,answers='y\n'*8)
+        controls['typed_miss_no_execution']=unknown['exit']!=0 and not unknown['rows']
         raw=b''.join(x.read_bytes() for x in c.glob('*.skill'))
         privacy=all(x not in raw and x not in json.dumps(cat).encode() for x in (b'training-',b'variant-',b'PRIVATE_OBSERVATION_MARKER'))
+        import statistics
         summary=dict(scope='typed goal discovery, not language model inference',training_n=len(cases),training_pass=sum(trained),
+            typed_transfer_pass=sum(typed_replayed),typed_transfer_n=len(cases),
+            typed_combined_median_ms=statistics.median(typed_ms) if typed_ms else None,
+            separate_lookup_replay_median_ms=statistics.median(separate_ms) if separate_ms else None,
             transfer_n=len(cases),transfer_pass=sum(replayed),catalog_ok=cat_ok,controls=controls,privacy=privacy)
         (a.out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf8')
         print('G6_DISCOVERY '+json.dumps(summary),flush=True)
-        if not (all(trained+replayed) and cat_ok and all(controls.values()) and privacy):raise SystemExit(1)
+        if not (all(trained+replayed+typed_replayed) and cat_ok and all(controls.values()) and privacy):raise SystemExit(1)
 if __name__=='__main__':main()

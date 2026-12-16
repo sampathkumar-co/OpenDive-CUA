@@ -1,0 +1,38 @@
+name: G6 explicitly authorized paid model comparison
+on:
+  workflow_dispatch:
+    inputs:
+      paid:
+        description: Authorize up to 32 actual provider requests
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: ${{ inputs.paid == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked
+      - name: Actual paired natural-language model evaluation
+        env:
+          OPENDIVE_EVAL_PAID: '1'
+          OPENDIVE_API_KEY: ${{ secrets.OPENDIVE_API_KEY }}
+          OPENDIVE_MODEL: ${{ vars.OPENDIVE_MODEL }}
+        run: python tools/g6/model_paired.py target/release/opendive g6-model-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g6-model-evidence
+          path: g6-model-evidence/
+          if-no-files-found: warn

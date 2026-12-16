@@ -700,6 +700,191 @@ fn catalog_cli(a:&[std::ffi::OsString],browser:bool)->Result<()>{
     println!("{}",result);
     Ok(())
 }
+/// Provider payload for G6. Auto-generated structural metadata only.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkillCandidate{
+    handle:String, operations:Vec<String>, slots:Vec<Option<String>>,
+}
+impl SkillCandidate{
+    fn from_skill(s:&Skill)->Result<Option<Self>>{
+        if s.desktop_steps.is_some()||s.browser_steps.is_some(){return Ok(None);}
+        let mut operations=Vec::new();let mut slots=Vec::new();
+        for (i,step) in s.steps.iter().enumerate(){
+            operations.push(match step.kind{Kind::List=>"list",Kind::Exists=>"exists"}.to_owned());
+            match &step.target{
+                Target::Root=>slots.push(None),
+                Target::Parameter{name}=>{
+                    // Do not send human-supplied slot labels to a model.
+                    if *name!=format!("s{}_path",i+1){return Ok(None);}
+                    slots.push(Some(name.clone()));
+                }
+            }
+        }
+        Ok(Some(Self{handle:s.handle()?,operations,slots}))
+    }
+    fn validate(&self)->Result<()>{
+        ensure!(hex(&self.handle)&&(1..=MAX_STEPS).contains(&self.operations.len())&&self.operations.len()==self.slots.len(),"invalid skill candidate");
+        for(i,(op,slot))in self.operations.iter().zip(&self.slots).enumerate(){
+            ensure!(matches!(op.as_str(),"list"|"exists"),"unsupported candidate operation");
+            if let Some(name)=slot{ensure!(*name==format!("s{}_path",i+1),"noncanonical candidate slot");}
+        }
+        Ok(())
+    }
+    fn instantiate(&self,b:&Bindings)->Result<Plan>{
+        self.validate()?;check_bindings(b)?;
+        let needed=self.slots.iter().flatten().cloned().collect::<BTreeSet<_>>();
+        ensure!(needed==b.keys().cloned().collect(),"missing or extra candidate bindings");
+        let mut steps=Vec::new();
+        for(op,slot)in self.operations.iter().zip(&self.slots){
+            let path=match slot{Some(name)=>b.get(name).context("missing binding")?.clone(),None=>".".to_owned()};
+            steps.push(match op.as_str(){"list"=>Action::List{path},"exists"=>Action::Exists{path},_=>unreachable!()});
+        }
+        let p=Plan{version:1,steps};p.validate()?;Ok(p)
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkillQuery{
+    pub(crate) intent:String,pub(crate) root_names:Vec<String>,pub(crate) candidates:Vec<SkillCandidate>,
+}
+impl SkillQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid model intent");
+        ensure!(crate::planner::voice_inventory(self.root_names.clone())?==self.root_names,"invalid model inventory");
+        ensure!(self.candidates.len()<=32&&serde_json::to_vec(self)?.len()<=32768,"skill model payload budget");
+        let mut handles=BTreeSet::new();
+        for c in &self.candidates{c.validate()?;ensure!(handles.insert(&c.handle),"duplicate candidate handle");}
+        Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum SkillProposal{
+    Plan{plan:Plan},
+    Reuse{handle:String,bindings:Bindings},
+    Abstain,
+}
+fn validate_agent_plan(plan:&Plan,names:&[String])->Result<()>{
+    crate::planner::validate_voice_context_plan(plan,Some(names))?;
+    ensure!(plan.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"G6 model path supports list and exists only");
+    Ok(())
+}
+pub(crate) fn validate_skill_proposal(q:&SkillQuery,p:&SkillProposal)->Result<Option<Plan>>{
+    q.validate()?;
+    let plan=match p{
+        SkillProposal::Abstain=>return Ok(None),
+        SkillProposal::Plan{plan}=>plan.clone(),
+        SkillProposal::Reuse{handle,bindings}=>{
+            let c=q.candidates.iter().find(|c|c.handle==*handle).context("model selected an unoffered skill")?;
+            c.instantiate(bindings)?
+        }
+    };
+    validate_agent_plan(&plan,&q.root_names)?;
+    Ok(Some(plan))
+}
+impl Store{
+    fn model_candidates(&self,scope:&str)->Result<Vec<SkillCandidate>>{
+        let mut out=Vec::new();
+        for s in self.scoped_recipes(scope)?.values(){
+            if let Some(c)=SkillCandidate::from_skill(s)?{out.push(c);}
+        }
+        // Do not silently truncate an arbitrary catalog; if too large,
+        // send no candidates and let the same model cold-plan instead.
+        if out.len()>32||serde_json::to_vec(&out)?.len()>20000{return Ok(vec![]);}
+        Ok(out)
+    }
+}
+#[derive(Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum AgentRequest{
+    Typed{goal:Goal,bindings:Bindings},
+    Natural{intent:String,use_skills:bool,#[serde(default)] learn:bool},
+}
+fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5||a.len()==6&&a[5]=="--cloud","usage: opendive skill --trusted-workspace agent WORKSPACE CACHE REQUEST [--cloud]");
+    let cloud=a.len()==6;
+    let request:AgentRequest=read_json(Path::new(&a[4]))?;
+    ensure!(cloud==matches!(&request,AgentRequest::Natural{..}),"natural requests require explicit --cloud; typed requests are offline");
+    ensure!(!cloud||cfg!(feature="model"),"model feature not enabled");
+    let workspace=Workspace::open(Path::new(&a[2]))?;
+    let scope=scope(&workspace)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
+    let task_start=std::time::Instant::now();
+    ensure!(consent("Open dedicated trusted local skill cache?",&cancel)?,"cache access denied");
+    cancel.check()?;
+    let mut st=Store::open(Path::new(&a[3]),&workspace)?;
+    let planning=std::time::Instant::now();
+    let (plan,source,calls,learn)=match request{
+        AgentRequest::Typed{goal,bindings}=>{
+            let result=st.resolve(&scope,&goal)?;
+            ensure!(result["status"]=="unique","typed goal has no unique learned recipe");
+            let handle=result["handle"].as_str().context("missing unique handle")?;
+            let skill=st.load_handle(handle,&scope)?.context("selected skill disappeared")?;
+            (skill.instantiate(&bindings)?,"typed_reuse",0,false)
+        }
+        AgentRequest::Natural{intent,use_skills,learn}=>{
+            ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),"invalid model intent");
+            ensure!(consent("Inspect workspace root names locally (no contents) for this model request?",&cancel)?,"inventory denied");
+            cancel.check()?;
+            let obs=crate::worker::action(&workspace,policy,&Action::List{path:".".into()},&cancel)?;
+            let names:Vec<String>=serde_json::from_value(obs["entries"].clone())?;
+            let names=crate::planner::voice_inventory(names)?;
+            let candidates=if use_skills{st.model_candidates(&scope)?}else{vec![]};
+            let q=SkillQuery{intent,root_names:names,candidates};q.validate()?;
+            ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"model consent denied");
+            cancel.check()?;
+            println!("{}",serde_json::json!({"event":"model_call_attempt","candidate_count":q.candidates.len()}));
+            let proposal=crate::worker::skill_cloud(&q,&cancel)?;
+            cancel.check()?;
+            let plan=validate_skill_proposal(&q,&proposal)?.context("model abstained; no action")?;
+            let source=if let SkillProposal::Reuse{handle,bindings}=&proposal{
+                let stored=st.load_handle(handle,&scope)?.context("selected skill no longer available")?;
+                ensure!(stored.instantiate(bindings)?==plan,"stored recipe changed after model proposal");
+                "model_reuse"
+            }else{"model_plan"};
+            (plan,source,1,learn)
+        }
+    };
+    policy.preflight(&plan)?;
+    cancel.check()?;
+    let planning_us=planning.elapsed().as_micros();
+    println!("{}",serde_json::json!({"source":source,"plan":plan,"model_calls":calls,"planning_us":planning_us}));
+    execute_agent_plan(&workspace,&plan,policy,&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if learn{
+        let (skill,_)=Skill::induce_filesystem(&plan,scope.clone())?;
+        if consent("Store only the verified parameterized structure (no request or root names)?",&cancel)?{
+            cancel.check()?;
+            let id=format!("auto-{}",&skill.handle()?[..40]);
+            learned=st.insert_verified(&id,skill)?;
+        }
+    }
+    println!("{}",serde_json::json!({"verified":true,"learned":learned,"source":source,"model_calls":calls,
+        "planning_us":planning_us,"task_us":task_start.elapsed().as_micros(),"stats":st.stats()}));
+    Ok(())
+}
+fn execute_agent_plan(workspace:&Workspace,plan:&Plan,policy:Policy,cancel:&Cancel)->Result<()>{
+    // Reopen the same root and compare identity, as for supervised actions.
+    let w=Workspace::open(workspace.root())?;
+    ensure!(w.identity()?==workspace.identity()?,"workspace identity changed");
+    let mut e=Engine{workspace:w,desktop:NativeDesktop,allow_desktop:false,cancel:cancel.clone()};
+    e.run_using(plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),cancel),
+        |ev|println!("{}",serde_json::json!({"step":ev.step,"ok":ev.ok,"micros":ev.micros,
+            "observation_sha256":digest(&serde_json::to_vec(&ev.observation).expect("serializable observation"))})),
+        |e,a|{
+            let v=crate::worker::action(&e.workspace,policy,a,&e.cancel)?;
+            match a{
+                Action::List{..}=>ensure!(v["entries"].as_array().is_some_and(|x|x.iter().all(|v|v.is_string())),"invalid list outcome"),
+                Action::Exists{..}=>ensure!(v["exists"].as_bool()==Some(true),"existence not verified"),
+                _=>anyhow::bail!("unsupported agent action")
+            }
+            Ok(v)
+        })
+}
+
 fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
     let mut b=Vec::new();File::open(p)?.take(262145).read_to_end(&mut b)?;
     ensure!(b.len()<=262144,"input too large");Ok(serde_json::from_slice(&b)?)
@@ -708,6 +893,10 @@ fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
 // a trusted local workspace. G7 can later supply model-proposed candidates.
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.get(1).is_some_and(|x|x=="agent"){
+        ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"),"explicit trusted workspace required");
+        return agent_cli(&a);
+    }
     if a.get(1).is_some_and(|x|x=="catalog"||x=="resolve"){
         ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"||x=="--trusted-local-browser"||x=="--trusted-desktop"),"explicit discovery scope required");
         return catalog_cli(&a,a[0]=="--trusted-local-browser");
@@ -867,6 +1056,26 @@ mod tests{
         let st=Store::open(&cache,&w).unwrap();drop(st);
         fs::write(cache.join(format!("{}.skill",key("skill",&sc).unwrap())),"{}").unwrap();
         assert!(Store::open(&cache,&w).is_err());
+    }
+    #[test]
+    fn model_proposal_schema_and_grounding(){
+        let p=Plan{version:1,steps:vec![Action::List{path:"reports".into()},Action::Exists{path:"index.txt".into()}]};
+        let (s,_)=Skill::induce_filesystem(&p,"a".repeat(64)).unwrap();
+        let candidate=SkillCandidate::from_skill(&s).unwrap().unwrap();
+        let q=SkillQuery{intent:"Inspect reports and verify index".into(),root_names:vec!["index.txt".into(),"reports".into()],candidates:vec![candidate.clone()]};
+        let b:Bindings=serde_json::from_value(serde_json::json!({"s1_path":"reports","s2_path":"index.txt"})).unwrap();
+        let reuse=SkillProposal::Reuse{handle:candidate.handle.clone(),bindings:b.clone()};
+        assert_eq!(validate_skill_proposal(&q,&reuse).unwrap(),Some(p.clone()));
+        assert_eq!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:p.clone()}).unwrap(),Some(p));
+        assert!(validate_skill_proposal(&q,&SkillProposal::Abstain).unwrap().is_none());
+        let mut wrong=b.clone();wrong.insert("s1_path".into(),"missing".into());
+        assert!(validate_skill_proposal(&q,&SkillProposal::Reuse{handle:candidate.handle.clone(),bindings:wrong}).is_err());
+        assert!(validate_skill_proposal(&q,&SkillProposal::Reuse{handle:"b".repeat(64),bindings:b.clone()}).is_err());
+        assert!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:Plan{version:1,steps:vec![Action::Mkdir{path:"reports".into()}]}}).is_err());
+        assert!(validate_skill_proposal(&q,&SkillProposal::Plan{plan:Plan{version:1,steps:vec![Action::Read{path:"index.txt".into()}]}}).is_err());
+        assert!(serde_json::from_str::<SkillProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+        let cold=SkillQuery{candidates:vec![],..q};
+        assert!(validate_skill_proposal(&cold,&reuse).is_err());
     }
     #[test]
     fn discovery_lookup_benchmark(){

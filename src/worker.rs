@@ -15,6 +15,7 @@ enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
+    SkillCloud{query:crate::skills::SkillQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -140,9 +141,16 @@ pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Ca
     crate::planner::validate_voice_context_plan(&plan,context)?;
     Ok(plan)
 }
+pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel)->Result<crate::skills::SkillProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::SkillCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::skills::validate_skill_proposal(query,&proposal)?;
+    Ok(proposal)
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
+        Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
