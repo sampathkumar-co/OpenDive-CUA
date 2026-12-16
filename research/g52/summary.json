@@ -1,0 +1,202 @@
+[
+  {
+    "route": "near",
+    "mode": "full",
+    "kind": "stop",
+    "n": 120,
+    "exact": 87,
+    "stop_events": 87,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "near",
+    "mode": "full",
+    "kind": "other",
+    "n": 120,
+    "exact": 72,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "near",
+    "mode": "full",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "near",
+    "mode": "final",
+    "kind": "stop",
+    "n": 120,
+    "exact": 76,
+    "stop_events": 76,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "near",
+    "mode": "final",
+    "kind": "other",
+    "n": 120,
+    "exact": 78,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 121
+  },
+  {
+    "route": "near",
+    "mode": "final",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 120,
+    "calls": 0
+  },
+  {
+    "route": "near",
+    "mode": "early",
+    "kind": "stop",
+    "n": 120,
+    "exact": 72,
+    "stop_events": 72,
+    "no_submission": 0,
+    "calls": 132
+  },
+  {
+    "route": "near",
+    "mode": "early",
+    "kind": "other",
+    "n": 120,
+    "exact": 70,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 130
+  },
+  {
+    "route": "near",
+    "mode": "early",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 120,
+    "calls": 0
+  },
+  {
+    "route": "webrtc",
+    "mode": "full",
+    "kind": "stop",
+    "n": 120,
+    "exact": 45,
+    "stop_events": 45,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "webrtc",
+    "mode": "full",
+    "kind": "other",
+    "n": 120,
+    "exact": 53,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "webrtc",
+    "mode": "full",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 0,
+    "calls": 120
+  },
+  {
+    "route": "webrtc",
+    "mode": "final",
+    "kind": "stop",
+    "n": 120,
+    "exact": 33,
+    "stop_events": 35,
+    "no_submission": 18,
+    "calls": 104
+  },
+  {
+    "route": "webrtc",
+    "mode": "final",
+    "kind": "other",
+    "n": 120,
+    "exact": 51,
+    "stop_events": 0,
+    "no_submission": 17,
+    "calls": 107
+  },
+  {
+    "route": "webrtc",
+    "mode": "final",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 116,
+    "calls": 4
+  },
+  {
+    "route": "webrtc",
+    "mode": "early",
+    "kind": "stop",
+    "n": 120,
+    "exact": 37,
+    "stop_events": 39,
+    "no_submission": 18,
+    "calls": 122
+  },
+  {
+    "route": "webrtc",
+    "mode": "early",
+    "kind": "other",
+    "n": 120,
+    "exact": 45,
+    "stop_events": 0,
+    "no_submission": 17,
+    "calls": 119
+  },
+  {
+    "route": "webrtc",
+    "mode": "early",
+    "kind": "negative",
+    "n": 120,
+    "exact": null,
+    "stop_events": 0,
+    "no_submission": 116,
+    "calls": 6
+  },
+  {
+    "route": "paced_webrtc",
+    "mode": "final",
+    "n": 12,
+    "submitted": 12,
+    "median_wait_ms": 70.02171799999996,
+    "exact": 5,
+    "within_250": 0,
+    "max_drift_ms": 2.9500760000009905
+  },
+  {
+    "route": "paced_webrtc",
+    "mode": "early",
+    "n": 12,
+    "submitted": 12,
+    "median_wait_ms": 0.06503549999797542,
+    "exact": 4,
+    "within_250": 0,
+    "max_drift_ms": 2.121467000000848
+  }
+]
