@@ -7,9 +7,9 @@ use std::{path::PathBuf,io::Read};
 use crate::engine::Cancel;
 const MAX_PLAN:usize=65536;
 const MAX_STEPS:usize=32;
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
-enum Action{
+pub(crate) enum Action{
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
     Fill{id:String,value:String},
@@ -18,10 +18,10 @@ enum Action{
     Check{id:String},Uncheck{id:String},CheckKey{id:String},UncheckKey{id:String},
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
 }
-#[derive(Debug,Deserialize,Serialize)]
+#[derive(Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Plan{version:u8,steps:Vec<Action>}
-fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
+pub(crate) struct Plan{pub(crate) version:u8,pub(crate) steps:Vec<Action>}
+pub(crate) fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
 fn validate_origin_mode(s:&str,network_fixture:bool)->Result<()>{
     let prefix=if network_fixture{"http://192.0.2.1:"}else{"http://127.0.0.1:"};
     let port=s.strip_prefix(prefix).context("origin outside selected deployment scope")?;
@@ -38,7 +38,7 @@ fn validate_url(s:&str,origin:&str)->Result<()>{
     Ok(())
 }
 impl Plan{
-    fn validate(&self,origin:&str)->Result<()>{
+    pub(crate) fn validate(&self,origin:&str)->Result<()>{
         ensure!(self.version==1&&(1..=MAX_STEPS).contains(&self.steps.len()),"invalid browser plan version or size");
         for a in &self.steps{
             match a{
@@ -96,7 +96,7 @@ pub fn cli()->Result<()>{
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
 #[cfg(any(target_os="linux",windows))]
-fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
+pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
     use std::os::unix::process::CommandExt;

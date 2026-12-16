@@ -2,7 +2,7 @@
 Predeclare all input plans and variants before executing anything. Verify
 actual observation hashes, deny, absent paths, scope, and retained cache bytes.
 """
-import argparse,hashlib,json,os,subprocess,tempfile,time
+import argparse,csv,hashlib,json,os,re,subprocess,tempfile,time
 from pathlib import Path
 
 def write(path,x):path.write_text(json.dumps(x),encoding='utf8')
@@ -25,10 +25,24 @@ def verify(result,steps,root,learned):
         expected={'entries':sorted(x.name for x in p.iterdir())} if a['type']=='list' else {'exists':p.exists()}
         if not r.get('ok') or r.get('step')!=i or r.get('observation_sha256')!=hash_observation(expected):return False
     return rows[-1].get('learned') is learned and rows[-1].get('model_calls')==0
+def provision_windows_fixture(base,workspace):
+    if os.name!='nt':return
+    if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('OPENDIVE_DISPOSABLE_WINDOWS_G6')!='1':
+        raise RuntimeError('explicit disposable CI authorization required')
+    runner=Path(os.environ['RUNNER_TEMP']).resolve()
+    base=base.resolve();workspace=workspace.resolve()
+    if not base.is_relative_to(runner) or base==runner or workspace.parent!=base:
+        raise ValueError('fixture ACL must be inside disposable runner temp')
+    user=subprocess.check_output(['whoami.exe','/user','/fo','csv','/nh'],text=True)
+    sid=list(csv.reader(user.splitlines()))[0][1].strip()
+    if not re.fullmatch(r'S-1-(?:\d+-)*\d+',sid):raise ValueError('invalid runner SID')
+    subprocess.run(['icacls.exe',str(base),'/grant','*'+sid+':RX'],check=True,capture_output=True,timeout=30)
+    subprocess.run(['icacls.exe',str(workspace),'/grant','*'+sid+':(OI)(CI)RX','/T'],check=True,capture_output=True,timeout=60)
+    print('G6_FIXTURE_ACL disposable_workspace_only=true',flush=True)
 def main():
     p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
     a.out.mkdir(exist_ok=False,parents=True);exe=a.exe.resolve()
-    with tempfile.TemporaryDirectory(prefix='g6-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='g6-',dir=os.environ.get('RUNNER_TEMP') if os.name=='nt' else None) as tmp:
         base=Path(tmp);w=base/'workspace';c=base/'cache';other=base/'other';inputs=base/'inputs'
         for d in (w,c,other,inputs):d.mkdir()
         # 100 distinct identities and varying 2–5-step structures. This is
@@ -47,6 +61,7 @@ def main():
             for field in ('training','variant'):
                 b=case[field];(w/b['directory']).mkdir()
                 (w/b['document']).write_text('RAW_OBSERVATION_SECRET_MARKER',encoding='utf8')
+        provision_windows_fixture(base,w)
         successes=[];train_success=[];logs=a.out/'trials.jsonl'
         for case in cases:
             name=case['id'];ops=case['ops']
