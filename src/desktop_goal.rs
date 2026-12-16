@@ -119,10 +119,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     };
     let result=checked(action,&mut execute).context("structured target operation")?;
     if let Desired::ReadGridCell{row,column}=&g.desired {
-        ensure!(result["authorization"]=="observation_only"&&result["executable_target"]==false&&
-            result["cell_identity"]=="logical_grid_coordinate"&&result["row"].as_u64()==Some(*row as u64)&&
-            result["column"].as_u64()==Some(*column as u64)&&result["cell"].is_object()&&
-            result["cell"]["value_omitted"]==false,"grid cell observation incomplete or outside requested coordinate");
+        validate_cell_result(&result,*row,*column)?;
     }
     Ok(json!({"verified":true,"goal_kind":"structured","discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
 }
@@ -172,6 +169,64 @@ pub fn run_workflow(w: &Workflow, mut execute: impl FnMut(&Action) -> Result<Val
         "model_calls": 0,
         "results": results,
     }))
+}
+
+// Explicit same-container read series: resolve a unique grid once, then
+// pin the exact target for subsequent separately approved native reads.
+// Unlike ordinary workflow goals, later cells refer to that instance,
+// not to whichever grid might currently match the query.
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridCoordinate{pub row:u32,pub column:u32}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridReadSeries{pub scope:UiaPageRequest,pub query:Query,pub cells:Vec<GridCoordinate>}
+impl GridReadSeries{
+    pub fn validate(&self)->Result<()>{
+        ensure!((2..=8).contains(&self.cells.len()),"grid read series requires 2 to 8 coordinates");
+        ensure!(self.query.automation_id.is_some(),"grid series requires exact automation ID");
+        for c in &self.cells{
+            Goal{scope:self.scope.clone(),query:self.query.clone(),desired:Desired::ReadGridCell{row:c.row,column:c.column},batch_discovery:None}.validate()?;
+        }
+        Ok(())
+    }
+    pub fn max_actions(&self)->usize{1+self.cells.len()}
+}
+fn validate_cell_result(result:&Value,row:u32,column:u32)->Result<()>{
+    ensure!(result["authorization"]=="observation_only"&&result["executable_target"]==false&&
+        result["cell_identity"]=="logical_grid_coordinate"&&result["row"].as_u64()==Some(row as u64)&&
+        result["column"].as_u64()==Some(column as u64)&&result["cell"].is_object()&&
+        result["cell"]["value_omitted"]==false,"grid cell observation incomplete or outside requested coordinate");
+    Ok(())
+}
+pub fn read_grid_series(series:&GridReadSeries,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    series.validate()?;
+    let first=&series.cells[0];
+    let g=Goal{scope:series.scope.clone(),query:series.query.clone(),desired:Desired::ReadGridCell{row:first.row,column:first.column},batch_discovery:None};
+    let mut pinned=None;
+    let result=run(&g,|action|{
+        let result=execute(action)?;
+        if let Action::DesktopUiaGridCell{target,..}=action{pinned=Some(target.clone());}
+        Ok(result)
+    }).context("grid series stopped at cell 1; no retry")?;
+    let target=pinned.context("missing verified grid identity")?;
+    let discovery_pages=result["discovery_pages"].clone();
+    let discovery_us=result["discovery_us"].clone();
+    let mut cells=vec![result["result"].clone()];
+    for (i,c) in series.cells.iter().enumerate().skip(1){
+        let value=(||->Result<Value>{
+            // Native grid_cell resolves the exact path, process, runtime,
+            // container and live coordinate twice. No stored cell contents.
+            let v=checked(Action::DesktopUiaGridCell{target:target.clone(),row:c.row,column:c.column},&mut execute)?;
+            validate_cell_result(&v,c.row,c.column)?;
+            Ok(v)
+        })().with_context(||format!("grid series stopped at cell {}; {} earlier cells verified; no retry",i+1,i))?;
+        cells.push(value);
+    }
+    Ok(json!({"verified":true,"goal_kind":"pinned_grid_read_series","verified_cells":cells.len(),
+        "discovery_pages":discovery_pages,"discovery_us":discovery_us,"discovery_count":1,
+        "selector_semantics":"same_pinned_grid_instance","verification_scope":"each_cell_at_completion_not_atomic_snapshot",
+        "global_uniqueness_rechecked_after_first_cell":false,"automatic_approval":false,"model_calls":0,"cells":cells}))
 }
 
 // Generic document route: native and semantic provider alternatives;
@@ -383,5 +438,36 @@ mod tests{
         assert_eq!(denied_calls,1);
         g.desired=Desired::ReadGridCell{row:u32::MAX,column:0};
         assert!(run(&g,|_|panic!("overflow must fail before discovery")).is_err());
+    }
+
+    #[test]
+    fn pinned_grid_series_preserves_one_identity_and_stops_on_failure(){
+        let mut g=goal();g.query.capability=Capability::ReadGrid;
+        let mut c=candidate();c["observed_patterns"]=json!({"grid_available":true});
+        let series=GridReadSeries{scope:g.scope.clone(),query:g.query.clone(),cells:vec![GridCoordinate{row:0,column:0},GridCoordinate{row:2,column:1},GridCoordinate{row:4,column:2}]};
+        let pinned:UiaTarget=serde_json::from_value(c["target"].clone()).unwrap();
+        for fail_at in [None,Some(2u32)]{
+            let mut calls=0;
+            let out=read_grid_series(&series,|a|{
+                calls+=1;
+                match a{
+                    Action::DesktopUiaSearch{..}=>{assert_eq!(calls,1);Ok(obs(vec![c.clone()],true))},
+                    Action::DesktopUiaGridCell{target,row,column}=>{
+                        assert_eq!(target,&pinned);
+                        if fail_at==Some(*row){anyhow::bail!("stale grid")}
+                        Ok(json!({"verified":true,"authorization":"observation_only","executable_target":false,
+                            "cell_identity":"logical_grid_coordinate","row":row,"column":column,"cell":{"value":"live","value_omitted":false}}))
+                    }
+                    _=>panic!("unexpected action"),
+                }
+            });
+            if fail_at.is_some(){assert!(out.is_err());assert_eq!(calls,3)}
+            else{let v=out.unwrap();assert_eq!(calls,4);assert_eq!(v["verified_cells"],3);assert_eq!(v["discovery_count"],1);}
+        }
+        let mut invalid=series.clone();invalid.query.capability=Capability::SetValue;
+        assert!(read_grid_series(&invalid,|_|panic!("mutation not allowed")).is_err());
+        let mut invalid=series.clone();invalid.cells[2].row=u32::MAX;
+        assert!(read_grid_series(&invalid,|_|panic!("validate all coordinates first")).is_err());
+        assert!(read_grid_series(&series,|a|{assert!(matches!(a,Action::DesktopUiaSearch{..}));Ok(obs(vec![c.clone(),c.clone()],true))}).is_err());
     }
 }
