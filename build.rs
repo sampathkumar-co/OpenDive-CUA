@@ -10,7 +10,7 @@ fn main(){
                 println!("cargo:rerun-if-env-changed=WindowsSDKVersion");
                 let include=winrt_include();
                 println!("cargo:warning=visual-ocr WinRT headers: {}",include.display());
-                cc::Build::new().cpp(true).std("c++17").flag_if_supported("/EHsc").include(include).file("src/windows_visual.cpp").compile("opendive_visual");
+                cc::Build::new().cpp(true).std("c++20").flag_if_supported("/EHsc").include(include).file("src/windows_visual.cpp").compile("opendive_visual");
                 for lib in ["d3d11","dxgi","dwmapi","windowsapp"]{println!("cargo:rustc-link-lib={lib}");}
             }
         }

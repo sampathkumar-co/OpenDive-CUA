@@ -58,7 +58,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build real Windows Graphics Capture probe
         shell: cmd
-        run: cl /nologo /EHsc /std:c++17 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib windowsapp.lib
+        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\wgc_probe.cpp /Fe:wgc_probe.exe /link user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib windowsapp.lib
       - name: Capture owned 1080p window, event driven
         shell: pwsh
         run: |
@@ -85,7 +85,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build local OCR probe
         shell: cmd
-        run: cl /nologo /EHsc /std:c++17 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_probe.cpp /Fe:ocr_probe.exe /link user32.lib gdi32.lib windowsapp.lib
+        run: cl /nologo /EHsc /std:c++20 /O2 /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" tools\windows-g4\ocr_probe.cpp /Fe:ocr_probe.exe /link user32.lib gdi32.lib windowsapp.lib
       - name: In-memory custom-drawn text recognition
         shell: pwsh
         run: |

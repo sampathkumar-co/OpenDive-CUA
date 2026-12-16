@@ -44,3 +44,7 @@ The WGC diagnostic compiler failure was caused by the Windows RPC `small` macro;
 ## Worker resource reuse
 
 Added worker-thread-local D3D11 device/context and local OCR engine reuse, with lifetime-balanced WinRT apartment. Each approved observation still creates and closes its own capture item/pool/session, checks identity and geometry, and captures a fresh frame; no window, pixels, OCR words or permissions cached. Device loss fails closed. Added ten separately approved same-window warm observations with native geometry and zero-click oracles, explicit reuse flags, and distinct cold/warm timing. This does not eliminate the first cold startup cost or implement continuous capture. Revalidation pending.
+
+## C++20 compatibility repair
+
+29c763d passed all five G4 development jobs. Scoped grounding 7/7; ten fresh same-worker observations median perception 5.116 ms, median capture 71.162 ms, max complete observation 91.946 ms; initial cold perception 317.698 ms. Native delta and OCR regression passed. Windows latest all-feature compiler rejected experimental coroutine STL1011 under C++17. Use C++20 for WinRT components and probes, without suppressing deprecation diagnostics. Ordinary WGC 42.714 FPS; fast BGRA 37.467 FPS, neither satisfies 60 FPS. Revalidation pending.
