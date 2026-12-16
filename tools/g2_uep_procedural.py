@@ -66,6 +66,8 @@ class Session:
    assert r["ok"],r
    o=r["observation"];self.seq+=1
    assert o["worker_pid"]==self.pid and o["session_action_index"]==self.seq
+   if action["type"]=="desktop_uia_search":
+    print("UEP_GOAL_DISCOVERY_DIAGNOSTIC",json.dumps({k:o.get(k) for k in ("pages","pending_pages","identity_skipped","skipped","depth_limited","sibling_limited","visible_traversal_exhausted","candidate_count","status","observation_us")}),flush=True)
    trace.append(o)
  def __exit__(self,*_):
   self.p.stdin.close()
