@@ -1,7 +1,7 @@
 """Interactive broker regression, not an AI benchmark or qualification.
 Uses randomly assigned HTML IDs, real Chromium, and a separate HTTP oracle.
 """
-import argparse, html, json, pathlib, queue, random, subprocess, sys, threading
+import argparse, json, pathlib, queue, random, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
@@ -31,8 +31,8 @@ def run(binary, seed, deny=False):
 <script>
 document.getElementById('{ids['button']}').addEventListener('click',async()=>{
  const v=document.getElementById('{ids['input']}').value;
- const r=await fetch('/commit?name='+encodeURIComponent(v));
- if(r.ok)document.getElementById('{ids['status']}').textContent='Applied '+v;
+ document.getElementById('{ids['status']}').textContent='Applied '+v;
+ await fetch('/commit?name='+encodeURIComponent(v));
 });
 </script></body></html>""".encode()
                 media="text/html"
