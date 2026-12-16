@@ -709,8 +709,68 @@ def workflow_test():
     print("UEP_WORKFLOW_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)
 
+def scoped_goal_test():
+    # New trials on the existing nested native fixture. Independent HWND
+    # ancestry and all 96 field values are checked; not a blind holdout.
+    rows=[]
+    u.GetParent.argtypes=[W.HWND];u.GetParent.restype=W.HWND
+    for seed in (1402,1404,1406):
+        child=subprocess.Popen([fixture,str(seed)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"verified":False,"qualification":False}
+        try:
+            time.sleep(.35)
+            with Session(goals=True) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                before=state(root);parents={}
+                @CB
+                def visit(h,_):
+                    id=u.GetDlgCtrlID(h)
+                    if 1000<=id<1096:parents[id]=u.GetParent(h)
+                    return True
+                u.EnumChildWindows(root["handle"],visit,0)
+                assert len(parents)==96 and len(set(parents.values()))==4
+                id=random.Random(seed).choice(sorted(parents))
+                outside=next(i for i in sorted(parents) if parents[i]!=parents[id])
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                query={"capability":"set_value","automation_id":str(id)}
+                search={"type":"desktop_uia_search","request":{"root":q,"query":query,"max_pages":24,"max_depth":12,"cached":False,"exact_prefilter":True}}
+                full=s.act(search)
+                assert full["visible_traversal_exhausted"] and full["candidate_count"]==1
+                candidate=full["candidates"][0];target=candidate["target"]
+                assert len(target["tree_path"])>=2 and candidate["observed_parent_runtime"]
+                assert u.GetParent(target["native_handle"])==parents[id]
+                scope=dict(q,path=target["tree_path"][:-1],parent_runtime=candidate["observed_parent_runtime"])
+                value=f"Scoped {seed}"
+                def discover(action):
+                    assert action["type"]=="desktop_uia_search" and action["request"]["root"]==scope
+                def mutate(action):
+                    assert action["type"]=="desktop_uia_set_value"
+                    t=action["target"]
+                    assert t["tree_path"][:-1]==scope["path"] and u.GetParent(t["native_handle"])==parents[id]
+                    assert u.GetDlgCtrlID(t["native_handle"])==id and action["value"]==value
+                goal={"scope":scope,"query":query,"desired":{"kind":"text","value":value}}
+                result,trace=s.goal({"request":"goal","goal":goal},[discover,mutate])
+                before[id]=value
+                assert state(root)==before and len(trace)==2
+                assert result["observation"]["discovery_scope"]=="pinned_container_descendants"
+                scoped=trace[0]
+                assert scoped["visible_traversal_exhausted"] and scoped["candidate_count"]==1
+                assert scoped["pages"]<full["pages"]
+                # A real field in another group must not resolve in this scope.
+                goal["query"]={"capability":"set_value","automation_id":str(outside)}
+                result,trace=s.goal({"request":"goal","goal":goal},[discover],deny=True)
+                assert len(trace)==1 and trace[0]["candidate_count"]==0 and state(root)==before
+                row.update(verified=True,full_pages=full["pages"],scoped_pages=scoped["pages"],
+                           full_us=full["observation_us"],scoped_us=scoped["observation_us"],outside_scope_denied=True)
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_SCOPED_GOAL_TRIAL",json.dumps(row),flush=True)
+    print("UEP_SCOPED_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.goal_test:
-    goal_test();label_goal_test();workflow_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();scoped_goal_test();raise SystemExit(0)
 
 def batch_search_ab():
     # Paired cloud benchmark, including cold first access, no warm-up
