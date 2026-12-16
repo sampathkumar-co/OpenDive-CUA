@@ -22,6 +22,8 @@ enum Request{
     RouteCloud{query:crate::adaptive::RouteQuery},
     VisualCapture{capture:crate::visual_model::ImageRequest},
     VisionCloud{model:String,query:String,image:crate::visual_model::Image},
+    VisionBind{evidence:crate::visual_model::VisionEvidence},
+    VisionInvoke{request:crate::visual_model::VisionInvoke},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -190,6 +192,14 @@ pub(crate) fn vision_cloud(model:&str,query:&str,image:&crate::visual_model::Ima
     ensure!(result["model"]==model,"vision worker model mismatch");
     Ok(result)
 }
+#[cfg(windows)]
+pub(crate) fn bind_vision(e:&crate::visual_model::VisionEvidence,cancel:&Cancel)->Result<Value>{
+    e.point()?;invoke(&Request::VisionBind{evidence:e.clone()},cancel,Duration::from_secs(15))
+}
+#[cfg(windows)]
+pub(crate) fn invoke_vision(r:&crate::visual_model::VisionInvoke,cancel:&Cancel)->Result<Value>{
+    r.validate()?;invoke(&Request::VisionInvoke{request:r.clone()},cancel,Duration::from_secs(15))
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
@@ -203,6 +213,14 @@ fn perform(req:Request)->Result<Value>{
             #[cfg(not(windows))] {let _=capture;bail!("visual capture is Windows-only")}
         },
         Request::VisionCloud{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
+        Request::VisionBind{evidence}=>{
+            #[cfg(windows)] {crate::windows_uia::bind_vision(&evidence)}
+            #[cfg(not(windows))] {let _=evidence;bail!("vision binding is Windows-only")}
+        },
+        Request::VisionInvoke{request}=>{
+            #[cfg(windows)] {crate::windows_uia::invoke_vision(&request)}
+            #[cfg(not(windows))] {let _=request;bail!("vision invocation is Windows-only")}
+        },
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};

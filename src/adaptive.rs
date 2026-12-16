@@ -637,7 +637,11 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
 struct LocateRequest{
     window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
     #[serde(default)] vision_region:Option<crate::visual_grounding::RegionInput>,
+    #[serde(default)] vision_invoke:Option<LocateInvoke>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocateInvoke{witness_name:String,expected:String,value:String}
 fn validate_locate_query(query:&str)->Result<()>{
     ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
     Ok(())
@@ -652,6 +656,7 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     validate_locate_query(&r.query)?;r.window.validate()?;
     let vision=a.len()==3;
     ensure!(vision==r.vision_region.is_some(),"vision requires explicit cloud flag and selected crop");
+    if let Some(goal)=&r.vision_invoke{ensure!(vision,"vision invocation requires explicit vision opt-in");validate_locate_query(&goal.witness_name)?;crate::semantic::validate_uia_change(&goal.expected,&goal.value)?;}
     if let Some(region)=r.vision_region{region.validate(4096,4096)?;ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
@@ -670,14 +675,16 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(result["verified"]==true,"unverified native observation");
     let created=result["process_created"].as_u64().filter(|n|*n>0).context("missing observed process identity")?;
     let controls=result["controls"].as_array().context("missing native controls")?;
-    let mut exact=Vec::new();
+    let mut exact=Vec::new();let mut witnesses=Vec::new();
     for c in controls{
         let t:UiaTarget=serde_json::from_value(c["target"].clone())?;
         t.validate()?;
         ensure!(t.root==window&&t.process_created==created,"foreign native observation");
+        if r.vision_invoke.as_ref().is_some_and(|g|t.name==g.witness_name)&&matches!(t.role,50004|50020){witnesses.push(t.clone());}
         if t.name==r.query{exact.push(json!({"name":t.name,"automation_id":t.automation_id,"role":t.role}));}
     }
     if !exact.is_empty(){
+        ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: semantic target found; use native planning");
         println!("{}",json!({"event":"locate_observation","route":"semantic","status":if exact.len()==1{"unique_proposal_requires_review"}else{"ambiguous"},
             "candidates":exact,"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
         return Ok(());
@@ -693,6 +700,7 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     cancel.check()?;
     ensure!(observed["verified"]==true&&observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false&&observed["executable_target"]==false&&observed["transcript_returned"]==false,"invalid visual observation contract");
     if let Some(region)=r.vision_region.filter(|_|observed["status"]=="not_found_in_observed_text"){
+        if r.vision_invoke.is_some(){ensure!(witnesses.len()==1,"independent native witness absent or ambiguous");}
         // Explicit human-selected crop only. UIA cannot guarantee the absence
         // of sensitive pixels in arbitrary custom-rendered applications.
         let capture=crate::visual_model::ImageRequest{window,process_created:created,region:Some(region)};
@@ -712,9 +720,27 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         cancel.check()?;
         let proposal:crate::visual_model::Proposal=serde_json::from_value(result["proposal"].clone())?;
         let mapped=proposal.map(actual)?;
+        if let Some(goal)=r.vision_invoke{
+            let evidence=crate::visual_model::VisionEvidence{capture,source:serde_json::from_value(local["source"].clone())?,image_sha256:crate::visual_model::image_digest(&image)?,proposal};
+            evidence.point()?;
+            ensure!(consent("Recheck captured region and bind model proposal to a live native control (no mutation)?",&cancel)?,"vision binding denied");
+            let binding=worker::bind_vision(&evidence,&cancel)?;
+            ensure!(binding["verified"]==true&&binding["native_hit_verified"]==true&&binding["input_dispatched"]==false,"invalid native binding");
+            let target:UiaTarget=serde_json::from_value(binding["target"].clone())?;
+            let action=crate::visual_model::VisionInvoke{evidence,target,witness:witnesses.pop().context("missing witness")?,expected:goal.expected,value:goal.value};
+            action.validate()?;
+            ensure!(consent(&format!("Invoke exact grounded native control and verify separate witness? {}",serde_json::to_string(&action)?),&cancel)?,"vision invocation denied");
+            cancel.check()?;
+            let execution=worker::invoke_vision(&action,&cancel)?;
+            cancel.check()?;
+            ensure!(execution["verified"]==true&&execution["native_hit_verified"]==true&&execution["witness_verified"]==true&&execution["input_dispatched"]==true&&execution["coordinate_input_dispatched"]==false,"unverified visual execution");
+            println!("{}",json!({"event":"vision_invoke_completed","verified":true,"task_completed":true,"execution":execution,"model_calls":1,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"elapsed_us":start.elapsed().as_micros()}));
+            return Ok(());
+        }
         println!("{}",json!({"event":"locate_observation","route":"visual_model","proposal":proposal,"candidate":mapped,"coordinate_space":"frame_pixels","observed_region":actual,"source":local["source"],"capture_us":local["capture_us"],"model":model,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":1,"elapsed_us":start.elapsed().as_micros()}));
         return Ok(());
     }
+    ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: OCR candidate exists; use native visual planning");
     println!("{}",json!({"event":"locate_observation","route":"visual_ocr","observation":observed,
         "input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())

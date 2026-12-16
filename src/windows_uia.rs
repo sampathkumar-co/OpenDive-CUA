@@ -9,6 +9,7 @@ use std::{ffi::c_char,os::windows::io::AsRawHandle};
 #[derive(Clone)]
 struct Node{runtime:[i32;32],n:i32,role:i32,flags:i32,name:[u16;257],id:[u16;257],value:[u16;2049]}
 extern "C"{
+    fn od_uia_bind_vision(root:usize,pid:u32,x:i32,y:i32,out:*mut Node)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,visual_hit:i32,x:i32,y:i32)->*const c_char;
 }
@@ -159,3 +160,29 @@ pub fn visual_model_image(req:&crate::visual_model::ImageRequest)->Result<Value>
         "raw_frame_files_retained":0,"qualification":false}))
 }
 
+
+pub fn bind_vision(e:&crate::visual_model::VisionEvidence)->Result<Value>{
+    let(x,y)=e.point()?;
+    e.verify_capture(&visual_model_image(&e.capture)?)?;
+    let root=&e.capture.window;
+    root_check(root)?;let(p,created)=process(root.pid)?;ensure!(created==e.capture.process_created,"stale vision process");
+    let mut n=empty();
+    check(unsafe{od_uia_bind_vision(hwnd(root.handle)? as usize,root.pid,x,y,&mut n)})?;
+    ensure!((1..=32).contains(&n.n)&&n.flags&16!=0,"invalid vision binding");
+    let target=UiaTarget{root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
+    target.validate()?;
+    root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"vision target exited");
+    Ok(json!({"verified":true,"target":target,"native_hit_verified":true,"input_dispatched":false,"authorization":"proposal_only"}))
+}
+pub fn invoke_vision(r:&crate::visual_model::VisionInvoke)->Result<Value>{
+    r.validate()?;
+    // Re-capture after human consent, then repeat the native hit verification
+    // inside the existing typed invoke immediately before dispatch.
+    r.evidence.verify_capture(&visual_model_image(&r.evidence.capture)?)?;
+    let point=r.evidence.point()?;
+    let mut result=change_with_hit(&r.target,3,&r.expected,&r.value,&r.value,Some(&r.witness),Some(point))?;
+    result["adapter"]=json!("multimodal_grounded_native_invoke");
+    result["native_hit_verified"]=json!(true);result["witness_verified"]=json!(true);
+    result["input_dispatched"]=json!(true);result["coordinate_input_dispatched"]=json!(false);
+    Ok(result)
+}

@@ -1,7 +1,7 @@
 """Actual G7 semantic-first visual locate on the reused G4 native fixture.
 Independent native geometry, click-count and vision consent oracles.
 """
-import argparse,ctypes as C,json,os,subprocess,tempfile,time
+import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time
 from ctypes import wintypes as W
 from pathlib import Path
 def main():
@@ -25,8 +25,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix='g7-visual-') as td:
             root=Path(td);w=root/'workspace';w.mkdir();pf=root/'plan.json';rf=root/'request.json'
             pf.write_text(json.dumps({'version':1,'steps':[{'type':'desktop_inspect'}]}),encoding='utf8')
-            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip'),1701):
-                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') else 'unique'
+            for seed,case in enumerate(('unique','duplicate','missing','protected','semantic','disabled','denied','invoke','wrong_hit','denied_invoke','wrong_postcondition','vision_capture_denied','vision_send_denied','vision_semantic_skip','vision_ocr_skip','model_bind_invoke','model_bind_stale','model_bind_unactionable','model_bind_wrong_target'),1701):
+                mode=case if case in ('unique','duplicate','missing','protected') else 'invoke' if case in ('invoke','wrong_hit','denied_invoke','wrong_postcondition') or case.startswith('model_bind_') else 'unique'
                 child=subprocess.Popen([str(fixture),str(seed),'grounding',mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 row=dict(case=case,verified=False)
                 try:
@@ -53,19 +53,47 @@ def main():
                             choices=[c['target'] for c in controls if c['target']['name']==name]
                             assert len(choices)==1,choices
                             return choices[0]
-                        action={'type':'desktop_visual_invoke','request':{'target':target('Cancel' if case=='wrong_hit' else 'Apply'),'witness':target('Ready'),'query':'Apply','expected':'Ready','value':'Never' if case=='wrong_postcondition' else 'Done'}}
-                        pf.write_text(json.dumps({'version':1,'steps':[action]}),encoding='utf8')
-                        result=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'n\n' if case=='denied_invoke' else 'y\n')
-                        row['result']=result
-                        events=[v for v in result['rows'] if v.get('route')=='desktop' and v.get('ok')]
-                        if case=='invoke':
-                            assert result['exit']==0 and len(events)==1,result
-                            obs=events[0]['observation']
-                            assert obs['verified'] and obs['native_hit_verified'] and obs['witness_verified'] and obs['input_dispatched'] and not obs['coordinate_input_dispatched'],obs
+                        if case.startswith('model_bind_'):
+                            # Synthetic proposal from independent fixture geometry; no provider/model call.
+                            # Exercise the actual native worker protocol, not the user consent broker.
+                            crop={'x':70,'y':220,'width':240,'height':100}
+                            if case=='model_bind_unactionable':crop={'x':10,'y':10,'width':40,'height':40}
+                            capture={'window':win,'process_created':target('Apply')['process_created'],'region':crop}
+                            def internal(kind,**fields):
+                                result=call([str(exe),'--internal-action-worker'],json.dumps(dict(kind=kind,**fields)))
+                                assert result['exit']==0 and len(result['rows'])==1,result
+                                return result['rows'][0]
+                            local=internal('visual_capture',capture=capture)['value']
+                            evidence={'capture':capture,'source':local['source'],'image_sha256':hashlib.sha256(local['image']['png_base64'].encode()).hexdigest(),'proposal':{'status':'target','box':[250,250,750,750]}}
+                            if case=='model_bind_stale':evidence['image_sha256']='0'*64
+                            bound=internal('vision_bind',evidence=evidence)
+                            if case in ('model_bind_stale','model_bind_unactionable'):
+                                assert bound.get('kind')=='error',bound
+                                assert send(hwnd,0x8000+83)==1
+                            else:
+                                assert bound['value']['target']==target('Apply'),bound
+                                request={'evidence':evidence,'target':target('Cancel') if case=='model_bind_wrong_target' else bound['value']['target'],'witness':target('Ready'),'expected':'Ready','value':'Done'}
+                                executed=internal('vision_invoke',request=request)
+                                if case=='model_bind_wrong_target':assert executed.get('kind')=='error',executed
+                                else:assert executed['value']['verified'] and executed['value']['witness_verified'] and not executed['value']['coordinate_input_dispatched'],executed
+                                assert send(hwnd,0x8000+83)==(2 if case=='model_bind_invoke' else 1)
+                            row['verified']=True
+                            row['synthetic_model_proposal']=True
+                            row['actual_native_worker']=True
                         else:
-                            assert result['exit']!=0 and not events,result
-                        assert send(hwnd,0x8000+83)==(2 if case in ('invoke','wrong_postcondition') else 1),result
-                        row['verified']=True
+                            action={'type':'desktop_visual_invoke','request':{'target':target('Cancel' if case=='wrong_hit' else 'Apply'),'witness':target('Ready'),'query':'Apply','expected':'Ready','value':'Never' if case=='wrong_postcondition' else 'Done'}}
+                            pf.write_text(json.dumps({'version':1,'steps':[action]}),encoding='utf8')
+                            result=call([str(exe),str(w),'--execute','--trusted-workspace','--desktop','--plan',str(pf)],'n\n' if case=='denied_invoke' else 'y\n')
+                            row['result']=result
+                            events=[v for v in result['rows'] if v.get('route')=='desktop' and v.get('ok')]
+                            if case=='invoke':
+                                assert result['exit']==0 and len(events)==1,result
+                                obs=events[0]['observation']
+                                assert obs['verified'] and obs['native_hit_verified'] and obs['witness_verified'] and obs['input_dispatched'] and not obs['coordinate_input_dispatched'],obs
+                            else:
+                                assert result['exit']!=0 and not events,result
+                            assert send(hwnd,0x8000+83)==(2 if case in ('invoke','wrong_postcondition') else 1),result
+                            row['verified']=True
                     else:
                         req={'window':{k:win[k] for k in ('pid','class','name')},'query':'Absent' if case in ('missing','vision_capture_denied','vision_send_denied') else 'Apply' if case in ('semantic','vision_semantic_skip') else 'Export',
                              'visual_fallback':case!='disabled'}

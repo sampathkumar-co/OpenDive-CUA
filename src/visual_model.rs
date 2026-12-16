@@ -110,6 +110,54 @@ impl Proposal{
         }))
     }
 }
+/// Bind a proposal to the exact approved crop and physical frame geometry.
+/// A new capture must match before native grounding and again before mutation.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameSource{pub x:i32,pub y:i32,pub width:u32,pub height:u32}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisionEvidence{pub capture:ImageRequest,pub source:FrameSource,pub image_sha256:String,pub proposal:Proposal}
+pub fn image_digest(image:&Image)->Result<String>{
+    use sha2::{Digest,Sha256};
+    image.validate()?;
+    Ok(format!("{:x}",Sha256::digest(image.png_base64.as_bytes())))
+}
+impl VisionEvidence{
+    pub fn point(&self)->Result<(i32,i32)>{
+        self.capture.validate()?;
+        let crop=self.capture.region.ok_or_else(||anyhow::anyhow!("vision execution requires explicit crop"))?;
+        ensure!(self.source.width<=4096&&self.source.height<=4096&&u64::from(self.source.width)*u64::from(self.source.height)<=MAX_PIXELS as u64,"invalid vision source");
+        crop.validate(self.source.width,self.source.height)?;
+        ensure!(self.image_sha256.len()==64&&self.image_sha256.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)),"invalid visual digest");
+        let r=self.proposal.map(crop)?.ok_or_else(||anyhow::anyhow!("model did not identify a target"))?;
+        let x=self.source.x.checked_add((r.x+r.width/2) as i32).ok_or_else(||anyhow::anyhow!("visual x overflow"))?;
+        let y=self.source.y.checked_add((r.y+r.height/2) as i32).ok_or_else(||anyhow::anyhow!("visual y overflow"))?;
+        ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual point outside budget");
+        Ok((x,y))
+    }
+    pub fn verify_capture(&self,local:&Value)->Result<()>{
+        self.point()?;
+        ensure!(local["verified"]==true&&local["authorization"]=="local_observation_only"&&local["input_dispatched"]==false,"invalid vision recapture");
+        let region:RegionInput=serde_json::from_value(local["observed_region"].clone())?;
+        let source:FrameSource=serde_json::from_value(local["source"].clone())?;
+        let image:Image=serde_json::from_value(local["image"].clone())?;
+        ensure!(Some(region)==self.capture.region&&source==self.source&&image.width==region.width&&image.height==region.height&&image_digest(&image)?==self.image_sha256,"visual evidence changed; fresh planning required");
+        Ok(())
+    }
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisionInvoke{pub evidence:VisionEvidence,pub target:crate::semantic::UiaTarget,pub witness:crate::semantic::UiaTarget,pub expected:String,pub value:String}
+impl VisionInvoke{
+    pub fn validate(&self)->Result<()>{
+        self.evidence.point()?;self.target.validate()?;self.witness.validate()?;
+        let c=&self.evidence.capture;
+        ensure!(self.target.root==c.window&&self.witness.root==c.window&&self.target.process_created==c.process_created&&self.witness.process_created==c.process_created&&self.target.runtime!=self.witness.runtime,"vision invoke identity mismatch");
+        ensure!(matches!(self.target.role,50000|50011)&&matches!(self.witness.role,50004|50020),"unsupported visual invocation or witness role");
+        crate::semantic::validate_uia_change(&self.expected,&self.value)
+    }
+}
 pub fn parse_response(v:&Value)->Result<Proposal>{
     ensure!(v["status"]=="completed","model response incomplete");
     let output=v["output"].as_array().ok_or_else(||anyhow::anyhow!("missing model output"))?;
@@ -148,6 +196,18 @@ pub fn infer(_:&str,_:&str,_:&Image)->Result<Value>{anyhow::bail!("model feature
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn visual_evidence_rejects_stale_capture_and_abstention(){
+        let image=encode(20,10,&[0;800]).unwrap();
+        let crop=RegionInput{x:100,y:50,width:20,height:10};
+        let source=FrameSource{x:-20,y:30,width:400,height:300};
+        let capture=ImageRequest{window:Window{handle:1,pid:2,class:"fixture".into(),name:"fixture".into()},process_created:3,region:Some(crop)};
+        let mut e=VisionEvidence{capture,source:source.clone(),image_sha256:image_digest(&image).unwrap(),proposal:Proposal{status:Status::Target,bounds:Some([200,200,800,800])}};
+        assert_eq!(e.point().unwrap(),(90,85));
+        let mut local=json!({"verified":true,"authorization":"local_observation_only","input_dispatched":false,"observed_region":crop,"source":source,"image":image});
+        assert!(e.verify_capture(&local).is_ok());
+        local["image"]=json!(encode(20,10,&[1;800]).unwrap());assert!(e.verify_capture(&local).is_err());
+        e.proposal=Proposal{status:Status::Uncertain,bounds:None};assert!(e.point().is_err());
+    }
     #[test]fn image_payload_and_proposal_contract(){
         let image=encode(16,16,&[255;1024]).unwrap();image.validate().unwrap();
         let v=payload("fixture-model","Find the save icon",&image).unwrap();

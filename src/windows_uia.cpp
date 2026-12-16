@@ -166,6 +166,25 @@ void check_hit(HWND root,DWORD pid,const Item& t,POINT pt){
     throw std::runtime_error("point does not identify the approved control");
 }
 
+// Resolve only an independently observed invokable native control. Never
+// translate the model point into a mouse event or choose the nearest control.
+extern "C" const char* od_uia_bind_vision(uintptr_t h,uint32_t pid,int32_t x,int32_t y,OdNode* out) noexcept{
+    try{
+        need(out!=nullptr,"missing native binding output");PhysicalDpiScope dpi;
+        HWND root=reinterpret_cast<HWND>(h);POINT pt{x,y};DWORD affinity=0;
+        need(GetWindowDisplayAffinity(root,&affinity)!=0&&affinity==WDA_NONE,"protected visual scope");
+        hit_scope(root,pid,pt);auto controls=scan(root,pid,true);
+        const Item* found=nullptr;
+        for(const auto& c:controls){
+            if(!(c.n.flags&16))continue;
+            try{check_hit(root,pid,c,pt);}catch(...){continue;}
+            need(found==nullptr,"ambiguous native visual binding");found=&c;
+        }
+        need(found!=nullptr,"visual point has no supported native invoke control");
+        fresh(root,pid,*found,found->n);check_hit(root,pid,*found,pt);
+        *out=found->n;return nullptr;
+    }catch(...){return "native visual binding refused";}
+}
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,int32_t visual_hit,int32_t x,int32_t y) noexcept {
     try{
         HWND root=reinterpret_cast<HWND>(h);need(visual_hit==0||(visual_hit==1&&op==3),"invalid visual invoke mode");auto overall=Clock::now();auto initial=scan(root,pid,false);auto t=exact_from(initial,pid,*target);
