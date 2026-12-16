@@ -149,7 +149,12 @@ impl SearchRequest{
         ensure!(!self.exact_prefilter.unwrap_or(false)||self.query.automation_id.is_some(),"exact prefilter requires automation ID");
         ensure!(!self.exact_name.unwrap_or(false)||self.query.name.is_some(),"exact label search requires a name");
         ensure!(self.root.offset==0&&self.root.limit==16,"search requires first full page");
-        ensure!((1..=24).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
+        // Wider observation-only exact searches can cover a large grid's
+        // descendants without weakening uniqueness or extending the
+        // existing eight-second traversal and worker deadline.
+        let max_pages=if matches!(self.query.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText)
+            && self.exact_prefilter==Some(true)&&self.query.automation_id.is_some(){64}else{24};
+        ensure!((1..=max_pages).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
         ensure!(self.root.path.len()+self.max_depth as usize<=crate::semantic::UIA_MAX_PATH,"search path budget");Ok(())
     }
 }
@@ -230,5 +235,17 @@ impl BatchRequest{
             let r=SearchRequest{root:self.root.clone(),query:q.clone(),max_pages:self.max_pages,max_depth:self.max_depth,cached:false,exact_prefilter:Some(true),exact_name:q.name.as_ref().map(|_|true)};
             r.validate()?;out.push(r);
         }Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod wider_read_search_tests{
+    use super::*;
+    #[test]fn exact_read_budget_is_bounded_and_not_available_to_mutations(){
+        let mut req:SearchRequest=serde_json::from_value(json!({"root":{"window":{"handle":1,"pid":2,"class":"test","name":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"read_grid","automation_id":"grid"},"max_pages":64,"max_depth":12,"cached":false,"exact_prefilter":true})).unwrap();
+        assert!(req.validate().is_ok());
+        req.max_pages=65;assert!(req.validate().is_err());
+        req.max_pages=64;req.query.capability=Capability::SetValue;assert!(req.validate().is_err());
+        req.query.capability=Capability::ReadGrid;req.exact_prefilter=None;assert!(req.validate().is_err());
     }
 }
