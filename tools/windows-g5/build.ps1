@@ -8,3 +8,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 & $csc /nologo /target:exe "/out:$out\voice.exe" "/reference:$speech" "$PSScriptRoot\Voice.cs" "$PSScriptRoot\PacedVoice.cs"
 if($LASTEXITCODE -ne 0){throw 'Voice build failed'}
 Write-Output "$out\voice.exe"
+
+& $csc /nologo /target:exe "/out:$out\voice-ptt.exe" "/reference:$speech" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "$PSScriptRoot\PushToTalk.cs"
+if($LASTEXITCODE -ne 0){throw 'Push-to-talk build failed'}
+Write-Output "$out\voice-ptt.exe"

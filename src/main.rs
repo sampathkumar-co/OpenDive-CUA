@@ -46,7 +46,7 @@ fn main()->Result<()>{
     #[cfg(windows)]
     let _voice = if let Some(helper)=voice_helper.as_deref(){
         opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
-        eprintln!("Local microphone active for one command; say stop OpenDive or press Ctrl+C. Voice never approves actions.");
+        eprintln!("Local voice helper requested for one command. Follow its microphone controls; press Ctrl+C to stop. Voice never approves actions.");
         let v=opendive::voice::Voice::start(helper,&cancel)?;
         intent=Some(v.intent()?);Some(v)
     }else{None};

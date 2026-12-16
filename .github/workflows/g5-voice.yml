@@ -15,6 +15,12 @@ jobs:
         with:
           toolchain: '1.100.1'
       - run: cargo fetch --locked
+      - name: Build opt-in half-duplex helper and run protocol predicates
+        shell: pwsh
+        run: |
+          .\tools\windows-g5\build.ps1
+          .\target\g5\voice-ptt.exe --self-test
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Exercise parser and supervised worker exit
         shell: pwsh
         run: |

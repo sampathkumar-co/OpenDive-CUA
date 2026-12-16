@@ -2,6 +2,24 @@
 use crate::engine::Cancel;
 use anyhow::{ensure,Result,Context};
 use std::{io::{BufRead,BufReader,Read},path::Path,process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
+// Explicit click-to-talk transcripts can only select read-only local workspace
+// actions. Never interpret dictated text as approval, shell code or a plan.
+fn spoken_intent(text:&str)->Option<String>{
+    if text.is_empty() || !text.is_ascii() || text.chars().any(char::is_control) {return None;}
+    let text=text.trim().to_ascii_lowercase();
+    if matches!(text.as_str(),"list files"|"show files"|"list the files"|"show the directory"|"list directory"|"list"){return Some("list".into());}
+    let (verb,path)=if let Some(p)=text.strip_prefix("check if ").and_then(|s|s.strip_suffix(" exists")){("exists",p)}
+        else if let Some(p)=text.strip_prefix("list files in ").or_else(||text.strip_prefix("show files in ")){("list",p)}
+        else if let Some(p)=text.strip_prefix("read the file ").or_else(||text.strip_prefix("read file ")).or_else(||text.strip_prefix("read ")){("read",p)}
+        else if let Some(p)=text.strip_prefix("check file ").or_else(||text.strip_prefix("exists ")){("exists",p)}
+        else{return None;};
+    let path=path.trim().replace(" dot ",".").replace(" slash ","/");
+    if path.is_empty() || path.starts_with(' ') || path.split('/').any(|p|p.starts_with(' ')) ||
+        !path.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b' '|b'.'|b'_'|b'-'|b'/')) ||
+        crate::workspace::validate_path(&path).is_err(){return None;}
+    Some(format!("{verb} {path}"))
+}
+
 fn events(mut input:impl BufRead,tx:mpsc::SyncSender<String>,stop:Cancel) {
     let mut delivered=false;
     loop {
@@ -12,6 +30,12 @@ fn events(mut input:impl BufRead,tx:mpsc::SyncSender<String>,stop:Cancel) {
             "STOP"=>break,
             "INTENT list"|"INTENT exists notes.txt"|"INTENT read notes.txt"=>{
                 if delivered||stop.check().is_err()||tx.try_send(line.trim().strip_prefix("INTENT ").unwrap().to_owned()).is_err(){break;}
+                delivered=true;
+            }
+            line if line.starts_with("TEXT ")=>{
+                if delivered||stop.check().is_err(){break;}
+                let Some(intent)=spoken_intent(&line[5..]) else {break;};
+                if tx.try_send(intent).is_err(){break;}
                 delivered=true;
             }
             _=>break,
@@ -54,6 +78,33 @@ impl Drop for Voice {
 mod tests {
     use super::*;
     use std::io::Cursor;
+    #[test]
+    fn voice_spoken_intent_is_bounded_read_only(){
+        for (input,expected) in [
+            ("Show files","list"),("Read file report dot txt","read report.txt"),
+            ("list files in documents slash reports","list documents/reports"),
+            ("check if budget.csv exists","exists budget.csv"),("read project notes.txt","read project notes.txt")
+        ]{assert_eq!(spoken_intent(input).as_deref(),Some(expected));}
+        for input in ["yes","mkdir x","read ../outside","read C:/secret","read /root",
+                      "read CON.txt","read a\\b","read a\nb","read a|b","do not read notes.txt",
+                      "stop now","read","read a//b"]{assert_eq!(spoken_intent(input),None,"{input}");}
+    }
+    #[test]
+    fn voice_text_protocol_is_one_command_and_fail_closed(){
+        for bytes in [b"TEXT read file report dot txt\nSTOP\n".as_slice(),
+                      b"TEXT read file report dot txt\nTEXT list files\n",
+                      b"TEXT read file report dot txt\nINTENT list\n"] {
+            let cancel=Cancel::default();let (tx,rx)=mpsc::sync_channel(1);
+            events(Cursor::new(bytes),tx,cancel.clone());
+            assert_eq!(rx.recv().unwrap(),"read report.txt");
+            assert!(rx.try_recv().is_err());assert!(cancel.check().is_err());
+        }
+        for bytes in [b"TEXT mkdir bad\n".as_slice(),b"TEXT read ../bad\n",b"TEXT yes\n",b"TEXT read file report.txt"]{
+            let cancel=Cancel::default();let (tx,rx)=mpsc::sync_channel(1);
+            events(Cursor::new(bytes),tx,cancel.clone());
+            assert!(rx.try_recv().is_err());assert!(cancel.check().is_err());
+        }
+    }
     #[test]
     fn voice_protocol_faults_fail_closed(){
         let oversized=vec![b'x';130];
