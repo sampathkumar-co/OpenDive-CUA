@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/windows-g5/g56.py'
       - 'tools/windows-g5/g56.cpp'
+      - 'tools/windows-g5/g56_enable_linear.py'
       - 'tools/windows-g5/test_g56.py'
       - '.github/workflows/g56.yml'
   workflow_dispatch:
@@ -14,13 +15,38 @@ jobs:
   replay:
     runs-on: ubuntu-24.04
     container: debian:trixie
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       OPENBLAS_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Build isolated WebRTC diagnostic library with internal export enabled
+        run: |
+          set -eu
+          apt-get update -qq
+          apt-get install -y --no-install-recommends dpkg-dev python3 ca-certificates
+          for f in /etc/apt/sources.list.d/*.sources; do
+            sed -i 's/^Types: deb$/Types: deb deb-src/' "$f"
+          done
+          apt-get update -qq
+          apt-get build-dep -y --no-install-recommends webrtc-audio-processing
+          mkdir -p /tmp/g56-src
+          cd /tmp/g56-src
+          apt-get source webrtc-audio-processing=1.3-3
+          cd webrtc-audio-processing-1.3
+          python3 "$GITHUB_WORKSPACE/tools/windows-g5/g56_enable_linear.py" .
+          DEB_BUILD_OPTIONS="nocheck parallel=2" dpkg-buildpackage -b -us -uc
+          cd ..
+          mkdir -p /tmp/g56-lib
+          for deb in ./*.deb; do dpkg-deb -x "$deb" /tmp/g56-lib; done
+          libdir=$(find /tmp/g56-lib/usr/lib -name 'libwebrtc-audio-processing-1.so.*' -type f -printf '%h\n' | sort -u)
+          test -d "$libdir"
+          printf 'LD_LIBRARY_PATH=%s\n' "$libdir" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/g56-build"
+          sha256sum "$libdir"/libwebrtc-audio-processing-1.so.* > "$GITHUB_WORKSPACE/g56-build/library.sha256"
+          cp webrtc-audio-processing-1.3/webrtc/modules/audio_processing/audio_processing_impl.cc "$GITHUB_WORKSPACE/g56-build/modified-source.cc"
       - name: Build existing native WebRTC pipeline
         run: |
           apt-get update -qq
@@ -41,5 +67,7 @@ jobs:
         if: always()
         with:
           name: g56-paired
-          path: g56-output/
+          path: |
+            g56-output/
+            g56-build/
           if-no-files-found: warn
