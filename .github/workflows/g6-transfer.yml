@@ -58,6 +58,7 @@ jobs:
           mkdir -p g6-storage
           cargo test --locked --no-default-features --lib skills::tests::ten_thousand_storage_insertions -- --exact --nocapture 2>&1 | tee g6-storage/raw.log
           cargo test --locked --no-default-features --lib skills::tests::distinct_structure_storage_stress -- --exact --nocapture 2>&1 | tee g6-storage/distinct.log
+          cargo test --locked --no-default-features --lib skills::tests::discovery_lookup_benchmark -- --exact --nocapture 2>&1 | tee g6-storage/lookup.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,6 +89,8 @@ jobs:
         run: python -m playwright install chromium
       - name: Real local browser training and transfer
         run: python tools/g6/browser_transfer.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-browser-evidence
+      - name: Verified browser interaction skill transfer
+        run: python tools/g6/browser_mutation.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-browser-evidence/mutations
       - uses: actions/upload-artifact@v4
         if: always()
         with:

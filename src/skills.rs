@@ -299,13 +299,21 @@ enum BrowserStep{
     Navigate{relative_url:String,title:String},
     Read{selector:String,expected:String},
     ApiGet{relative_url:String,expected_json:String},
+    Fill{selector:String,value:String},
+    Select{selector:String,value:String},
+    Check{selector:String},Uncheck{selector:String},
+    CheckKey{selector:String},UncheckKey{selector:String},
+    Activate{selector:String,witness:String,expected:String},
 }
 impl BrowserStep{
-    fn slots(&self)->[&str;2]{
+    fn slots(&self)->Vec<&str>{
         match self{
-            Self::Navigate{relative_url,title}=>[relative_url,title],
-            Self::Read{selector,expected}=>[selector,expected],
-            Self::ApiGet{relative_url,expected_json}=>[relative_url,expected_json],
+            Self::Navigate{relative_url,title}=>vec![relative_url,title],
+            Self::Read{selector,expected}=>vec![selector,expected],
+            Self::ApiGet{relative_url,expected_json}=>vec![relative_url,expected_json],
+            Self::Fill{selector,value}|Self::Select{selector,value}=>vec![selector,value],
+            Self::Check{selector}|Self::Uncheck{selector}|Self::CheckKey{selector}|Self::UncheckKey{selector}=>vec![selector],
+            Self::Activate{selector,witness,expected}=>vec![selector,witness,expected],
         }
     }
 }
@@ -331,7 +339,14 @@ impl Skill{
                 A::Navigate{url,expected_title}=>BrowserStep::Navigate{relative_url:find(url.strip_prefix(origin).context("origin mismatch")?)?,title:find(expected_title)?},
                 A::Read{id,expected}=>BrowserStep::Read{selector:find(id)?,expected:find(expected)?},
                 A::ApiGet{url,expected}=>BrowserStep::ApiGet{relative_url:find(url.strip_prefix(origin).context("origin mismatch")?)?,expected_json:find(&serde_json::to_string(expected)?)?},
-                _=>anyhow::bail!("browser skills currently accept navigate, read and API GET only"),
+                A::Fill{id,value}=>BrowserStep::Fill{selector:find(id)?,value:find(value)?},
+                A::Select{id,value}=>BrowserStep::Select{selector:find(id)?,value:find(value)?},
+                A::Check{id}=>BrowserStep::Check{selector:find(id)?},
+                A::Uncheck{id}=>BrowserStep::Uncheck{selector:find(id)?},
+                A::CheckKey{id}=>BrowserStep::CheckKey{selector:find(id)?},
+                A::UncheckKey{id}=>BrowserStep::UncheckKey{selector:find(id)?},
+                A::Activate{id,verify_id,expected}=>BrowserStep::Activate{selector:find(id)?,witness:find(verify_id)?,expected:find(expected)?},
+                _=>anyhow::bail!("unsupported browser skill action"),
             });
         }
         let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None};
@@ -356,9 +371,20 @@ impl Skill{
                 BrowserStep::Navigate{relative_url,title}=>A::Navigate{url:url(relative_url)?,expected_title:get(title)?},
                 BrowserStep::Read{selector,expected}=>A::Read{id:get(selector)?,expected:get(expected)?},
                 BrowserStep::ApiGet{relative_url,expected_json}=>A::ApiGet{url:url(relative_url)?,expected:serde_json::from_str(&get(expected_json)?)?},
+                BrowserStep::Fill{selector,value}=>A::Fill{id:get(selector)?,value:get(value)?},
+                BrowserStep::Select{selector,value}=>A::Select{id:get(selector)?,value:get(value)?},
+                BrowserStep::Check{selector}=>A::Check{id:get(selector)?},
+                BrowserStep::Uncheck{selector}=>A::Uncheck{id:get(selector)?},
+                BrowserStep::CheckKey{selector}=>A::CheckKey{id:get(selector)?},
+                BrowserStep::UncheckKey{selector}=>A::UncheckKey{id:get(selector)?},
+                BrowserStep::Activate{selector,witness,expected}=>A::Activate{id:get(selector)?,verify_id:get(witness)?,expected:get(expected)?},
             });
         }
-        let p=P{version:1,steps};p.validate(origin)?;Ok(p)
+        let p=P{version:1,steps};p.validate(origin)?;
+        for a in &p.steps{if let A::Activate{id,verify_id,..}=a{
+            ensure!(id!=verify_id,"learned activation needs a separate witness");
+        }}
+        Ok(p)
     }
 }
 #[cfg(any(target_os="linux",windows))]
@@ -429,7 +455,7 @@ fn regular(m:&fs::Metadata)->bool{
 }
 struct Lock{path:PathBuf,_file:Option<File>}
 impl Drop for Lock{fn drop(&mut self){drop(self._file.take());let _=fs::remove_file(&self.path);}}
-struct Store{root:Workspace,_lock:Lock,entries:BTreeMap<String,(SystemTime,u64)>}
+struct Store{root:Workspace,_lock:Lock,entries:BTreeMap<String,(SystemTime,u64)>,recipes:BTreeMap<String,Skill>}
 impl Store{
     fn open(path:&Path,workspace:&Workspace)->Result<Self>{
         // Must already exist and be dedicated; never create directories or
@@ -441,7 +467,7 @@ impl Store{
         let file=OpenOptions::new().write(true).create_new(true).open(&lockpath)
             .context("cache busy or stale lock; inspect manually, never auto-unlock")?;
         let lock=Lock{path:lockpath,_file:Some(file)};
-        let mut entries=BTreeMap::new();
+        let mut entries=BTreeMap::new();let mut recipes=BTreeMap::new();
         for e in fs::read_dir(root.root())?{
             let e=e?;let name=e.file_name().into_string().map_err(|_|anyhow::anyhow!("unexpected cache filename"))?;
             if name=="writer.lock"{continue;}
@@ -451,9 +477,10 @@ impl Store{
             let text=root.read(&name)?;
             let rec:Record=serde_json::from_str(&text)?;rec.validate(id)?;
             entries.insert(id.to_owned(),(m.modified().unwrap_or(SystemTime::UNIX_EPOCH),m.len()));
+            recipes.insert(id.to_owned(),rec.skill);
             ensure!(entries.len()<=MAX_ENTRIES,"cache count limit exceeded");
         }
-        Ok(Self{root,_lock:lock,entries})
+        Ok(Self{root,_lock:lock,entries,recipes})
     }
     fn load(&self,id:&str,scope:&str)->Result<Option<Skill>>{
         let k=key(id,scope)?;
@@ -461,6 +488,7 @@ impl Store{
         let name=format!("{k}.skill");
         let rec:Record=serde_json::from_str(&self.root.read(&name)?)?;
         rec.validate(&k)?;ensure!(rec.skill.scope==scope,"skill scope mismatch");
+        ensure!(self.recipes.get(&k)==Some(&rec.skill),"skill changed after validated open");
         Ok(Some(rec.skill))
     }
     fn insert_verified(&mut self,id:&str,s:Skill)->Result<bool>{
@@ -469,21 +497,22 @@ impl Store{
             ensure!(old==s,"skill id already bound to a different structure");
             return Ok(false);
         }
-        let bytes=serde_json::to_vec(&Record::new(k.clone(),s)?)?;
+        let bytes=serde_json::to_vec(&Record::new(k.clone(),s.clone())?)?;
         ensure!(bytes.len()<=MAX_RECORD,"skill exceeds record limit");
         // FIFO by creation timestamp; deterministic hash tie-break. Evict
         // before writing. A partial write/crash is rejected on next open.
         if self.entries.len()>=MAX_ENTRIES{
             let oldest=self.entries.iter().min_by(|a,b|a.1.0.cmp(&b.1.0).then(a.0.cmp(b.0))).unwrap().0.clone();
             fs::remove_file(self.root.root().join(format!("{oldest}.skill")))?;
-            self.entries.remove(&oldest);
+            self.entries.remove(&oldest);self.recipes.remove(&oldest);
         }
         let p=self.root.root().join(format!("{k}.skill"));
         let mut f=OpenOptions::new().write(true).create_new(true).open(&p)?;
         if let Err(e)=f.write_all(&bytes).and_then(|_|f.sync_all()){
             drop(f);let _=fs::remove_file(&p);return Err(e.into());
         }
-        self.entries.insert(k,(f.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH),bytes.len() as u64));
+        self.entries.insert(k.clone(),(f.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH),bytes.len() as u64));
+        self.recipes.insert(k,s);
         Ok(true)
     }
     fn stats(&self)->serde_json::Value{
@@ -496,7 +525,7 @@ impl Store{
 /// current workspace/origin, not authorization tokens.
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle}
+enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate}
 #[derive(Clone,Debug,Serialize,PartialEq,Eq)]
 struct Descriptor{
     handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
@@ -532,6 +561,13 @@ impl Skill{
                 BrowserStep::Navigate{relative_url,title}=>{operations.push(Operation::Navigate);add(relative_url,"relative_url");add(title,"page_title");}
                 BrowserStep::Read{selector,expected}=>{operations.push(Operation::Read);add(selector,"semantic_selector");add(expected,"expected_text");}
                 BrowserStep::ApiGet{relative_url,expected_json}=>{operations.push(Operation::ApiGet);add(relative_url,"relative_url");add(expected_json,"expected_json");}
+                BrowserStep::Fill{selector,value}=>{operations.push(Operation::BrowserFill);add(selector,"semantic_selector");add(value,"text");}
+                BrowserStep::Select{selector,value}=>{operations.push(Operation::BrowserSelect);add(selector,"semantic_selector");add(value,"option_value");}
+                BrowserStep::Check{selector}=>{operations.push(Operation::BrowserCheck);add(selector,"semantic_selector");}
+                BrowserStep::Uncheck{selector}=>{operations.push(Operation::BrowserUncheck);add(selector,"semantic_selector");}
+                BrowserStep::CheckKey{selector}=>{operations.push(Operation::BrowserCheckKey);add(selector,"semantic_selector");}
+                BrowserStep::UncheckKey{selector}=>{operations.push(Operation::BrowserUncheckKey);add(selector,"semantic_selector");}
+                BrowserStep::Activate{selector,witness,expected}=>{operations.push(Operation::BrowserActivate);add(selector,"semantic_selector");add(witness,"semantic_selector");add(expected,"expected_text");}
             }}
             ("browser",serde_json::to_value(steps)?)
         }else{
@@ -573,6 +609,13 @@ impl Skill{
                 A::ApiGet{url,expected}=>BrowserStep::ApiGet{
                     relative_url:slot("url",url.strip_prefix(origin).context("origin mismatch")?.to_owned()),
                     expected_json:slot("json",serde_json::to_string(expected)?)},
+                A::Fill{id,value}=>BrowserStep::Fill{selector:slot("selector",id.clone()),value:slot("value",value.clone())},
+                A::Select{id,value}=>BrowserStep::Select{selector:slot("selector",id.clone()),value:slot("value",value.clone())},
+                A::Check{id}=>BrowserStep::Check{selector:slot("selector",id.clone())},
+                A::Uncheck{id}=>BrowserStep::Uncheck{selector:slot("selector",id.clone())},
+                A::CheckKey{id}=>BrowserStep::CheckKey{selector:slot("selector",id.clone())},
+                A::UncheckKey{id}=>BrowserStep::UncheckKey{selector:slot("selector",id.clone())},
+                A::Activate{id,verify_id,expected}=>BrowserStep::Activate{selector:slot("selector",id.clone()),witness:slot("witness",verify_id.clone()),expected:slot("expected",expected.clone())},
                 _=>anyhow::bail!("unsupported browser induction action"),
             });
         }
@@ -586,13 +629,11 @@ impl Store{
     fn scoped_recipes(&self,scope:&str)->Result<BTreeMap<String,Skill>>{
         ensure!(hex(scope),"invalid discovery scope");
         let mut unique=BTreeMap::new();
-        for k in self.entries.keys(){
-            let rec:Record=serde_json::from_str(&self.root.read(&format!("{k}.skill"))?)?;
-            rec.validate(k)?;
-            if rec.skill.scope!=scope{continue;}
-            let handle=rec.skill.handle()?;
-            if let Some(old)=unique.insert(handle,rec.skill.clone()){
-                ensure!(old==rec.skill,"recipe hash collision");
+        for skill in self.recipes.values(){
+            if skill.scope!=scope{continue;}
+            let handle=skill.handle()?;
+            if let Some(old)=unique.insert(handle,skill.clone()){
+                ensure!(&old==skill,"recipe hash collision");
             }
         }
         Ok(unique)
@@ -620,7 +661,16 @@ impl Store{
     }
     fn load_handle(&self,handle:&str,scope:&str)->Result<Option<Skill>>{
         ensure!(hex(handle),"invalid recipe handle");
-        Ok(self.scoped_recipes(scope)?.remove(handle))
+        // Selection never authorizes replay. Re-read the chosen disk record,
+        // validate its checksum and compare with the snapshot.
+        for (key,skill) in &self.recipes{
+            if skill.scope!=scope||skill.handle()?!=handle{continue;}
+            let rec:Record=serde_json::from_str(&self.root.read(&format!("{key}.skill"))?)?;
+            rec.validate(key)?;
+            ensure!(&rec.skill==skill,"selected skill changed since discovery");
+            return Ok(Some(rec.skill));
+        }
+        Ok(None)
     }
 }
 fn catalog_cli(a:&[std::ffi::OsString],browser:bool)->Result<()>{
@@ -759,7 +809,7 @@ mod tests{
         let mut bad=b.clone();bad.insert("id".into(),"css:input".into());assert!(s.instantiate_browser(&bad,origin).is_err());
         let mut bad=b.clone();bad.insert("expected_json".into(),"not json".into());assert!(s.instantiate_browser(&bad,origin).is_err());
         assert!(s.instantiate(&Bindings::new()).is_err());
-        let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"fill","id":"editor","value":"test"}]})).unwrap();
+        let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"click","id":"editor","verify_id":"status","expected":"test"}]})).unwrap();
         assert!(Skill::compile_browser(&mutation,&b,"a".repeat(64),origin).is_err());
     }
     #[test]
@@ -817,6 +867,48 @@ mod tests{
         let st=Store::open(&cache,&w).unwrap();drop(st);
         fs::write(cache.join(format!("{}.skill",key("skill",&sc).unwrap())),"{}").unwrap();
         assert!(Store::open(&cache,&w).is_err());
+    }
+    #[test]
+    fn discovery_lookup_benchmark(){
+        if std::env::var("OPENDIVE_G6_STRESS").ok().as_deref()!=Some("1"){return;}
+        let p=tempfile::tempdir().unwrap();let w=p.path().join("w");let c=p.path().join("c");
+        fs::create_dir(&w).unwrap();fs::create_dir(&c).unwrap();
+        let w=Workspace::open(&w).unwrap();let sc=scope(&w).unwrap();let mut st=Store::open(&c,&w).unwrap();
+        for i in 0u32..512{
+            let steps=(0..9).map(|bit|if i&(1<<bit)==0{Action::List{path:"target".into()}}else{Action::Exists{path:"target".into()}}).collect();
+            let s=Skill::compile(&Plan{version:1,steps},&bindings("target"),sc.clone()).unwrap();
+            st.insert_verified(&format!("bench-{i:03}"),s).unwrap();
+        }
+        drop(st);
+        let start=std::time::Instant::now();let st=Store::open(&c,&w).unwrap();let open_us=start.elapsed().as_micros();
+        let disk=||->Result<BTreeMap<String,Skill>>{
+            let mut unique=BTreeMap::new();
+            for k in st.entries.keys(){
+                let rec:Record=serde_json::from_str(&st.root.read(&format!("{k}.skill"))?)?;
+                rec.validate(k)?;if rec.skill.scope==sc{unique.insert(rec.skill.handle()?,rec.skill);}
+            }
+            Ok(unique)
+        };
+        let mut before=Vec::new();let mut after=Vec::new();let mut selected=Vec::new();
+        for i in 0..30{
+            let (old,new)=if i%2==0{
+                let start=std::time::Instant::now();let old=disk().unwrap();before.push(start.elapsed().as_micros());
+                let start=std::time::Instant::now();let new=st.scoped_recipes(&sc).unwrap();after.push(start.elapsed().as_micros());
+                (old,new)
+            }else{
+                let start=std::time::Instant::now();let new=st.scoped_recipes(&sc).unwrap();after.push(start.elapsed().as_micros());
+                let start=std::time::Instant::now();let old=disk().unwrap();before.push(start.elapsed().as_micros());
+                (old,new)
+            };
+            assert_eq!(old,new);
+            let (handle,skill)=new.iter().nth((i*17)%512).unwrap();
+            let start=std::time::Instant::now();assert_eq!(st.load_handle(handle,&sc).unwrap().as_ref(),Some(skill));selected.push(start.elapsed().as_micros());
+        }
+        before.sort_unstable();after.sort_unstable();selected.sort_unstable();
+        println!("G6_LOOKUP_BENCH {}",serde_json::json!({"records":512,"paired_trials":30,"open_us":open_us,
+            "disk_scan_p50_us":before[15],"snapshot_scan_p50_us":after[15],"disk_scan_p95_us":before[28],
+            "snapshot_scan_p95_us":after[28],"revalidate_selected_p95_us":selected[28],
+            "scope":"local recipe discovery only; no inference or complete-task speedup"}));
     }
     #[test]
     fn distinct_structure_storage_stress(){
