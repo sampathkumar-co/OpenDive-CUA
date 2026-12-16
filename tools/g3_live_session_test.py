@@ -5,7 +5,7 @@ import argparse, json, pathlib, queue, random, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-def run(binary, seed, deny=False):
+def run(binary, seed, deny=False, semantic=False, ambiguous=False):
     rng=random.Random(seed)
     ids={k:f"node_{rng.randrange(100000000):08}" for k in ("input","status","button","duplicate","password")}
     canary="PRIVATE_G3_SESSION_CANARY"
@@ -21,19 +21,28 @@ def run(binary, seed, deny=False):
         def do_GET(self):
             path=urlsplit(self.path)
             if path.path=="/":
+                if semantic:
+                    controls='<label>Project name <input type="text"></label><button type="button">Apply project name</button><output>Not applied</output>'
+                    if ambiguous:controls+='<button type="button">Apply project name</button>'
+                    field_js="document.querySelector('input[type=text]')"
+                    button_js="document.querySelector('button')"
+                    status_js="document.querySelector('output')"
+                else:
+                    controls=f'<label for="{ids["input"]}">Project name</label><input id="{ids["input"]}" type="text"><button id="{ids["button"]}" type="button">Apply project name</button><output id="{ids["status"]}">Not applied</output>'
+                    field_js=f"document.getElementById('{ids['input']}')"
+                    button_js=f"document.getElementById('{ids['button']}')"
+                    status_js=f"document.getElementById('{ids['status']}')"
                 raw=f"""<!doctype html><html><head><title>Live form {seed}</title></head>
-<body><label for="{ids['input']}">Project name</label><input id="{ids['input']}" type="text">
+<body>{controls}
 <input id="{ids['password']}" type="password" value="{canary}">
 <input type="hidden" name="secret" value="{canary}">
-<button id="{ids['button']}" type="button">Apply project name</button>
-<output id="{ids['status']}">Not applied</output>
 <span id="{ids['duplicate']}">duplicate one</span><span id="{ids['duplicate']}">duplicate two</span>
 <script>
-document.getElementById('{ids['button']}').addEventListener('click',async()=>{
- const v=document.getElementById('{ids['input']}').value;
- document.getElementById('{ids['status']}').textContent='Applied '+v;
+{button_js}.addEventListener('click',async()=>{{
+ const v={field_js}.value;
+ {status_js}.textContent='Applied '+v;
  await fetch('/commit?name='+encodeURIComponent(v));
-});
+}});
 </script></body></html>""".encode()
                 media="text/html"
             elif path.path=="/commit":
@@ -75,12 +84,28 @@ document.getElementById('{ids['button']}').addEventListener('click',async()=>{
         assert canary not in json.dumps(observed)
         nodes=observed["nodes"]
         assert not any("dom_id:"+ids["password"] in n["selectors"] for n in nodes)
-        def select(label):
+        def select(label,prefix):
             matches=[n for n in nodes if n["label"]==label]
             assert len(matches)==1
-            return next(x for x in matches[0]["selectors"] if x.startswith("dom_id:"))
-        # These test-selected operations validate the interface, not model intelligence.
-        field=select("Project name");button=select("Apply project name");status=select("Not applied")
+            return next(x for x in matches[0]["selectors"] if x.startswith(prefix))
+        # Test-selected operations validate the interface, not intelligence.
+        if semantic:
+            field=select("Project name","label:")
+            status=select("Not applied","unique_role:")
+            if ambiguous:
+                matches=[n for n in nodes if n["label"]=="Apply project name"]
+                assert len(matches)==2 and all("role:button:Apply project name" in n["selectors"] for n in matches)
+                # Explicitly approve a duplicate target to exercise worker-side
+                # rejection, not merely test-harness or approval rejection.
+                a={"type":"click","id":"role:button:Apply project name","verify_id":status,"expected":"Applied impossible"}
+                send(json.dumps(a));p=recv();assert p["approval_required"] and p["action"]==a
+                send("y")
+                assert proc.wait(timeout=20)!=0 and state["commits"]==[]
+                return {"verified":True,"ambiguous_denied":True,"semantic":True,"qualification":False}
+            button=select("Apply project name","role:button:")
+            assert not any(x.startswith(("dom_id:","name:")) for n in nodes if n["label"] in ("Project name","Apply project name","Not applied") for x in n["selectors"])
+        else:
+            field=select("Project name","dom_id:");button=select("Apply project name","dom_id:");status=select("Not applied","dom_id:")
         value=f"project-{seed}"
         act({"type":"fill","id":field,"value":value},consent=not deny)
         if deny:
@@ -93,7 +118,7 @@ document.getElementById('{ids['button']}').addEventListener('click',async()=>{
         assert final["context_closed"] and not final["observation"]["task_outcome_verified"]
         closed=recv();assert closed["session_closed"] and not closed["task_outcome_verified"]
         assert proc.wait(timeout=20)==0 and state["commits"]==[value] and state["outside"]==[]
-        return {"verified":True,"denial":False,"actions":steps,"independent_commits":len(state["commits"]),"qualification":False}
+        return {"verified":True,"semantic":semantic,"denial":False,"actions":steps,"independent_commits":len(state["commits"]),"qualification":False}
     finally:
         if proc.poll() is None:proc.kill();proc.wait(timeout=10)
         for srv in (server,outside):srv.shutdown();srv.server_close()
@@ -101,9 +126,9 @@ document.getElementById('{ids['button']}').addEventListener('click',async()=>{
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--binary",required=True);a=p.parse_args()
     rows=[]
-    for seed,deny in [(1901,False),(1902,False),(1903,False),(1904,True)]:
+    for seed,deny,semantic,ambiguous in [(1901,False,False,False),(1902,False,False,False),(1903,False,False,False),(1904,True,False,False),(1905,False,True,False),(1906,False,True,False),(1907,False,True,True)]:
         row={"seed":seed,"verified":False}
-        try:row.update(run(a.binary,seed,deny))
+        try:row.update(run(a.binary,seed,deny,semantic,ambiguous))
         except Exception as e:row["error"]=repr(e)
         rows.append(row);print("G3_LIVE_SESSION_TRIAL",json.dumps(row),flush=True)
     print("G3_LIVE_SESSION_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
