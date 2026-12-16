@@ -167,13 +167,15 @@ impl Skill{
 fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     // Explicit trusted loopback mode, workspace anchor, cache and interpreter.
     // Existing G3 worker performs every action and fresh approval itself.
-    let train=a.get(1).is_some_and(|x|x=="train");
-    ensure!((train&&a.len()==9)||(a.get(1).is_some_and(|x|x=="replay")&&a.len()==8),
-        "usage: opendive skill --trusted-local-browser train WORKSPACE CACHE ID BINDINGS PLAN ORIGIN PYTHON | ... replay WORKSPACE CACHE ID BINDINGS ORIGIN PYTHON");
+    let auto=a.get(1).is_some_and(|x|x=="train-auto");
+    let train=auto||a.get(1).is_some_and(|x|x=="train");
+    let handle=a.get(1).is_some_and(|x|x=="replay-handle");
+    ensure!((auto&&a.len()==7)||(!auto&&train&&a.len()==9)||((handle||a.get(1).is_some_and(|x|x=="replay"))&&a.len()==8),"invalid browser skill operation");
     let w=Workspace::open(Path::new(&a[2]))?;
-    let id=a[4].to_str().context("invalid skill identifier")?;ensure!(label(id),"invalid skill identifier");
-    let b:Bindings=read_json(Path::new(&a[5]))?;check_browser_bindings(&b)?;
-    let offset=if train{7}else{6};
+    let mut id=if auto{String::new()}else{a[4].to_str().context("invalid skill identifier")?.to_owned()};
+    if !auto{ensure!(if handle{hex(&id)}else{label(&id)},"invalid skill identifier");}
+    let b:Bindings=if auto{Bindings::new()}else{read_json(Path::new(&a[5]))?};check_browser_bindings(&b)?;
+    let offset=if auto{5}else if train{7}else{6};
     let origin=a[offset].to_str().context("invalid origin")?;
     let python=Path::new(&a[offset+1]);
     ensure!(python.is_absolute()&&python.is_file(),"trusted absolute interpreter required");
@@ -183,13 +185,14 @@ fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     cancel.check()?;
     let mut st=Store::open(Path::new(&a[3]),&w)?;
     let (plan,skill)=if train{
-        let p:crate::browser::Plan=read_json(Path::new(&a[6]))?;
-        let s=Skill::compile_browser(&p,&b,scope.clone(),origin)?;
-        if let Some(old)=st.load(id,&scope)?{ensure!(old==s,"skill identifier already bound");}
+        let p:crate::browser::Plan=read_json(Path::new(&a[if auto{4}else{6}]))?;
+        let s=if auto{Skill::induce_browser(&p,scope.clone(),origin)?.0}else{Skill::compile_browser(&p,&b,scope.clone(),origin)?};
+        if auto{id=format!("auto-{}",&s.handle()?[..40]);}
+        if let Some(old)=st.load(&id,&scope)?{ensure!(old==s,"skill identifier already bound");}
         ensure!(consent("Store browser skill only after all actions verify?",&cancel)?,"learning denied");
         (p,s)
     }else{
-        let s=st.load(id,&scope)?.context("browser skill not found in current scope")?;
+        let s=if handle{st.load_handle(&id,&scope)?}else{st.load(&id,&scope)?}.context("browser skill not found in current scope")?;
         (s.instantiate_browser(&b,origin)?,s)
     };
     plan.validate(origin)?;
@@ -197,8 +200,9 @@ fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     println!("{}",serde_json::json!({"source":if train{"browser_skill_training"}else{"browser_skill_replay"},"plan":plan}));
     crate::browser::run(python,origin,"local_http",&[plan],&cancel)?;
     cancel.check()?;
-    let learned=if train{st.insert_verified(id,skill)?}else{false};
-    println!("{}",serde_json::json!({"learned":learned,"stats":st.stats(),"model_calls":0}));
+    let recipe_handle=skill.handle()?;
+    let learned=if train{st.insert_verified(&id,skill)?}else{false};
+    println!("{}",serde_json::json!({"learned":learned,"handle":recipe_handle,"stats":st.stats(),"model_calls":0}));
     Ok(())
 }
 #[derive(Serialize,Deserialize)]
@@ -289,6 +293,154 @@ impl Store{
             "reserved_bytes":self.entries.len() as u64*CHARGE_PER_ENTRY,"max_entries":MAX_ENTRIES})
     }
 }
+/// The model-facing interface exposes typed recipe structure, never training
+/// values or observations. Handles are content addresses scoped to the
+/// current workspace/origin, not authorization tokens.
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum Operation{List,Exists,Navigate,Read,ApiGet}
+#[derive(Clone,Debug,Serialize,PartialEq,Eq)]
+struct Descriptor{
+    handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
+    recipe:serde_json::Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Goal{operations:Vec<Operation>,slots:BTreeSet<String>}
+impl Goal{
+    fn validate(&self)->Result<()>{
+        ensure!((1..=MAX_STEPS).contains(&self.operations.len())&&self.slots.len()<=64
+            &&self.slots.iter().all(|s|label(s)),"invalid typed skill query");
+        Ok(())
+    }
+}
+impl Skill{
+    fn handle(&self)->Result<String>{Ok(digest(&serde_json::to_vec(self)?))}
+    fn descriptor(&self)->Result<Descriptor>{
+        self.validate()?;
+        let mut slots:BTreeMap<String,BTreeSet<&'static str>>=BTreeMap::new();
+        let mut operations=Vec::new();
+        let mut add=|name:&str,kind:&'static str|{slots.entry(name.to_owned()).or_default().insert(kind);};
+        let (route,recipe)=if let Some(steps)=&self.browser_steps{
+            for s in steps{match s{
+                BrowserStep::Navigate{relative_url,title}=>{operations.push(Operation::Navigate);add(relative_url,"relative_url");add(title,"page_title");}
+                BrowserStep::Read{selector,expected}=>{operations.push(Operation::Read);add(selector,"semantic_selector");add(expected,"expected_text");}
+                BrowserStep::ApiGet{relative_url,expected_json}=>{operations.push(Operation::ApiGet);add(relative_url,"relative_url");add(expected_json,"expected_json");}
+            }}
+            ("browser",serde_json::to_value(steps)?)
+        }else{
+            for s in &self.steps{
+                operations.push(match s.kind{Kind::List=>Operation::List,Kind::Exists=>Operation::Exists});
+                if let Target::Parameter{name}=&s.target{add(name,"relative_path");}
+            }
+            ("filesystem",serde_json::to_value(&self.steps)?)
+        };
+        Ok(Descriptor{handle:self.handle()?,route,operations,slots,recipe})
+    }
+    /// Induce conservative independent parameters directly from typed
+    /// executed-plan candidates. Equal concrete values do not imply aliasing.
+    fn induce_filesystem(p:&Plan,scope:String)->Result<(Self,Bindings)>{
+        p.validate()?;
+        let mut b=Bindings::new();let mut steps=Vec::new();
+        for (i,a) in p.steps.iter().enumerate(){
+            let (kind,path)=match a{Action::List{path}=>(Kind::List,path),Action::Exists{path}=>(Kind::Exists,path),_=>anyhow::bail!("unsupported induction action")};
+            let target=if path=="."{Target::Root}else{
+                let name=format!("s{}_path",i+1);b.insert(name.clone(),path.clone());Target::Parameter{name}
+            };
+            steps.push(Step{kind,target});
+        }
+        let s=Self{version:1,scope,steps,browser_steps:None};
+        ensure!(s.instantiate(&b)?==*p,"induction round-trip mismatch");
+        Ok((s,b))
+    }
+    fn induce_browser(p:&crate::browser::Plan,scope:String,origin:&str)->Result<(Self,Bindings)>{
+        use crate::browser::Action as A;
+        p.validate(origin)?;
+        let mut b=Bindings::new();let mut steps=Vec::new();
+        for (i,a) in p.steps.iter().enumerate(){
+            let mut slot=|kind:&str,value:String|{let name=format!("s{}_{}",i+1,kind);b.insert(name.clone(),value);name};
+            steps.push(match a{
+                A::Navigate{url,expected_title}=>BrowserStep::Navigate{
+                    relative_url:slot("url",url.strip_prefix(origin).context("origin mismatch")?.to_owned()),
+                    title:slot("title",expected_title.clone())},
+                A::Read{id,expected}=>BrowserStep::Read{selector:slot("selector",id.clone()),expected:slot("expected",expected.clone())},
+                A::ApiGet{url,expected}=>BrowserStep::ApiGet{
+                    relative_url:slot("url",url.strip_prefix(origin).context("origin mismatch")?.to_owned()),
+                    expected_json:slot("json",serde_json::to_string(expected)?)},
+                _=>anyhow::bail!("unsupported browser induction action"),
+            });
+        }
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps)};
+        ensure!(s.instantiate_browser(&b,origin)?==*p,"browser induction round-trip mismatch");
+        Ok((s,b))
+    }
+}
+const CATALOG_PAGE:usize=32;
+impl Store{
+    fn scoped_recipes(&self,scope:&str)->Result<BTreeMap<String,Skill>>{
+        ensure!(hex(scope),"invalid discovery scope");
+        let mut unique=BTreeMap::new();
+        for k in self.entries.keys(){
+            let rec:Record=serde_json::from_str(&self.root.read(&format!("{k}.skill"))?)?;
+            rec.validate(k)?;
+            if rec.skill.scope!=scope{continue;}
+            let handle=rec.skill.handle()?;
+            if let Some(old)=unique.insert(handle,rec.skill.clone()){
+                ensure!(old==rec.skill,"recipe hash collision");
+            }
+        }
+        Ok(unique)
+    }
+    fn catalog(&self,scope:&str,cursor:usize)->Result<serde_json::Value>{
+        let recipes=self.scoped_recipes(scope)?;
+        ensure!(cursor<=recipes.len(),"invalid catalog cursor");
+        let total=recipes.len();
+        let candidates:Vec<_>=recipes.values().skip(cursor).take(CATALOG_PAGE).map(Skill::descriptor).collect::<Result<_>>()?;
+        let next=cursor+candidates.len();
+        Ok(serde_json::json!({"status":"catalog","total":total,"cursor":cursor,"next_cursor":if next<total{Some(next)}else{None},"candidates":candidates}))
+    }
+    fn resolve(&self,scope:&str,goal:&Goal)->Result<serde_json::Value>{
+        goal.validate()?;
+        let mut matches=Vec::new();
+        for s in self.scoped_recipes(scope)?.values(){
+            let d=s.descriptor()?;
+            if d.operations==goal.operations&&d.slots.keys().cloned().collect::<BTreeSet<_>>()==goal.slots{matches.push(d);}
+        }
+        let total=matches.len();
+        let status=match total{0=>"miss",1=>"unique",_=>"ambiguous"};
+        let handle=if total==1{Some(matches[0].handle.clone())}else{None};
+        matches.truncate(CATALOG_PAGE);
+        Ok(serde_json::json!({"status":status,"total":total,"handle":handle,"candidates":matches,"truncated":total>CATALOG_PAGE}))
+    }
+    fn load_handle(&self,handle:&str,scope:&str)->Result<Option<Skill>>{
+        ensure!(hex(handle),"invalid recipe handle");
+        Ok(self.scoped_recipes(scope)?.remove(handle))
+    }
+}
+fn catalog_cli(a:&[std::ffi::OsString],browser:bool)->Result<()>{
+    // Explicit local read consent. No action dispatch, no model call.
+    let resolve=a[1]=="resolve";
+    let expected=if browser{if resolve{6}else{5}}else if resolve{5}else{4};
+    ensure!(a.len()==expected||(!resolve&&a.len()==expected+1),"invalid catalog/resolve arguments");
+    let w=Workspace::open(Path::new(&a[2]))?;
+    let scope=if browser{browser_scope(&w,a[expected-1].to_str().context("invalid origin")?)?}else{scope(&w)?};
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted local skill cache for discovery?",&cancel)?,"cache access denied");
+    cancel.check()?;
+    let st=Store::open(Path::new(&a[3]),&w)?;
+    let start=std::time::Instant::now();
+    let mut result=if resolve{
+        let goal:Goal=read_json(Path::new(&a[4]))?;
+        st.resolve(&scope,&goal)?
+    }else{
+        let cursor=if a.len()==expected+1{a[expected].to_str().context("invalid cursor")?.parse::<usize>()?}else{0};
+        st.catalog(&scope,cursor)?
+    };
+    result["lookup_us"]=serde_json::json!(start.elapsed().as_micros());
+    cancel.check()?;
+    println!("{}",result);
+    Ok(())
+}
 fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
     let mut b=Vec::new();File::open(p)?.take(262145).read_to_end(&mut b)?;
     ensure!(b.len()<=262144,"input too large");Ok(serde_json::from_slice(&b)?)
@@ -297,31 +449,38 @@ fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
 // a trusted local workspace. G7 can later supply model-proposed candidates.
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.get(1).is_some_and(|x|x=="catalog"||x=="resolve"){
+        ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"||x=="--trusted-local-browser"),"explicit discovery scope required");
+        return catalog_cli(&a,a[0]=="--trusted-local-browser");
+    }
     if a.first().is_some_and(|x|x=="--trusted-local-browser"){
         #[cfg(any(target_os="linux",windows))]
         return browser_cli(&a);
         #[cfg(not(any(target_os="linux",windows)))]
         anyhow::bail!("browser skills unavailable on this platform");
     }
-    ensure!((a.len()==6||a.len()==7)&&a[0]=="--trusted-workspace","usage: opendive skill --trusted-workspace train WORKSPACE CACHE ID BINDINGS PLAN | ... replay WORKSPACE CACHE ID BINDINGS");
-    let train=a[1]=="train";ensure!((train&&a.len()==7)||(a[1]=="replay"&&a.len()==6),"invalid skill operation");
+    ensure!(a.len()>=5&&a[0]=="--trusted-workspace","explicit trusted skill scope required");
+    let auto=a[1]=="train-auto";let train=auto||a[1]=="train";let handle=a[1]=="replay-handle";
+    ensure!((auto&&a.len()==5)||(!auto&&train&&a.len()==7)||((handle||a[1]=="replay")&&a.len()==6),"invalid skill operation");
     let workspace=Workspace::open(Path::new(&a[2]))?;
     let scope=scope(&workspace)?;
-    let id=a[4].to_str().context("invalid skill id")?;ensure!(label(id),"invalid skill id");
-    let bindings:Bindings=read_json(Path::new(&a[5]))?;
+    let mut id=if auto{String::new()}else{a[4].to_str().context("invalid skill id")?.to_owned()};
+    if !auto{ensure!(if handle{hex(&id)}else{label(&id)},"invalid skill id");}
+    let bindings:Bindings=if auto{Bindings::new()}else{read_json(Path::new(&a[5]))?};
     check_bindings(&bindings)?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     ensure!(consent("Open dedicated trusted local skill cache?",&cancel)?,"cache access denied");
     cancel.check()?;
     let mut store=Store::open(Path::new(&a[3]),&workspace)?;
     let (plan,skill)=if train{
-        let p:Plan=read_json(Path::new(&a[6]))?;
-        let s=Skill::compile(&p,&bindings,scope.clone())?;
-        if let Some(old)=store.load(id,&scope)?{ensure!(old==s,"skill id already bound to a different structure");}
+        let p:Plan=read_json(Path::new(&a[if auto{4}else{6}]))?;
+        let s=if auto{Skill::induce_filesystem(&p,scope.clone())?.0}else{Skill::compile(&p,&bindings,scope.clone())?};
+        if auto{id=format!("auto-{}",&s.handle()?[..40]);}
+        if let Some(old)=store.load(&id,&scope)?{ensure!(old==s,"skill id already bound to a different structure");}
         ensure!(consent("Store parameterized skill only after all actions verify?",&cancel)?,"learning denied");
         (p,s)
     }else{
-        let s=store.load(id,&scope)?.context("skill not found in current workspace scope")?;
+        let s=if handle{store.load_handle(&id,&scope)?}else{store.load(&id,&scope)?}.context("skill not found in current workspace scope")?;
         (s.instantiate(&bindings)?,s)
     };
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:true};
@@ -342,8 +501,9 @@ pub fn cli()->Result<()>{
             Ok(v)
         })?;
     cancel.check()?;
-    let learned=if train{store.insert_verified(id,skill)?}else{false};
-    println!("{}",serde_json::json!({"learned":learned,"stats":store.stats(),"model_calls":0}));
+    let recipe_handle=skill.handle()?;
+    let learned=if train{store.insert_verified(&id,skill)?}else{false};
+    println!("{}",serde_json::json!({"learned":learned,"handle":recipe_handle,"stats":store.stats(),"model_calls":0}));
     Ok(())
 }
 
@@ -386,6 +546,28 @@ mod tests{
         assert!(s.instantiate(&Bindings::new()).is_err());
         let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"fill","id":"editor","value":"test"}]})).unwrap();
         assert!(Skill::compile_browser(&mutation,&b,"a".repeat(64),origin).is_err());
+    }
+    #[test]
+    fn automatic_induction_and_scoped_discovery(){
+        let p=tempfile::tempdir().unwrap();let w=p.path().join("w");let c=p.path().join("c");
+        fs::create_dir(&w).unwrap();fs::create_dir(&c).unwrap();
+        let w=Workspace::open(&w).unwrap();let sc=scope(&w).unwrap();
+        let (s,b)=Skill::induce_filesystem(&plan("private-training"),sc.clone()).unwrap();
+        assert_eq!(b.len(),2);assert_eq!(s.instantiate(&b).unwrap(),plan("private-training"));
+        let mut new=b.clone();new.insert("s1_path".into(),"other".into());
+        let expected=Plan{version:1,steps:vec![Action::List{path:"other".into()},Action::Exists{path:"private-training".into()}]};
+        assert_eq!(s.instantiate(&new).unwrap(),expected);
+        let mut st=Store::open(&c,&w).unwrap();st.insert_verified("first",s.clone()).unwrap();st.insert_verified("duplicate",s.clone()).unwrap();
+        let goal=Goal{operations:vec![Operation::List,Operation::Exists],slots:b.keys().cloned().collect()};
+        let r=st.resolve(&sc,&goal).unwrap();assert_eq!(r["status"],"unique");assert_eq!(r["total"],1);
+        let handle=r["handle"].as_str().unwrap();assert_eq!(st.load_handle(handle,&sc).unwrap(),Some(s.clone()));
+        assert!(st.load_handle(handle,&"b".repeat(64)).unwrap().is_none());
+        let serialized=st.catalog(&sc,0).unwrap().to_string();assert!(!serialized.contains("private-training"));
+        let mut different=s.clone();different.steps.reverse();different.steps[0].kind=Kind::List;different.steps[1].kind=Kind::Exists;
+        st.insert_verified("ambiguous",different).unwrap();
+        let r=st.resolve(&sc,&goal).unwrap();assert_eq!(r["status"],"ambiguous");assert!(r["handle"].is_null());
+        let miss=Goal{operations:vec![Operation::ApiGet],slots:b.keys().cloned().collect()};
+        assert_eq!(st.resolve(&sc,&miss).unwrap()["status"],"miss");
     }
     #[test]
     fn scope_lock_checksum_and_unknown_file(){

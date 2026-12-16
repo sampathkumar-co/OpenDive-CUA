@@ -74,7 +74,25 @@ def main():
                 tr_ok.append(t);re_ok.append(v)
                 with (a.out/'trials.jsonl').open('a',encoding='utf8') as f:print(json.dumps(dict(id=row['id'],training_ok=t,replay_ok=v,training=tr,replay=re)),file=f)
                 print('G6_BROWSER_TRIAL '+json.dumps(dict(id=row['id'],training_ok=t,replay_ok=v,training_exit=tr['exit'],replay_exit=re['exit'],training_error=tr['stderr'][-300:] if not t else None,replay_error=re['stderr'][-300:] if not v else None)),flush=True)
+            # New automatic induction path: no user-assigned ID or bindings during training.
             first=cases[0];b=first['variant']
+            pf.write_text(json.dumps(plan(first['train'])),encoding='utf8')
+            auto_cmd=[str(exe),'skill','--trusted-local-browser','train-auto',str(w),str(c),str(pf),origin,sys.executable]
+            auto=subprocess.run(auto_cmd,input='y\n'*5,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=50)
+            auto_rows=[json.loads(x) for x in auto.stdout.splitlines() if x.strip()]
+            catalog=subprocess.run([str(exe),'skill','--trusted-local-browser','catalog',str(w),str(c),origin],input='y\n',text=True,encoding='utf8',errors='replace',capture_output=True,timeout=50)
+            cat=json.loads(catalog.stdout) if catalog.returncode==0 else {}
+            auto_bindings={'s1_url':b['page'],'s1_title':b['title'],'s2_selector':b['selector'],'s2_expected':b['content'],'s3_url':b['api'],'s3_json':b['expected_json']}
+            goal=root/'goal.json'
+            goal.write_text(json.dumps({'operations':['navigate','read','api_get'],'slots':sorted(auto_bindings)}),encoding='utf8')
+            resolve=subprocess.run([str(exe),'skill','--trusted-local-browser','resolve',str(w),str(c),str(goal),origin],input='y\n',text=True,encoding='utf8',errors='replace',capture_output=True,timeout=50)
+            resolved=json.loads(resolve.stdout) if resolve.returncode==0 else {}
+            bindings.write_text(json.dumps(auto_bindings),encoding='utf8')
+            auto_replay=None
+            if resolved.get('status')=='unique':
+                auto_replay=subprocess.run([str(exe),'skill','--trusted-local-browser','replay-handle',str(w),str(c),resolved['handle'],str(bindings),origin,sys.executable],input='y\n'*4,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=50)
+            auto_ok=(auto.returncode==0 and auto_rows[-1].get('learned') is True and cat.get('total')==2 and resolved.get('status')=='unique' and auto_replay is not None and auto_replay.returncode==0 and json.loads(auto_replay.stdout.splitlines()[0]).get('plan')==plan(b))
+            print('G6_BROWSER_DISCOVERY '+json.dumps(dict(ok=auto_ok,catalog_total=cat.get('total'),resolution=resolved.get('status'),train_error=auto.stderr[-300:] if auto.returncode else None)),flush=True)
             deny=call('replay',first['id'],b,'y\nn\n')
             bad=call('replay',first['id'],dict(b,page='//outside'),'y\n'*4)
             bad_selector=call('replay',first['id'],dict(b,selector='css:input'),'y\n'*4)
@@ -82,7 +100,7 @@ def main():
             # Use a different allowed loopback origin, no request must occur.
             other_port=1024 if server.server_port!=1024 else 1025
             cross=call('replay',first['id'],b,'y\n'*4,scope=f'http://127.0.0.1:{other_port}')
-            controls=dict(deny=deny['exit']!=0 and not deny['hits'],
+            controls=dict(automatic_discovery=auto_ok,deny=deny['exit']!=0 and not deny['hits'],
                 invalid_url=bad['exit']!=0 and not bad['hits'],
                 invalid_selector=bad_selector['exit']!=0 and not bad_selector['hits'],
                 wrong_expected=wrong['exit']!=0 and not any(x.get('route')=='browser_task' for x in wrong['rows']),

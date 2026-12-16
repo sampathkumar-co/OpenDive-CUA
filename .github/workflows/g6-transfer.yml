@@ -30,6 +30,10 @@ jobs:
         env:
           OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
         run: python tools/g6/transfer.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-evidence
+      - name: Automatic induction and scope-bound discovery
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
+        run: python tools/g6/discovery.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-evidence/discovery
       - uses: actions/upload-artifact@v4
         if: always()
         with:
