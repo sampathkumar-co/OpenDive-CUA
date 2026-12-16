@@ -47,7 +47,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
     HWND button2=CreateWindowExW(0,L"BUTTON",L"Apply selection",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,360,300,170,28,root,(HMENU)(INT_PTR)4006,instance,nullptr);
     HWND edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_MULTILINE,560,20,320,100,root,(HMENU)(INT_PTR)4007,instance,nullptr);
     HWND grid=CreateWindowExW(0,WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_REPORT|LVS_SINGLESEL,560,150,320,180,root,(HMENU)(INT_PTR)4008,instance,nullptr);
-    if(!slider||!combo||!list||!check||!button1||!button2||!edit||!grid)return 8;
+    HWND dup1=CreateWindowExW(0,L"BUTTON",L"Duplicate option",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,360,350,170,28,root,(HMENU)(INT_PTR)4009,instance,nullptr);
+    HWND dup2=CreateWindowExW(0,L"BUTTON",L"Duplicate option",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,360,390,170,28,root,(HMENU)(INT_PTR)4010,instance,nullptr);
+    if(!slider||!combo||!list||!check||!button1||!button2||!edit||!grid||!dup1||!dup2)return 8;
     SetWindowTextW(edit,std::wstring(2500,L'X').c_str());
     for(int col=0;col<2;col++){std::wstring title=L"Column "+std::to_wstring(col);LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=title.data();c.cx=120;SendMessageW(grid,LVM_INSERTCOLUMNW,col,(LPARAM)&c);}
     for(int row=0;row<3;row++){

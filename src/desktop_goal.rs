@@ -55,7 +55,7 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
 }
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
-    let discovery=checked(Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:g.query.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:g.query.automation_id.as_ref().map(|_|true)}},&mut execute)?;
+    let discovery=checked(Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:g.query.clone(),max_pages:24,max_depth:12,cached:false,exact_prefilter:g.query.automation_id.as_ref().map(|_|true),exact_name:g.query.name.as_ref().map(|_|true)}},&mut execute)?;
     let n=exact_candidate(&discovery,g)?;
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     t.validate()?;ensure!(t.root==g.scope.window&&t.hosted==g.scope.hosted&&t.process_created==g.scope.process_created,"goal target outside scope");

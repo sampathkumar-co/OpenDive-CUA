@@ -107,11 +107,13 @@ pub struct SearchRequest{
     pub max_depth:u8,
     pub cached:bool,
     #[serde(default,skip_serializing_if="Option::is_none")]pub exact_prefilter:Option<bool>,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub exact_name:Option<bool>,
 }
 impl SearchRequest{
     pub fn validate(&self)->Result<()>{
         self.root.validate()?;self.query.validate()?;
         ensure!(!self.exact_prefilter.unwrap_or(false)||self.query.automation_id.is_some(),"exact prefilter requires automation ID");
+        ensure!(!self.exact_name.unwrap_or(false)||self.query.name.is_some(),"exact label search requires a name");
         ensure!(self.root.offset==0&&self.root.limit==16,"search requires first full page");
         ensure!((1..=24).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
         ensure!(self.root.path.len()+self.max_depth as usize<=crate::semantic::UIA_MAX_PATH,"search path budget");Ok(())
@@ -132,7 +134,7 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
         identity_skipped+=v["identity_skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing identity skip count"))?;
         sibling_cut|=v["budget_exhausted"].as_bool().unwrap_or(true);
         let result=propose(&v,&req.query)?;
-        candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().cloned());
+        candidates.extend(result["candidates"].as_array().ok_or_else(||anyhow::anyhow!("search candidate response"))?.iter().filter(|n|!req.exact_name.unwrap_or(false)||n["name"].as_str()==req.query.name.as_deref()).cloned());
         if let Some(next)=v["next_offset"].as_u64(){
             ensure!(next>page.offset as u64&&next<crate::semantic::UIA_MAX_SIBLINGS as u64,"invalid search continuation");
             let mut continuation=page.clone();continuation.offset=next as u32;
@@ -155,7 +157,7 @@ pub fn search_with(req:&SearchRequest,mut read:impl FnMut(&crate::semantic::UiaP
     candidates.truncate(16);
     // No global uniqueness assertion even when this bounded traversal ends.
     let exhausted=pending.is_empty()&&!depth_cut&&!sibling_cut&&identity_skipped==0;
-    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"skipped":skipped,"identity_skipped":identity_skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","whole_tree_complete":false,"visible_traversal_exhausted":exhausted,"pages":pages,"visited_nodes":seen.len(),"metadata_only_nodes":metadata_only,"exact_prefilter":req.exact_prefilter.unwrap_or(false),"exact_name":req.exact_name.unwrap_or(false),"skipped":skipped,"identity_skipped":identity_skipped,"pending_pages":pending.len(),"depth_limited":depth_cut,"sibling_limited":sibling_cut,"candidate_count":count,"returned_candidates":candidates.len(),"top_tie_count":tied,"status":if tied==0{"no_candidate_in_observed_scope"}else if tied>1{"ambiguous"}else{"candidate_requires_review"},"candidates":candidates,"observation_us":start.elapsed().as_micros()}))
 }
 
 #[cfg(test)]

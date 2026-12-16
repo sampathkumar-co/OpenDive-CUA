@@ -402,7 +402,7 @@ bool report_grid(HWND root,DWORD pid,HWND h);
 // Read a single bounded sibling page, without enumerating unrelated branches.
 // A page is not an atomic whole-tree snapshot. Parent identity is checked both
 // before and after reading; excluded children still consume raw indices.
-extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,uint32_t* identity_skipped,OdNode* parent_out,uint32_t cached_mode,const uint16_t* exact_id) noexcept {
+extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path,uint32_t length,const int32_t* parent_id,uint32_t parent_n,uint32_t offset,uint32_t limit,OdNode* out,uint32_t* count,uint32_t* next_offset,uint32_t* skipped,uint32_t* identity_skipped,OdNode* parent_out,uint32_t cached_mode,const uint16_t* exact_id,const uint16_t* exact_name) noexcept {
     try{
         need(length<24&&offset<512&&limit>0&&limit<=16&&parent_n<=32&&(length==0||parent_n>0),"invalid page bounds");
         HWND root=reinterpret_cast<HWND>(h);
@@ -427,6 +427,11 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     Bstr id;hr(child->get_CurrentAutomationId(&id.p),"search exact ID");
                     size_t len=0;while(exact_id[len])++len;
                     candidate=SysStringLen(id.p)==len&&(len==0||std::memcmp(id.p,exact_id,len*2)==0);
+                }
+                if(candidate&&exact_name){
+                    Bstr name;hr(child->get_CurrentName(&name.p),"search exact name");
+                    size_t len=0;while(exact_name[len])++len;
+                    candidate=SysStringLen(name.p)==len&&(len==0||std::memcmp(name.p,exact_name,len*2)==0);
                 }
                 if(candidate&&node(child.Get(),pid,n,true,true)){
                     ComPtr<IUIAutomationElement> cached;

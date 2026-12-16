@@ -599,8 +599,46 @@ def goal_test():
         rows.append(r);print("UEP_GOAL_TRIAL",json.dumps(r),flush=True)
     print("UEP_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"verified_goals":sum(r.get("goals",0) for r in rows),"missing_target_denials":sum(r.get("missing_target_denied",False) for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)
+def label_goal_test():
+    rows=[]
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    for case in ("toggle_label","range_id","grid_read","duplicate_label"):
+        child=subprocess.Popen([fixture,"901 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        r={"case":case,"verified":False}
+        try:
+            time.sleep(.35)
+            with Session(goals=True) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                def scalar(id,msg):
+                    out=C.c_size_t();h=u.GetDlgItem(root["handle"],id)
+                    assert h and u.SendMessageTimeoutW(h,msg,0,0,3,1000,C.byref(out));return out.value
+                if case=="toggle_label":query={"capability":"toggle","name":"Enable option"};desired={"kind":"toggle","value":True};expected_id=4004
+                elif case=="range_id":query={"capability":"range_value","automation_id":"4001"};desired={"kind":"range","value":70};expected_id=4001
+                elif case=="grid_read":query={"capability":"read_grid","automation_id":"4008"};desired={"kind":"read_grid"};expected_id=4008
+                else:query={"capability":"toggle","name":"Duplicate option"};desired={"kind":"toggle","value":True};expected_id=None
+                def discover(a):
+                    assert a["type"]=="desktop_uia_search" and a["request"]["query"]==query and a["request"]["root"]==q
+                    if "name" in query:assert a["request"]["exact_name"]
+                def dispatch(a):
+                    assert a["type"]==("desktop_uia_read_pattern" if case=="grid_read" else "desktop_uia_transition")
+                    assert a["target"]["root"]==root and u.GetDlgCtrlID(a["target"]["native_handle"])==expected_id
+                before=[scalar(i,0xf0) for i in (4004,4009,4010)]
+                v,tr=s.goal({"request":"goal","goal":{"scope":q,"query":query,"desired":desired}},[discover] if expected_id is None else [discover,dispatch],deny=expected_id is None)
+                after=[scalar(i,0xf0) for i in (4004,4009,4010)]
+                if case=="duplicate_label":assert len(tr)==1 and before==after and "unique exact candidate" in v["error"]
+                elif case=="toggle_label":assert after==[1,0,0] and len(tr)==2
+                elif case=="range_id":assert scalar(4001,0x400)==70 and before==after
+                else:assert tr[1]["state"]["rows"]==scalar(4008,0x1004)==3 and tr[1]["state"]["columns"]==2 and before==after
+                r.update(verified=True,discovery_us=tr[0]["observation_us"],dispatch_us=tr[-1].get("dispatch_us"),actions=len(tr))
+        except Exception as e:r["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(r);print("UEP_LABEL_GOAL_TRIAL",json.dumps(r),flush=True)
+    print("UEP_LABEL_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows)}),flush=True)
+    assert all(r["verified"] for r in rows)
 if a.goal_test:
-    goal_test();raise SystemExit(0)
+    goal_test();label_goal_test();raise SystemExit(0)
 if a.search_ab:
     search_ab();raise SystemExit(0)
 if a.document_test:
