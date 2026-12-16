@@ -7,6 +7,7 @@ on:
       - 'tools/windows-g5/g5_live.py'
       - 'tools/windows-g5/test_g5_session.py'
       - 'tools/windows-g5/test_g5_runtime.py'
+      - 'tools/windows-g5/g5_paced_runtime.py'
       - 'tools/windows-g5/g5_qualify.py'
       - 'tools/windows-g5/test_g5_qualify.py'
       - '.github/workflows/g5-runtime.yml'
@@ -59,6 +60,13 @@ jobs:
           unzip -q model.zip
           python tools/windows-g5/test_g5_runtime.py /tmp/dtln/pretrained_models/dtln_aec_128 vosk-model-small-en-us-0.15 2>&1 | tee g57-preflight/runtime.log
           sha256sum model.zip > g57-preflight/vosk.sha256
+      - name: Actual integrated paced speech and playback probes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          python -m py_compile tools/windows-g5/g5_paced_runtime.py
+          python tools/windows-g5/g5_paced_runtime.py /tmp/dtln/pretrained_models/dtln_aec_128 vosk-model-small-en-us-0.15 g5-paced-output
       - name: Paired development replay
         run: |
           set -euo pipefail
@@ -73,4 +81,5 @@ jobs:
           path: |
             g57-output/
             g57-preflight/
+            g5-paced-output/
           if-no-files-found: warn

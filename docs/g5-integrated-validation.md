@@ -1,0 +1,9 @@
+# G5 integration validation, development only
+
+At 11b39596165ba2aa5dacd62667673a650b938e34, [integrated CI 49727233905](https://github.com/sampathkumar-co/Opendive/actions/runs/49727233905) passed 30 Python tests, including real incremental DTLN parity and actual Vosk silence decode; the corpus regression preserved 59/89/9 and 65/93/1. [Windows protocol CI](https://github.com/sampathkumar-co/Opendive/actions/runs/49727233929) and Rust verification passed. No hardware qualification.
+
+New separate tests:
+- Windows actual broker process plus explicit Python fixture: dry-run plan, approved read in disposable trusted workspace, invalid/write and EOF rejection, cloud rejected before launch, STOP while console approval pending. The approved read uses trusted-workspace mode only for this fixture; existing isolated-worker cancellation tests remain separate and unchanged. Timing from fixture signal to broker exit includes fixture polling and is not speech latency.
+- Real pretrained DTLN/Vosk streaming session with 12 fixed paced generated-speech probes: four bounded command phrases, two stop rates and one echo-only control per phrase. Simulated causal echo and noise, actual acknowledgement output, explicit frame timing and raw generated-wave hashes. No forced end-of-file confirmation; preserve missed commands/stops, early stops, timeouts, response and software-output timestamps. Not a physical microphone, human speaker, or actual worker execution test. Report results rather than weaken acceptance criteria or drop failures.
+
+No live capture, no physical laptop, no production promotion, no new acoustic detector or tuning. New tests not yet executed at commit time. Required physical timestamped 100+ human trials, independent action/network oracles, and same-revision G1 remain blockers.

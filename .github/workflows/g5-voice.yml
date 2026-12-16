@@ -14,6 +14,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: cargo fetch --locked
       - name: Build opt-in half-duplex helper and run protocol predicates
         shell: powershell
@@ -29,11 +32,20 @@ jobs:
           cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::voice_stop_active_container --nocapture 2>&1 | Tee-Object protocol.log
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           if (@(Select-String -Path protocol.log -Pattern 'G5_PROTOCOL_ACTIVE_TRIAL ').Count -ne 100) {throw 'Missing active trials'}
+      - name: Test actual broker subprocess boundary
+        shell: pwsh
+        run: |
+          cargo build --locked --offline
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python tools/windows-g5/test_g5_broker.py target/debug/opendive.exe 2>&1 | Tee-Object broker.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: g5-protocol
-          path: protocol.log
+          path: |
+            protocol.log
+            broker.log
           if-no-files-found: error
   echo:
     runs-on: ubuntu-24.04
