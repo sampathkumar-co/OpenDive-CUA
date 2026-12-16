@@ -48,6 +48,25 @@ impl VisualWatchRequest{
         ensure!(self.process_created>0&&(250..=2000).contains(&self.duration_ms),"invalid visual watch duration or identity");Ok(())
     }
 }
+/// Conservative rectangular union of all changed tiles, with context padding.
+//// An empty union schedules no work; a large union falls back to full frame.
+//// This describes where to look, not proof of semantic uniqueness.
+pub fn perception_region(w:u32,h:u32,regions:&[Region])->Result<Option<crate::visual_grounding::RegionInput>>{
+    frame_len(w as usize,h as usize,4)?;
+    if regions.is_empty(){return Ok(None);}
+    let(mut x,mut y,mut right,mut bottom)=(w,h,0,0);
+    for r in regions{
+        let b=crate::visual_grounding::RegionInput{x:r.x,y:r.y,width:r.width,height:r.height};b.validate(w,h)?;
+        x=x.min(r.x);y=y.min(r.y);right=right.max(r.x+r.width);bottom=bottom.max(r.y+r.height);
+    }
+    // Padding reduces clipped words, but does not guarantee their completeness.
+    x=x.saturating_sub(48);y=y.saturating_sub(48);
+    right=right.saturating_add(48).min(w);bottom=bottom.saturating_add(48).min(h);
+    if u64::from(right-x)*u64::from(bottom-y)*2>=u64::from(w)*u64::from(h){
+        return Ok(Some(crate::visual_grounding::RegionInput{x:0,y:0,width:w,height:h}));
+    }
+    Ok(Some(crate::visual_grounding::RegionInput{x,y,width:right-x,height:bottom-y}))
+}
 /// State is confined to a single approved observation. Never persist it or
 /// reuse it for another window. The union describes only sampled transitions.
 pub struct WatchAccumulator{
@@ -79,6 +98,16 @@ impl WatchAccumulator{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn selective_region_conservative_bounds(){
+        assert!(perception_region(1920,1080,&[]).unwrap().is_none());
+        let r=Region{x:32,y:32,width:32,height:32};
+        let b=perception_region(1920,1080,&[r]).unwrap().unwrap();
+        assert_eq!((b.x,b.y,b.width,b.height),(0,0,112,112));
+        let full=perception_region(1920,1080,&[r,Region{x:1900,y:1050,width:20,height:30}]).unwrap().unwrap();
+        assert_eq!((full.x,full.y,full.width,full.height),(0,0,1920,1080));
+        assert!(perception_region(1920,1080,&[Region{x:1920,y:0,width:1,height:1}]).is_err());
+    }
     #[test]
     fn native_bgra_watch_union_and_reversion(){
         let(w,h)=(65,33);let a=vec![0;w*h*4];let mut b=a.clone();

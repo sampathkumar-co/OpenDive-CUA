@@ -92,10 +92,10 @@ Geometry geometry(HWND hwnd,DWORD pid){
 }
 extern "C" {
 struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
-struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;};
+struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;};
 }
 static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
-extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
     const char* phase="initialization";
     try{
         need(words&&info&&cap>0&&cap<=512,"visual word output budget");
@@ -105,6 +105,8 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         HWND hwnd=reinterpret_cast<HWND>(handle);
         phase="scope";
         auto g=geometry(hwnd,pid);
+        if(crop_w==0&&crop_h==0&&crop_x==0&&crop_y==0){crop_w=g.w;crop_h=g.h;}
+        need(crop_w>0&&crop_h>0&&uint64_t(crop_x)+crop_w<=uint32_t(g.w)&&uint64_t(crop_y)+crop_h<=uint32_t(g.h),"crop outside approved frame");
         phase="worker resources";
         auto& r=resources();
         const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
@@ -142,14 +144,15 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         com_ptr<ID3D11Texture2D> texture;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
         D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
         need(desc.Width==uint32_t(g.w)&&desc.Height==uint32_t(g.h)&&desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&desc.MipLevels==1&&desc.ArraySize==1&&desc.SampleDesc.Count==1,"unexpected frame texture");
-        desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        desc.Width=crop_w;desc.Height=crop_h;desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
-        context->CopyResource(staging.get(),texture.get());
-        std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
+        D3D11_BOX box{crop_x,crop_y,0,crop_x+crop_w,crop_y+crop_h,1};
+        context->CopySubresourceRegion(staging.get(),0,0,0,0,texture.get(),0,&box);
+        std::vector<uint8_t> pixels(size_t(crop_w)*crop_h*4);
         D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
         {
-            Mapped guard{context.get(),staging.get()};need(mapped.RowPitch>=uint32_t(g.w*4),"invalid row pitch");
-            for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);
+            Mapped guard{context.get(),staging.get()};need(mapped.RowPitch>=crop_w*4,"invalid row pitch");
+            for(uint32_t y=0;y<crop_h;y++)std::memcpy(pixels.data()+size_t(y)*crop_w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(crop_w)*4);
         }
         frame.Close();frame=nullptr;
         arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
@@ -157,8 +160,8 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
         auto captured=Clock::now();
         phase="local OCR";
         r.ensure_ocr();auto& engine=r.ocr;
-        need(uint32_t(g.w)<=OcrEngine::MaxImageDimension()&&uint32_t(g.h)<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
-        SoftwareBitmap image(BitmapPixelFormat::Bgra8,g.w,g.h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
+        need(crop_w<=OcrEngine::MaxImageDimension()&&crop_h<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
+        SoftwareBitmap image(BitmapPixelFormat::Bgra8,crop_w,crop_h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
         DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(pixels.data(),pixels.data()+pixels.size()));image.CopyFromBuffer(writer.DetachBuffer());
         auto recognized=engine.RecognizeAsync(image).get();
         // Bounded transient word metadata goes only to the local Rust
@@ -168,18 +171,18 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,OdVisualWord*
             need(line_index<128,"OCR line budget");
             for(auto const& word:line.Words()){
                 need(count<cap,"OCR word budget");auto text=word.Text();auto r=word.BoundingRect();
-                need(text.size()>0&&text.size()<=256&&std::isfinite(r.X)&&std::isfinite(r.Y)&&std::isfinite(r.Width)&&std::isfinite(r.Height)&&r.Width>0&&r.Height>0&&r.X>=0&&r.Y>=0&&r.X+r.Width<=g.w&&r.Y+r.Height<=g.h,"invalid OCR word geometry or length");
+                need(text.size()>0&&text.size()<=256&&std::isfinite(r.X)&&std::isfinite(r.Y)&&std::isfinite(r.Width)&&std::isfinite(r.Height)&&r.Width>0&&r.Height>0&&r.X>=0&&r.Y>=0&&r.X+r.Width<=crop_w&&r.Y+r.Height<=crop_h,"invalid OCR word geometry or length");
                 auto left=uint32_t(std::floor(r.X)),top=uint32_t(std::floor(r.Y));
                 auto right=uint32_t(std::ceil(r.X+r.Width)),bottom=uint32_t(std::ceil(r.Y+r.Height));
-                need(right<=uint32_t(g.w)&&bottom<=uint32_t(g.h)&&right>left&&bottom>top,"OCR box outside frame");
-                auto& out=words[count++];out={};out.line=line_index;out.x=left;out.y=top;out.w=right-left;out.h=bottom-top;
+                need(right<=crop_w&&bottom<=crop_h&&right>left&&bottom>top,"OCR box outside frame");
+                auto& out=words[count++];out={};out.line=line_index;out.x=left+crop_x;out.y=top+crop_y;out.w=right-left;out.h=bottom-top;
                 std::memcpy(out.text,text.c_str(),text.size()*sizeof(wchar_t));
             }
             ++line_index;
         }
         need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
         auto finished=Clock::now();
-        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused)};
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused),crop_x,crop_y,crop_w,crop_h};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual observation refused at %s: %.130s",phase,e.what());return msg;}

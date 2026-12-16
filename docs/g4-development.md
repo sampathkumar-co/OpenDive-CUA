@@ -52,3 +52,7 @@ Added worker-thread-local D3D11 device/context and local OCR engine reuse, with 
 ## Bounded event-driven visual watch
 
 Added `desktop_visual_watch` (opt-in visual-ocr feature), separately approved 250–2000 ms WGC session, two-frame pool, one staging texture and packed BGRA readback into exact Rust tile comparison. Scope and physical geometry checked before, during and after capture; unique timestamps counted, duplicate timestamps excluded. Returns union of changed tiles across sampled transitions, consumed FPS and readback/delta p95, no screenshots or input. All capture state expires at request completion; worker supervision remains the outer deadline. No guarantee of observing transient changes between samples; not yet a 60 FPS or critical-change qualification. Native tests pending.
+
+## Selective perception
+
+83d1498 all eight workflows passed; watch 5/5, observed four controlled changes, 960x544 watch 44.72 FPS, delta p95 0.479 ms. Added conservative padded changed-tile union, no work for unchanged frames, full-frame fallback for large union. New optional region on separately approved OCR request copies only that GPU subregion into staging/CPU and projects word boxes back into physical frame coordinates. Cropped uniqueness explicitly local; no global uniqueness or execution authority. Watch suggestion is not a same-frame guarantee: recapture and separate consent required. Tests cover duplicate labels with one cropped match and exact region geometry. Pending CI.

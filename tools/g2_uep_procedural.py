@@ -515,11 +515,12 @@ def visual_watch_test():
                     assert "pixels" not in v and v["frames"]>=1
                     assert (v["source"]["width"],v["source"]["height"])==(960,544),v["source"]
                     if case=="quiet":
-                        assert v["changed_regions"]==[] and v["changed_transitions"]==0,v
+                        assert v["changed_regions"]==[] and v["changed_transitions"]==0 and v["suggested_perception_region"] is None,v
                         assert signal(86)==1
                     else:
                         assert v["changed_regions"]==[{"x":64+(seed%7)*32,"y":96+(seed%3)*32,"width":32,"height":32}],v
                         assert signal(86)==5 and v["changed_transitions"]>=1,v
+                        r=v["suggested_perception_region"];assert r=={"x":64+(seed%7)*32-48,"y":96+(seed%3)*32-48,"width":128,"height":128},r
                     row.update({k:v[k] for k in ("frames","changed_transitions","changed_regions","consumed_fps","delta_p95_us","readback_p95_us","duration_us")})
                     if case=="changing":row["fixture_transitions"]=4
                 if thread:thread.join(timeout=5);assert not thread.is_alive() and not errors,errors
@@ -596,6 +597,15 @@ def visual_ground_test():
                             for (cx,cy),y in zip(centers,expected_y):
                                 assert origin.x+x<=cx<=origin.x+x+180 and origin.y+y<=cy<=origin.y+y+50,(cx,cy,origin.x,origin.y,x,y)
                             assert (v["physical_point"] is not None)==(n==1)
+                            if case=="duplicate":
+                                crop={"x":x-16,"y":48,"width":200,"height":72}
+                                selected=s.act({"type":"desktop_visual_ground","request":dict(req,region=crop)})
+                                assert selected["status"]=="unique_in_region_requires_review" and len(selected["candidates"])==1
+                                assert not selected["whole_frame_examined"] and not selected["global_uniqueness_verified"] and selected["observed_region"]==crop
+                                pt=selected["physical_point"]
+                                assert origin.x+x<=pt["x"]<=origin.x+x+180 and origin.y+60<=pt["y"]<=origin.y+110
+                                row["selective_perception_us"]=selected["perception_us"]
+                                row["selective_pixels"]=crop["width"]*crop["height"]
                         else:assert v["physical_point"] is None
                         row.update(candidates=n,capture_us=v["capture_us"],perception_us=v["perception_us"],observation_us=v["observation_us"])
                         assert not v["graphics_reused"] and not v["ocr_reused"],"new worker unexpectedly reused resources"

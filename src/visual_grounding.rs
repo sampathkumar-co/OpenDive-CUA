@@ -7,11 +7,11 @@ use crate::visual_delta::Region;
 #[derive(Debug,Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Word{pub text:String,pub bounds:RegionInput}
-#[derive(Debug,Clone,Copy,Deserialize)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionInput{pub x:u32,pub y:u32,pub width:u32,pub height:u32}
 impl RegionInput{
-    fn validate(&self,w:u32,h:u32)->Result<()>{
+    pub fn validate(&self,w:u32,h:u32)->Result<()>{
         ensure!(self.width>0&&self.height>0&&self.x.checked_add(self.width).is_some_and(|r|r<=w)&&self.y.checked_add(self.height).is_some_and(|b|b<=h),"visual box outside frame");Ok(())
     }
 }
@@ -32,11 +32,14 @@ pub struct VisualGroundRequest{
     pub window:crate::semantic::Window,pub process_created:u64,pub query:String,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub native_target:Option<crate::semantic::UiaTarget>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub region:Option<RegionInput>,
 }
 impl VisualGroundRequest{
     pub fn validate(&self)->Result<()>{
         crate::semantic::Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
         ensure!(self.process_created>0&&valid_text(&self.query)&&(1..=8).contains(&self.query.split_whitespace().count()),"invalid visual grounding request");
+        if let Some(region)=&self.region{region.validate(4096,4096)?;}
         if let Some(t)=&self.native_target{
             t.validate()?;
             ensure!(t.root==self.window&&t.process_created==self.process_created&&t.hosted.is_none()&&t.tree_path.is_some(),"visual/native scope mismatch");

@@ -225,16 +225,20 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
     struct RawWord{line:u32,x:u32,y:u32,w:u32,h:u32,text:[u16;257]}
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32}
-    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
+    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32}
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
     let start=std::time::Instant::now();
     let mut raw=vec![RawWord{line:0,x:0,y:0,w:0,h:0,text:[0;257]};512];
     let mut info=Info::default();
-    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,raw.as_mut_ptr(),raw.len() as u32,&mut info)})?;
+    let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info)})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     ensure!(info.count as usize<=raw.len(),"visual word count invalid");
+    let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
+    let whole_frame=info.crop_x==0&&info.crop_y==0&&info.crop_w==info.w&&info.crop_h==info.h;
+    ensure!(req.region.is_none_or(|r|r==observed_region),"visual crop mismatch");
     let mut lines:Vec<Line>=Vec::new();
     let mut prior=None;
     for w in &raw[..info.count as usize]{
@@ -260,11 +264,12 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
         point=Some(json!({"x":x,"y":y}));
     }
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
-    Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":grounding.status,
+    Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
         "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
         "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
         "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
+        "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,
         "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
 }
 
@@ -300,9 +305,11 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     acc.delta_us.sort_unstable();
     let p95=if acc.delta_us.is_empty(){None}else{Some(acc.delta_us[(acc.delta_us.len()*95).div_ceil(100)-1])};
     let regions=acc.regions();
+    let suggested_region=crate::visual_delta::perception_region(info.w,info.h,&regions)?;
     Ok(json!({"verified":true,"adapter":"wgc_bounded_visual_watch","authorization":"observation_only",
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"frames":info.frames,
         "duplicate_timestamps":info.duplicates,"changed_transitions":acc.transitions,"changed_regions":regions,
+        "suggested_perception_region":suggested_region,"suggested_region_requires_fresh_approval":true,
         "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames)*1_000_000.0/info.elapsed_us as f64,
         "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"input_dispatched":false,"raw_frame_files_retained":0,
         "transient_changes_between_samples_unobserved":true,"qualification":false}))
