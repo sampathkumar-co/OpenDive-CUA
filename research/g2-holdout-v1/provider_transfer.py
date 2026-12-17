@@ -35,6 +35,28 @@ def state(tree, root, k, app):
     return result
 
 
+def observe(root, goal, target, tree, k, app, slot):
+    if k != 3 or not target.get("native_handle"):
+        return oracle(root, goal)
+    # Expanded popups can repeat descendants. Rebind to the approved HWND
+    # in this independent client and verify its runtime identity as well.
+    from oracle import U, CreateObject
+    ui = CreateObject(U.CUIAutomation, interface=U.IUIAutomation)
+    h = target["native_handle"]
+    assert gui.IsChild(root["handle"], h) and tree.owns(win32process.GetWindowThreadProcessId(h)[1])
+    e = ui.ElementFromHandle(h)
+    assert e.CurrentProcessId == root["pid"] and e.CurrentNativeWindowHandle == h
+    assert list(e.GetRuntimeId()) == target["runtime"]
+    assert e.CurrentControlType == goal["role"] and e.CurrentName == goal["name"]
+    assert e.CurrentIsEnabled and not e.CurrentIsOffscreen and not e.CurrentIsPassword
+    expanded = bool(state(tree, root, k, app)[slot])
+    if e.GetCurrentPropertyValue(U.UIA_IsExpandCollapsePatternAvailablePropertyId):
+        p = e.GetCurrentPattern(U.UIA_ExpandCollapsePatternId).QueryInterface(U.IUIAutomationExpandCollapsePattern)
+        assert p.CurrentExpandCollapseState == int(expanded)
+    return dict(name=e.CurrentName, automation_id=e.CurrentAutomationId,
+                expanded="Expanded" if expanded else "Collapsed")
+
+
 def trial(app, k, kind, j):
     seed = 41700 + 10*k + j
     rng = random.Random(seed)
@@ -74,7 +96,7 @@ def trial(app, k, kind, j):
             assert not duplicate, "duplicate resolved"
             row["stage"] = "before"
             assert root["name"] == title and state(tree,root,k,app) == initial
-            before = oracle(root, goal)
+            before = observe(root, goal, control['target'], tree, k, app, slot)
             row["stage"] = "plan"
             action, check = plan(control, goal, before)
             assert action["type"] == "desktop_uia_"+("select","select","set_value","expand")[k]
@@ -90,7 +112,7 @@ def trial(app, k, kind, j):
                 raise
             assert not (app=="ansi" and j==4), "lossy edit accepted"
             row.update(dispatch_us=reply["dispatch_us"], verified=reply["verified"], stage="check")
-            after = oracle(root, goal)
+            after = observe(root, goal, control['target'], tree, k, app, slot)
             identity(control, after)
             assert reply["verified"] and check(after)
             assert state(tree,root,k,app) == expected, "wrong native state"
