@@ -114,6 +114,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
         HWND check=CreateWindowExW(0,L"BUTTON",L"Enable",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,80,330,300,90,root,(HMENU)(INT_PTR)4203,instance,nullptr);
         if(!check)return 12;
         SendMessageW(check,WM_SETFONT,(WPARAM)grounding_font,TRUE);
+        if(std::wstring(cmd).find(L"ambiguity")!=std::wstring::npos){
+            HWND other=CreateWindowExW(0,L"BUTTON",L"Disable",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,420,330,300,90,root,(HMENU)(INT_PTR)4204,instance,nullptr);
+            if(!other)return 12;
+            SendMessageW(other,WM_SETFONT,(WPARAM)grounding_font,TRUE);
+        }
     }
     SendMessageW(a,WM_SETFONT,(WPARAM)grounding_font,TRUE);SendMessageW(b,WM_SETFONT,(WPARAM)grounding_font,TRUE);
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 13;

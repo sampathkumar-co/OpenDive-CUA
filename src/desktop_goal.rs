@@ -58,7 +58,7 @@ fn checked(a:Action,execute:&mut impl FnMut(&Action)->Result<Value>)->Result<Val
     Plan{version:1,steps:vec![a.clone()]}.validate()?;
     let v=execute(&a)?;ensure!(v["verified"]==true,"unverified goal observation");Ok(v)
 }
-fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
+fn exact_candidates(v:&Value,g:&Goal)->Result<Vec<Value>>{
     ensure!(v["authorization"]=="proposal_only","goal discovery authorization mismatch");
     ensure!(v["visible_traversal_exhausted"]==true,
         "goal discovery incomplete (pages={}, pending={}, identity_skipped={}, depth_limited={}, sibling_limited={})",
@@ -73,6 +73,10 @@ fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
         g.query.role_hint.is_none_or(|role|n["role"].as_i64()==Some(role as i64))&&
         g.query.parent_name.as_ref().is_none_or(|name|n["observed_parent_name"].as_str()==Some(name))
     ).collect();
+    Ok(hits.into_iter().cloned().collect())
+}
+fn exact_candidate(v:&Value,g:&Goal)->Result<Value>{
+    let hits=exact_candidates(v,g)?;
     ensure!(hits.len()==1,"goal has no unique exact candidate");
     Ok(hits[0].clone())
 }
@@ -130,14 +134,34 @@ fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result
         ensure!(v["authorization"]=="proposal_only"&&v["shared_traversal"]==true,"batch observation scope");
         let r=v["results"].as_array().context("missing batch results")?;ensure!(r.len()==2,"batch result count");(r[0].clone(),Some(r[1].clone()))
     }else{(checked(search(&g.query),&mut execute)?,None)};
-    let n=exact_candidate(&discovery,g).context("structured target discovery")?;
+    let hits=exact_candidates(&discovery,g).context("structured target discovery")?;
+    let mut visually_resolved=false;
+    let n=if hits.len()==1{hits[0].clone()}else if let Some(phrase)=visual{
+        ensure!((2..=8).contains(&hits.len()),"visual disambiguation candidate count");
+        let mut targets=Vec::new();
+        for n in &hits{
+            let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
+            verify_scope(&t,&g.scope)?;
+            ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"candidate identity mismatch");
+            targets.push(t);
+        }
+        let v=checked(Action::DesktopVisualResolve{request:crate::visual_grounding::VisualResolveRequest{
+            window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),targets:targets.clone()}},&mut execute)?;
+        ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["native_hit_verified"]==true&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidate_count"].as_u64()==Some(targets.len() as u64),"invalid visual disambiguation proposal");
+        let selected:UiaTarget=serde_json::from_value(v["target"].clone())?;
+        let mut matching=targets.iter().enumerate().filter(|(_,t)|**t==selected);
+        let (idx,_)=matching.next().context("visual proposal outside native candidate set")?;
+        ensure!(matching.next().is_none(),"ambiguous visual proposal identity");
+        visually_resolved=true;
+        hits[idx].clone()
+    }else{anyhow::bail!("goal has no unique exact candidate")};
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     verify_scope(&t,&g.scope)?;
     ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
     // The phrase is independently supplied by the caller, not guessed from
     // a provider's name. A unique OCR proposal must physically hit the exact
     // scoped native target. Failure stops before action approval.
-    if let Some(phrase)=visual{
+    if let Some(phrase)=visual.filter(|_|!visually_resolved){
         let v=checked(Action::DesktopVisualGround{request:crate::visual_grounding::VisualGroundRequest{
             window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:Some(t.clone()),region:None}},&mut execute)?;
         ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["native_hit_verified"]==true&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual/native goal confirmation failed");
@@ -186,7 +210,7 @@ fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result
     if let Desired::ReadGridCell{row,column}=&g.desired {
         validate_cell_result(&result,*row,*column)?;
     }
-    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false),"visual_confirmed":visual.is_some()}))
+    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false),"visual_confirmed":visual.is_some(),"visually_disambiguated":visually_resolved}))
 }
 
 // A bounded ordered workflow, not an autonomous natural-language planner.
@@ -360,6 +384,24 @@ mod tests{
                 Action::DesktopVisualGround{request}=>{assert_eq!(request.query,"Field");assert_eq!(request.native_target.as_ref().unwrap().automation_id,"42");
                     Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"native_hit_verified":valid,"whole_frame_examined":true,"executable_target":false,"candidates":[{"x":1,"y":1,"width":3,"height":3}]}))},
                 Action::DesktopUiaSetValue{..}=>{assert!(valid);Ok(json!({"verified":true}))},
+                _=>panic!("unexpected action"),
+            }});
+            assert_eq!(result.is_ok(),valid);assert_eq!(calls,if valid{3}else{2});
+        }
+    }
+    #[test]fn visual_goal_disambiguates_only_an_observed_native_candidate(){
+        let mut g=goal();g.query.automation_id=None;g.query.role_hint=Some(50004);
+        let a=candidate();let mut b=a.clone();b["target"]["runtime"]=json!([42,5]);b["target"]["tree_path"]=json!([1]);
+        for valid in [true,false]{
+            let mut calls=0;
+            let result=run_visual(&g,"Field",|action|{calls+=1;match action{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![a.clone(),b.clone()],true)),
+                Action::DesktopVisualResolve{request}=>{
+                    assert_eq!(request.targets.len(),2);
+                    let mut t=request.targets[1].clone();if !valid{t.runtime=vec![42,99];}
+                    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"native_hit_verified":true,"whole_frame_examined":true,"executable_target":false,"candidate_count":2,"target":t}))
+                },
+                Action::DesktopUiaSetValue{target,..}=>{assert!(valid);assert_eq!(target.runtime,vec![42,5]);Ok(json!({"verified":true}))},
                 _=>panic!("unexpected action"),
             }});
             assert_eq!(result.is_ok(),valid);assert_eq!(calls,if valid{3}else{2});

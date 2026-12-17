@@ -668,3 +668,32 @@ pub fn scoped_selection_observe(scope:&UiaPageRequest,role:i32,name:&str)->Resul
     ensure!(result["action"]["target"]["process_created"].as_u64()==Some(created),"selection scope changed");
     Ok(result)
 }
+
+
+pub fn visual_resolve(req:&crate::visual_grounding::VisualResolveRequest)->Result<Value>{
+    use anyhow::Context;
+    req.validate()?;
+    let v=visual_ground(&crate::visual_grounding::VisualGroundRequest{
+        window:req.window.clone(),process_created:req.process_created,query:req.query.clone(),native_target:None,region:None})?;
+    ensure!(v["verified"]==true&&v["authorization"]=="proposal_only"&&v["whole_frame_examined"]==true&&v["input_dispatched"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual disambiguation requires one whole-frame phrase");
+    let x=i32::try_from(v["physical_point"]["x"].as_i64().context("missing visual x")?)?;
+    let y=i32::try_from(v["physical_point"]["y"].as_i64().context("missing visual y")?)?;
+    let mut matched=None;
+    for t in &req.targets{
+        match hit(t,x,y){
+            Ok(_)=>{ensure!(matched.is_none(),"multiple native candidates match visual phrase");matched=Some(t);},
+            Err(err)=>{
+                // These are geometric/nonmatching identity observations,
+                // not stale, protected, scope, provider or transport errors.
+                // All other failures remain terminal.
+                ensure!(matches!(err.to_string().as_str(),
+                    "UIA hit verification: point outside live target bounds"|
+                    "UIA hit verification: point resolves to a different actionable element"|
+                    "UIA hit verification: point does not identify the approved control"),"{err}");
+            }
+        }
+    }
+    let t=matched.context("visual phrase matches no approved native candidate")?;
+    hit(t,x,y)?;
+    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"native_hit_verified":true,"whole_frame_examined":true,"executable_target":false,"candidate_count":req.targets.len(),"target":t}))
+}

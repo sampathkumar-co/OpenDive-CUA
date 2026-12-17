@@ -1349,8 +1349,9 @@ def visual_goal_test():
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
     rows=[]
-    for seed,phrase in [(48100,"Enable"),(48101,"Enable"),(48102,"Enable"),(48103,"Absent"),(48104,"Apply")]:
-        child=subprocess.Popen([fixture,str(seed),"grounding","visualgoal"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for seed,phrase in [(48100,"Enable"),(48101,"Enable"),(48102,"Enable"),(48103,"Absent"),(48104,"Apply"),(48105,"Enable"),(48106,"Disable"),(48107,"Absent")]:
+        ambiguous=seed>=48105
+        child=subprocess.Popen([fixture,str(seed),"grounding","visualgoal"]+(["ambiguity"] if ambiguous else []),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row={"seed":seed,"phrase":phrase,"verified":False}
         try:
             time.sleep(.5)
@@ -1365,26 +1366,40 @@ def visual_goal_test():
                     return n.value
                 assert state()==0
                 scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
-                goal=dict(scope=scope,query=dict(capability="toggle",name="Enable",role_hint=50002),desired=dict(kind="toggle",value=True))
+                query=dict(capability="toggle",role_hint=50002)
+                if not ambiguous:query["name"]="Enable"
+                other=u.GetDlgItem(root["handle"],4204) if ambiguous else None
+                def other_state():
+                    if not other:return 0
+                    n=C.c_size_t();assert u.SendMessageTimeoutW(other,0xF0,0,0,3,1000,C.byref(n))
+                    return n.value
+                goal=dict(scope=scope,query=query,desired=dict(kind="toggle",value=True))
                 frame=dict(request="visual_goal",goal=goal,phrase=phrase)
                 s.p.stdin.write(json.dumps(frame)+"\n");s.p.stdin.flush()
                 first=s.read();assert first["approval_required"] and first["action"]["type"]=="desktop_uia_search"
                 s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"]
-                second=s.read();assert second["approval_required"] and second["action"]["type"]=="desktop_visual_ground"
-                req=second["action"]["request"];assert req["query"]==phrase and req["native_target"]["native_handle"]==h
-                assert state()==0
+                second=s.read();assert second["approval_required"] and second["action"]["type"]==("desktop_visual_resolve" if ambiguous else "desktop_visual_ground")
+                req=second["action"]["request"];assert req["query"]==phrase
+                if ambiguous:assert {t["native_handle"] for t in req["targets"]}=={h,other}
+                else:assert req["native_target"]["native_handle"]==h
+                assert state()==other_state()==0
                 s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read()
-                if phrase!="Enable":
-                    if phrase=="Apply":assert not event["ok"] and "UIA hit verification" in event["error"]
+                if phrase in ("Absent","Apply"):
+                    if ambiguous:assert not event["ok"] and "visual disambiguation requires one whole-frame phrase" in event["error"]
+                    elif phrase=="Apply":assert not event["ok"] and "UIA hit verification" in event["error"]
                     else:assert event["ok"] and not event["observation"]["native_hit_verified"]
-                    done=s.read();assert done["goal_done"] and not done["ok"] and state()==0
+                    done=s.read();assert done["goal_done"] and not done["ok"] and state()==other_state()==0
                     row.update(verified=True,refused=True)
                 else:
                     assert event["ok"] and event["observation"]["native_hit_verified"]
                     third=s.read();assert third["approval_required"] and third["action"]["type"]=="desktop_uia_transition"
-                    assert third["action"]["target"]==req["native_target"] and state()==0
+                    chosen=event["observation"]["target"] if ambiguous else req["native_target"]
+                    assert chosen["native_handle"]==(other if phrase=="Disable" else h)
+                    assert third["action"]["target"]==chosen and state()==other_state()==0
                     s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"]
-                    done=s.read();assert done["goal_done"] and done["ok"] and done["observation"]["visual_confirmed"] and state()==1
+                    done=s.read();assert done["goal_done"] and done["ok"] and done["observation"]["visual_confirmed"]
+                    assert done["observation"]["visually_disambiguated"]==ambiguous
+                    assert state()==int(phrase=="Enable") and other_state()==int(phrase=="Disable")
                     row.update(verified=True,mutation=True,dispatch_us=event["observation"]["dispatch_us"])
         except Exception as err:row["error"]=repr(err)[:500]
         finally:
@@ -1392,8 +1407,8 @@ def visual_goal_test():
         rows.append(row);print("G2_G4_VISUAL_GOAL_TRIAL",json.dumps(row),flush=True)
     mutations=sum(r.get("mutation",False) and r["verified"] for r in rows)
     refusals=sum(r.get("refused",False) and r["verified"] for r in rows)
-    print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=5,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
-    assert mutations==3 and refusals==2
+    print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=8,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert mutations==5 and refusals==3
 
 if a.visual_goal_test:
     visual_goal_test();raise SystemExit(0)

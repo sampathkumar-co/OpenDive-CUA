@@ -104,3 +104,26 @@ mod tests{
         println!("G4_GROUNDING_GEOMETRY cases=200 qualification=false ocr_measured=false");
     }
 }
+
+
+/// Resolve a visual phrase against an explicitly approved finite set of
+/// native identities. This is observation only, not a coordinate action.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualResolveRequest{
+    pub window:crate::semantic::Window,pub process_created:u64,pub query:String,
+    pub targets:Vec<crate::semantic::UiaTarget>,
+}
+impl VisualResolveRequest{
+    pub fn validate(&self)->Result<()>{
+        VisualGroundRequest{window:self.window.clone(),process_created:self.process_created,query:self.query.clone(),native_target:None,region:None}.validate()?;
+        ensure!((2..=8).contains(&self.targets.len()),"visual candidate budget");
+        let mut ids=std::collections::HashSet::new();
+        for t in &self.targets{
+            t.validate()?;
+            ensure!(t.root==self.window&&t.process_created==self.process_created&&t.hosted.is_none()&&t.tree_path.is_some(),"visual candidate outside scope");
+            ensure!(ids.insert(t.runtime.clone()),"duplicate visual candidate identity");
+        }
+        Ok(())
+    }
+}
