@@ -50,7 +50,7 @@ pub fn cli()->Result<()>{
         let step=steps.get()+1;
         ensure!(step<=MAX_STEPS,"session action budget exhausted");steps.set(step);
         ensure!(a.desktop(),"only desktop actions allowed");
-        if matches!(a,Action::DesktopVisualClick{..}|Action::DesktopVisualFrame{..}){ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");}
+        if matches!(a,Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualFrame{..}){ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");}
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         emit(serde_json::json!({"approval_required":true,"step":step,"action":a}))?;
         let answer=read(128)?.context("approval input closed")?;

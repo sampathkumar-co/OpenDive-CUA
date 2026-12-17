@@ -370,14 +370,15 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
 // Explicit client-surface input. No global cursor, SendInput, focus takeover,
 // non-client actions, keyboard, child windows or arbitrary window messages.
 // This is intentionally a bounded pilot, not generic physical input.
-extern "C" const char* od_visual_client_click(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,uint64_t* dispatch) noexcept{
+extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint64_t* dispatch) noexcept{
     const char* phase="scope";
     try{
-        need(dispatch,"missing click output");
+        need(dispatch,"missing pointer output");
+        need(wheel_delta>=-360&&wheel_delta<=360&&wheel_delta%120==0,"invalid wheel delta");
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
         Geometry approved{sx,sy,int32_t(w),int32_t(h)};
         POINT screen{x,y};
-        POINT client{};
+        POINT client{},logical_screen{};
         auto validate=[&]{
             need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"visual click scope changed");
             need(x>=sx&&y>=sy&&int64_t(x)<int64_t(sx)+w&&int64_t(y)<int64_t(sy)+h,"visual click outside frame");
@@ -388,6 +389,7 @@ extern "C" const char* od_visual_client_click(uintptr_t handle,uint32_t pid,int3
             need(target_context!=nullptr,"target DPI context unavailable");
             client=screen;
             need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&client)!=0,"physical to target logical mapping failed");
+            logical_screen=client;
             POINT roundtrip{};
             {
                 Dpi target_dpi(target_context);
@@ -403,9 +405,15 @@ extern "C" const char* od_visual_client_click(uintptr_t handle,uint32_t pid,int3
         phase="dispatch";auto start=Clock::now();
         // Targeted messages are not equivalent to trusted hardware clicks.
         // If dispatch becomes uncertain, do not send a second click.
-        need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
-        validate();need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
-        need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button up failed");
+        if(wheel_delta!=0){
+            // WM_MOUSEWHEEL uses signed screen coordinates, unlike clicks.
+            need(logical_screen.x>=-32768&&logical_screen.x<=32767&&logical_screen.y>=-32768&&logical_screen.y<=32767,"wheel screen point outside message range");
+            need(SendMessageTimeoutW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(0,short(wheel_delta)),MAKELPARAM(logical_screen.x,logical_screen.y),SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual wheel dispatch failed");
+        }else{
+            need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
+            validate();need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
+            need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button up failed");
+        }
         *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
         phase="post-scope";need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");
         return nullptr;

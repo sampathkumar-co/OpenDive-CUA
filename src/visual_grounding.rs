@@ -202,3 +202,26 @@ impl VisualClickRequest{
     req.frame_sha256_base64="bad".into();assert!(req.validate().is_err());req.frame_sha256_base64="a".repeat(64);
     req.witness="".into();assert!(req.validate().is_err());
 }
+
+/// Bounded vertical wheel action on an explicitly approved client surface.
+/// No focus transfer, global cursor movement, or arbitrary key injection.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualScrollRequest{
+    pub surface:VisualClickRequest,
+    pub detents:i32,
+}
+impl VisualScrollRequest{
+    pub fn validate(&self)->Result<()>{
+        self.surface.validate()?;
+        ensure!((-3..=3).contains(&self.detents)&&self.detents!=0,"visual scroll requires one to three signed detents");
+        Ok(())
+    }
+}
+#[cfg(test)]
+#[test]fn visual_scroll_contract_bounds_direction_and_scope(){
+    let mut r=VisualScrollRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Next page".into()},detents:1};
+    for n in [-3,-2,-1,1,2,3]{r.detents=n;assert!(r.validate().is_ok());}
+    for n in [i32::MIN,-4,0,4,i32::MAX]{r.detents=n;assert!(r.validate().is_err());}
+    r.detents=1;r.surface.target.x=640;assert!(r.validate().is_err());
+}

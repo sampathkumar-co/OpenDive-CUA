@@ -1584,14 +1584,16 @@ def visual_goal_test():
     print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=11,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
     assert len(rows)==11 and mutations==8 and refusals==3
 
-def visual_client_test():
+def visual_client_test(scroll=False):
     import os
     assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
     u.GetForegroundWindow.restype=W.HWND
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     rows=[]
-    for seed,case in enumerate(("valid","valid","stale","wrongwitness","duplicatewitness","alreadydone"),49400):
-        child=subprocess.Popen([fixture,str(seed),"visualcanvas",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for seed,case in enumerate(("valid","valid","stale","wrongwitness","duplicatewitness","alreadydone"),49500 if scroll else 49400):
+        detents=1 if seed%2==0 else -2
+        mode=("scrollup" if detents>0 else "scrolldown") if scroll else "click"
+        child=subprocess.Popen([fixture,str(seed),"visualcanvas",case,mode],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row=dict(seed=seed,case=case,verified=False)
         scope=None;msg=None;action=None
         try:
@@ -1609,19 +1611,21 @@ def visual_client_test():
                 scope={"window":root,"process_created":created(child.pid)}
                 page=s.act({"type":"desktop_uia_page","request":dict(scope,path=[],parent_runtime=[],offset=0,limit=16)})
                 assert not any(n.get("target",{}).get("name")=="Apply" for n in page["nodes"] if n.get("target"))
-                ground=s.act({"type":"desktop_visual_ground","request":dict(scope,query="Apply")})
+                ground=s.act({"type":"desktop_visual_ground","request":dict(scope,query="Browse" if scroll else "Apply")})
                 assert len(ground["candidates"])==1 and not ground["native_hit_verified"],ground
                 box=ground["candidates"][0]
                 row["ocr_text_angle_deg"]=ground.get("ocr_text_angle_deg")
                 # Bind the proposal to its own OCR capture, not a later image.
                 assert isinstance(ground["frame_sha256_base64"],str) and len(ground["frame_sha256_base64"])==64
-                action=dict(type="desktop_visual_click",request=dict(scope,source=ground["source"],frame_sha256_base64=ground["frame_sha256_base64"],target=box,witness="Completed"))
+                surface=dict(scope,source=ground["source"],frame_sha256_base64=ground["frame_sha256_base64"],target=box,witness="Completed")
+                action=dict(type="desktop_visual_scroll",request=dict(surface=surface,detents=detents)) if scroll else dict(type="desktop_visual_click",request=surface)
                 if case=="stale":
                     assert msg(0x8000+94)==1;time.sleep(.15)
                 if case=="valid":
                     v=s.act(action)
                     assert v["visible_witness_verified"] and v["input_dispatched"] and not v["native_identity_required"] and not v["task_outcome_verified"]
                     assert msg(0x8000+93)==2 and msg(0x8000+95)==2
+                    if scroll:assert msg(0x8000+100)-1000==detents*120
                     row.update(verified=True,mutation=True,dispatch_us=v["dispatch_us"])
                 else:
                     err=s.act(action,deny=True)
@@ -1629,6 +1633,7 @@ def visual_client_test():
                     assert want in err,err
                     assert msg(0x8000+93)==(1 if case in ("stale","alreadydone") else 2),err
                     assert msg(0x8000+95)==(1 if case=="stale" else 2),err
+                    if scroll:assert msg(0x8000+100)-1000==(0 if case in ("stale","alreadydone") else detents*120)
                     row.update(verified=True,refused=True,error=err,mutation_observed=case in ("wrongwitness","duplicatewitness"))
         except Exception as err:
             row["error"]=repr(err)[:1000]
@@ -1643,19 +1648,20 @@ def visual_client_test():
                 except Exception as diagnostic:row["oracle_error"]=repr(diagnostic)[:300]
             if action is not None and scope is not None:
                 try:
-                    row["approved_target"]=action["request"]["target"]
+                    approved=action["request"].get("surface",action["request"])
+                    row["approved_target"]=approved["target"]
                     with Session(goals=True) as probe:
-                        observed=probe.act({"type":"desktop_visual_ground","request":dict(scope,query=action["request"]["witness"])})
+                        observed=probe.act({"type":"desktop_visual_ground","request":dict(scope,query=approved["witness"])})
                         row["post_failure_witness"]={k:observed.get(k) for k in ("status","candidates","whole_frame_examined","source","capture_us","perception_us")}
                 except Exception as diagnostic:row["probe_error"]=repr(diagnostic)[:300]
         finally:
             if child.poll() is None:child.terminate();child.wait(timeout=5)
-        rows.append(row);print("G4_VISUAL_CLIENT_TRIAL",json.dumps(row),flush=True)
-    print("G4_VISUAL_CLIENT_RESULT",json.dumps(dict(planned=len(rows),verified_mutations=sum(r.get("mutation",False) and r["verified"] for r in rows),verified_refusals=sum(r.get("refused",False) and r["verified"] for r in rows),qualification=False,live_model=False)),flush=True)
+        rows.append(row);print("G4_VISUAL_SCROLL_TRIAL" if scroll else "G4_VISUAL_CLIENT_TRIAL",json.dumps(row),flush=True)
+    print("G4_VISUAL_SCROLL_RESULT" if scroll else "G4_VISUAL_CLIENT_RESULT",json.dumps(dict(planned=len(rows),verified_mutations=sum(r.get("mutation",False) and r["verified"] for r in rows),verified_refusals=sum(r.get("refused",False) and r["verified"] for r in rows),qualification=False,live_model=False)),flush=True)
     assert all(r["verified"] for r in rows)
 
 if a.visual_client_test:
-    visual_client_test();raise SystemExit(0)
+    visual_client_test();visual_client_test(scroll=True);raise SystemExit(0)
 if a.visual_goal_test:
     visual_goal_test();raise SystemExit(0)
 if a.visual_ground_test:

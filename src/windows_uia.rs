@@ -416,11 +416,17 @@ pub fn visual_frame(req:&crate::visual_model::ImageRequest)->Result<Value>{
 #[cfg(not(feature="visual-ocr"))]
 pub fn visual_click(_:&crate::visual_grounding::VisualClickRequest)->Result<Value>{anyhow::bail!("local visual input feature unavailable")}
 #[cfg(feature="visual-ocr")]
-pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Value>{
+pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Value>{visual_pointer(req,0)}
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_scroll(_:&crate::visual_grounding::VisualScrollRequest)->Result<Value>{anyhow::bail!("local visual input feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_scroll(req:&crate::visual_grounding::VisualScrollRequest)->Result<Value>{req.validate()?;visual_pointer(&req.surface,req.detents*120)}
+#[cfg(feature="visual-ocr")]
+fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i32)->Result<Value>{
     use crate::visual_grounding::{VisualGroundRequest,VisualSource};
     use crate::visual_model::ImageRequest;
     use std::time::{Instant,Duration};
-    extern "C"{fn od_visual_client_click(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32,dispatch:*mut u64)->*const c_char;}
+    extern "C"{fn od_visual_client_pointer(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32,wheel_delta:i32,dispatch:*mut u64)->*const c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual click process");
     let ground=VisualGroundRequest{window:req.window.clone(),process_created:req.process_created,query:req.witness.clone(),native_target:None,region:None};
@@ -436,7 +442,7 @@ pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Va
     ensure!(current["frame_sha256_base64"].as_str()==Some(req.frame_sha256_base64.as_str()),"approved visual frame changed");
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited");
     let (x,y)=req.point();let mut dispatch=0;
-    check(unsafe{od_visual_client_click(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,&mut dispatch)})?;
+    check(unsafe{od_visual_client_pointer(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,wheel_delta,&mut dispatch)})?;
     let done=Instant::now();
     // Read-only observations, never another click. Require the specified
     // previously absent visible witness on two complete scoped captures.
@@ -452,7 +458,7 @@ pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Va
             if b["candidates"]==a["candidates"]&&b["status"]=="unique_proposal_requires_review"{
                 scope_check(&req.window,None)?;
                 ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited; outcome uncertain");
-                return Ok(json!({"verified":true,"adapter":"scoped_window_client_click","dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
+                return Ok(json!({"verified":true,"adapter":if wheel_delta==0{"scoped_window_client_click"}else{"scoped_window_client_scroll"},"dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
             }
         }
         ensure!(done.elapsed()<Duration::from_millis(1500),"visual witness not established; outcome uncertain");

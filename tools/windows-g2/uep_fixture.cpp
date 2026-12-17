@@ -18,11 +18,12 @@ static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=fal
 static bool canvas_mode=false,canvas_wrong=false,canvas_duplicate=false,canvas_done=false,canvas_changed=false;
 static int canvas_x=80,canvas_clicks=0,canvas_last_x=-1,canvas_last_y=-1;
 static HFONT canvas_font=nullptr;
+static int canvas_scroll_expected=0,canvas_scroll_received=0;
 void paint_canvas(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
  auto old=SelectObject(dc,canvas_font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(0,0,0));
  RECT button{canvas_x-12,55,canvas_x+200,125};Rectangle(dc,button.left,button.top,button.right,button.bottom);
- TextOutW(dc,canvas_x,65,L"Apply",5);
+ if(canvas_scroll_expected)TextOutW(dc,canvas_x,65,L"Browse",6);else TextOutW(dc,canvas_x,65,L"Apply",5);
  if(canvas_done&&!canvas_wrong){
     TextOutW(dc,80,200,L"Completed",9);
     if(canvas_duplicate)TextOutW(dc,80,300,L"Completed",9);
@@ -90,6 +91,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(canvas_mode&&m==WM_APP+97)return canvas_last_y+1;
  if(canvas_mode&&m==WM_APP+98)return canvas_x;
  if(canvas_mode&&m==WM_APP+99)return GetDpiForWindow(w);
+ if(canvas_mode&&m==WM_APP+100)return canvas_scroll_received+1000;
+ if(canvas_mode&&canvas_scroll_expected&&m==WM_MOUSEWHEEL){
+    POINT pnt{int(short(LOWORD(l))),int(short(HIWORD(l)))};ScreenToClient(w,&pnt);
+    canvas_scroll_received=int(short(HIWORD(p)));++canvas_clicks;
+    if(canvas_scroll_received==canvas_scroll_expected&&pnt.x>=canvas_x-12&&pnt.x<canvas_x+200&&pnt.y>=55&&pnt.y<125)canvas_done=true;
+    InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
+ }
  if(canvas_mode&&m==WM_APP+94){canvas_changed=true;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
  if(canvas_mode&&m==WM_LBUTTONUP){
     int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
@@ -157,6 +165,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(!root)return 2;
  if(canvas_mode){
     auto args=std::wstring(cmd);canvas_x=80+(seed%5)*37;
+    if(args.find(L"scrollup")!=std::wstring::npos)canvas_scroll_expected=120;
+    if(args.find(L"scrolldown")!=std::wstring::npos)canvas_scroll_expected=-240;
     canvas_wrong=args.find(L"wrongwitness")!=std::wstring::npos;
     canvas_duplicate=args.find(L"duplicatewitness")!=std::wstring::npos;
     canvas_done=args.find(L"alreadydone")!=std::wstring::npos;
