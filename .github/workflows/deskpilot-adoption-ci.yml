@@ -1,0 +1,35 @@
+name: DeskPilot adoption checks
+on:
+  push:
+    branches: ['deskpilot/adoption']
+    paths:
+      - 'vendor/deskpilot/**'
+      - '.github/workflows/deskpilot-adoption-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vendor/deskpilot
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: cargo test --locked -p deskpilot-core
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: vendor/deskpilot
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: cargo test --locked --workspace
