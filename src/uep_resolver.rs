@@ -149,16 +149,22 @@ impl SearchRequest{
         ensure!(self.root.path.is_empty()&&self.query.automation_id.is_some()&&self.exact_prefilter==Some(true),"indexed discovery requires pinned root and exact ID filter");
         Ok(())
     }
+    // Redistribute the same 384 node slots over sparse exact-label pages.
+    fn narrow_named(&self)->bool{
+        self.exact_name==Some(true)&&self.query.name.is_some()&&self.query.role_hint.is_some()
+            && matches!(self.query.capability,Capability::Select|Capability::ExpandCollapse)
+    }
+    pub(crate) fn page_ceiling(&self)->u8{
+        let indexed_read=matches!(self.query.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText)
+            &&self.exact_prefilter==Some(true)&&self.query.automation_id.is_some();
+        if indexed_read||self.narrow_named(){64}else{24}
+    }
     pub fn validate(&self)->Result<()>{
         self.root.validate()?;self.query.validate()?;
         ensure!(!self.exact_prefilter.unwrap_or(false)||self.query.automation_id.is_some(),"exact prefilter requires automation ID");
         ensure!(!self.exact_name.unwrap_or(false)||self.query.name.is_some(),"exact label search requires a name");
         ensure!(self.root.offset==0&&self.root.limit==16,"search requires first full page");
-        // Wider observation-only exact searches can cover a large grid's
-        // descendants without weakening uniqueness or extending the
-        // existing eight-second traversal and worker deadline.
-        let max_pages=if matches!(self.query.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText)
-            && self.exact_prefilter==Some(true)&&self.query.automation_id.is_some(){64}else{24};
+        let max_pages=self.page_ceiling();
         ensure!((1..=max_pages).contains(&self.max_pages)&&(1..=12).contains(&self.max_depth),"invalid search budget");
         ensure!(self.root.path.len()+self.max_depth as usize<=crate::semantic::UIA_MAX_PATH,"search path budget");Ok(())
     }
@@ -176,8 +182,10 @@ pub fn search_multi_with(requests:&[SearchRequest],mut read:impl FnMut(&crate::s
     let start=Instant::now();let mut pending=VecDeque::from([req.root.clone()]);
     let mut seen=BTreeSet::new();let mut all_candidates:Vec<Vec<Value>>=vec![Vec::new();requests.len()];let mut pages=0u8;let mut skipped=0u64;let mut identity_skipped=0u64;let mut metadata_only=0usize;let mut depth_cut=false;let mut sibling_cut=false;
     let base=req.root.path.len();
+    let bounded=requests.iter().any(|r|r.narrow_named()&&r.max_pages>24);
     while let Some(page)=pending.pop_front(){
-        if pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
+        let full=bounded&&seen.len() as u64+skipped+u64::from(page.limit)>24*16;
+        if full||pages>=req.max_pages||start.elapsed()>=Duration::from_secs(8){pending.push_front(page);break;}
         let v=read(&page)?;pages+=1;
         skipped+=v["skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing skipped count"))?;
         identity_skipped+=v["identity_skipped"].as_u64().ok_or_else(||anyhow::anyhow!("search missing identity skip count"))?;
@@ -249,6 +257,17 @@ mod wider_read_search_tests{
     #[test]fn exact_read_budget_is_bounded_and_not_available_to_mutations(){
         let mut req:SearchRequest=serde_json::from_value(json!({"root":{"window":{"handle":1,"pid":2,"class":"test","name":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"read_grid","automation_id":"grid"},"max_pages":64,"max_depth":12,"cached":false,"exact_prefilter":true})).unwrap();
         assert!(req.validate().is_ok());
+        let mut named=req.clone();
+        named.query=Query{capability:Capability::Select,name:Some("Destination".into()),role_hint:Some(50007),automation_id:None,parent_name:None};
+        named.exact_prefilter=None;assert!(named.validate().is_err());
+        named.exact_name=Some(true);assert!(named.validate().is_ok());
+        let mut reads=0;
+        let result=search_with(&named,|p|{
+            reads+=1;
+            Ok(json!({"nodes":[],"skipped":16,"identity_skipped":0,"budget_exhausted":false,"next_offset":p.offset+16,"parent_runtime":[1]}))
+        }).unwrap();
+        assert_eq!(reads,24);assert_eq!(result["visible_traversal_exhausted"],false);
+        named.query.role_hint=None;assert!(named.validate().is_err());
         req.max_pages=65;assert!(req.validate().is_err());
         req.max_pages=64;req.query.capability=Capability::SetValue;assert!(req.validate().is_err());
         req.query.capability=Capability::ReadGrid;req.exact_prefilter=None;assert!(req.validate().is_err());

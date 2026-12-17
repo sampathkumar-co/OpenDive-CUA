@@ -96,13 +96,34 @@ struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
 struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;};
 }
 namespace {
+// Exact physical outer frame mapping. No scaled or guessed padding.
+constexpr bool contains_frame(const Geometry& outer,const Geometry& visible){
+    return outer.w>0&&outer.h>0&&outer.w<=4096&&outer.h<=4096&&
+        int64_t(outer.w)*outer.h<=1920*1080&&visible.w>0&&visible.h>0&&
+        visible.x>=outer.x&&visible.y>=outer.y&&
+        int64_t(visible.x)+visible.w<=int64_t(outer.x)+outer.w&&
+        int64_t(visible.y)+visible.h<=int64_t(outer.y)+outer.h;
+}
+static_assert(contains_frame({-400,5,300,200},{-395,5,290,195}));
+static_assert(!contains_frame({0,0,300,200},{1,0,300,200}));
+static_assert(!contains_frame({0,0,4096,4096},{1,1,50,50}));
+Geometry capture_source(HWND hwnd,const Geometry& visible,int width,int height){
+    if(width==visible.w&&height==visible.h)return visible;
+    RECT r{};need(GetWindowRect(hwnd,&r)!=0,"physical outer bounds unavailable");
+    need(int64_t(r.right)-r.left==width&&int64_t(r.bottom)-r.top==height,"WGC size matches neither visible nor outer bounds");
+    Geometry outer{r.left,r.top,width,height};
+    need(contains_frame(outer,visible),"visible frame outside bounded WGC source");return outer;
+}
 std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,const char*& phase){
         auto& r=resources();
         phase="capture item";
         need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         GraphicsCaptureItem item{nullptr};check_hresult(factory->CreateForWindow(hwnd,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
-        auto size=item.Size();need(size.Width==g.w&&size.Height==g.h,"WGC geometry differs from physical window bounds");
+        auto size=item.Size();
+        const auto source=capture_source(hwnd,g,size.Width,size.Height);
+        auto stable=[&]{return same(g,geometry(hwnd,pid))&&same(source,capture_source(hwnd,g,size.Width,size.Height));};
+        need(stable(),"capture geometry changed before frame pool");
         phase="D3D11 device";
         r.ensure_graphics();
         auto& device=r.device;auto& context=r.context;auto& graphics=r.graphics;
@@ -121,20 +142,28 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
             auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
             auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(remaining,1,100)));
             need(wait==WAIT_OBJECT_0||wait==WAIT_TIMEOUT,"capture wait failed");
-            need(same(g,geometry(hwnd,pid)),"capture scope or geometry changed");
+            need(stable(),"capture scope or geometry changed");
             if(wait==WAIT_OBJECT_0){frame=pool.TryGetNextFrame();if(frame)break;}
         }
         need(bool(frame),"no frame within bounded wait");
         Close<Direct3D11CaptureFrame> frame_close{frame};
-        auto content=frame.ContentSize();need(content.Width==g.w&&content.Height==g.h,"frame geometry changed");
+        // Allocation and visible content may differ. Copy only approved pixels.
+        const auto content=frame.ContentSize();
+        need(stable(),"capture changed before content validation");
+        const bool visible_only=content.Width==g.w&&content.Height==g.h;
+        need(visible_only||(content.Width==source.w&&content.Height==source.h),"frame content matches neither approved geometry");
+        const Geometry& pixels_frame=visible_only?g:source;
         phase="texture readback";
         auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
         com_ptr<ID3D11Texture2D> texture;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
         D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
-        need(desc.Width==uint32_t(g.w)&&desc.Height==uint32_t(g.h)&&desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&desc.MipLevels==1&&desc.ArraySize==1&&desc.SampleDesc.Count==1,"unexpected frame texture");
+        need(desc.Width==uint32_t(source.w)&&desc.Height==uint32_t(source.h)&&desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM&&desc.MipLevels==1&&desc.ArraySize==1&&desc.SampleDesc.Count==1,"unexpected frame texture");
         desc.Width=crop_w;desc.Height=crop_h;desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         com_ptr<ID3D11Texture2D> staging;check_hresult(device->CreateTexture2D(&desc,nullptr,staging.put()));
-        D3D11_BOX box{crop_x,crop_y,0,crop_x+crop_w,crop_y+crop_h,1};
+        const auto x=uint32_t(g.x-pixels_frame.x)+crop_x;
+        const auto y=uint32_t(g.y-pixels_frame.y)+crop_y;
+        need(uint64_t(x)+crop_w<=uint32_t(pixels_frame.w)&&uint64_t(y)+crop_h<=uint32_t(pixels_frame.h),"crop outside capture source");
+        D3D11_BOX box{x,y,0,x+crop_w,y+crop_h,1};
         context->CopySubresourceRegion(staging.get(),0,0,0,0,texture.get(),0,&box);
         std::vector<uint8_t> pixels(size_t(crop_w)*crop_h*4);
         D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
@@ -144,7 +173,7 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
         }
         frame.Close();frame=nullptr;
         arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
-        need(same(g,geometry(hwnd,pid)),"capture scope changed");
+        need(stable(),"capture scope changed");
         return pixels;
 }
 }

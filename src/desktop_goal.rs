@@ -137,7 +137,11 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
         }
     }
     let depth=(crate::semantic::UIA_MAX_PATH-g.scope.path.len()).min(12) as u8;
-    let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:if q.automation_id.is_some()&&matches!(q.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText){64}else{24},max_depth:depth,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
+    let search=|q:&Query|{
+        let mut request=SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:24,max_depth:depth,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)};
+        request.max_pages=request.page_ceiling();
+        Action::DesktopUiaSearch{request}
+    };
     let (discovery,witness_observation)=if g.batch_discovery.unwrap_or(false){
         let Desired::Invoke{witness,..}=&g.desired else{unreachable!()};
         let v=checked(Action::DesktopUiaSearchBatch{request:crate::uep_resolver::BatchRequest{root:g.scope.clone(),queries:vec![g.query.clone(),witness.clone()],max_pages:24,max_depth:depth}},&mut execute)?;
