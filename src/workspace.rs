@@ -302,13 +302,30 @@ impl Workspace {
         let (parent,name)=s.rsplit_once('/').unwrap_or((".",s));
         Ok((self.linux_open(parent,rustix::fs::OFlags::PATH|rustix::fs::OFlags::DIRECTORY)?,name.to_owned()))
     }
+    #[cfg(target_os="linux")]
+    fn verify_linux_directory(&self,s:&str,parent:&std::os::fd::OwnedFd,created:&std::os::fd::OwnedFd)->Result<()>{
+        use rustix::fs::{fstat,OFlags,FileType};
+        let (parent_path,_)=s.rsplit_once('/').unwrap_or((".",s));
+        let named_parent=self.linux_open(parent_path,OFlags::PATH|OFlags::DIRECTORY)?;
+        let p=fstat(parent)?;let q=fstat(&named_parent)?;
+        ensure!((p.st_dev,p.st_ino)==(q.st_dev,q.st_ino),"directory parent changed before verification");
+        let named=self.linux_open(s,OFlags::PATH|OFlags::DIRECTORY)?;
+        let a=fstat(created)?;let b=fstat(&named)?;
+        ensure!(checked_linux_metadata(created)?==FileType::Directory
+            && checked_linux_metadata(&named)?==FileType::Directory
+            && (a.st_dev,a.st_ino)==(b.st_dev,b.st_ino),"directory identity changed before verification");
+        Ok(())
+    }
     #[cfg(target_os = "linux")]
     pub fn mkdir(&self,s:&str)->Result<()>{
-        use rustix::fs::{mkdirat,Mode,OFlags,FileType};
+        use rustix::fs::{mkdirat,openat2,Mode,OFlags,ResolveFlags};
         let (parent,name)=self.linux_parent(s)?;
         mkdirat(&parent,name.as_str(),Mode::RUSR|Mode::WUSR|Mode::XUSR)?;
-        ensure!(checked_linux_metadata(&self.linux_open(s,OFlags::PATH)?)?==FileType::Directory,"directory verification failed");
-        Ok(())
+        // mkdirat does not return a handle; this is the first post-create
+        // observation, not an atomic identity proof against hostile rename.
+        let created=openat2(&parent,name.as_str(),OFlags::PATH|OFlags::DIRECTORY|OFlags::CLOEXEC,
+            Mode::empty(),ResolveFlags::BENEATH|ResolveFlags::NO_SYMLINKS|ResolveFlags::NO_XDEV)?;
+        self.verify_linux_directory(s,&parent,&created)
     }
     #[cfg(target_os = "linux")]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
@@ -342,7 +359,9 @@ impl Workspace {
         let mut f=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),false)?;
         f.write_all(text.as_bytes())?;f.sync_all()?;f.seek(SeekFrom::Start(0))?;
         let mut b=Vec::new();(&mut f).take(MAX_READ+1).read_to_end(&mut b)?;
-        ensure!(b==text.as_bytes(),"content verification failed");Ok(())
+        ensure!(b==text.as_bytes(),"content verification failed");
+        crate::windows_fs::check(&f,Some(false))?;
+        Ok(())
     }
     #[cfg(not(any(target_os = "linux",windows)))]
     pub fn mkdir(&self,s:&str)->Result<()>{
@@ -431,5 +450,35 @@ mod read_boundary_tests{
         let before=file.metadata().unwrap();
         assert!(w.verify_linux_read("note",&file,&before).is_err());
         assert_eq!(w.read("note").unwrap(),"replacement");
+    }
+}
+
+
+#[cfg(all(test,target_os="linux"))]
+mod directory_boundary_tests{
+    use super::*;
+    use rustix::fs::OFlags;
+    #[test]
+    fn directory_verifier_rejects_replaced_child(){
+        let d=tempfile::tempdir().unwrap();
+        let w=Workspace::open(d.path()).unwrap();
+        w.mkdir("child").unwrap();
+        let (parent,_)=w.linux_parent("child").unwrap();
+        let original=w.linux_open("child",OFlags::PATH|OFlags::DIRECTORY).unwrap();
+        assert!(w.verify_linux_directory("child",&parent,&original).is_ok());
+        fs::rename(d.path().join("child"),d.path().join("old")).unwrap();
+        fs::create_dir(d.path().join("child")).unwrap();
+        assert!(w.verify_linux_directory("child",&parent,&original).is_err());
+    }
+    #[test]
+    fn directory_verifier_rejects_replaced_parent(){
+        let d=tempfile::tempdir().unwrap();
+        let w=Workspace::open(d.path()).unwrap();
+        w.mkdir("parent").unwrap();w.mkdir("parent/child").unwrap();
+        let (parent,_)=w.linux_parent("parent/child").unwrap();
+        let original=w.linux_open("parent/child",OFlags::PATH|OFlags::DIRECTORY).unwrap();
+        fs::rename(d.path().join("parent"),d.path().join("old")).unwrap();
+        fs::create_dir_all(d.path().join("parent/child")).unwrap();
+        assert!(w.verify_linux_directory("parent/child",&parent,&original).is_err());
     }
 }

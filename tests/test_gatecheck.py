@@ -102,6 +102,14 @@ class G0ManifestTests(unittest.TestCase):
         d["path"], d["sha256"] = "./" + c["path"], c["sha256"]
         with self.assertRaises(AssertionError):
             self.inspect_manifest()
+    def test_hardlinked_log_alias_rejected(self):
+        c, d = self.m["commands"][3:5]
+        alias = self.root / d["path"]
+        alias.unlink()
+        alias.hardlink_to(self.root / c["path"])
+        d["sha256"] = c["sha256"]
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
     def test_manifest_type_confusion_rejected(self):
         for field, bad in [("tracked_worktree_dirty", 0), ("cargo_lock_tracked", 1)]:
             original = self.m[field]

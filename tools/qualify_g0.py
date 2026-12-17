@@ -30,6 +30,8 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
     assert len(entries) == len(m["commands"])
     paths = [manifest]
     seen_paths = {manifest.resolve()}
+    manifest_stat = manifest.stat()
+    seen_objects = {(manifest_stat.st_dev, manifest_stat.st_ino)}
     logs = {}
     for label, c in entries.items():
         assert type(c["exit_code"]) is int and c["exit_code"] == 0, label
@@ -40,9 +42,18 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
         assert resolved.is_relative_to(directory.resolve()) and p.is_file() and not p.is_symlink(), "invalid evidence log"
         assert resolved not in seen_paths, "duplicate resolved command log paths"
         seen_paths.add(resolved)
-        assert digest(p) == c["sha256"], label
+        # Hash and parse the same bytes from a single open handle. Reject
+        # hardlinked log aliases, not just alternate path spellings.
+        import os
+        with p.open("rb") as file:
+            st = os.fstat(file.fileno())
+            identity = (st.st_dev, st.st_ino)
+            assert st.st_nlink == 1 and identity not in seen_objects, "aliased evidence object"
+            seen_objects.add(identity)
+            raw = file.read()
+        assert hashlib.sha256(raw).hexdigest() == c["sha256"], label
         paths.append(p)
-        logs[label] = p.read_text(encoding="utf-8", errors="replace")
+        logs[label] = raw.decode("utf-8", errors="replace")
     expected = {
         "rustc": ["rustc", "-Vv"],
         "cargo": ["cargo", "-V"],

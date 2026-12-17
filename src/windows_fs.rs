@@ -96,6 +96,9 @@ fn relative(parent:&File,name:&str,directory:Option<bool>,create:bool,write:bool
     if status<0{return Err(nt_error(status));}
     ensure!(!out.is_null(),"native open returned no handle");
     let file=unsafe{File::from_raw_handle(out)};
+    // FILE_CREATED is the native completion disposition of FILE_CREATE.
+    // Do not treat a different completion disposition as successful creation.
+    if create{ensure!(ios.information==2,"native create disposition mismatch");}
     check(&file,directory)?;
     Ok(file)
 }
