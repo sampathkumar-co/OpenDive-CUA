@@ -72,6 +72,8 @@ jobs:
       - name: Actual adaptive browser execution and server oracle
         run: python tools/g7/browser_recovery.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-browser-evidence
       - name: Verified local cross-scope transfer and independent oracle
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
         run: python tools/g7/local_transfer.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g7-browser-evidence/local-transfer
       - name: Build model-enabled broker
         run: cargo build --locked
