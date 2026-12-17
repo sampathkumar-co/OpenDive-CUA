@@ -193,3 +193,30 @@ fn long_create_review_is_not_approval(){
     let output=String::from_utf8_lossy(&o.stdout);
     assert_eq!(serde_json::from_str::<Value>(output.lines().next().unwrap()).unwrap()["plan"],plan);
 }
+
+
+#[test]
+fn reviewed_plan_digest_binds_actions_before_any_execution(){
+    let d=tempfile::tempdir().unwrap();
+    let p=tempfile::NamedTempFile::new().unwrap();
+    let dry=cli(d.path(),&["--intent","mkdir reviewed"],"");
+    assert!(dry.status.success());
+    let result:Value=serde_json::from_slice(&dry.stdout).unwrap();
+    let digest=result["plan_sha256"].as_str().unwrap();
+    assert_eq!(digest.len(),64);
+    std::fs::write(p.path(),serde_json::to_vec_pretty(&result["plan"]).unwrap()).unwrap();
+    let args=["--execute","--trusted-workspace","--plan",p.path().to_str().unwrap(),"--expect-plan-sha256",digest];
+    let mut changed=result["plan"].clone();
+    changed["steps"][0]["path"]=serde_json::json!("unreviewed");
+    std::fs::write(p.path(),serde_json::to_vec(&changed).unwrap()).unwrap();
+    let rejected=cli(d.path(),&args,"");
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("reviewed plan digest mismatch"));
+    assert!(!d.path().join("unreviewed").exists()&&!d.path().join("reviewed").exists());
+    std::fs::write(p.path(),serde_json::to_vec_pretty(&result["plan"]).unwrap()).unwrap();
+    let denied=cli(d.path(),&args,"n\n");
+    assert!(!denied.status.success()&&!d.path().join("reviewed").exists());
+    let accepted=cli(d.path(),&args,"y\n");
+    assert!(accepted.status.success(),"{}",String::from_utf8_lossy(&accepted.stderr));
+    assert!(d.path().join("reviewed").is_dir());
+}

@@ -21,8 +21,8 @@ fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
-    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY])"))?);
-    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut mode=None;let mut voice_helper:Option<PathBuf>=None;let mut voice_script:Option<PathBuf>=None;
+    let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--cache DIR] [--expect-plan-sha256 HEX] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY])"))?);
+    let mut execute=false;let mut cloud=false;let mut desktop=false;let mut cache=None;let mut intent=None;let mut plan_path=None;let mut expected_digest:Option<String>=None;let mut mode=None;let mut voice_helper:Option<PathBuf>=None;let mut voice_script:Option<PathBuf>=None;
     while let Some(a)=args.next(){match a.as_str(){
         "--execute"=>execute=true,"--cloud"=>cloud=true,"--desktop"=>desktop=true,
         "--isolated"=>{ensure!(mode.is_none(),"duplicate mode");mode=Some(Mode::Isolated);},
@@ -31,10 +31,17 @@ fn main()->Result<()>{
         "--intent"=>intent=Some(args.next().ok_or_else(||anyhow::anyhow!("missing intent"))?),
         "--voice-helper"=>{ensure!(voice_helper.is_none(),"duplicate voice helper");voice_helper=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing local voice helper path"))?));},
         "--voice-script"=>{ensure!(voice_script.is_none(),"duplicate voice script");voice_script=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing voice script path"))?));},
-        "--plan"=>plan_path=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing plan file"))?)),
+        "--plan"=>{ensure!(plan_path.is_none(),"duplicate plan");plan_path=Some(PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("missing plan file"))?));},
+        "--expect-plan-sha256"=>{
+            ensure!(expected_digest.is_none(),"duplicate plan digest");
+            let digest=args.next().ok_or_else(||anyhow::anyhow!("missing plan digest"))?;
+            ensure!(digest.len()==64&&digest.bytes().all(|b|b.is_ascii_hexdigit()),"invalid plan digest");
+            expected_digest=Some(digest.to_ascii_lowercase());
+        },
         _=>anyhow::bail!("unknown option: {a}"),
     }}
     ensure!(usize::from(intent.is_some())+usize::from(plan_path.is_some())+usize::from(voice_helper.is_some())==1,"choose exactly one input");
+    ensure!(expected_digest.is_none()||(plan_path.is_some()&&!cloud&&cache.is_none()),"plan digest requires explicit --plan without cloud or cache");
     ensure!(voice_script.is_none()||voice_helper.is_some(),"voice script requires explicit voice helper");
     ensure!(voice_helper.is_none()||(!cloud&&cache.is_none()&&!desktop),"voice mode is local, uncached workspace only");
     ensure!(!execute||mode.is_some(),"execution requires --isolated or --trusted-workspace");
@@ -75,7 +82,12 @@ fn main()->Result<()>{
         }
     };
     policy.preflight(&plan)?;
-    println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute}));
+    use sha2::{Digest,Sha256};
+    // Hash the canonical typed plan, rather than its whitespace or input path.
+    // This binds the action sequence, not the workspace or future UI state.
+    let plan_digest=format!("{:x}",Sha256::digest(serde_json::to_vec(&plan)?));
+    if let Some(expected)=expected_digest{ensure!(expected==plan_digest,"reviewed plan digest mismatch");}
+    println!("{}",serde_json::json!({"source":source,"plan":plan,"execute":execute,"plan_sha256":plan_digest}));
     if !execute{return Ok(());}
     if !signal_installed{opendive::engine::install_cli_signal_handler(&cancel)?;}
 
