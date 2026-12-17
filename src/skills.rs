@@ -801,7 +801,7 @@ impl Store{
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 enum AgentRequest{
     Typed{goal:Goal,bindings:Bindings},
-    Natural{intent:String,use_skills:bool,#[serde(default)] learn:bool},
+    Natural{intent:String,use_skills:bool,#[serde(default)] learn:bool,#[serde(default)] local_first:bool},
 }
 fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(a.len()==5||a.len()==6&&a[5]=="--cloud","usage: opendive skill --trusted-workspace agent WORKSPACE CACHE REQUEST [--cloud]");
@@ -826,13 +826,29 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
             let skill=st.load_handle(handle,&scope)?.context("selected skill disappeared")?;
             (skill.instantiate(&bindings)?,"typed_reuse",0,false)
         }
-        AgentRequest::Natural{intent,use_skills,learn}=>{
+        AgentRequest::Natural{intent,use_skills,learn,local_first}=>{
             ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),"invalid model intent");
             ensure!(consent("Inspect workspace root names locally (no contents) for this model request?",&cancel)?,"inventory denied");
             cancel.check()?;
             let obs=crate::worker::action(&workspace,policy,&Action::List{path:".".into()},&cancel)?;
             let names:Vec<String>=serde_json::from_value(obs["entries"].clone())?;
             let names=crate::planner::voice_inventory(names)?;
+            // Explicit opt-in to an exact grounded literal plan that matches
+            // a learned recipe. No fuzzy matching or cached user text.
+            let local=if local_first&&use_skills{
+                if let Some(p)=crate::planner::grounded_voice_literal(&intent,&names)?{
+                    if validate_agent_plan(&p,&names).is_ok(){
+                        let (candidate,bindings)=Skill::induce_filesystem(&p,scope.clone())?;
+                        if let Some(stored)=st.load_handle(&candidate.handle()?,&scope)?{
+                            ensure!(stored.instantiate(&bindings)?==p,"stored recipe differs from grounded request");
+                            Some(p)
+                        }else{None}
+                    }else{None}
+                }else{None}
+            }else{None};
+            if let Some(p)=local{
+                (p,"grounded_local_reuse",0,false)
+            }else{
             let candidates=if use_skills{st.model_candidates(&scope)?}else{vec![]};
             let q=SkillQuery{intent,root_names:names,candidates};q.validate()?;
             ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to OpenAI? {}",serde_json::to_string(&q)?),&cancel)?,"model consent denied");
@@ -847,6 +863,7 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
                 "model_reuse"
             }else{"model_plan"};
             (plan,source,1,learn)
+            }
         }
     };
     policy.preflight(&plan)?;
