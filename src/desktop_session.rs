@@ -5,8 +5,9 @@ use crate::{engine::{Action,Plan,Cancel,MAX_STEPS},policy::{Mode,Policy},worker:
 use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
 pub fn cli()->Result<()>{
     let args:Vec<_>=std::env::args().skip(2).collect();
-    let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"];
-    let goals=visual_model||args==["--execute","--trusted-desktop-session","--goals"];
+    let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
+    let visual_input=args==["--execute","--trusted-desktop-session","--goals","--visual-input"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
+    let goals=visual_model||visual_input||args==["--execute","--trusted-desktop-session","--goals"];
     ensure!(goals||args==["--execute","--trusted-desktop-session"],"explicit trusted desktop session required");
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:visual_model,cache:false};
@@ -42,13 +43,14 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
         let step=steps.get()+1;
         ensure!(step<=MAX_STEPS,"session action budget exhausted");steps.set(step);
         ensure!(a.desktop(),"only desktop actions allowed");
+        if matches!(a,Action::DesktopVisualClick{..}|Action::DesktopVisualFrame{..}){ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");}
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         emit(serde_json::json!({"approval_required":true,"step":step,"action":a}))?;
         let answer=read(128)?.context("approval input closed")?;
@@ -107,6 +109,7 @@ pub fn cli()->Result<()>{
                 response["executable_target"]=serde_json::json!(false);
                 response["task_outcome_verified"]=serde_json::json!(false);
                 response["fresh_native_validation_required"]=serde_json::json!(true);
+                response["visual_client_click_eligible"]=serde_json::json!(visual_input&&region.x==0&&region.y==0&&captured["source"]["width"]==region.width&&captured["source"]["height"]==region.height&&candidate.is_some());
                 Ok(response)
             })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),

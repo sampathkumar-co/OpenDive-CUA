@@ -360,3 +360,37 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
     catch(const std::exception& e){static thread_local char msg[220];std::snprintf(msg,sizeof(msg),"reference observation refused at %s: %.120s",phase,e.what());return msg;}
     catch(...){return "reference observation failed";}
 }
+
+
+// Explicit client-surface input. No global cursor, SendInput, focus takeover,
+// non-client actions, keyboard, child windows or arbitrary window messages.
+// This is intentionally a bounded pilot, not generic physical input.
+extern "C" const char* od_visual_client_click(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,uint64_t* dispatch) noexcept{
+    const char* phase="scope";
+    try{
+        need(dispatch,"missing click output");
+        Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
+        Geometry approved{sx,sy,int32_t(w),int32_t(h)};
+        POINT screen{x,y};
+        POINT client{};
+        auto validate=[&]{
+            need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"visual click scope changed");
+            need(x>=sx&&y>=sy&&int64_t(x)<int64_t(sx)+w&&int64_t(y)<int64_t(sy)+h,"visual click outside frame");
+            need(WindowFromPoint(screen)==hwnd,"visual click not on approved client surface");
+            client=screen;need(ScreenToClient(hwnd,&client)!=0,"visual client mapping failed");
+            RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client)&&client.x<=32767&&client.y<=32767,"visual click outside client");
+            need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
+        };
+        validate();auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
+        phase="dispatch";auto start=Clock::now();
+        // Targeted messages are not equivalent to trusted hardware clicks.
+        // If dispatch becomes uncertain, do not send a second click.
+        need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
+        validate();need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
+        need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button up failed");
+        *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
+        phase="post-scope";need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual client click refused or outcome uncertain (%s): %.150s",phase,e.what());return msg;}
+    catch(...){return "visual client click failed or outcome uncertain";}
+}

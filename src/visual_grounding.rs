@@ -127,3 +127,39 @@ impl VisualResolveRequest{
         Ok(())
     }
 }
+
+
+/// Exact physical window bounds observed with the approved frame.
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualSource{pub x:i32,pub y:i32,pub width:u32,pub height:u32}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualClickRequest{
+    pub window:crate::semantic::Window,pub process_created:u64,
+    pub source:VisualSource,pub frame_sha256_base64:String,
+    pub target:RegionInput,pub witness:String,
+}
+impl VisualClickRequest{
+    pub fn validate(&self)->Result<()>{
+        VisualGroundRequest{window:self.window.clone(),process_created:self.process_created,query:self.witness.clone(),native_target:None,region:None}.validate()?;
+        let s=self.source;
+        ensure!(s.width>0&&s.height>0&&s.width<=4096&&s.height<=4096&&u64::from(s.width)*u64::from(s.height)<=crate::visual_delta::MAX_PIXELS as u64,"invalid click frame dimensions");
+        ensure!((-131072..=131072).contains(&s.x)&&(-131072..=131072).contains(&s.y),"invalid click frame origin");
+        self.target.validate(s.width,s.height)?;
+        ensure!(self.target.width>=2&&self.target.height>=2,"visual target too small");
+        ensure!(self.frame_sha256_base64.len()==64&&self.frame_sha256_base64.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)),"invalid approved frame digest");
+        Ok(())
+    }
+    pub fn point(&self)->(i32,i32){
+        (self.source.x+(self.target.x+self.target.width/2) as i32,self.source.y+(self.target.y+self.target.height/2) as i32)
+    }
+}
+#[cfg(test)]
+#[test]fn visual_click_contract_rejects_invalid_frame_or_witness(){
+    let mut req=VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()};
+    assert!(req.validate().is_ok());assert_eq!(req.point(),(-130,115));
+    req.target.x=640;assert!(req.validate().is_err());req.target.x=20;
+    req.frame_sha256_base64="bad".into();assert!(req.validate().is_err());req.frame_sha256_base64="a".repeat(64);
+    req.witness="".into();assert!(req.validate().is_err());
+}

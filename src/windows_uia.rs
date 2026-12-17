@@ -379,6 +379,67 @@ pub fn visual_model_image(req:&crate::visual_model::ImageRequest)->Result<Value>
         "raw_frame_files_retained":0,"qualification":false}))
 }
 
+/// Frame approval exposes only a digest and geometry. Pixels remain local.
+pub fn visual_frame(req:&crate::visual_model::ImageRequest)->Result<Value>{
+    use sha2::{Sha256,Digest};
+    ensure!(req.region.is_none(),"visual click frame requires complete window");
+    let mut captured=visual_model_image(req)?;
+    let image:crate::visual_model::Image=serde_json::from_value(captured.get_mut("image").ok_or_else(||anyhow::anyhow!("missing visual image"))?.take())?;
+    image.validate()?;
+    let hash=format!("{:x}",Sha256::digest(image.png_base64.as_bytes()));
+    if let Some(o)=captured.as_object_mut(){o.remove("image");}
+    captured["frame_sha256_base64"]=json!(hash);
+    captured["authorization"]=json!("proposal_only");
+    captured["executable_target"]=json!(false);
+    Ok(captured)
+}
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_click(_:&crate::visual_grounding::VisualClickRequest)->Result<Value>{anyhow::bail!("local visual input feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Value>{
+    use crate::visual_grounding::{VisualGroundRequest,VisualSource};
+    use crate::visual_model::ImageRequest;
+    use std::time::{Instant,Duration};
+    extern "C"{fn od_visual_client_click(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32,dispatch:*mut u64)->*const c_char;}
+    req.validate()?;scope_check(&req.window,None)?;
+    let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual click process");
+    let ground=VisualGroundRequest{window:req.window.clone(),process_created:req.process_created,query:req.witness.clone(),native_target:None,region:None};
+    let frame=ImageRequest{window:req.window.clone(),process_created:req.process_created,region:None};
+    let check_source=|v:&Value|->Result<()>{
+        let source:VisualSource=serde_json::from_value(v["source"].clone())?;
+        ensure!(source==req.source,"visual click geometry changed");Ok(())
+    };
+    let before=visual_ground(&ground)?;check_source(&before)?;
+    ensure!(before["whole_frame_examined"]==true&&before["status"]=="not_found_in_observed_text","visual outcome witness already visible or ambiguous");
+    // Re-capture the whole approved frame immediately before dispatch.
+    let current=visual_frame(&frame)?;check_source(&current)?;
+    ensure!(current["frame_sha256_base64"].as_str()==Some(req.frame_sha256_base64.as_str()),"approved visual frame changed");
+    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited");
+    let (x,y)=req.point();let mut dispatch=0;
+    check(unsafe{od_visual_client_click(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,&mut dispatch)})?;
+    let done=Instant::now();
+    // Read-only observations, never another click. Require the specified
+    // previously absent visible witness on two complete scoped captures.
+    loop{
+        let a=visual_ground(&ground)?;check_source(&a)?;
+        ensure!(a["whole_frame_examined"]==true,"incomplete visual postcondition");
+        let hits=a["candidates"].as_array().ok_or_else(||anyhow::anyhow!("visual witness array"))?;
+        ensure!(hits.len()<=1,"visual witness ambiguous; outcome uncertain");
+        if hits.len()==1{
+            std::thread::sleep(Duration::from_millis(25));
+            let b=visual_ground(&ground)?;check_source(&b)?;
+            ensure!(b["whole_frame_examined"]==true,"incomplete visual postcondition");
+            if b["candidates"]==a["candidates"]&&b["status"]=="unique_proposal_requires_review"{
+                scope_check(&req.window,None)?;
+                ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited; outcome uncertain");
+                return Ok(json!({"verified":true,"adapter":"scoped_window_client_click","dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
+            }
+        }
+        ensure!(done.elapsed()<Duration::from_millis(1500),"visual witness not established; outcome uncertain");
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
 #[cfg(not(feature="visual-ocr"))]
 pub fn visual_watch(_:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
     anyhow::bail!("local visual capture feature unavailable")
