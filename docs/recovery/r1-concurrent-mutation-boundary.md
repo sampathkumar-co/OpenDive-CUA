@@ -1,0 +1,13 @@
+# G1 trust boundary: concurrent mutation
+
+2026-12-17. Read-stability revision cae8f67ab40b9a4bed4f5504c48c53b7853e33c6: all seven observed CI workflows passed. Predecessor 99c66f5631abdfd4cd4c518f86e143828448d73d: Linux G1, Windows G1, Linux G2 and gate checker passed at inspection; remaining workflows running.
+
+Linux mkdirat creates a directory entry atomically if absent but returns no directory handle. Neither post-create open nor additional metadata checks can establish an atomic creation-to-handle identity against a malicious same-UID external writer. Do not reinterpret the current pinned-root contract or widen Landlock rename/delete permissions to disguise this limitation.
+
+Current correction: isolated mutations now require the pinned root to be owned by the effective user and not group/world writable. Verify before installing action-specific restrictions and again before reporting success. No automatic permission changes, fallback, or elevated execution. Existing read-only scopes, trusted-mode semantics and isolated nested-mutation prohibition unchanged. Regression covers three shared-write mode combinations and both mutation types, verifies permissions and filesystem unchanged, and confirms private-write positive control. New CI required.
+
+This reduces other-unprivileged-user directory-entry interference under ordinary Linux DAC; it does not protect against equivalent credentials, privileged actors, unsafe ancestors or all ACL/filesystem behavior. A final postcondition failure may follow a real side effect; no rollback claim.
+
+Stronger deployment design (not implemented): provision a dedicated execution principal and private filesystem namespace/workspace under a trusted launcher; deny external untrusted identities write access to root and ancestors; pin and authenticate workspace identity; broker typed requests and explicit approvals only; restrict filesystem, network and process capabilities; avoid granting general-purpose root or shell authority. Test with a separately authorized competing identity, independent filesystem oracle, crash/cleanup and race campaigns. A mount namespace alone is not sufficient if both actors retain write access to the same backing inode. Do not claim malicious same-user isolation until the separate-principal deployment and tests are independently reviewed. Windows AppContainer already separates the restricted child token from the broker but does not prevent an external authorized owner from manipulating the same workspace.
+
+Hardware/provisioning changes require a separately reviewed disposable environment; reserve physical tests for Codex. No deployment privileges or machine access used here. Frozen acceptance targets unchanged. Independent G1 review remains outstanding.

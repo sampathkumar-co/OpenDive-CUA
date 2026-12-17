@@ -289,6 +289,17 @@ impl Workspace {
     pub fn restrict(&self)->Result<()>{
         crate::isolation::restrict_fd(&self.directory)
     }
+    // Isolated mutation requires a workspace whose directory entries are
+    // not writable by other unprivileged identities. Check the pinned object,
+    // never chmod/chown a caller's workspace or trust a substituted path.
+    // Same-UID processes and privileged actors remain outside this guard.
+    #[cfg(target_os="linux")]
+    pub(crate) fn validate_isolated_write_root(&self)->Result<()>{
+        let s=rustix::fs::fstat(&self.directory)?;
+        ensure!(s.st_uid==unsafe{libc::geteuid()} && s.st_mode & 0o022==0,
+            "isolated mutation requires a user-owned workspace root not writable by group or others");
+        Ok(())
+    }
     #[cfg(target_os="linux")]
     pub fn restrict_for_action(&self,write:bool)->Result<()>{crate::isolation::restrict_fd_access(&self.directory,write)}
     #[cfg(not(target_os = "linux"))]

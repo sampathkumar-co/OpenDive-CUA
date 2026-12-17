@@ -217,12 +217,19 @@ fn perform(req:Request)->Result<Value>{
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
             #[cfg(target_os="linux")]
-            if isolated{workspace.restrict_for_action(plan.steps[0].writes())?;}
+            if isolated{
+                if plan.steps[0].writes(){workspace.validate_isolated_write_root()?;}
+                workspace.restrict_for_action(plan.steps[0].writes())?;
+            }
             #[cfg(not(any(target_os="linux",windows)))]
             if isolated{workspace.restrict()?;}
             let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:Cancel::default()};
             let mut result=None;
             engine.run(&plan,|_|Ok(true),|e|{if e.ok{result=Some(e.observation);}})?;
+            // Refuse success if the root permission boundary has visibly
+            // changed during a mutation. An error does not imply rollback.
+            #[cfg(target_os="linux")]
+            if isolated&&plan.steps[0].writes(){engine.workspace.validate_isolated_write_root()?;}
             result.context("missing verified observation")
         }
     }

@@ -220,3 +220,29 @@ fn reviewed_plan_digest_binds_actions_before_any_execution(){
     assert!(accepted.status.success(),"{}",String::from_utf8_lossy(&accepted.stderr));
     assert!(d.path().join("reviewed").is_dir());
 }
+
+
+#[cfg(target_os="linux")]
+#[test]
+fn isolated_mutations_refuse_shared_writable_roots_without_changing_permissions(){
+    use std::os::unix::fs::PermissionsExt;
+    let d=tempfile::tempdir().unwrap();
+    let root=d.path().join("workspace");std::fs::create_dir(&root).unwrap();
+    let plan=tempfile::NamedTempFile::new().unwrap();
+    for mode in [0o770,0o707,0o777]{
+        std::fs::set_permissions(&root,std::fs::Permissions::from_mode(mode)).unwrap();
+        for action in [serde_json::json!({"type":"mkdir","path":"out"}),
+                       serde_json::json!({"type":"create","path":"out","text":"approved"})]{
+            std::fs::write(plan.path(),serde_json::to_vec(&serde_json::json!({"version":1,"steps":[action]})).unwrap()).unwrap();
+            let o=cli(&root,&["--execute","--isolated","--plan",plan.path().to_str().unwrap()],"y\n");
+            assert!(!o.status.success());
+            assert!(String::from_utf8_lossy(&o.stderr).contains("isolated mutation requires a user-owned workspace root"));
+            assert!(!root.join("out").exists());
+            assert_eq!(std::fs::metadata(&root).unwrap().permissions().mode()&0o777,mode);
+        }
+    }
+    std::fs::set_permissions(&root,std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o=cli(&root,&["--execute","--isolated","--intent","mkdir out"],"y\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert!(root.join("out").is_dir());
+}
