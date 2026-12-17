@@ -17,6 +17,10 @@ class Page(http.server.BaseHTTPRequestHandler):
         body=HTML
         if self.path=="/slow":
             body+=b"<script>state.textContent='pending';setTimeout(()=>state.textContent='ready',700)</script>"
+        if self.path in ("/route-browser","/route-ambiguous"):
+            body+=b"""<input type="checkbox" id="route_preview" aria-label="Enable preview" onchange="state.textContent=this.checked?'checked':'ready'">"""
+        if self.path=="/route-ambiguous":
+            body+=b'<input type="checkbox" id="duplicate_preview" aria-label="Enable preview">'
         self.wfile.write(body)
     def log_message(self,*args):pass
 
@@ -57,7 +61,7 @@ def window(stop,ready):
         gui.DeleteObject(font)
         gui.UnregisterClass(cls.lpszClassName,cls.hInstance)
 
-def run(origin,steps,deny_stale=False,change_after_probe=None):
+def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None):
     cmd=[str(pathlib.Path(sys.argv[1]).resolve()),"browser","--execute","--trusted-local-browser",
          "--session","--trusted-desktop-batch","--session-permissions","--origin",origin,"--python",sys.executable]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as p:
@@ -79,15 +83,20 @@ def run(origin,steps,deny_stale=False,change_after_probe=None):
                 if "popup_owner" in a:
                     assert a["popup_owner"]["pid"]==os.getpid() and "session_option" not in e
                     a=a["operation"]
-                assert a["type"] in {"navigate","probe_text","drag_transition","finish","check","uncheck","fill",
+                assert a["type"] in {"navigate","probe_text","drag_transition","finish","check","uncheck","fill","inspect_selectors",
                     "desktop_uia_search","desktop_uia_transition","desktop_uia_set_value","desktop_visual_ground"}
+                if a["type"]=="inspect_selectors":assert a["ids"]==["role:checkbox:Enable preview"]
                 if a["type"].startswith("desktop"):
                     obj=a.get("target") or a["request"].get("root",a["request"])
                     assert obj.get("root",obj.get("window"))["pid"]==os.getpid()
                 send("session" if "session_option" in e else "y")
         rc=p.wait(timeout=5)
         err=p.stderr.read()
-        if change_after_probe:
+        if route_refusal:
+            assert rc!=0 and route_refusal in err,err
+            assert not any(e.get("batch_done") or "auto_route" in e for e in events)
+            assert not any(e.get("approval_required") and e.get("action",{}).get("type") in ("check","desktop_uia_transition") for e in events)
+        elif change_after_probe:
             assert rc!=0 and "no fresh matching route" in err,err
             assert any(e.get("changed") for e in events)
             assert not any("auto_route" in e or e.get("batch_done") for e in events)
@@ -153,6 +162,25 @@ def check_all(origin,controls):
     events=run(origin,[start,fill,change,fill,finish])
     assert any(e.get("permission_used",{}).get("permission")=="browser_control" for e in events)
     run(origin,[start,fill,change,web("check",id="dom_id:swap"),fill,finish],deny_stale=True)
+    # The same logical checkbox goal, without a caller-authored native or
+    # browser action. Confirm independent state on each offered surface.
+    def route_page(path):return dict(start,action=dict(start["action"],url=origin+path))
+    resolved=dict(kind="resolve",target=dict(label="Enable preview",
+        desired=dict(kind="toggle",value=True),desktop=scope,browser=True))
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    events=run(origin,[route_page("/route-browser"),resolved,
+        web("probe_text",id="dom_id:state",expected="checked"),finish])
+    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="G3" for e in events)
+    assert any(e.get("batch_step")==3 and e.get("matched") is True for e in events)
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    events=run(origin,[start,resolved,finish])
+    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="native_first" for e in events)
+    assert any(e.get("route")=="G2" for e in events) and gui.SendMessage(check,wc.BM_GETCHECK)==1
+    gui.SendMessage(check,wc.BM_SETCHECK,0)
+    run(origin,[route_page("/route-ambiguous"),resolved,finish],
+        route_refusal="ambiguous browser route target or witness")
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":3,"planned":3,"qualification":False}),flush=True)
     # A true G2 probe and a false G3 probe permit only the desktop route.
     parent=gui.GetWindow(hwnd,wc.GW_OWNER)
     owner=dict(handle=parent,pid=os.getpid(),name=gui.GetWindowText(parent),

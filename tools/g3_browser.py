@@ -645,6 +645,7 @@ class Browser:
         elif kind in ("click","activate"):
             loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
             self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
+            if loc.evaluate("(el, witness) => el === witness",verify):raise ValueError("activation witness aliases action target")
             if not loc.is_enabled():raise ValueError("disabled activation target")
             if verify.inner_text()==a["expected"]:raise ValueError("postcondition already true")
             if kind=="activate":

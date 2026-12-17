@@ -51,7 +51,7 @@ impl ResolveGoal{
         use desktop_goal::Desired;
         ensure!(self.desktop.is_some()||self.browser,"no offered execution scope");
         ensure!(crate::browser::id(&format!("label:{}",self.label)),"invalid exact target label");
-        ensure!(!self.allow_visual||self.desktop.is_some()&&matches!(self.desired,ResolveDesired::Invoke{..}),"visual fallback requires explicit desktop invocation witness");
+        ensure!(!self.allow_visual||self.desktop.is_some(),"visual assistance requires explicit desktop scope");
         let (capability,role,desired,web)=match &self.desired{
             ResolveDesired::Text{value}=>(Capability::SetValue,Some(50004),Desired::Text{value:value.clone()},Action::Fill{id:format!("role:textbox:{}",self.label),value:value.clone()}),
             ResolveDesired::Toggle{value}=>(Capability::Toggle,Some(50002),Desired::Toggle{value:*value},if *value{Action::Check{id:format!("role:checkbox:{}",self.label)}}else{Action::Uncheck{id:format!("role:checkbox:{}",self.label)}}),
@@ -63,9 +63,15 @@ impl ResolveGoal{
         let native=self.desktop.as_ref().map(|scope|Goal{scope:scope.clone(),query:Query{capability,name:Some(self.label.clone()),automation_id:None,role_hint:role,parent_name:None},desired,batch_discovery:None});
         if let Some(g)=&native{
             g.validate()?;
-            if self.allow_visual{desktop_goal::validate_auto_invoke(g,&self.label)?;}
+            if self.allow_visual{
+                if self.independent_fallback(){desktop_goal::validate_auto_invoke(g,&self.label)?;}
+                else{desktop_goal::validate_assisted(g,&self.label)?;}
+            }
         }
         Ok((native,self.browser.then_some(web)))
+    }
+    fn independent_fallback(&self)->bool{
+        self.allow_visual&&matches!(self.desired,ResolveDesired::Invoke{..})
     }
     fn selectors(action:&Action)->Result<Vec<String>>{
         Ok(match action{
@@ -114,6 +120,7 @@ impl Batch {
             ensure!(finish==(i+1==self.steps.len()),"require one unconditional final finish");
             match s {
                 Step::Resolve{target,..}=>{
+                    ensure!(!target.allow_visual||cfg!(feature="visual-ocr"),"local visual feature unavailable");
                     let (_,web)=target.compile()?;
                     if let Some(a)=web{
                         Plan{version:1,steps:vec![a.clone(),Action::InspectSelectors{ids:ResolveGoal::selectors(&a)?}]}.validate(origin)?;
@@ -237,7 +244,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 Some(s)=>s,
                 None=>Step::Desktop{goal:native.context("no unique offered route")?,owner:None,
                     phrase:target.allow_visual.then(||target.label.clone()),require_visual:false,
-                    allow_visual_fallback:target.allow_visual,when:None,until:None},
+                    allow_visual_fallback:target.independent_fallback(),when:None,until:None},
             };
             emit(json!({"batch_step":i+1,"routing_ns":routing.elapsed().as_nanos(),
                 "auto_route":if matches!(chosen,Step::Browser{..}){"G3"}else{"native_first"},
@@ -304,6 +311,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                     (Step::Desktop{goal:a,..},Step::Desktop{goal:b,..}) if a.scope.window==b.scope.window=>*slot=None,
                     (Step::Browser{..},Step::Browser{..})=>*slot=None,
                     (Step::Visual{..},_)=>*slot=None,
+                    (Step::Desktop{..},_) if result["independent_visual"]==true=>*slot=None,
                     _=>{}
                 }
             }
