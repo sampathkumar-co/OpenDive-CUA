@@ -329,14 +329,25 @@ class Browser:
             # Require the original live handle AND unique matching query.
             if loc.count()!=1 or not loc.evaluate("(el, pinned) => el === pinned",arg=node,timeout=1500) or loc.count()!=1:
                 raise ValueError("stale or ambiguous semantic target")
-        else:
-            attr,value=self.selector(s)
-            if not node.evaluate('(el,p) => el.isConnected && el.ownerDocument === document && el.getAttribute(p[0]) === p[1] && Array.from(document.querySelectorAll("["+p[0]+"]")).filter(n => n.getAttribute(p[0]) === p[1]).length === 1',[attr,value]):
-                raise ValueError("stale or ambiguous DOM target")
-        if not node.evaluate("""el => el.isConnected && el.ownerDocument===document &&
-            el.getRootNode()===document && !el.closest('[inert],[aria-hidden="true"]') &&
-            !['password','hidden','file'].includes((el.getAttribute('type')||'').toLowerCase())""") or not node.is_visible():
-            raise ValueError("unsafe DOM target")
+        # Keep exact-attribute identity and exclusion checks in the same DOM
+        # observation. The separate Playwright visibility oracle still runs.
+        exact=None if loc is not None else list(self.selector(s))
+        state=node.evaluate("""(el,p) => {
+            if (!el.isConnected || el.ownerDocument!==document || el.getRootNode()!==document) return "stale";
+            if (p) {
+                if (el.getAttribute(p[0])!==p[1]) return "stale";
+                let count=0;
+                for (const other of document.querySelectorAll("["+p[0]+"]")) {
+                    if (other.getAttribute(p[0])===p[1] && ++count>1) return "stale";
+                }
+                if (count!==1) return "stale";
+            }
+            if (el.closest('[inert],[aria-hidden="true"]') ||
+                ['password','hidden','file'].includes((el.getAttribute('type')||'').toLowerCase())) return "unsafe";
+            return "valid";
+        }""",exact)
+        if state=="stale":raise ValueError("stale or ambiguous DOM target")
+        if state!="valid" or not node.is_visible():raise ValueError("unsafe DOM target")
     def observe_page(self):
         # Fixed audited DOM observation, never caller-supplied JS.
         # Only main-document visible controls, no hidden/password/file values,
