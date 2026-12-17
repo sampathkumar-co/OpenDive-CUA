@@ -133,7 +133,7 @@ fn choose_selector(ids:&[String],counts:&Value)->Result<String>{
 
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
-    let mut headed=false;let mut unified=false;
+    let mut headed=false;let mut unified=false;let mut visual_batch=false;
     let mut permissions=false;
     let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;let mut interactive=false;
     while let Some(a)=args.next(){match a.as_str(){
@@ -142,6 +142,7 @@ pub fn cli()->Result<()>{
         "--plan"=>{ensure!(plans.len()<32,"maximum 32 workflows per browser lifetime");plans.push(PathBuf::from(args.next().context("missing plan")?));},
         "--foreground-browser"=>{ensure!(!headed,"duplicate foreground flag");headed=true;},
         "--trusted-desktop-batch"=>{ensure!(!unified,"duplicate batch flag");unified=true;},
+        "--trusted-visual-batch"=>{ensure!(!visual_batch,"duplicate visual batch flag");visual_batch=true;},
         "--session-permissions"=>{ensure!(!permissions,"duplicate permission flag");permissions=true;},
         "--session"=>{ensure!(!interactive,"duplicate session flag");interactive=true;},
         "--execute"=>execute=true,"--trusted-local-browser"=>trusted=true,
@@ -166,6 +167,7 @@ pub fn cli()->Result<()>{
     ensure!(interactive==plans.is_empty(),"choose exactly one of --session or --plan");
     ensure!(!headed||(trusted&&execute&&interactive&&!network_fixture&&transport=="local_http"),"foreground browser requires trusted interactive local_http");
     ensure!(!unified||(cfg!(windows)&&interactive&&trusted&&!network_fixture),"batch requires a trusted local Windows browser session");
+    ensure!(!visual_batch||(unified&&cfg!(feature="visual-ocr")),"visual batch requires explicit trusted Windows desktop batch and local visual feature");
     ensure!(!permissions||(interactive&&trusted&&!network_fixture),"browser grants require a trusted local session");
     ensure!(!interactive||execute,"browser session requires --execute");
     let mut batch=Vec::new();let mut total=0usize;
@@ -181,7 +183,7 @@ pub fn cli()->Result<()>{
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,&cancel,interactive,permissions,unified,headed).map(|_|())}
+    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,&cancel,interactive,permissions,unified,headed,visual_batch).map(|_|())}
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
 // One bounded, cancellation-aware input frame. Only one reader at a
@@ -226,12 +228,12 @@ fn browser_scope(action:&Action,origin:&str)->Option<crate::permissions::Scope>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    run_inner(python,origin,transport,batch,None,None,cancel,false,false,false,false).map(|_|())
+    run_inner(python,origin,transport,batch,None,None,cancel,false,false,false,false,false).map(|_|())
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
     validate_adaptive(plan,alternatives,origin)?;
-    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel,false,false,false,false)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel,false,false,false,false,false)?;
     ensure!(done.len()==1,"adaptive browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -242,12 +244,12 @@ where F:FnMut(Value)->Result<Vec<Action>>{
     ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
     let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
     plan.validate(origin)?;
-    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel,false,false,false,false)?;
+    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel,false,false,false,false,false)?;
     ensure!(done.len()==1,"observed browser completion mismatch");
     Ok(done.remove(0))
 }
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool)->Result<Vec<Plan>>{
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool)->Result<Vec<Plan>>{
     let mut grants=crate::permissions::Session::default();
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
@@ -373,7 +375,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         Ok(reply["observation"].clone())
     };
     #[cfg(windows)]
-    if unified{return batch::execute(origin,cancel,permissions,&mut dispatch).map(|_|vec![]);}
+    if unified{return batch::execute(origin,cancel,permissions,visual_batch,&mut dispatch).map(|_|vec![]);}
     if !interactive {
     let mut completed=Vec::new();
     for (task_index,plan) in batch.iter().enumerate(){

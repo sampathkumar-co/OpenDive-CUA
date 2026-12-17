@@ -32,6 +32,7 @@ impl Until {
 enum Step {
     Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, #[serde(default)] refresh_routes:bool, when:Option<When> },
     Browser { action: Action, when: Option<When>, until: Option<Until> },
+    Visual { action: engine::Action, when: Option<When> },
     Desktop { goal: Goal, owner:Option<crate::semantic::Window>, phrase: Option<String>, #[serde(default)] require_visual: bool, when: Option<When>, until: Option<Until> },
 }
 impl Step {
@@ -40,10 +41,10 @@ impl Step {
             matches!(self,Self::Desktop{goal,..} if goal.desired.is_probe())
     }
     fn wait(&self)->Option<&Until> {
-        match self {Self::Auto{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}
+        match self {Self::Auto{..}|Self::Visual{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}
     }
     fn condition(&self) -> Option<&When> {
-        match self { Self::Auto{when,..}|Self::Browser{when,..}|Self::Desktop{when,..}=>when.as_ref() }
+        match self { Self::Auto{when,..}|Self::Visual{when,..}|Self::Browser{when,..}|Self::Desktop{when,..}=>when.as_ref() }
     }
 }
 
@@ -85,6 +86,10 @@ impl Batch {
                         ensure!(cfg!(feature="visual-ocr"),"local OCR unavailable");
                         desktop_goal::validate_assisted(goal,p)?;
                     }
+                }
+                Step::Visual{action,..}=>{
+                    ensure!(matches!(action,engine::Action::DesktopVisualClick{..}|engine::Action::DesktopVisualScroll{..}|engine::Action::DesktopVisualDrag{..}),"unsupported independent visual batch action");
+                    engine::Plan{version:1,steps:vec![action.clone()]}.validate()?;
                 }
                 Step::Browser{action,when,..}=>{
                     ensure!(when.is_none() || !matches!(action,Action::Finish|Action::ProbeText{..}),"conditional control step");
@@ -207,6 +212,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 match (s,prior) {
                     (Step::Desktop{goal:a,..},Step::Desktop{goal:b,..}) if a.scope.window==b.scope.window=>*slot=None,
                     (Step::Browser{..},Step::Browser{..})=>*slot=None,
+                    (Step::Visual{..},_)=>*slot=None,
                     _=>{}
                 }
             }
@@ -214,6 +220,10 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         let route=match s {
             Step::Auto{..}=>anyhow::bail!("unresolved route"),
             Step::Browser{..}=>"G3",
+            Step::Visual{..}=>{
+                ensure!(result["visible_witness_verified"]==true&&result["input_dispatched"]==true,"missing independent visual witness");
+                "G4"
+            },
             Step::Desktop{require_visual,..}=>{
                 let visual=result["visual_confirmed"]==true;
                 ensure!(!require_visual||visual,"missing required visual evidence");
@@ -221,7 +231,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             }
         };
         executed+=1;
-        let timing=if route=="G3" {&result} else {&result["result"]};
+        let timing=if matches!(route,"G3"|"G4") {&result} else {&result["result"]};
         emit(json!({"batch_step":i+1,"step_total_us":step_clock.elapsed().as_micros(),
             "last_sample":{"dispatch_us":timing["dispatch_us"],"verify_us":timing["verify_us"],
             "perception_us":if route=="G3"{&result["prepare_us"]}else{&result["discovery_us"]}},
@@ -232,11 +242,12 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         "task_outcome_verified":false}))
 }
 
-pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,
+pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
     dispatch:&mut impl FnMut(&Action,usize,usize,bool,PinMode)->Result<Value>)->Result<()> {
     emit(json!({"ready":true,"batch":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
     let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
     batch.validate(origin)?;
+    ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=None;
     let mut grants=Session::default();
@@ -251,6 +262,17 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,
         };
         match step {
             Step::Auto{..}=>anyhow::bail!("unresolved route"),
+            Step::Visual{action,..}=>{
+                ensure!(visual_input&&cfg!(feature="visual-ocr"),"independent visual input unavailable");
+                policy.preflight(&engine::Plan{version:1,steps:vec![action.clone()]})?;
+                // Coordinate mutations always require exact approval, never a reused grant.
+                approve(None,serde_json::to_value(action)?)?;
+                cancel.check()?;
+                if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
+                let observation=worker.as_mut().unwrap().action(action,policy,cancel)?;
+                cancel.check()?;
+                Ok(observation)
+            },
             Step::Browser{action,..}=>{
                 let pin=approve(browser_scope(action,origin),serde_json::to_value(action)?)?;
                 sequence+=1;
@@ -384,6 +406,27 @@ mod tests {
             Ok(json!({"verified":true,"matched":first}))
         }).is_err());
         assert_eq!(calls,[1,2,3,1]);
+    }
+
+    #[test]
+    fn independent_visual_steps_require_exact_action_and_verified_witness(){
+        let surface=json!({"window":{"handle":11,"pid":7,"name":"Canvas","class":"Fixture"},
+            "process_created":10,"source":{"x":0,"y":0,"width":640,"height":480},
+            "frame_sha256_base64":"a".repeat(64),"target":{"x":20,"y":40,"width":100,"height":50},"witness":"Completed"});
+        let mut batch:Batch=serde_json::from_value(json!({"steps":[
+            {"kind":"visual","action":{"type":"desktop_visual_click","request":surface}},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        let mut calls=Vec::new();
+        drive(&batch,&Cancel::default(),|_,n|{calls.push(n);Ok(json!({"verified":true,"visible_witness_verified":true,"input_dispatched":true}))}).unwrap();
+        assert_eq!(calls,[1,2]);
+        calls.clear();
+        assert!(drive(&batch,&Cancel::default(),|_,n|{calls.push(n);Ok(json!({"verified":true}))}).is_err());
+        assert_eq!(calls,[1]);
+        let Step::Visual{action,..}=&mut batch.steps[0] else{unreachable!()};
+        *action=engine::Action::DesktopInspect;
+        assert!(batch.validate("http://127.0.0.1:8100").is_err());
     }
 
 }
