@@ -110,7 +110,7 @@ pub fn run_visual(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>
 pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
     ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"assisted goal requires unhosted scope and single discovery");
-    ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}),"unsupported assisted goal operation");
+    ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}|Desired::ExpandObserved{..}|Desired::ToggleObserved{..}|Desired::InvokeDisappear{..}),"unsupported assisted goal operation");
     crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
     run_inner(g,Some(phrase),false,execute)
 }

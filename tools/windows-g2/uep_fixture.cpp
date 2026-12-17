@@ -123,6 +123,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  reference_mode=std::wstring(cmd).find(L"visualreference")!=std::wstring::npos;
  HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(std::wstring(cmd).find(L"expandcontract")!=std::wstring::npos){
+    auto combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,80,100,260,160,root,(HMENU)(INT_PTR)4302,instance,nullptr);
+    if(!combo)return 18;
+    SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)L"Initial");
+    SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)L"Alternative");
+    SendMessageW(combo,CB_SETCURSEL,0,0);
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
  if(std::wstring(cmd).find(L"statecontract")!=std::wstring::npos){
     auto args=std::wstring(cmd);
     state_case=args.find(L"postduplicate")!=std::wstring::npos?4:args.find(L"wrongstate")!=std::wstring::npos?3:args.find(L"replace")!=std::wstring::npos?2:1;

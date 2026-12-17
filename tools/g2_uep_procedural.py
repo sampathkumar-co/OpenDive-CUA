@@ -1304,8 +1304,41 @@ def observed_transition_test():
     print("UEP_OBSERVED_TRANSITION_RESULT",json.dumps(dict(planned=len(cases),verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
     assert mutations==3 and refusals==5
 
+def observed_expand_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true"
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    rows=[]
+    for seed in (49300,49301):
+        child=subprocess.Popen([fixture,f"{seed} expandcontract"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row=dict(seed=seed,verified=False)
+        try:
+            await_fixture_ready(child)
+            with Session() as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                h=u.GetDlgItem(root["handle"],4302);assert h
+                def get(m):
+                    n=C.c_size_t();assert u.SendMessageTimeoutW(h,m,0,0,3,1000,C.byref(n))
+                    return n.value
+                scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
+                assert get(0x157)==0 and get(0x147)==0
+                for expected,value in ((False,True),(True,False)):
+                    page=s.act({"type":"desktop_uia_page","request":scope})
+                    target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h]
+                    assert target["name"] and target["automation_id"] and target["role"]==50003
+                    v=s.act(dict(type="desktop_uia_observed_transition",target=target,change=dict(kind="expand_collapse",expected=expected,value=value)))
+                    assert v["scope_state_verified"] and v["same_element_after_dispatch_proven"] is False and "post_target" not in v
+                    assert bool(get(0x157))==value and get(0x147)==0
+                row.update(verified=True,transitions=2)
+        except Exception as err:row["error"]=repr(err)[:700]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_OBSERVED_EXPAND_TRIAL",json.dumps(row),flush=True)
+    print("UEP_OBSERVED_EXPAND_RESULT",json.dumps(dict(planned=4,verified=sum(r.get("transitions",0) for r in rows if r["verified"]),qualification=False)),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.goal_test:
-    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();disappearance_goal_test();observed_transition_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();disappearance_goal_test();observed_transition_test();observed_expand_test();raise SystemExit(0)
 
 def batch_search_ab():
     # Paired cloud benchmark, including cold first access, no warm-up

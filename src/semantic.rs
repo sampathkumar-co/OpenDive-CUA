@@ -177,7 +177,7 @@ impl UiaTransition{
     /// set, move unrelated scroll axes, or write document contents.
     pub fn validate_observed(&self,target:&UiaTarget)->Result<()>{
         self.validate(target)?;
-        ensure!(target.hosted.is_none()&&!target.name.trim().is_empty()&&!target.name.chars().any(char::is_control),"observed transition requires unhosted exact named target");
+        ensure!(target.hosted.is_none()&&!target.name.trim().is_empty()&&!target.name.chars().any(char::is_control)&&!target.automation_id.trim().is_empty()&&!target.automation_id.chars().any(char::is_control),"observed transition requires unhosted exact name and nonempty automation ID");
         ensure!(matches!(self,Self::ExpandCollapse{..}|Self::Toggle{..}),"unsupported observed state predicate");
         Ok(())
     }
