@@ -140,6 +140,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
     expected_visual="desktop_visual_click" if mode=="invoke" else "desktop_visual_"+mode
     approved=[]
     events=[]
+    geometry=[]
     cmd=[str(exe),"browser","--execute","--trusted-local-browser","--session","--trusted-desktop-batch",
          "--trusted-visual-batch","--origin",origin,"--python",sys.executable]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as p:
@@ -168,6 +169,8 @@ def run_case(exe,origin,mode,case,hwnd,state):
                         if mode=="type":assert req["text"]==TEXT
                         if mode=="scroll":assert req["detents"]==-2
                     else:raise AssertionError("unapproved action: "+kind)
+                    if mode=="drag" and kind==expected_visual:
+                        geometry.append({"source":surface["source"],"target":surface["target"],"destination":req["destination"]})
                     approved.append(kind)
                     send("y")
             rc=p.wait(timeout=5);err=p.stderr.read()
@@ -181,7 +184,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
         assert any(e.get("matched") is True for e in events) and state["writes"]==0
         assert expected_visual not in approved
     else:
-        assert rc==0,{"error":err,"fixture_oracle":dict(state)}
+        assert rc==0,{"error":err,"fixture_oracle":dict(state),"approved_geometry":geometry}
         assert state["writes"]==1 and state["done"],state
         assert any(e.get("route")=="G4" and e.get("batch_step")==2 and e.get("step_verified") for e in events)
         assert approved.count(expected_visual)==1
@@ -195,6 +198,7 @@ if __name__=="__main__":
     exe=pathlib.Path(sys.argv[1]).resolve()
     cases=[("invoke","visual"),("invoke","already"),("invoke","browser")]
     if "--invoke-only" not in sys.argv[2:]:cases += [(m,"visual") for m in ("drag","scroll","type")]
+    if "--drag-only" in sys.argv[2:]:cases=[("drag","visual")]
     rows=[]
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),Page) as server:
         web=threading.Thread(target=server.serve_forever);web.start()
