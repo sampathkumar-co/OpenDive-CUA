@@ -22,9 +22,9 @@ def eligible(w):
         h=owner
     return False
 class Session:
-    def __init__(self,binary):self.binary=binary
+    def __init__(self,binary,goals=False):self.binary=binary;self.goals=goals
     def __enter__(self):
-        self.p=subprocess.Popen([self.binary,"desktop-session","--execute","--trusted-desktop-session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+        self.p=subprocess.Popen([self.binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
         self.q=queue.Queue()
         def pump():
             for l in self.p.stdout:self.q.put(l)

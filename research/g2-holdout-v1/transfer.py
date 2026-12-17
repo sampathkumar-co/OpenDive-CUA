@@ -11,7 +11,7 @@ exe = os.path.expandvars(r"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershe
 roles = {"TabItem":50019, "ListBoxItem":50007, "TextBox":50004, "ComboBox":50003}
 
 
-def run(folder, seed, kind, duplicate, negotiated=False):
+def run(folder, seed, kind, duplicate, negotiated=False, structured=False):
     rng = random.Random(seed)
     token = lambda: "K" + str(rng.getrandbits(48))
     label, key, title = token(), token(), token()
@@ -42,7 +42,7 @@ def run(folder, seed, kind, duplicate, negotiated=False):
     row = dict(kind=kind, seed=seed, duplicate=duplicate, passed=False)
     tree = OwnedTree(exe,["-STA","-NoProfile","-NonInteractive","-File",str(base/"transfer.ps1"),str(folder)])
     try:
-        with Session(str(base.parents[1]/"target/release/opendive.exe") if negotiated else binary) as session:
+        with Session(str(base.parents[1]/"target/release/opendive.exe") if negotiated else binary,goals=structured) as session:
             if negotiated:
                 # Native window discovery is independent of the broker.
                 deadline=time.monotonic()+8
@@ -59,6 +59,22 @@ def run(folder, seed, kind, duplicate, negotiated=False):
                 if not duplicate:
                     before=oracle(root,goal)
                     assert before["name"]==label and before["automation_id"]==key and before["selected"] is False
+                if structured:
+                    from structured_selection import select_goal,process_created
+                    def check_target(t):
+                        assert t["automation_id"]==key and t["runtime"]
+                    def before_write():
+                        assert not events.exists() and candidates(tree,eligible)==roots
+                    result=select_goal(session,root,process_created(tree,root["pid"]),goal["role"],label,"desktop_uia_select",check_target,before_write,
+                                       "selection target absent or ambiguous" if duplicate else None)
+                    if duplicate:
+                        assert result["refused"] and not events.exists()
+                    else:
+                        after=oracle(root,goal)
+                        assert result["verified"] and after["name"]==label and after["automation_id"]==key and after["selected"] is True
+                        assert events.read_text().splitlines()==[key]
+                    row.update(result,passed=True,route="structured")
+                    return row
                 try:
                     proposal=session.act(dict(type="desktop_selection_observe",window=root,role=goal["role"],name=label))
                 except RuntimeError as err:
@@ -111,19 +127,20 @@ def run(folder, seed, kind, duplicate, negotiated=False):
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("opt in required")
-    negotiated=sys.argv[1:]==["--selection-resolver"]
+    structured=sys.argv[1:]==["--structured-selection"]
+    negotiated=structured or sys.argv[1:]==["--selection-resolver"]
     assert negotiated or not sys.argv[1:], "unknown campaign mode"
     results=[]
     for i,kind in enumerate(roles):
         if negotiated and kind not in ("TabItem","ListBoxItem"):continue
         for j in range(4):
             with tempfile.TemporaryDirectory() as folder:
-                result=run(Path(folder),27180+12*i+j,kind,j==3,negotiated)
+                result=run(Path(folder),(46100 if structured else 27180)+12*i+j,kind,j==3,negotiated,structured)
                 print(json.dumps(result),flush=True)
                 results.append(result)
     if negotiated:
         verified=sum(r.get("passed") and r.get("verified",False) and not r["duplicate"] for r in results)
         refused=sum(r.get("passed") and r.get("refused",False) and r["duplicate"] for r in results)
-        print("G2_WPF_NEGOTIATION_RESULT",json.dumps(dict(planned=8,received=len(results),verified_mutations=verified,mutation_trials=6,verified_refusals=refused,refusal_trials=2,qualification=False)),flush=True)
+        print("G2_STRUCTURED_WPF_RESULT" if structured else "G2_WPF_NEGOTIATION_RESULT",json.dumps(dict(planned=8,received=len(results),verified_mutations=verified,mutation_trials=6,verified_refusals=refused,refusal_trials=2,qualification=False)),flush=True)
         raise SystemExit(int(len(results)!=8 or verified!=6 or refused!=2))
     raise SystemExit(int(not all(r["passed"] for r in results)))
