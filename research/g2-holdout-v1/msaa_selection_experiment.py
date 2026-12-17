@@ -17,7 +17,7 @@ from provider_transfer import native_controls, state
 from owned import OwnedTree, candidates
 from replay_session import eligible
 
-def snapshot(root, parent):
+def snapshot(root, parent, role):
     r = subprocess.run([str(Path("MsaaProbe.exe").resolve()), str(root["handle"]),
                         str(parent), str(root["pid"])], capture_output=True,
                        text=True, timeout=8)
@@ -26,13 +26,22 @@ def snapshot(root, parent):
     header = re.fullmatch(r"MSAA_PARENT (\d+) .+ count=(\d+)", lines[0])
     assert header and int(header[1]) == parent
     items = []
+    seen = 0
+    expected_role = {50019:37,50007:34}[role]
     for line in lines[1:]:
         m = re.fullmatch(r"MSAA_CHILD (\d+) variant=(\d+) child_id=(\d+) role=(\d+) state=(\d+) name=(.*)",line)
         assert m, ("invalid native child",line)
         i, variant, child, role, flags = map(int, m.groups()[:5])
-        assert i==len(items) and variant==3 and child>0, "not a simple legacy child"
+        assert i==seen, "incomplete enumeration"
+        seen+=1
+        # Page-content objects may appear beside tab selectors and change
+        # when a tab is selected. They are not candidates for this operation.
+        # Never silently drop an object of the requested selectable role.
+        if role!=expected_role:
+            continue
+        assert variant==3 and child>0, "selectable child lacks simple identity"
         items.append((child,role,flags,m[6]))
-    assert len(items)==int(header[2]) and len({x[0] for x in items})==len(items)
+    assert seen==int(header[2]) and items and len({x[0] for x in items})==len(items)
     return items
 
 def resolve(ui, root, parent, role, label, native):
@@ -88,8 +97,8 @@ def trial(k,j):
         parent=handles[0]
         assert state(tree,root,k,"forms")==[0]
         ui=CreateObject(U.CUIAutomation,interface=U.IUIAutomation)
-        first=snapshot(root,parent)
         role=50019 if k==0 else 50007
+        first=snapshot(root,parent,role)
         result=resolve(ui,root,parent,role,label,first)
         if duplicate:
             assert result is None and sum(x[3]==label for x in first)==2
@@ -101,7 +110,7 @@ def trial(k,j):
         # A mismatched approved child ID is a synthetic stale-token denial,
         # not a claim of having physically reordered the fixture.
         approved_child=child+1 if stale else child
-        second=snapshot(root,parent)
+        second=snapshot(root,parent,role)
         current=resolve(ui,root,parent,role,label,second)
         assert current is not None and tree.owns(root["pid"]) and candidates(tree,eligible)==roots
         if second!=first or current[0]!=approved_child:
@@ -116,7 +125,7 @@ def trial(k,j):
         while state(tree,root,k,"forms")!=[slot+1] and time.monotonic()<deadline:
             time.sleep(.01)
         assert state(tree,root,k,"forms")==[slot+1], "independent native selection mismatch"
-        after=snapshot(root,parent)
+        after=snapshot(root,parent,role)
         assert [(x[0],x[1],x[3]) for x in after]==[(x[0],x[1],x[3]) for x in first]
         assert [x[0] for x in after if x[2]&2]==[approved_child]
         row.update(passed=True,verified=True)

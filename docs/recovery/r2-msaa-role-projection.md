@@ -1,0 +1,7 @@
+# R2 legacy selection role projection — 2026-12-17
+
+f00b64b4b6aa7b4fd2ca6628a7ee0ba2e519d5b7 run 49998845376 job 154119949567: original provider 27/35 unchanged; all seven existing workflows passed. Legacy experiment 3/6 positive mutations and 2/4 refusals. List items 5/5 total, dispatch 7825/555/528 microseconds for three positive selections; tab trials 0/5, all failed in snapshot parser before dispatch.
+
+Native tab enumeration contains three simple selectable page-tab children (role 37) and one page-content dispatch object (role 9). Direct native and UIA legacy child ID 2 agree for Exact. This is not missing tab identity. Current experiment incorrectly assumes every child is a simple ID, including unrelated page content. Project the complete independent enumeration onto the requested accessible selection role (LISTITEM/PAGETAB), rejecting all unsupported identity representations within that role. Preserve enumeration count, unique IDs, exact labels, both selection preconditions and independent selected index/child postconditions. Do not treat changing page content as a changed selector inventory. Original 35 trials and previous failed logs retained. No production code changed.
+
+Synthetic stale-token checks are not real reorder/replacement coverage. Before production integration, add actual fixture mutation and stale-parent validation, design explicit typed legacy identity rather than fake runtime IDs, and preserve broker approval and cancellation. Current scope hosted disposable controls only; no hardware used. New experiment requires validation.
