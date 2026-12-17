@@ -8,8 +8,28 @@ const MAX_COUNT:usize=500;
 pub struct Memory{root:PathBuf,budget:u64}
 fn regular(m:&fs::Metadata)->bool{
     if !m.is_file()||m.file_type().is_symlink(){return false;}
+    #[cfg(unix)] {use std::os::unix::fs::MetadataExt;if m.nlink()!=1{return false;}}
     #[cfg(windows)] {use std::os::windows::fs::MetadataExt;if m.file_attributes() & 0x400!=0{return false;}}
     true
+}
+// This cache is a dedicated, trusted, single-writer directory. These checks
+// defend against damaged entries and obvious links, not hostile concurrent
+// replacement of the cache directory or a malicious same-user writer.
+fn open_entry(p:&Path)->Result<fs::File>{
+    let mut opts=OpenOptions::new();
+    opts.read(true).write(true);
+    #[cfg(target_os="linux")] {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK);
+    }
+    #[cfg(windows)] {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(crate::windows_fs::OPEN_REPARSE).share_mode(1);
+    }
+    let file=opts.open(p)?;
+    ensure!(regular(&file.metadata()?),"invalid opened cache file");
+    #[cfg(windows)] crate::windows_fs::check(&file,Some(false))?;
+    Ok(file)
 }
 impl Memory{
     pub fn open(root:&Path,budget:u64)->Result<Self>{
@@ -18,7 +38,19 @@ impl Memory{
         let m=fs::symlink_metadata(root)?;
         ensure!(m.is_dir()&&!m.file_type().is_symlink(),"invalid cache directory");
         #[cfg(windows)] {use std::os::windows::fs::MetadataExt;ensure!(m.file_attributes() & 0x400==0,"reparse cache directory");}
-        let v=Self{root:fs::canonicalize(root)?,budget};v.trim(0,0)?;Ok(v)
+        let v=Self{root:fs::canonicalize(root)?,budget};
+        // A previous crash may have left an unpublished temporary file.
+        // Only our reserved names in the dedicated cache are eligible.
+        for e in fs::read_dir(&v.root)? {
+            let e=e?;
+            let name=e.file_name();
+            if name.to_str().is_some_and(|n|n.starts_with(".opendive-cache-")&&n.ends_with(".tmp")){
+                ensure!(regular(&fs::symlink_metadata(e.path())?),"unsafe temporary cache entry");
+                let f=open_entry(&e.path())?;drop(f);
+                fs::remove_file(e.path())?;
+            }
+        }
+        v.trim(0,0)?;Ok(v)
     }
     fn key(intent:&str,scope:&Path)->String{
         let mut h=Sha256::new();h.update(b"opendive/v1\0");h.update(scope.to_string_lossy().as_bytes());h.update(b"\0");h.update(intent.trim().as_bytes());
@@ -46,10 +78,23 @@ impl Memory{
     pub fn recall(&self,intent:&str,scope:&Path)->Result<Option<Plan>>{
         let p=self.root.join(Self::key(intent,scope));
         let m=match fs::symlink_metadata(&p){Ok(m)=>m,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e.into())};
-        ensure!(regular(&m)&&m.len()<=MAX_ENTRY,"invalid cache file");
-        let mut b=Vec::new();fs::File::open(p)?.take(MAX_ENTRY+1).read_to_end(&mut b)?;
-        ensure!(b.len() as u64<=MAX_ENTRY,"oversize cache entry");
-        let plan:Plan=serde_json::from_slice(&b)?;plan.validate()?;ensure!(plan.reusable(),"unsafe cached plan");Ok(Some(plan))
+        ensure!(regular(&m),"invalid cache file");
+        let mut f=open_entry(&p)?;
+        let mut b=Vec::new();
+        (&mut f).take(MAX_ENTRY+1).read_to_end(&mut b)?;
+        let plan=if b.len() as u64<=MAX_ENTRY {
+            serde_json::from_slice::<Plan>(&b).ok().filter(|p|p.validate().is_ok()&&p.reusable())
+        } else {None};
+        if let Some(plan)=plan{
+            // Record successful recall on the already checked handle.
+            f.set_modified(SystemTime::now())?;
+            return Ok(Some(plan));
+        }
+        // Remove only a checked regular file in the trusted cache. Read or
+        // permission errors and unsafe object types still fail closed.
+        drop(f);
+        fs::remove_file(&p)?;
+        Ok(None)
     }
     pub fn remember_verified(&self,intent:&str,scope:&Path,plan:&Plan)->Result<bool>{
         plan.validate()?;if !plan.reusable(){return Ok(false);}
@@ -58,9 +103,79 @@ impl Memory{
         let p=self.root.join(Self::key(intent,scope));
         if p.exists(){return Ok(false);}
         self.trim(n,1)?;
-        let mut f=OpenOptions::new().create_new(true).write(true).open(&p)?;
-        if let Err(e)=f.write_all(&b).and_then(|_|f.sync_all()){drop(f);let _=fs::remove_file(p);return Err(e.into());}
-        Ok(true)
+        let mut f=tempfile::Builder::new().prefix(".opendive-cache-").suffix(".tmp").tempfile_in(&self.root)?;
+        f.write_all(&b)?;
+        f.as_file().sync_all()?;
+        // Publish complete bytes without replacing an existing entry.
+        match f.persist_noclobber(&p){
+            Ok(_)=>Ok(true),
+            Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>Ok(false),
+            Err(e)=>Err(e.error.into()),
+        }
     }
     pub fn stats(&self)->Result<(usize,u64)>{let e=self.entries()?;Ok((e.len(),e.iter().map(|x|x.1).sum()))}
+}
+
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::engine::Action;
+    fn sample()->Plan{Plan{version:1,steps:vec![Action::List{path:".".into()}]}}
+    #[test]
+    fn damaged_or_unsafe_plan_is_a_miss_and_can_be_relearned(){
+        let d=tempfile::tempdir().unwrap();
+        let m=Memory::open(d.path(),BUDGET).unwrap();
+        let p=d.path().join(Memory::key("q",d.path()));
+        for bad in ["", "{", r#"{"version":1,"steps":[{"type":"create","path":"x","text":"no"}]}"#]{
+            fs::write(&p,bad).unwrap();
+            assert!(m.recall("q",d.path()).unwrap().is_none());
+            assert!(!p.exists());
+            assert!(m.remember_verified("q",d.path(),&sample()).unwrap());
+            assert_eq!(m.recall("q",d.path()).unwrap(),Some(sample()));
+        }
+    }
+    #[test]
+    fn recall_refreshes_eviction_order(){
+        let d=tempfile::tempdir().unwrap();
+        let m=Memory::open(d.path(),1024).unwrap();
+        let p=sample();
+        assert!(m.remember_verified("a",d.path(),&p).unwrap());
+        assert!(m.remember_verified("b",d.path(),&p).unwrap());
+        let a=d.path().join(Memory::key("a",d.path()));
+        let b=d.path().join(Memory::key("b",d.path()));
+        let old=SystemTime::UNIX_EPOCH+std::time::Duration::from_secs(1_000_000_000);
+        open_entry(&a).unwrap().set_modified(old).unwrap();
+        open_entry(&b).unwrap().set_modified(old+std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(m.recall("a",d.path()).unwrap(),Some(p));
+        assert!(fs::metadata(&a).unwrap().modified().unwrap()>fs::metadata(&b).unwrap().modified().unwrap());
+        m.trim(1024-fs::metadata(&a).unwrap().len(),1).unwrap();
+        assert!(a.exists());assert!(!b.exists());
+    }
+    #[test]
+    fn interrupted_publication_is_cleaned_without_touching_other_files(){
+        let d=tempfile::tempdir().unwrap();
+        fs::write(d.path().join(".opendive-cache-dead.tmp"),"partial").unwrap();
+        fs::write(d.path().join("unrelated.txt"),"keep").unwrap();
+        let m=Memory::open(d.path(),BUDGET).unwrap();
+        assert!(!d.path().join(".opendive-cache-dead.tmp").exists());
+        assert_eq!(fs::read_to_string(d.path().join("unrelated.txt")).unwrap(),"keep");
+        assert!(m.remember_verified("q",d.path(),&sample()).unwrap());
+        assert!(!m.remember_verified("q",d.path(),&sample()).unwrap());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn unsafe_cache_links_fail_closed(){
+        let d=tempfile::tempdir().unwrap();let outside=tempfile::tempdir().unwrap();
+        let m=Memory::open(d.path(),BUDGET).unwrap();
+        let victim=outside.path().join("victim");
+        fs::write(&victim,"untouched").unwrap();
+        let p=d.path().join(Memory::key("q",d.path()));
+        std::os::unix::fs::symlink(&victim,&p).unwrap();
+        assert!(m.recall("q",d.path()).is_err());
+        fs::remove_file(&p).unwrap();
+        fs::hard_link(&victim,&p).unwrap();
+        assert!(m.recall("q",d.path()).is_err());
+        assert_eq!(fs::read_to_string(victim).unwrap(),"untouched");
+    }
 }

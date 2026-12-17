@@ -13,6 +13,7 @@ base64 = "0.22"
 flate2 = "1"
 crc32fast = "1"
 ctrlc = "3"
+tempfile = "3"
 ureq = { version = "2", features = ["json"], optional = true }
 
 [features]
@@ -23,9 +24,6 @@ visual-ocr = []
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 libc = "0.2"
-
-[dev-dependencies]
-tempfile = "3"
 
 [target.'cfg(windows)'.build-dependencies]
 cc = "1.14"
