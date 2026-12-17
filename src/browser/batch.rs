@@ -9,7 +9,14 @@ use std::io::Write;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Batch { steps: Vec<Step> }
+struct Batch {
+    steps: Vec<Step>,
+    #[serde(default)]
+    final_checks: Vec<FinalCheck>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinalCheck { probe:usize, equals:bool }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -219,6 +226,16 @@ impl Batch {
                 }
             }
         }
+        ensure!(self.final_checks.len()<=4,"final check budget");
+        let mut unique=std::collections::BTreeSet::new();
+        for check in &self.final_checks{
+            ensure!(check.probe>0&&check.probe<self.steps.len(),"final check requires earlier probe");
+            let probe=&self.steps[check.probe-1];
+            ensure!(probe.probe()&&probe.condition().is_none(),"final check requires unconditional read-only probe");
+            ensure!(unique.insert(check.probe),"duplicate final check");
+            // Charge a conservative three actions for a native discovery/read.
+            worst+=if matches!(probe,Step::Desktop{..}){3}else{1};
+        }
         ensure!(worst<=engine::MAX_STEPS,"batch could exceed dispatch budget");
         Ok(())
     }
@@ -241,6 +258,20 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
     for (i,s) in batch.steps.iter().enumerate() {
         cancel.check()?;
         let step_clock=std::time::Instant::now();
+        // Fresh final checks run after every mutation, before session closure.
+        // Earlier observations are never accepted as proof of final state.
+        if i+1==batch.steps.len(){
+            for check in &batch.final_checks{
+                cancel.check()?;
+                let observation=run(&batch.steps[check.probe-1],check.probe)
+                    .context("final outcome observation failed; no replay")?;
+                cancel.check()?;
+                ensure!(observation["verified"]==true,"unverified final outcome observation");
+                let matched=observation["matched"].as_bool().context("missing final outcome predicate")?;
+                emit(json!({"final_check":check.probe,"expected_match":check.equals,"matched":matched,"verified":matched==check.equals}))?;
+                ensure!(matched==check.equals,"declared final outcome not established; no replay");
+            }
+        }
         if let Some(w)=s.condition() {
             if w.fresh {
                 let refresh=std::time::Instant::now();
@@ -394,6 +425,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             "matched":probes[i]}))?;
     }
     emit(json!({"batch_done":true,"batch_wall_us":total.elapsed().as_micros(),"executed_including_finish":executed,"skipped":batch.steps.len()-executed,
+        "declared_postconditions_verified":!batch.final_checks.is_empty(),"final_checks_verified":batch.final_checks.len(),
         "task_outcome_verified":false}))
 }
 
@@ -644,6 +676,29 @@ mod tests {
         let Step::Visual{action,..}=&mut batch.steps[0] else{unreachable!()};
         *action=engine::Action::DesktopInspect;
         assert!(batch.validate("http://127.0.0.1:8100").is_err());
+    }
+
+    #[test]
+    fn final_checks_use_fresh_state_and_never_replay_mutations(){
+        let mut b=example();
+        b.final_checks.push(FinalCheck{probe:1,equals:false});
+        b.validate("http://127.0.0.1:8100").unwrap();
+        let mut calls=vec![];
+        drive(&b,&Cancel::default(),|_,n|{
+            let first=calls.is_empty();calls.push(n);
+            Ok(json!({"verified":true,"matched":first}))
+        }).unwrap();
+        assert_eq!(calls,[1,2,1,3]);
+        calls.clear();
+        assert!(drive(&b,&Cancel::default(),|_,n|{
+            calls.push(n);Ok(json!({"verified":true,"matched":true}))
+        }).is_err());
+        assert_eq!(calls,[1,2,1]);
+        b.final_checks[0].probe=2;
+        assert!(b.validate("http://127.0.0.1:8100").is_err());
+        b.final_checks[0].probe=1;
+        b.final_checks.push(FinalCheck{probe:1,equals:true});
+        assert!(b.validate("http://127.0.0.1:8100").is_err());
     }
 
 }
