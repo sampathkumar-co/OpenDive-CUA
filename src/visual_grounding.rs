@@ -47,6 +47,45 @@ impl VisualGroundRequest{
         Ok(())
     }
 }
+/// WinRT OCR reports bounding rectangles in a deskewed coordinate space.
+/// Rotate clockwise about the observed crop center to recover source pixels.
+/// Never clip an out-of-frame proposal into an apparently executable target.
+pub fn ocr_box_to_frame(b:Region,crop:RegionInput,degrees:f64)->Result<Region>{
+    crop.validate(4096,4096)?;
+    ensure!(degrees.is_finite()&&degrees.abs()<=360.0,"invalid OCR text angle");
+    let right=b.x.checked_add(b.width).ok_or_else(||anyhow::anyhow!("OCR box overflow"))?;
+    let bottom=b.y.checked_add(b.height).ok_or_else(||anyhow::anyhow!("OCR box overflow"))?;
+    ensure!(b.width>0&&b.height>0&&b.x>=crop.x&&b.y>=crop.y&&right<=crop.x+crop.width&&bottom<=crop.y+crop.height,"OCR box outside observed crop");
+    if degrees==0.0{return Ok(b);}
+    let (sin,cos)=degrees.to_radians().sin_cos();
+    let cx=f64::from(crop.x)+f64::from(crop.width)/2.0;
+    let cy=f64::from(crop.y)+f64::from(crop.height)/2.0;
+    let mut left=f64::INFINITY;let mut top=f64::INFINITY;
+    let mut max_x=f64::NEG_INFINITY;let mut max_y=f64::NEG_INFINITY;
+    for (x,y) in [(b.x,b.y),(right,b.y),(b.x,bottom),(right,bottom)]{
+        let dx=f64::from(x)-cx;let dy=f64::from(y)-cy;
+        let x=cx+cos*dx-sin*dy;let y=cy+sin*dx+cos*dy;
+        left=left.min(x);top=top.min(y);max_x=max_x.max(x);max_y=max_y.max(y);
+    }
+    // Snap only numerical noise at integer boundaries, never actual pixels.
+    let snap=|v:f64|if (v-v.round()).abs()<1e-9{v.round()}else{v};
+    let left=snap(left).floor();let top=snap(top).floor();
+    let right=snap(max_x).ceil();let bottom=snap(max_y).ceil();
+    ensure!(left>=f64::from(crop.x)&&top>=f64::from(crop.y)&&right<=f64::from(crop.x+crop.width)&&bottom<=f64::from(crop.y+crop.height)&&right>left&&bottom>top,"rotated OCR box outside observed crop");
+    Ok(Region{x:left as u32,y:top as u32,width:(right-left) as u32,height:(bottom-top) as u32})
+}
+#[cfg(test)]
+#[test]fn ocr_rotation_uses_crop_center_and_rejects_out_of_scope(){
+    let c=RegionInput{x:100,y:200,width:200,height:200};
+    let b=Region{x:130,y:250,width:40,height:20};
+    assert_eq!(ocr_box_to_frame(b,c,0.0).unwrap(),b);
+    assert_eq!(ocr_box_to_frame(b,c,90.0).unwrap(),Region{x:230,y:230,width:20,height:40});
+    assert_eq!(ocr_box_to_frame(b,c,-90.0).unwrap(),Region{x:150,y:330,width:20,height:40});
+    let a=ocr_box_to_frame(b,c,10.0).unwrap();
+    assert!(a.x>130&&a.y<250&&a.width>=40&&a.height>=20);
+    assert!(ocr_box_to_frame(b,c,f64::NAN).is_err());
+    assert!(ocr_box_to_frame(Region{x:100,y:200,width:10,height:10},c,45.0).is_err());
+}
 fn valid_text(s:&str)->bool{!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)}
 // No fuzzy execution, case folding or cross-line concatenation. Exact word
 // sequences produce boxes; duplicate labels remain ambiguous. Large gaps

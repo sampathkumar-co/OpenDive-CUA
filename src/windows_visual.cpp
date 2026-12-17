@@ -93,7 +93,7 @@ Geometry geometry(HWND hwnd,DWORD pid){
 }
 extern "C" {
 struct OdVisualWord{uint32_t line,x,y,w,h;uint16_t text[257];};
-struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;};
+struct OdVisualInfo{int32_t x,y;uint32_t w,h,count;uint64_t capture_us,ocr_us;uint32_t graphics_reused,ocr_reused;uint32_t crop_x,crop_y,crop_w,crop_h;double text_angle;};
 }
 namespace {
 // Exact physical outer frame mapping. No scaled or guessed padding.
@@ -203,6 +203,9 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         SoftwareBitmap image(BitmapPixelFormat::Bgra8,crop_w,crop_h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
         DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(pixels.data(),pixels.data()+pixels.size()));image.CopyFromBuffer(writer.DetachBuffer());
         auto recognized=engine.RecognizeAsync(image).get();
+        const auto angle_ref=recognized.TextAngle();
+        const double text_angle=angle_ref?angle_ref.Value():0.0;
+        need(std::isfinite(text_angle)&&std::abs(text_angle)<=360.0,"invalid OCR text angle");
         // Bounded transient word metadata goes only to the local Rust
         // matcher. The broker never serializes the full OCR transcript.
         uint32_t line_index=0,count=0;
@@ -221,7 +224,7 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         }
         need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
         auto finished=Clock::now();
-        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused),crop_x,crop_y,crop_w,crop_h};
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),count,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(captured-start).count()),uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(finished-captured).count()),uint32_t(graphics_reused),uint32_t(ocr_reused),crop_x,crop_y,crop_w,crop_h,text_angle};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual observation refused at %s: %.130s",phase,e.what());return msg;}

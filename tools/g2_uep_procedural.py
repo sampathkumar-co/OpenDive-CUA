@@ -1612,6 +1612,7 @@ def visual_client_test():
                 ground=s.act({"type":"desktop_visual_ground","request":dict(scope,query="Apply")})
                 assert len(ground["candidates"])==1 and not ground["native_hit_verified"],ground
                 box=ground["candidates"][0]
+                row["ocr_text_angle_deg"]=ground.get("ocr_text_angle_deg")
                 # Bind the proposal to its own OCR capture, not a later image.
                 assert isinstance(ground["frame_sha256_base64"],str) and len(ground["frame_sha256_base64"])==64
                 action=dict(type="desktop_visual_click",request=dict(scope,source=ground["source"],frame_sha256_base64=ground["frame_sha256_base64"],target=box,witness="Completed"))

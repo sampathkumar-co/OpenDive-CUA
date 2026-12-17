@@ -275,7 +275,7 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     struct RawWord{line:u32,x:u32,y:u32,w:u32,h:u32,text:[u16;257]}
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32}
+    struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,text_angle:f64}
     extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize)->*const std::ffi::c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
@@ -300,7 +300,12 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
         prior=Some(w.line);
     }
     let begin=std::time::Instant::now();
-    let grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
+    let mut grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
+    // Match phrases in the OCR coordinate system, then map the final boxes
+    // into the original screenshot before exposing any executable proposal.
+    for candidate in &mut grounding.candidates{
+        *candidate=crate::visual_grounding::ocr_box_to_frame(*candidate,observed_region,info.text_angle)?;
+    }
     let grounding_us=begin.elapsed().as_micros();
     // Grounding and approval must refer to the same observed image. The
     // optional digest matches visual_frame without a second capture.
@@ -326,7 +331,7 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
         "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"frame_sha256_base64":frame_digest,
-        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
+        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":info.text_angle,
         "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
         "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
         "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,
