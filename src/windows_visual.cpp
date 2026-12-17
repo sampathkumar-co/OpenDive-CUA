@@ -71,8 +71,8 @@ struct Resources{
 };
 Resources& resources(){static thread_local Resources r;return r;}
 struct Dpi{
-    DPI_AWARENESS_CONTEXT previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    Dpi(){need(previous!=nullptr,"physical DPI context unavailable");}
+    DPI_AWARENESS_CONTEXT previous;
+    explicit Dpi(DPI_AWARENESS_CONTEXT context=DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2):previous(SetThreadDpiAwarenessContext(context)){need(previous!=nullptr,"DPI context unavailable");}
     ~Dpi(){SetThreadDpiAwarenessContext(previous);}
 };
 struct Event{HANDLE h=CreateEventW(nullptr,FALSE,FALSE,nullptr);~Event(){if(h)CloseHandle(h);}};
@@ -178,7 +178,7 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
 }
 }
 static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
-extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info) noexcept{
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info,uint8_t* frame_out,size_t frame_capacity) noexcept{
     const char* phase="initialization";
     try{
         need(words&&info&&cap>0&&cap<=512,"visual word output budget");
@@ -195,6 +195,8 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         const bool graphics_reused=bool(r.graphics),ocr_reused=bool(r.ocr);
         auto pixels=capture_pixels(hwnd,pid,g,crop_x,crop_y,crop_w,crop_h,phase);
         auto captured=Clock::now();
+        // Optional local-only copy of the precise pixels used by OCR.
+        if(frame_out){need(pixels.size()<=frame_capacity,"OCR frame output budget");std::memcpy(frame_out,pixels.data(),pixels.size());}
         phase="local OCR";
         r.ensure_ocr();auto& engine=r.ocr;
         need(crop_w<=OcrEngine::MaxImageDimension()&&crop_h<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
@@ -377,8 +379,21 @@ extern "C" const char* od_visual_client_click(uintptr_t handle,uint32_t pid,int3
             need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"visual click scope changed");
             need(x>=sx&&y>=sy&&int64_t(x)<int64_t(sx)+w&&int64_t(y)<int64_t(sy)+h,"visual click outside frame");
             need(WindowFromPoint(screen)==hwnd,"visual click not on approved client surface");
-            client=screen;need(ScreenToClient(hwnd,&client)!=0,"visual client mapping failed");
-            RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client)&&client.x<=32767&&client.y<=32767,"visual click outside client");
+            // Capture geometry is physical. Targeted mouse messages must use
+            // the receiving window\'s client coordinate space, not ours.
+            auto target_context=GetWindowDpiAwarenessContext(hwnd);
+            need(target_context!=nullptr,"target DPI context unavailable");
+            client=screen;
+            need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&client)!=0,"physical to target logical mapping failed");
+            POINT roundtrip{};
+            {
+                Dpi target_dpi(target_context);
+                need(ScreenToClient(hwnd,&client)!=0,"visual client mapping failed");
+                RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client)&&client.x<=32767&&client.y<=32767,"visual click outside client");
+                roundtrip=client;need(ClientToScreen(hwnd,&roundtrip)!=0,"visual client roundtrip failed");
+            }
+            need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&roundtrip)!=0,"target logical to physical mapping failed");
+            need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
         validate();auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;

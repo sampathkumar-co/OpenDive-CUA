@@ -1612,9 +1612,9 @@ def visual_client_test():
                 ground=s.act({"type":"desktop_visual_ground","request":dict(scope,query="Apply")})
                 assert len(ground["candidates"])==1 and not ground["native_hit_verified"],ground
                 box=ground["candidates"][0]
-                frame=s.act({"type":"desktop_visual_frame","request":scope})
-                assert "image" not in frame and frame["source"]==ground["source"]
-                action=dict(type="desktop_visual_click",request=dict(scope,source=frame["source"],frame_sha256_base64=frame["frame_sha256_base64"],target=box,witness="Completed"))
+                # Bind the proposal to its own OCR capture, not a later image.
+                assert isinstance(ground["frame_sha256_base64"],str) and len(ground["frame_sha256_base64"])==64
+                action=dict(type="desktop_visual_click",request=dict(scope,source=ground["source"],frame_sha256_base64=ground["frame_sha256_base64"],target=box,witness="Completed"))
                 if case=="stale":
                     assert msg(0x8000+94)==1;time.sleep(.15)
                 if case=="valid":
@@ -1636,13 +1636,16 @@ def visual_client_test():
                 try:
                     row["oracle_clicks"]=msg(0x8000+93)-1
                     row["oracle_target_completed"]=msg(0x8000+95)==2
+                    row["oracle_client_click"]=[msg(0x8000+96)-1,msg(0x8000+97)-1]
+                    x=msg(0x8000+98);row["oracle_client_bounds"]=[x-12,55,x+200,125]
+                    row["oracle_window_dpi"]=msg(0x8000+99)
                 except Exception as diagnostic:row["oracle_error"]=repr(diagnostic)[:300]
             if action is not None and scope is not None:
                 try:
                     row["approved_target"]=action["request"]["target"]
                     with Session(goals=True) as probe:
                         observed=probe.act({"type":"desktop_visual_ground","request":dict(scope,query=action["request"]["witness"])})
-                        row["post_failure_witness"]={k:observed.get(k) for k in ("status","candidates","whole_frame_examined","source","capture_us","ocr_us")}
+                        row["post_failure_witness"]={k:observed.get(k) for k in ("status","candidates","whole_frame_examined","source","capture_us","perception_us")}
                 except Exception as diagnostic:row["probe_error"]=repr(diagnostic)[:300]
         finally:
             if child.poll() is None:child.terminate();child.wait(timeout=5)

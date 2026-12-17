@@ -263,7 +263,12 @@ pub fn visual_ground(_:&crate::visual_grounding::VisualGroundRequest)->Result<Va
 }
 #[cfg(feature="visual-ocr")]
 pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<Value>{
+    visual_ground_impl(req,req.region.is_none()&&req.native_target.is_none())
+}
+#[cfg(feature="visual-ocr")]
+fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_frame:bool)->Result<Value>{
     use anyhow::Context;
+    use sha2::{Digest,Sha256};
     use crate::visual_grounding::{Line,Word,RegionInput};
     #[repr(C)]
     #[derive(Clone)]
@@ -271,14 +276,16 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
     #[repr(C)]
     #[derive(Default)]
     struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32}
-    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info)->*const std::ffi::c_char;}
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize)->*const std::ffi::c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
     let start=std::time::Instant::now();
     let mut raw=vec![RawWord{line:0,x:0,y:0,w:0,h:0,text:[0;257]};512];
     let mut info=Info::default();
     let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
-    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info)})?;
+    let mut frame_pixels=if bind_frame{vec![0u8;crate::visual_delta::MAX_PIXELS*4]}else{Vec::new()};
+    let frame_ptr=if bind_frame{frame_pixels.as_mut_ptr()}else{std::ptr::null_mut()};
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len())})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     ensure!(info.count as usize<=raw.len(),"visual word count invalid");
     let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
@@ -295,6 +302,14 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
     let begin=std::time::Instant::now();
     let grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
     let grounding_us=begin.elapsed().as_micros();
+    // Grounding and approval must refer to the same observed image. The
+    // optional digest matches visual_frame without a second capture.
+    // Oversized PNGs remain observation-only; no executable digest is issued.
+    let frame_digest=if bind_frame&&whole_frame{
+        let len=u64::from(info.w)*u64::from(info.h)*4;
+        ensure!(len<=frame_pixels.len() as u64,"OCR frame byte length");
+        crate::visual_model::encode(info.w,info.h,&frame_pixels[..len as usize]).ok().map(|image|format!("{:x}",Sha256::digest(image.png_base64.as_bytes())))
+    }else{None};
     // Never emit full recognized text. All visual-only boxes remain proposals.
     let mut point=None;
     let mut fused=false;
@@ -310,7 +325,7 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
     }
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
-        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,
+        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"frame_sha256_base64":frame_digest,
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels",
         "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
         "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
@@ -409,7 +424,7 @@ pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Va
         let source:VisualSource=serde_json::from_value(v["source"].clone())?;
         ensure!(source==req.source,"visual click geometry changed");Ok(())
     };
-    let before=visual_ground(&ground)?;check_source(&before)?;
+    let before=visual_ground_impl(&ground,false)?;check_source(&before)?;
     ensure!(before["whole_frame_examined"]==true&&before["status"]=="not_found_in_observed_text","visual outcome witness already visible or ambiguous");
     // Re-capture the whole approved frame immediately before dispatch.
     let current=visual_frame(&frame)?;check_source(&current)?;
@@ -421,13 +436,13 @@ pub fn visual_click(req:&crate::visual_grounding::VisualClickRequest)->Result<Va
     // Read-only observations, never another click. Require the specified
     // previously absent visible witness on two complete scoped captures.
     loop{
-        let a=visual_ground(&ground)?;check_source(&a)?;
+        let a=visual_ground_impl(&ground,false)?;check_source(&a)?;
         ensure!(a["whole_frame_examined"]==true,"incomplete visual postcondition");
         let hits=a["candidates"].as_array().ok_or_else(||anyhow::anyhow!("visual witness array"))?;
         ensure!(hits.len()<=1,"visual witness ambiguous; outcome uncertain");
         if hits.len()==1{
             std::thread::sleep(Duration::from_millis(25));
-            let b=visual_ground(&ground)?;check_source(&b)?;
+            let b=visual_ground_impl(&ground,false)?;check_source(&b)?;
             ensure!(b["whole_frame_examined"]==true,"incomplete visual postcondition");
             if b["candidates"]==a["candidates"]&&b["status"]=="unique_proposal_requires_review"{
                 scope_check(&req.window,None)?;

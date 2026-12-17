@@ -16,7 +16,7 @@ static int appearance_clicks=0;
 static UINT appearance_delay=25;
 static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=false;
 static bool canvas_mode=false,canvas_wrong=false,canvas_duplicate=false,canvas_done=false,canvas_changed=false;
-static int canvas_x=80,canvas_clicks=0;
+static int canvas_x=80,canvas_clicks=0,canvas_last_x=-1,canvas_last_y=-1;
 static HFONT canvas_font=nullptr;
 void paint_canvas(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
@@ -86,10 +86,14 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(canvas_mode&&m==WM_APP+93)return canvas_clicks+1;
  // Test-only independent state oracle: receiving a mouse message is not a successful hit.
  if(canvas_mode&&m==WM_APP+95)return canvas_done?2:1;
+ if(canvas_mode&&m==WM_APP+96)return canvas_last_x+1;
+ if(canvas_mode&&m==WM_APP+97)return canvas_last_y+1;
+ if(canvas_mode&&m==WM_APP+98)return canvas_x;
+ if(canvas_mode&&m==WM_APP+99)return GetDpiForWindow(w);
  if(canvas_mode&&m==WM_APP+94){canvas_changed=true;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
  if(canvas_mode&&m==WM_LBUTTONUP){
     int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
-    ++canvas_clicks;
+    ++canvas_clicks;canvas_last_x=x;canvas_last_y=y;
     if(x>=canvas_x-12&&x<canvas_x+200&&y>=55&&y<125)canvas_done=true;
     InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
  }
