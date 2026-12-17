@@ -36,8 +36,8 @@ enum Step {
 }
 impl Step {
     fn probe(&self)->bool {
-        matches!(self,Self::Browser{action:Action::ProbeText{..},..} |
-            Self::Desktop{goal:Goal{desired:desktop_goal::Desired::ProbeText{..},..},..})
+        matches!(self,Self::Browser{action:Action::ProbeText{..},..}) ||
+            matches!(self,Self::Desktop{goal,..} if goal.desired.is_probe())
     }
     fn wait(&self)->Option<&Until> {
         match self {Self::Auto{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}

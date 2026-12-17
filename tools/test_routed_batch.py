@@ -135,6 +135,15 @@ def check_all(origin,controls):
     assert events[-1]["skipped"]==0
     assert gui.GetWindowText(edit)=="first"
     assert any(e.get("permission_used",{}).get("permission")=="type_exact" for e in events)
+    # Verify a native checkbox condition and refresh it after a real transition.
+    off=goal(101,"toggle","probe_toggle",False)
+    off["goal"]["desired"]={"kind":"probe_toggle","expected":False}
+    events=run(origin,[start,off,goal(101,"toggle","toggle",True,when=yes),
+        dict(drag,when=dict(probe=2,equals=True,fresh=True)),
+        goal(101,"toggle","toggle",False),finish])
+    assert events[-1]["skipped"]==1 and any(e.get("changed") for e in events)
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    print("Native state refresh prevented browser drag")
     reset=web("check",id="dom_id:reset")
     uncheck=web("uncheck",id="dom_id:reset")
     events=run(origin,[start,drag,reset,drag,uncheck,reset,finish])

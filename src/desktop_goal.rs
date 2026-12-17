@@ -10,6 +10,9 @@ use crate::{engine::{Action,Plan},semantic::{UiaPageRequest,UiaTarget,UiaTransit
 pub enum Desired{
     Text{value:String},
     ProbeText{expected:String},
+    ProbeToggle{expected:bool},
+    ProbeExpanded{expected:bool},
+    ProbeSelected{expected:bool},
     Toggle{value:bool},
     Select,
     Expand{value:bool},
@@ -27,7 +30,13 @@ pub enum Desired{
     ReadTable,
 }
 impl Desired{
+    pub fn is_probe(&self)->bool {
+        matches!(self,Self::ProbeText{..}|Self::ProbeToggle{..}|Self::ProbeExpanded{..}|Self::ProbeSelected{..})
+    }
     fn capability(&self)->Capability{match self{
+        Self::ProbeToggle{..}=>Capability::Toggle,
+        Self::ProbeExpanded{..}=>Capability::ExpandCollapse,
+        Self::ProbeSelected{..}=>Capability::Select,
         Self::ProbeText{..}=>Capability::Read,Self::Text{..}=>Capability::SetValue,Self::Toggle{..}|Self::ToggleObserved{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}|Self::ExpandObserved{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
         Self::Invoke{..}|Self::InvokeAppear{..}|Self::InvokeDisappear{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
@@ -196,6 +205,17 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
     }
     let bool_state=|k:&str|n["observed_patterns"][k].as_bool().context("missing boolean precondition");
     let action=match &g.desired{
+        Desired::ProbeToggle{expected}|Desired::ProbeExpanded{expected}|Desired::ProbeSelected{expected}=>{
+            let key=match &g.desired {
+                Desired::ProbeToggle{..}=>"toggle",
+                Desired::ProbeExpanded{..}=>"expand_collapse",
+                Desired::ProbeSelected{..}=>"select_item",
+                _=>unreachable!(),
+            };
+            let observed=bool_state(key)?;
+            return Ok(json!({"verified":true,"matched":observed==*expected,"discovery_us":discovery["observation_us"],
+                "visual_confirmed":false,"task_outcome_verified":false,"input_dispatched":false,"model_calls":0}));
+        },
         Desired::ProbeText{expected}=>{
             ensure!(n["value_omitted"]==false,"probe value omitted");
             let observed=n["observed_value"].as_str().context("missing probe value")?;
@@ -403,6 +423,24 @@ pub fn replace_document(req:&DocumentCandidatesRequest,value:&str,allow_format_l
 mod tests{
     use super::*;
     fn goal()->Goal{serde_json::from_value(json!({"scope":{"window":{"handle":1,"pid":2,"name":"arbitrary","class":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"set_value","automation_id":"42"},"desired":{"kind":"text","value":"new"}})).unwrap()}
+    #[test]fn pattern_probes_never_mutate_or_guess_missing_state(){
+        for (desired,key) in [(Desired::ProbeToggle{expected:false},"toggle"),
+            (Desired::ProbeSelected{expected:false},"select_item"),
+            (Desired::ProbeExpanded{expected:false},"expand_collapse")] {
+            let mut g=goal();g.query.capability=desired.capability();g.desired=desired;
+            for value in [json!(false),json!(true),Value::Null,json!("false")] {
+                let mut c=candidate();c["observed_patterns"][key]=value.clone();
+                let result=run(&g,|a|{
+                    assert!(matches!(a,Action::DesktopUiaSearch{..}));
+                    Ok(obs(vec![c.clone()],true))
+                });
+                if let Some(v)=value.as_bool(){
+                    let r=result.unwrap();assert_eq!(r["matched"],!v);
+                    assert_eq!(r["input_dispatched"],false);
+                }else{assert!(result.is_err());}
+            }
+        }
+    }
     #[test]fn role_capability_goal_resolves_only_unique_exact_context(){
         let mut g=goal();g.query.automation_id=None;g.query.role_hint=Some(50004);g.query.parent_name=Some("Document".into());
         let mut c=candidate();c["observed_parent_name"]=json!("Document");
