@@ -65,7 +65,60 @@ def oracle(root,goal):
     matches=json.loads(r.stdout)
     assert len(matches)==1,("oracle match count",len(matches))
     return matches[0]
+# Only collect metadata after a failed decision. Never retry or rescore a goal.
+PROBE=r"""
+import sys,json,time,collections
+from oracle import U,CreateObject
+h,pid,goal=json.loads(sys.argv[1])
+ui=CreateObject(U.CUIAutomation,interface=U.IUIAutomation)
+def sample():
+    root=ui.ElementFromHandle(h)
+    assert root.CurrentProcessId==pid and root.CurrentNativeWindowHandle==h
+    q=ui.CreatePropertyCondition(U.UIA_ProcessIdPropertyId,pid)
+    nodes=root.FindAll(U.TreeScope_Descendants,q)
+    roles=collections.Counter()
+    result=dict(total=nodes.Length,matching_role=0,exact=0,hidden=0,other_roles=[],lost=0,editable=0)
+    for i in range(min(384,nodes.Length)):
+        try:
+            n=nodes.GetElement(i)
+            if n.CurrentIsPassword or n.CurrentProcessId!=pid:continue
+            role=n.CurrentControlType
+            visible=n.CurrentIsEnabled and not n.CurrentIsOffscreen
+            if visible:roles[role]+=1
+            if role==goal['role'] and visible:result['matching_role']+=1
+            if visible and role in (50004,50030) and n.GetCurrentPropertyValue(U.UIA_IsValuePatternAvailablePropertyId):
+                result['editable']+=1
+            if 'name' in goal and n.CurrentName!=goal['name']:continue
+            if role==goal['role']:
+                result['exact' if visible else 'hidden']+=1
+            elif visible and 'name' in goal:result['other_roles'].append(role)
+        except Exception:result['lost']+=1
+    result['roles']=dict(roles)
+    result['other_roles']=sorted(set(result['other_roles']))
+    return result
+first=sample()
+time.sleep(1)
+print(json.dumps([first,sample()]))
+"""
+
+def diagnose(child,root,goal,row,windows):
+    import sys
+    if child is None:return
+    row["exit_code"]=child.poll()
+    if row["exit_code"] is not None:return
+    owned=[w for w in windows if w["pid"]==child.pid]
+    row["roots"]=[dict(cls=w["class"][:48],enabled=bool(u.IsWindowEnabled(w["handle"])),
+                       named=bool(w["name"]),owned=bool(u.GetWindow(w["handle"],4)),
+                       eligible=eligible(w)) for w in owned[:6]]
+    if root is None or root["pid"]!=child.pid or not eligible(root):return
+    cmd=[sys.executable,"-c",PROBE,json.dumps([root["handle"],child.pid,goal])]
+    r=subprocess.run(cmd,cwd=pathlib.Path(__file__).resolve().parent,capture_output=True,
+                     text=True,encoding="utf-8",timeout=12)
+    if r.returncode:row["probe_error"]="provider unavailable"
+    else:row["probe"]=json.loads(r.stdout)
+
 def task(goal,fixture):
+    root=None;windows=[]
     started=time.perf_counter_ns();child=None;dispatch=[];phase="launch"
     row={"app":app["id"],"goal":goal["id"],"op":goal["op"],"verified":False,"false_success":False,"dispatch_us":dispatch}
     try:
@@ -81,6 +134,7 @@ def task(goal,fixture):
                 time.sleep(.5)
                 v=s.act({"type":"desktop_inspect"})
                 assert not v["truncated"],"incomplete window inventory"
+                windows=v["windows"]
                 m=[w for w in v["windows"] if w["pid"]==child.pid and w["name"] and eligible(w)]
                 if len(m)==1 and previous==m[0]:root=m[0];break
                 previous=m[0] if len(m)==1 else None
@@ -96,6 +150,10 @@ def task(goal,fixture):
             x=matches[0];t=x["target"]
             phase="independent precondition"
             before=oracle(root,goal);assert before["name"]==t["name"] and before["automation_id"]==t["automation_id"],"oracle identity mismatch"
+            row["capabilities"]={k:x.get(k) for k in ("select","expand","set_value","invoke")}
+            row["oracle_has_value"]=before["value"] is not None
+            row["oracle_selected"]=before["selected"]
+            row["executor_has_value"]=x["value"] is not None
             op=goal["op"]
             if op=="read":
                 # Read actual accessible text/value, not a launch count.
@@ -128,20 +186,25 @@ def task(goal,fixture):
             row["verified"]=True
             return row
     except Exception as e:
-        row["phase"]=phase;row["error"]=repr(e)[:1000];return row
+        row["phase"]=phase;row["error"]=repr(e)[:1000]
+        ended=time.perf_counter_ns()
+        try:diagnose(child,root,goal,row,windows)
+        except Exception as exc:row["probe_error"]=type(exc).__name__
+        row["diagnostic_us"]=(time.perf_counter_ns()-ended)//1000
+        return row
     finally:
         if child is not None and child.poll() is None:
             child.terminate()
             try:child.wait(timeout=5)
             except subprocess.TimeoutExpired:child.kill();child.wait(timeout=5)
-        row["elapsed_us"]=(time.perf_counter_ns()-started)//1000
+        row["elapsed_us"]=(time.perf_counter_ns()-started)//1000-row.get("diagnostic_us",0)
         row["owned_process_cleanup"]=child is None or child.poll() is not None
 rows=[]
 with tempfile.TemporaryDirectory(prefix="od-holdout-") as td:
     fixture=pathlib.Path(td);(fixture/"Alpha").mkdir();(fixture/"note.txt").write_text("holdout",encoding="utf-8")
     with zipfile.ZipFile(fixture/"sample.zip","w") as z:z.writestr("hello.txt","holdout")
     for goal in app["goals"]:
-        row=task(goal,fixture);rows.append(row)
+        row=task(goal,fixture);row["rep"]=out.name;rows.append(row)
         print("G2_HOLDOUT_TRIAL",json.dumps(row),flush=True)
         (out/"trials.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows),encoding="utf-8")
 v=sorted(t for r in rows for t in r["dispatch_us"])
