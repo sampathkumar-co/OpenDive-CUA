@@ -12,6 +12,20 @@ def main():
     k=C.WinDLL('kernel32',use_last_error=True);u=C.WinDLL('user32',use_last_error=True)
     k.CreateEventW.argtypes=[C.c_void_p,W.BOOL,W.BOOL,W.LPCWSTR];k.CreateEventW.restype=W.HANDLE
     k.CloseHandle.argtypes=[W.HANDLE]
+    k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
+    k.GetProcessTimes.argtypes=[W.HANDLE]+[C.POINTER(W.FILETIME)]*4;k.GetProcessTimes.restype=W.BOOL
+    k.GetProcessId.argtypes=[W.HANDLE];k.GetProcessId.restype=W.DWORD
+    def identity(child):
+        assert child.poll() is None,'fixture process not live'
+        h=k.OpenProcess(0x1000,False,child.pid);assert h,'cannot inspect fixture process identity'
+        try:
+            times=[W.FILETIME() for _ in range(4)]
+            assert k.GetProcessId(h)==child.pid and k.GetProcessTimes(h,*map(C.byref,times)),'cannot read process creation time'
+            assert child.poll() is None,'fixture exited during identity check'
+            created=(times[0].dwHighDateTime<<32)|times[0].dwLowDateTime
+            assert created>0
+            return (child.pid,created)
+        finally:k.CloseHandle(h)
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
     u.SendMessageTimeoutW.argtypes=[W.HWND,W.UINT,C.c_size_t,C.c_ssize_t,W.UINT,W.UINT,C.POINTER(C.c_size_t)];u.SendMessageTimeoutW.restype=C.c_ssize_t
     def send(h,msg,w=0,l=0):
@@ -91,7 +105,7 @@ def main():
             return
         # Train two typed actions on a real process.
         child,ev,window,sel=start()
-        train_pid=child.pid
+        train_identity=identity(child)
         try:
             write(sf,{k:window[k] for k in ('pid','class','name')})
             old=state(window['handle'])
@@ -110,6 +124,7 @@ def main():
         for i in range(24):
             child,ev,window,sel=start()
             try:
+                current_identity=identity(child)
                 old=state(window['handle']);id=103 if i%2==0 else 104
                 field='single' if id==103 else 'multi';value=f'REPLAY_PRIVATE_{i}'
                 changed=i>=12
@@ -137,12 +152,12 @@ def main():
                 done=[x for x in r['rows'] if x.get('event')=='adaptive_desktop_completed']
                 resolutions=[x for x in r['rows'] if x.get('event')=='desktop_selector_resolution']
                 expected_requests=[dict(steps[0]['action'],selector=sel[id]),steps[1]['action']]
-                ok=(r['exit']==0 and child.pid!=train_pid and state(window['handle'])==expected
+                ok=(r['exit']==0 and current_identity!=train_identity and identity(child)==current_identity and state(window['handle'])==expected
                     and len(done)==1 and done[0]['source']=='typed_desktop_skill' and done[0]['verified'] is True
                     and done[0]['requests']==expected_requests and len(resolutions)==2
                     and resolutions[0]['fallback']==changed and resolutions[1]['fallback'] is False
                     and len([x for x in r['rows'] if x.get('route')=='desktop_skill' and x.get('verified')])==2)
-                row=dict(i=i,changed=changed,verified=ok,new_process=child.pid!=train_pid,controls=controls,replay=r)
+                row=dict(i=i,changed=changed,verified=ok,new_process=current_identity!=train_identity,training_identity=train_identity,replay_identity=current_identity,controls=controls,replay=r)
                 results.append(row);print('G7_DESKTOP_TRIAL '+json.dumps(row),flush=True)
                 with (a.out/'trials.jsonl').open('a',encoding='utf8') as f:print(json.dumps(row),file=f)
             finally:finish(child,ev)
