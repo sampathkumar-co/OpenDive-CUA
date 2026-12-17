@@ -1,4 +1,4 @@
-# G2 supervised desktop transfer ? 17 December 2026
+# G2 supervised desktop transfer - 17 December 2026
 
 G2 remains below the 143/150 and 10 ms thresholds. These are published goals. No independent holdout or G1 qualification is claimed.
 
