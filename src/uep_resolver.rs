@@ -23,7 +23,12 @@ fn normalized(s:&str)->String{
 fn tokens(s:&str)->BTreeSet<&str>{s.split_whitespace().collect()}
 impl Query{
     pub fn validate(&self)->Result<()>{
-        ensure!(self.name.is_some()||self.automation_id.is_some()||matches!(self.capability,Capability::ReadText|Capability::ReadGrid|Capability::ReadTable),"query requires a label, automation ID, or explicit structured read capability");
+        // A requested capability plus an explicit semantic role is useful for
+        // unlabeled document controls. The structured compiler still requires
+        // a complete inventory and exactly one matching target, never rank.
+        ensure!(self.name.is_some()||self.automation_id.is_some()||matches!(self.capability,Capability::ReadText|Capability::ReadGrid|Capability::ReadTable)||
+            (self.role_hint.is_some()&&matches!(self.capability,Capability::SetValue|Capability::Toggle|Capability::Select|Capability::ExpandCollapse)),
+            "query requires a label, automation ID, explicit role and operation, or structured read capability");
         for s in [&self.name,&self.automation_id,&self.parent_name].into_iter().flatten(){
             ensure!(!s.trim().is_empty()&&s.encode_utf16().count()<=256&&!s.contains('\0'),"invalid query label");
         }

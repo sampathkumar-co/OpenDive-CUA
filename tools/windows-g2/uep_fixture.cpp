@@ -110,6 +110,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
     HWND a=CreateWindowExW(0,L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,80,230,220,80,root,(HMENU)(INT_PTR)4201,instance,nullptr);
     HWND b=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,380,230,220,80,root,(HMENU)(INT_PTR)4202,instance,nullptr);
     if(!a||!b)return 12;
+    if(std::wstring(cmd).find(L"visualgoal")!=std::wstring::npos){
+        HWND check=CreateWindowExW(0,L"BUTTON",L"Enable",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,80,330,300,90,root,(HMENU)(INT_PTR)4203,instance,nullptr);
+        if(!check)return 12;
+        SendMessageW(check,WM_SETFONT,(WPARAM)grounding_font,TRUE);
+    }
     SendMessageW(a,WM_SETFONT,(WPARAM)grounding_font,TRUE);SendMessageW(b,WM_SETFONT,(WPARAM)grounding_font,TRUE);
     if(std::wstring(cmd).find(L"protected")!=std::wstring::npos&&!SetWindowDisplayAffinity(root,0x11))return 13;
     ShowWindow(root,SW_SHOW);UpdateWindow(root);

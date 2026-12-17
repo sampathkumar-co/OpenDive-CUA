@@ -1,0 +1,73 @@
+name: Recovery G2 G3 G4 combined build
+on:
+  push:
+    branches: [recovery/opendive-v1]
+    paths:
+      - 'src/**'
+      - 'tools/g2_uep_procedural.py'
+      - 'tools/windows-g2/uep_fixture.cpp'
+      - '.github/workflows/g234-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo fetch --locked
+      - run: cargo build --release --locked --offline --no-default-features --features visual-ocr
+      - name: Record exact combined executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force combined-evidence | Out-Null
+          git rev-parse HEAD | Set-Content combined-evidence/revision.txt
+          Get-FileHash target/release/opendive.exe -Algorithm SHA256 | Out-String | Set-Content combined-evidence/binary-sha256.txt
+      - name: Compile native fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: G2 contextual goal regression
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --goal-test 2>&1 | Tee-Object combined-evidence/g2.txt
+          exit $LASTEXITCODE
+      - name: G2 plus G4 visual-confirmed goal
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-goal-test 2>&1 | Tee-Object combined-evidence/g24.txt
+          exit $LASTEXITCODE
+      - name: G4 scoped OCR regression
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-ground-test 2>&1 | Tee-Object combined-evidence/g4.txt
+          exit $LASTEXITCODE
+      - name: Prepare pinned browser runtime
+        if: success() || failure()
+        run: |
+          python -m pip install playwright==1.66.0
+          python -m playwright install chromium
+      - name: G3 browser and API regression on same binary
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python tools/g3_workflows.py --binary target/release/opendive.exe --reuse --selectors dom 2>&1 | Tee-Object combined-evidence/g3.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g234-recovery-evidence
+          path: combined-evidence

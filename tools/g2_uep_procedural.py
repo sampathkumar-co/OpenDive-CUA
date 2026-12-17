@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-goal-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -1342,6 +1342,61 @@ if a.visual_reference_test:
     visual_reference_test();raise SystemExit(0)
 if a.visual_watch_test:
     visual_watch_test();raise SystemExit(0)
+def visual_goal_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    rows=[]
+    for seed,phrase in [(48100,"Enable"),(48101,"Enable"),(48102,"Enable"),(48103,"Absent"),(48104,"Apply")]:
+        child=subprocess.Popen([fixture,str(seed),"grounding","visualgoal"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"phrase":phrase,"verified":False}
+        try:
+            time.sleep(.5)
+            with Session(goals=True) as s:
+                roots=[w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid]
+                assert len(roots)==1
+                root=roots[0];h=u.GetDlgItem(root["handle"],4203);assert h
+                if u.GetForegroundWindow()!=root["handle"]:u.SetForegroundWindow(root["handle"]);time.sleep(.2)
+                assert u.GetForegroundWindow()==root["handle"]
+                def state():
+                    n=C.c_size_t();assert u.SendMessageTimeoutW(h,0xF0,0,0,3,1000,C.byref(n))
+                    return n.value
+                assert state()==0
+                scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
+                goal=dict(scope=scope,query=dict(capability="toggle",name="Enable",role_hint=50002),desired=dict(kind="toggle",value=True))
+                frame=dict(request="visual_goal",goal=goal,phrase=phrase)
+                s.p.stdin.write(json.dumps(frame)+"\n");s.p.stdin.flush()
+                first=s.read();assert first["approval_required"] and first["action"]["type"]=="desktop_uia_search"
+                s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"]
+                second=s.read();assert second["approval_required"] and second["action"]["type"]=="desktop_visual_ground"
+                req=second["action"]["request"];assert req["query"]==phrase and req["native_target"]["native_handle"]==h
+                assert state()==0
+                s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read()
+                if phrase!="Enable":
+                    if phrase=="Apply":assert not event["ok"] and "UIA hit verification" in event["error"]
+                    else:assert event["ok"] and not event["observation"]["native_hit_verified"]
+                    done=s.read();assert done["goal_done"] and not done["ok"] and state()==0
+                    row.update(verified=True,refused=True)
+                else:
+                    assert event["ok"] and event["observation"]["native_hit_verified"]
+                    third=s.read();assert third["approval_required"] and third["action"]["type"]=="desktop_uia_transition"
+                    assert third["action"]["target"]==req["native_target"] and state()==0
+                    s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"]
+                    done=s.read();assert done["goal_done"] and done["ok"] and done["observation"]["visual_confirmed"] and state()==1
+                    row.update(verified=True,mutation=True,dispatch_us=event["observation"]["dispatch_us"])
+        except Exception as err:row["error"]=repr(err)[:500]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G2_G4_VISUAL_GOAL_TRIAL",json.dumps(row),flush=True)
+    mutations=sum(r.get("mutation",False) and r["verified"] for r in rows)
+    refusals=sum(r.get("refused",False) and r["verified"] for r in rows)
+    print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=5,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert mutations==3 and refusals==2
+
+if a.visual_goal_test:
+    visual_goal_test();raise SystemExit(0)
 if a.visual_ground_test:
     visual_ground_test();raise SystemExit(0)
 if a.visual_delta_test:

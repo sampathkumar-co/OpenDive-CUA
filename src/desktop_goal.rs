@@ -83,12 +83,24 @@ fn verify_scope(t:&UiaTarget,scope:&UiaPageRequest)->Result<()>{
     ensure!(path.starts_with(&scope.path)&&path.len()>scope.path.len(),"goal target outside approved container subtree");
     Ok(())
 }
-pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+pub fn run(g:&Goal,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    run_inner(g,None,execute)
+}
+// Explicit cross-gate route: semantic discovery -> fresh local visual
+// confirmation -> separately approved native action. Never coordinates-only.
+pub fn run_visual(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    g.validate()?;
+    ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"visual goal requires unhosted scope and single discovery");
+    ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}),"unsupported visual goal operation");
+    crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
+    run_inner(g,Some(phrase),execute)
+}
+fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
     // Negotiate only when the exact role and label fully express the query
     // and the approved scope is the ordinary unhosted window. Never discard
     // a parent, automation ID, hosted scope or pinned subtree constraint.
-    if matches!(&g.desired,Desired::Select)&&g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()&&g.scope.hosted.is_none()&&g.query.automation_id.is_none()&&g.query.parent_name.is_none(){
+    if visual.is_none()&&matches!(&g.desired,Desired::Select)&&g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()&&g.scope.hosted.is_none()&&g.query.automation_id.is_none()&&g.query.parent_name.is_none(){
         if let (Some(role),Some(name))=(g.query.role_hint,g.query.name.as_ref()){
             if matches!(role,50007|50013|50019|50024|50029){
                 let v=checked(Action::DesktopScopedSelectionObserve{scope:g.scope.clone(),role,name:name.clone()},&mut execute)?;
@@ -122,6 +134,14 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     verify_scope(&t,&g.scope)?;
     ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
+    // The phrase is independently supplied by the caller, not guessed from
+    // a provider's name. A unique OCR proposal must physically hit the exact
+    // scoped native target. Failure stops before action approval.
+    if let Some(phrase)=visual{
+        let v=checked(Action::DesktopVisualGround{request:crate::visual_grounding::VisualGroundRequest{
+            window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:Some(t.clone()),region:None}},&mut execute)?;
+        ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["native_hit_verified"]==true&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual/native goal confirmation failed");
+    }
     let bool_state=|k:&str|n["observed_patterns"][k].as_bool().context("missing boolean precondition");
     let action=match &g.desired{
         Desired::Text{value}=>{
@@ -166,7 +186,7 @@ pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value
     if let Desired::ReadGridCell{row,column}=&g.desired {
         validate_cell_result(&result,*row,*column)?;
     }
-    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false)}))
+    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false),"visual_confirmed":visual.is_some()}))
 }
 
 // A bounded ordered workflow, not an autonomous natural-language planner.
@@ -319,6 +339,32 @@ pub fn replace_document(req:&DocumentCandidatesRequest,value:&str,allow_format_l
 mod tests{
     use super::*;
     fn goal()->Goal{serde_json::from_value(json!({"scope":{"window":{"handle":1,"pid":2,"name":"arbitrary","class":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"set_value","automation_id":"42"},"desired":{"kind":"text","value":"new"}})).unwrap()}
+    #[test]fn role_capability_goal_resolves_only_unique_exact_context(){
+        let mut g=goal();g.query.automation_id=None;g.query.role_hint=Some(50004);g.query.parent_name=Some("Document".into());
+        let mut c=candidate();c["observed_parent_name"]=json!("Document");
+        let mut other=c.clone();other["observed_parent_name"]=json!("Toolbar");
+        let mut calls=0;
+        assert!(run(&g,|a|{calls+=1;match a{
+            Action::DesktopUiaSearch{request}=>{assert_eq!(request.query,g.query);Ok(obs(vec![c.clone(),other.clone()],true))},
+            Action::DesktopUiaSetValue{target,..}=>{assert_eq!(target.automation_id,"42");Ok(json!({"verified":true}))},
+            _=>panic!("unexpected route"),
+        }}).is_ok());assert_eq!(calls,2);
+        calls=0;assert!(run(&g,|_|{calls+=1;Ok(obs(vec![c.clone(),c.clone()],true))}).is_err());assert_eq!(calls,1);
+        calls=0;assert!(run(&g,|_|{calls+=1;Ok(obs(vec![c.clone()],false))}).is_err());assert_eq!(calls,1);
+    }
+    #[test]fn visual_goal_confirms_exact_native_target_before_action(){
+        for valid in [true,false]{
+            let g=goal();let mut calls=0;
+            let result=run_visual(&g,"Field",|a|{calls+=1;match a{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![candidate()],true)),
+                Action::DesktopVisualGround{request}=>{assert_eq!(request.query,"Field");assert_eq!(request.native_target.as_ref().unwrap().automation_id,"42");
+                    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"native_hit_verified":valid,"whole_frame_examined":true,"executable_target":false,"candidates":[{"x":1,"y":1,"width":3,"height":3}]}))},
+                Action::DesktopUiaSetValue{..}=>{assert!(valid);Ok(json!({"verified":true}))},
+                _=>panic!("unexpected action"),
+            }});
+            assert_eq!(result.is_ok(),valid);assert_eq!(calls,if valid{3}else{2});
+        }
+    }
     fn selection_goal()->Goal{
         let mut g=goal();g.query.capability=Capability::Select;g.query.automation_id=None;g.query.name=Some("Second".into());g.query.role_hint=Some(50007);g.desired=Desired::Select;g
     }
