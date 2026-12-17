@@ -895,7 +895,7 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
 // Fresh exact state predicate for an explicitly approved whole-window
 // transition. Raw FindAll includes duplicates hidden from ControlView;
 // ambiguity or unavailable identity is terminal, not a fuzzy fallback.
-Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* approved_root,IUIAutomationElement* retained=nullptr,bool* retained_match=nullptr){
+Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* approved_root,IUIAutomationElement* retained,bool* retained_match,int op,bool before_dispatch){
     auto top=path_element(root,pid,nullptr,0);
     auto& u=session().uia;BOOL same=FALSE;
     hr(u->CompareElements(top.Get(),approved_root,&same),"predicate root identity");
@@ -924,27 +924,47 @@ Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement*
         need(item.n.role==key.role&&text_eq(item.n.name,key.name)&&text_eq(item.n.id,key.id),"predicate metadata changed");
         return item;
     };
-    // Before dispatch, uniqueness of the logical predicate is mandatory.
-    // After dispatch, an exact retained identity may remain uniquely
-    // verifiable even when the provider exposes additional representations.
+    // Before dispatch, distinct logical targets are always ambiguous.
+    // Some providers enumerate the very same native element more than
+    // once. Collapse only entries with independent native-handle mapping,
+    // exact full runtime identity, COM equality and agreeing live state.
+    // Never collapse provider-only or conflicting representations.
     if(count==1)return read_item(0);
     need(retained&&retained_match,"predicate target ambiguous");
     Item match{};int matches=0;
+    const uint32_t mask=1u<<(op-1);
     for(int i=0;i<count;++i){
         ComPtr<IUIAutomationElement> candidate;
         hr(items->GetElement(i,candidate.GetAddressOf()),"predicate candidate");
         need(bool(candidate),"predicate candidate missing");
         BOOL same=FALSE;hr(u->CompareElements(retained,candidate.Get(),&same),"predicate retained comparison");
-        if(!same)continue;
+        if(!same){need(!before_dispatch,"predicate target ambiguous");continue;}
         auto item=read_item(i);
         need(identity(item.n,key),"predicate retained identity changed");
         if(key.hwnd)need(physical_handle(root,pid,item.e.Get())==key.hwnd,"predicate retained native mapping changed");
-        // Even duplicate entries for the same identity are not silently
-        // treated as one candidate.
-        need(++matches==1,"predicate retained identity ambiguous");
-        match=item;
+        extended_patterns(item.e.Get(),item.n,mask);
+        if(matches){
+            need(key.hwnd!=0,"predicate retained identity ambiguous");
+            same=FALSE;hr(u->CompareElements(match.e.Get(),item.e.Get(),&same),"predicate alias comparison");
+            need(same&&identity(match.n,item.n)&&physical_handle(root,pid,match.e.Get())==key.hwnd
+                &&close_number(extended_value(match.n,op),extended_value(item.n,op)),"predicate aliases disagree");
+        }else match=item;
+        ++matches;
     }
-    need(matches==1,"predicate target ambiguous");
+    need(matches>0,"predicate target ambiguous");
+    if(before_dispatch)need(matches==count,"predicate target ambiguous");
+    if(matches>1){
+        // A fresh HWND lookup must independently confirm this group.
+        ComPtr<IUIAutomationElement> native;
+        hr(u->ElementFromHandle(reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd)),native.GetAddressOf()),"predicate alias native lookup");
+        need(native&&within_root(root,pid,native.Get()),"predicate alias native scope");
+        BOOL same=FALSE;hr(u->CompareElements(retained,native.Get(),&same),"predicate alias native comparison");
+        OdNode fresh{};
+        need(same&&node(native.Get(),pid,fresh,false,true)&&identity(fresh,key)&&physical_handle(root,pid,native.Get())==key.hwnd,"predicate alias native identity");
+        extended_patterns(native.Get(),fresh,mask);
+        need(close_number(extended_value(fresh,op),extended_value(match.n,op)),"predicate alias native state conflict");
+        match={native,fresh};
+    }
     *retained_match=true;
     return match;
 }
@@ -957,7 +977,8 @@ extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const
         auto top=path_element(root,pid,nullptr,0);
         auto before=path_exact(root,pid,*target);
         auto check_before=[&]{
-            auto p=state_predicate(root,pid,*target,top.Get());
+            bool aliases=false;
+            auto p=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&aliases,op,true);
             need(bool(p.e),"predicate target absent before dispatch");
             BOOL same=FALSE;hr(session().uia->CompareElements(before.e.Get(),p.e.Get(),&same),"predicate pre-action identity");
             need(same&&identity(p.n,*target),"predicate pre-action target changed");
@@ -988,13 +1009,13 @@ extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const
         phase="verify window state";auto deadline=done+std::chrono::milliseconds(1000);
         do{
             bool retained_a=false;
-            auto a=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_a);
+            auto a=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_a,op,false);
             if(a.e){
                 extended_patterns(a.e.Get(),a.n,mask);
                 if(close_number(extended_value(a.n,op),value)){
                     Sleep(25);
                     bool retained_b=false;
-                    auto b=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_b);
+                    auto b=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_b,op,false);
                     if(b.e){
                         extended_patterns(b.e.Get(),b.n,mask);
                         same=FALSE;hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"predicate post stability");

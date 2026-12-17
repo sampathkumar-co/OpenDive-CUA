@@ -1331,7 +1331,7 @@ def observed_expand_test():
                     row.setdefault("selectors",[]).append({k:target[k] for k in ("name","automation_id","role")})
                     assert target["name"] and target["automation_id"] and target["role"]==50003,("observed-state metadata prerequisite",row["selectors"][-1])
                     v=s.act(dict(type="desktop_uia_observed_transition",target=target,change=dict(pattern="expand_collapse",expected=expected,value=value)))
-                    assert v["scope_state_verified"] and v["predicate_policy"]=="unique_fresh_or_unique_retained_identity" and v["same_element_after_dispatch_proven"] is False and "post_target" not in v,("invalid outcome contract",v)
+                    assert v["scope_state_verified"] and v["predicate_policy"]=="unique_fresh_or_native_equivalent_retained_identity" and v["same_element_after_dispatch_proven"] is False and "post_target" not in v,("invalid outcome contract",v)
                     actual=(bool(get(0x157)),get(0x147))
                     assert actual==(value,0),("independent native postcondition",actual,value)
                 row.update(verified=True,transitions=2)
