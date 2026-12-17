@@ -3,6 +3,9 @@ use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
 const MAX_READ: u64=32768;
 pub fn validate_path(s:&str)->Result<()> {
     ensure!(!s.is_empty() && s.len()<=512 && !s.contains(['\\',':']) && !s.chars().any(char::is_control), "invalid relative path");
+    // Reject directional formatting controls in paths without blocking
+    // ordinary RTL text or script joiners (e.g. Telugu ZWNJ/ZWJ).
+    ensure!(!s.chars().any(|c| matches!(c, '\u{061C}'|'\u{200E}'|'\u{200F}'|'\u{202A}'..='\u{202E}'|'\u{2066}'..='\u{2069}')), "bidirectional control in path");
     if s=="." {return Ok(());}
     for p in s.split('/') {
         ensure!(!p.is_empty() && p!="." && p!=".." && !p.ends_with(['.',' ']), "unsafe path component");
@@ -289,5 +292,24 @@ impl Workspace {
         fs::File::open(self.resolve(s,false)?)?.take(65537).read_to_end(&mut b)?;
         ensure!(b==text.as_bytes(),"content verification failed");
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod recovery_path_tests {
+    use super::validate_path;
+    #[test]
+    fn rejects_directional_controls_in_every_path_component(){
+        for c in ['\u{061C}','\u{200E}','\u{200F}','\u{202A}','\u{202B}','\u{202C}','\u{202D}','\u{202E}','\u{2066}','\u{2067}','\u{2068}','\u{2069}'] {
+            assert!(validate_path(&format!("a{c}/file.txt")).is_err());
+            assert!(validate_path(&format!("dir/a{c}txt.exe")).is_err());
+        }
+    }
+    #[test]
+    fn preserves_unicode_names_and_script_joiners(){
+        for p in ["తెలుగు.txt","مرحبا.txt","dir/日本語.txt","క\u{0C4D}\u{200C}.txt","క\u{0C4D}\u{200D}.txt"] {
+            assert!(validate_path(p).is_ok(),"{p}");
+        }
     }
 }
