@@ -29,7 +29,14 @@ pub(crate) enum Action{
     Check{id:String},Uncheck{id:String},CheckKey{id:String},UncheckKey{id:String},
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
     InspectSelectors{ids:Vec<String>},
+    InspectRoute{ids:Vec<String>,capability:RouteCapability},
     InspectControls{},
+}
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum RouteCapability{Fill,Check,Activate,Drag}
+impl RouteCapability{
+    fn count(self)->usize{match self{Self::Fill|Self::Check=>1,Self::Activate=>2,Self::Drag=>3}}
 }
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +85,9 @@ impl Plan{
                 Action::ClickTransition{id:s,verify_id,before,expected}=>{ensure!(id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"transition field budget or unchanged state");},
                 Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid checkbox ID");},
                 Action::InspectControls{}=>{},
+                Action::InspectRoute{ids,capability}=>{
+                    ensure!(ids.len()==capability.count()&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid route capability inspection");
+                },
                 Action::InspectSelectors{ids}=>{
                     ensure!((1..=3).contains(&ids.len())&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid selector inspection");
                 },

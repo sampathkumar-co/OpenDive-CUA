@@ -21,6 +21,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             body+=b"""<input type="checkbox" id="route_preview" aria-label="Enable preview" onchange="state.textContent=this.checked?'checked':'ready'">"""
         if self.path=="/route-ambiguous":
             body+=b'<input type="checkbox" id="duplicate_preview" aria-label="Enable preview">'
+        if self.path=="/route-unsupported":
+            body+=b'<div role="checkbox" aria-label="Enable preview" aria-checked="false" tabindex="0">Custom checkbox</div>'
         self.wfile.write(body)
     def log_message(self,*args):pass
 
@@ -83,9 +85,9 @@ def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None
                 if "popup_owner" in a:
                     assert a["popup_owner"]["pid"]==os.getpid() and "session_option" not in e
                     a=a["operation"]
-                assert a["type"] in {"navigate","probe_text","drag_transition","finish","check","uncheck","fill","inspect_selectors",
+                assert a["type"] in {"navigate","probe_text","drag_transition","finish","check","uncheck","fill","inspect_route",
                     "desktop_uia_search","desktop_uia_transition","desktop_uia_set_value","desktop_visual_ground"}
-                if a["type"]=="inspect_selectors":assert a["ids"]==["role:checkbox:Enable preview"]
+                if a["type"]=="inspect_route":assert a["ids"]==["role:checkbox:Enable preview"] and a["capability"]=="check"
                 if a["type"].startswith("desktop"):
                     obj=a.get("target") or a["request"].get("root",a["request"])
                     assert obj.get("root",obj.get("window"))["pid"]==os.getpid()
@@ -137,7 +139,11 @@ def check_single_goal(origin,controls):
     run(origin,[route_page("/route-ambiguous"),resolved,finish],
         route_refusal="ambiguous browser route target or witness")
     assert gui.SendMessage(check,wc.BM_GETCHECK)==0
-    print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":3,"planned":3,"qualification":False}),flush=True)
+    events=run(origin,[route_page("/route-unsupported"),resolved,finish])
+    assert any(e.get("route_capability_status")=="unsupported" for e in events)
+    assert any(e.get("route")=="G2" for e in events) and gui.SendMessage(check,wc.BM_GETCHECK)==1
+    gui.SendMessage(check,wc.BM_SETCHECK,0)
+    print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":4,"planned":4,"qualification":False}),flush=True)
 
 def check_all(origin,controls):
     hwnd,check,edit,slider=controls

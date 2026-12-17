@@ -1,5 +1,5 @@
 //! One bounded local batch, with no model callbacks, implicit approvals or replay.
-use super::{PinMode,Action,Plan,browser_scope,read_session_frame};
+use super::{PinMode,Action,Plan,RouteCapability,browser_scope,read_session_frame};
 use crate::{desktop_goal::{self,Goal},engine::{self,Cancel},permissions::{self,Session},
     policy::{Mode,Policy},worker::PersistentDesktop};
 use anyhow::{ensure,Context,Result};
@@ -108,12 +108,15 @@ impl ResolveGoal{
     fn independent_fallback(&self)->bool{
         self.allow_visual&&matches!(self.desired,ResolveDesired::Invoke{..})
     }
-    fn selectors(action:&Action)->Result<Vec<String>>{
-        Ok(match action{
-            Action::Activate{id,verify_id,..}=>vec![id.clone(),verify_id.clone()],
-            Action::DragTransition{id,destination,verify_id,..}=>vec![id.clone(),destination.clone(),verify_id.clone()],
-            a=>vec![a.adaptive_selector().context("missing resolved browser target")?.to_owned()]
-        })
+    fn inspect(action:&Action)->Result<Action>{
+        let (ids,capability)=match action{
+            Action::Activate{id,verify_id,..}=>(vec![id.clone(),verify_id.clone()],RouteCapability::Activate),
+            Action::DragTransition{id,destination,verify_id,..}=>(vec![id.clone(),destination.clone(),verify_id.clone()],RouteCapability::Drag),
+            Action::Fill{id,..}=>(vec![id.clone()],RouteCapability::Fill),
+            Action::Check{id}|Action::Uncheck{id}=>(vec![id.clone()],RouteCapability::Check),
+            _=>anyhow::bail!("missing resolved browser capability")
+        };
+        Ok(Action::InspectRoute{ids,capability})
     }
 }
 #[derive(Deserialize)]
@@ -161,7 +164,7 @@ impl Batch {
                     ensure!(!target.allow_visual||cfg!(feature="visual-ocr"),"local visual feature unavailable");
                     let (_,web,_)=target.compile()?;
                     if let Some(a)=web{
-                        Plan{version:1,steps:vec![a.clone(),Action::InspectSelectors{ids:ResolveGoal::selectors(&a)?}]}.validate(origin)?;
+                        Plan{version:1,steps:vec![a.clone(),ResolveGoal::inspect(&a)?]}.validate(origin)?;
                     }
                     // At most one browser observation and three native or
                     // visual operations, never more than one mutation.
@@ -263,21 +266,31 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             let (native,web,visual)=target.compile()?;
             let mut selected=None;
             if let Some(a)=web{
-                let ids=ResolveGoal::selectors(&a)?;
-                let observation=Step::Browser{action:Action::InspectSelectors{ids:ids.clone()},when:None,until:None};
+                let inspection=ResolveGoal::inspect(&a)?;
+                let Action::InspectRoute{ids,..}=&inspection else{unreachable!()};
+                let expected_count=ids.len();
+                let observation=Step::Browser{action:inspection,when:None,until:None};
                 cancel.check()?;
                 let v=run(&observation,i+1).context("browser route observation failed; no mutation attempted")?;
                 cancel.check()?;
                 ensure!(v["verified"]==true,"unverified route observation");
                 let counts=v["counts"].as_array().context("missing selector counts")?;
-                ensure!(counts.len()==ids.len()&&counts.iter().all(|n|n.as_u64().is_some_and(|n|n<=2)),"invalid route counts");
+                ensure!(counts.len()==expected_count&&counts.iter().all(|n|n.as_u64().is_some_and(|n|n<=2)),"invalid route counts");
                 ensure!(counts.iter().all(|n|n!=2),"ambiguous browser route target or witness");
-                if counts[0]==1{
-                    ensure!(counts.iter().all(|n|n==1),"browser target exists but witness is missing");
-                    selected=Some(Step::Browser{action:a,when:None,until:None});
+                let status=v["capability_status"].as_str().context("missing browser capability evidence")?;
+                ensure!(v["input_dispatched"]==false,"route inspection was not read-only");
+                match status{
+                    "ready"=>{
+                        ensure!(counts.iter().all(|n|n==1),"inconsistent ready browser route");
+                        selected=Some(Step::Browser{action:a,when:None,until:None});
+                    },
+                    "missing"=>ensure!(counts[0]==0,"inconsistent missing route"),
+                    "unsupported"=>ensure!(counts.iter().all(|n|n==1),"inconsistent unsupported route"),
+                    _=>anyhow::bail!("browser route blocked; no fallback"),
                 }
-                // Only an exact zero target count can select the other
-                // caller-offered surface. A denial or error is terminal.
+                emit(json!({"batch_step":i+1,"route_capability_status":status}));
+                // Only verified absence or verified capability mismatch permits
+                // another explicitly offered equivalent surface. No error replay.
             }
             chosen=match selected{
                 Some(s)=>s,
@@ -575,9 +588,9 @@ mod tests {
             let mut calls=Vec::new();
             let result=drive(&batch,&Cancel::default(),|step,_|{
                 match step{
-                    Step::Browser{action:Action::InspectSelectors{ids},..}=>{
-                        calls.push("probe");assert_eq!(ids, &vec!["role:textbox:Title".to_owned()]);
-                        Ok(json!({"verified":true,"counts":[count]}))
+                    Step::Browser{action:Action::InspectRoute{ids,capability},..}=>{
+                        calls.push("probe");assert_eq!(ids, &vec!["role:textbox:Title".to_owned()]);assert_eq!(*capability,RouteCapability::Fill);
+                        Ok(json!({"verified":true,"counts":[count],"input_dispatched":false,"capability_status":if count==0{"missing"}else{"ready"}}))
                     },
                     Step::Browser{action:Action::Fill{id,value},..}=>{
                         calls.push("browser");assert_eq!(id,"role:textbox:Title");assert_eq!(value,"Report");Ok(json!({"verified":true}))
@@ -595,10 +608,22 @@ mod tests {
         let mut calls=0;
         assert!(drive(&batch,&Cancel::default(),|step,_|{
             calls+=1;
-            if matches!(step,Step::Browser{action:Action::InspectSelectors{..},..}){
-                Ok(json!({"verified":true,"counts":[1]}))
+            if matches!(step,Step::Browser{action:Action::InspectRoute{..},..}){
+                Ok(json!({"verified":true,"counts":[1],"input_dispatched":false,"capability_status":"ready"}))
             }else{anyhow::bail!("uncertain browser action")}
         }).is_err());assert_eq!(calls,2);
+        for (status,allowed) in [("unsupported",true),("blocked",false),("missing",false),("forged",false)]{
+            let mut calls=0;
+            let r=drive(&batch,&Cancel::default(),|step,_|{
+                calls+=1;
+                match step{
+                    Step::Browser{action:Action::InspectRoute{..},..}=>Ok(json!({"verified":true,"counts":[1],"input_dispatched":false,"capability_status":status})),
+                    Step::Desktop{..}|Step::Browser{action:Action::Finish,..}=>Ok(json!({"verified":true})),
+                    _=>panic!("unexpected route")
+                }
+            });
+            assert_eq!(r.is_ok(),allowed);assert_eq!(calls,if allowed{3}else{1});
+        }
     }
     #[test]
     fn independent_visual_steps_require_exact_action_and_verified_witness(){

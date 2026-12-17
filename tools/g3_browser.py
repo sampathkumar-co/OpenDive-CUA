@@ -447,7 +447,7 @@ class Browser:
         kind=a.get("type")
         if pin!="exact" and (pin not in ("bind","reuse") or kind not in ("check","uncheck","fill","drag_transition")):
             raise ValueError("invalid session input contract")
-        schemas={"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+        schemas={"inspect_route":{"type","ids","capability"},"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
@@ -458,7 +458,7 @@ class Browser:
                  "click_transition":{"type","id","verify_id","before","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
-            if k=="ids" and kind=="inspect_selectors":
+            if k=="ids" and kind in ("inspect_selectors","inspect_route"):
                 if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
                     raise ValueError("invalid selector inspection")
                 for s in v:
@@ -466,6 +466,9 @@ class Browser:
             elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
+        if kind=="inspect_route" and (a["capability"] not in ("fill","check","activate","drag") or
+                len(a["ids"])!={"fill":1,"check":1,"activate":2,"drag":3}[a["capability"]]):
+            raise ValueError("invalid route capability inspection")
         if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
         if kind not in ("navigate","open","api_get","finish") and not self.allowed_url(self.page.url):raise ValueError("page origin denied")
         # Snapshot approved payload so the callback cannot mutate it before dispatch.
@@ -516,6 +519,47 @@ class Browser:
               return result;
             }""")
             details["controls"]=controls
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+        elif kind=="inspect_route":
+            counts=[]
+            for selector in a["ids"]:
+                loc=self.semantic_locator(selector)
+                if loc is None:
+                    attr,value=self.selector(selector)
+                    loc=self.page.locator('['+attr+'="'+value+'"]')
+                counts.append(min(2,loc.count()))
+            status="blocked"
+            if 2 not in counts:
+                if counts[0]==0:status="missing"
+                elif all(n==1 for n in counts):
+                    nodes=[]
+                    try:
+                        for selector in a["ids"]:
+                            node=self.locator(selector)
+                            nodes.append(node)
+                            self.revalidate(node,selector)
+                        node=nodes[0];cap=a["capability"]
+                        distinct=all(not n.evaluate("(el, other) => el === other",m)
+                                     for i,n in enumerate(nodes) for m in nodes[:i])
+                        if not distinct or not node.is_enabled():status="blocked"
+                        elif cap=="check":
+                            status="ready" if node.evaluate("(el)=>el.tagName==='INPUT' && el.type==='checkbox'") else "unsupported"
+                        elif cap=="fill":
+                            status="ready" if node.is_editable() else "blocked"
+                        elif cap=="activate":
+                            status="ready" if node.get_attribute("type")=="button" else "blocked"
+                        else:
+                            eligible=node.evaluate("""(el,p)=>{
+                                const [dest,witness]=p;
+                                return el.draggable&&!el.contains(dest)&&!dest.contains(el)&&
+                                  [el,dest,witness].every(n=>n.isConnected&&n.ownerDocument===document&&
+                                    !n.closest('a,form,input,textarea,[contenteditable]'));
+                            }""",nodes[1:])
+                            status="ready" if eligible else "blocked"
+                        for node,selector in zip(nodes,a["ids"]):self.revalidate(node,selector)
+                    finally:
+                        for node in nodes:node.dispose()
+            details={"counts":counts,"capability_status":status,"input_dispatched":False}
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="inspect_selectors":
             counts=[]

@@ -149,7 +149,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
                 if e.get("approval_required"):
                     a=e["action"];kind=a["type"]
                     if kind=="navigate":assert a["url"] in (origin+"/",origin+"/browser")
-                    elif kind=="inspect_selectors":assert a["ids"]==["role:button:Apply","dom_id:status"]
+                    elif kind=="inspect_route":assert a["ids"]==["role:button:Apply","dom_id:status"] and a["capability"]=="activate"
                     elif kind=="activate":assert a["id"]=="role:button:Apply" and a["verify_id"]=="dom_id:status" and a["expected"]=="Completed"
                     elif kind=="probe_text":assert a["id"]=="dom_id:status" and a["expected"]=="Completed"
                     elif kind=="finish":pass
