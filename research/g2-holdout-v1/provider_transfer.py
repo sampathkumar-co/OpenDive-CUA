@@ -3,6 +3,8 @@ import ctypes as C
 import json
 import os
 import random
+import subprocess
+import sys
 from pathlib import Path
 import win32gui as gui
 import win32process
@@ -12,7 +14,7 @@ from capabilities import plan, identity
 from replay_session import Session, eligible, oracle
 
 
-def state(tree, root, k, app):
+def native_controls(tree, root, k, app):
     controls = []
     def inspect(h, _):
         cls = gui.GetClassName(h).lower()
@@ -21,11 +23,17 @@ def state(tree, root, k, app):
         return True
     gui.EnumChildWindows(root["handle"], inspect, None)
     assert len(controls) == (1 if k < 2 else 2), "control count"
-    result = []
-    for h in sorted(controls, key=lambda h: gui.GetWindowRect(h)[1]):
+    controls.sort(key=lambda h: gui.GetWindowRect(h)[1])
+    for h in controls:
         assert tree.owns(win32process.GetWindowThreadProcessId(h)[1])
         if app != "forms":
             assert bool(C.windll.user32.IsWindowUnicode(C.c_void_p(h))) == (app == "wide")
+    return controls
+
+
+def state(tree, root, k, app):
+    result = []
+    for h in native_controls(tree, root, k, app):
         if k == 2:
             buf = C.create_unicode_buffer(128)
             C.windll.user32.SendMessageW(C.c_void_p(h), 13, len(buf), buf)
@@ -33,6 +41,30 @@ def state(tree, root, k, app):
         else:
             result.append(gui.SendMessage(h, (0x130b, 0x188, 0, 0x157)[k], 0, 0))
     return result
+
+
+def observe(root, goal, control, tree, k, app, slot):
+    if k != 3:
+        return oracle(root, goal)
+    # Discover all native combo handles independently of the executor.
+    # The fixture's predeclared slot is an independent identity witness,
+    # not an input to the executor's target selection.
+    handles = native_controls(tree, root, k, app)
+    payload = json.dumps([root["handle"], root["pid"], goal, handles])
+    r = subprocess.run([sys.executable, str(Path(__file__).with_name("provider_oracle.py")), payload],
+                       capture_output=True, text=True, encoding="utf-8", timeout=20)
+    if r.returncode:
+        raise RuntimeError("provider oracle unavailable: " + r.stderr[-500:])
+    matches = json.loads(r.stdout)
+    assert len(matches) == 1, ("independent provider match count", len(matches))
+    found = matches[0]
+    assert found["native_handle"] == handles[slot], "independent fixture target mismatch"
+    # Compare to executor only AFTER independent unique selection.
+    target = control["target"]
+    assert found["native_handle"] == target["native_handle"] and found["runtime"] == target["runtime"], "executor provider identity mismatch"
+    native = state(tree, root, k, app)
+    assert found["expanded"] == ("Expanded" if native[slot] else "Collapsed"), "provider/native state mismatch"
+    return found
 
 
 def trial(app, k, kind, j):
@@ -74,7 +106,7 @@ def trial(app, k, kind, j):
             assert not duplicate, "duplicate resolved"
             row["stage"] = "before"
             assert root["name"] == title and state(tree,root,k,app) == initial
-            before = oracle(root, goal)
+            before = observe(root, goal, control, tree, k, app, slot)
             row["stage"] = "plan"
             action, check = plan(control, goal, before)
             assert action["type"] == "desktop_uia_"+("select","select","set_value","expand")[k]
@@ -90,7 +122,7 @@ def trial(app, k, kind, j):
                 raise
             assert not (app=="ansi" and j==4), "lossy edit accepted"
             row.update(dispatch_us=reply["dispatch_us"], verified=reply["verified"], stage="check")
-            after = oracle(root, goal)
+            after = observe(root, goal, control, tree, k, app, slot)
             identity(control, after)
             assert reply["verified"] and check(after)
             assert state(tree,root,k,app) == expected, "wrong native state"
