@@ -28,6 +28,41 @@ class ProviderProbe : Form {
             }
             if(k==1) ((ListBox)c).SelectedIndex=0;
             f.Controls.Add(c);
+            // Optional test-only mutation barrier. No timer or file access
+            // in the original fixtures. Request is a private test path.
+            if(v.Length==9){
+                var timer=new Timer {Interval=25};
+                timer.Tick += delegate {
+                    if(!System.IO.File.Exists(v[7]))return;
+                    timer.Stop();
+                    if(v[8]=="reorder"){
+                        if(k==0){
+                            var tabs=(TabControl)c;
+                            var a=tabs.TabPages[1];
+                            tabs.TabPages.Remove(a);tabs.TabPages.Add(a);
+                            tabs.SelectedIndex=0;
+                        }else{
+                            var list=(ListBox)c;
+                            var a=list.Items[1];list.Items.RemoveAt(1);list.Items.Add(a);
+                            list.SelectedIndex=0;
+                        }
+                    }else if(v[8]=="replace"){
+                        Control fresh=k==0?(Control)new TabControl():new ListBox();
+                        fresh.Bounds=c.Bounds;fresh.Name=c.Name;
+                        foreach(var s in new string[]{"Start",v[2],v[3]}){
+                            if(k==0)((TabControl)fresh).TabPages.Add(s);
+                            else ((ListBox)fresh).Items.Add(s);
+                        }
+                        if(k==1)((ListBox)fresh).SelectedIndex=0;
+                        f.Controls.Add(fresh);
+                        // Force a distinct HWND while the original still exists.
+                        if(fresh.Handle==c.Handle)throw new Exception("replacement identity collision");
+                        f.Controls.Remove(c);c.Dispose();
+                    }else throw new Exception("unknown fixture mutation");
+                    System.IO.File.WriteAllText(v[7]+".ack","done");
+                };
+                timer.Start();
+            }
         } else if(v[6]=="forms") {
             for(int i=0;i<2;i++) {
                 Control c = k==2 ? (Control)new TextBox {Text="initial"} :

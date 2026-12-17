@@ -9,6 +9,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -76,12 +77,18 @@ def trial(k,j):
     rng=random.Random(42900+10*k+j)
     label="K"+str(rng.getrandbits(44));other=label+"X";title=label+"Window"
     duplicate=j==3;stale=j==4;slot=j%2
+    mutation={5:"reorder",6:"replace"}.get(j)
     labels=[label,label if duplicate else other]
     if slot: labels.reverse()
-    row=dict(kind=k,seed=42900+10*k+j,expected_refusal=duplicate or stale,passed=False)
-    tree=None
+    row=dict(kind=k,seed=42900+10*k+j,expected_refusal=duplicate or stale or mutation is not None,passed=False)
+    tree=None;temp=None
     try:
-        tree=OwnedTree(str(Path("ProviderProbe.exe").resolve()),[title,str(k),*labels,"15","173","forms"])
+        args=[title,str(k),*labels,"15","173","forms"]
+        if mutation:
+            temp=tempfile.TemporaryDirectory(prefix="od-msaa-mutation-")
+            trigger=Path(temp.name)/"request"
+            args.extend([str(trigger),mutation])
+        tree=OwnedTree(str(Path("ProviderProbe.exe").resolve()),args)
         deadline=time.monotonic()+5
         while time.monotonic()<deadline:
             roots=candidates(tree,eligible)
@@ -110,6 +117,27 @@ def trial(k,j):
         # A mismatched approved child ID is a synthetic stale-token denial,
         # not a claim of having physically reordered the fixture.
         approved_child=child+1 if stale else child
+        if mutation:
+            trigger.write_text("mutate",encoding="ascii")
+            deadline=time.monotonic()+5
+            ack=Path(str(trigger)+".ack")
+            while not ack.exists() and time.monotonic()<deadline:
+                time.sleep(.025)
+            assert ack.exists() and ack.read_text()=="done", "fixture mutation not acknowledged"
+            assert tree.owns(root["pid"]) and candidates(tree,eligible)==roots
+            live,=native_controls(tree,root,k,"forms")
+            second=snapshot(root,live,role)
+            if mutation=="replace":
+                assert live!=parent, "replacement failed to change parent handle"
+            else:
+                assert live==parent and second!=first, "reorder failed to change child inventory"
+                moved=resolve(ui,root,live,role,label,second)
+                assert moved is not None and moved[0]!=approved_child, "reorder did not change approved child ID"
+            # The changed parent/inventory cannot use the old approval.
+            assert live!=parent or second!=first
+            assert state(tree,root,k,"forms")==[0], "unexpected selection after fixture mutation"
+            row.update(passed=True,refused=True,fixture_mutation=mutation)
+            return row
         second=snapshot(root,parent,role)
         current=resolve(ui,root,parent,role,label,second)
         assert current is not None and tree.owns(root["pid"]) and candidates(tree,eligible)==roots
@@ -134,6 +162,9 @@ def trial(k,j):
     finally:
         try:row["cleanup"]=tree is not None and tree.close()
         except Exception as err:row.update(cleanup=False,cleanup_error=repr(err)[:160])
+        if temp is not None:
+            try:temp.cleanup()
+            except Exception as err:row.update(cleanup=False,cleanup_error=repr(err)[:160])
         if not row["cleanup"]:row["passed"]=False
     return row
 
@@ -145,7 +176,7 @@ if __name__=="__main__":
     else:
         rows=[]
         for k in (0,1):
-            for j in range(5):
+            for j in range(7):
                 try:
                     r=subprocess.run([sys.executable,__file__,str(k),str(j)],capture_output=True,text=True,timeout=35)
                     assert r.returncode==0,r.stderr[-500:]
@@ -156,5 +187,5 @@ if __name__=="__main__":
                 rows.append(row)
         mutations=sum(r.get("passed") and r.get("verified",False) and not r["expected_refusal"] for r in rows)
         refusals=sum(r.get("passed") and r.get("refused",False) and r["expected_refusal"] for r in rows)
-        print("MSAA_EXPERIMENT_RESULT",json.dumps(dict(planned=10,verified_mutations=mutations,mutation_trials=6,verified_refusals=refusals,refusal_trials=4,qualification=False)),flush=True)
-        raise SystemExit(int(mutations!=6 or refusals!=4))
+        print("MSAA_EXPERIMENT_RESULT",json.dumps(dict(planned=14,verified_mutations=mutations,mutation_trials=6,verified_refusals=refusals,refusal_trials=8,qualification=False)),flush=True)
+        raise SystemExit(int(mutations!=6 or refusals!=8))

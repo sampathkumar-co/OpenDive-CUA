@@ -10,6 +10,7 @@ on:
       - 'research/g2-holdout-v1/inspect_provider.py'
       - 'research/g2-holdout-v1/MsaaProbe.cpp'
       - 'research/g2-holdout-v1/msaa_selection_experiment.py'
+      - 'research/g2-holdout-v1/ProviderProbe.cs'
   workflow_dispatch:
 permissions:
   contents: read
