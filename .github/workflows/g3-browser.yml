@@ -161,7 +161,7 @@ jobs:
 
   external-https-policy:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -182,3 +182,14 @@ jobs:
           r.pop("body")
           print("G3_HTTPS_PILOT",json.dumps(r))
           PY
+      - name: Install isolated browser for public document pilot
+        run: |
+          pip install playwright==1.66.0
+          python -m playwright install --with-deps chromium
+      - name: Public document offline observation regression
+        run: python tools/test_g3_public_document.py -v
+      - name: Public document browser smoke with exact GET approval
+        shell: bash
+        run: |
+          set -o pipefail
+          printf 'y\n' | timeout 25s python tools/g3_public_document.py --url https://example.com/ --origin https://example.com --expected-title 'Example Domain'
