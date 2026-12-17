@@ -43,6 +43,24 @@ impl Drop for Running{
         }
     }
 }
+// A Windows child must be inside the kill-on-close job before any of
+// its user code executes, including runtime initialization. No resume on
+// attachment failure. Running owns cleanup for both error and normal paths.
+fn spawn_contained(mut command:Command)->Result<Running>{
+    #[cfg(windows)] {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x00000004); // CREATE_SUSPENDED
+    }
+    let child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("spawn action worker")?;
+    #[allow(unused_mut)]
+    let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
+    #[cfg(windows)] {
+        let child=running.child.as_ref().unwrap();
+        running.job=Some(crate::windows_job::Job::attach(child)?);
+        crate::windows_job::Job::resume_suspended(child)?;
+    }
+    Ok(running)
+}
 fn receive<T>(rx:mpsc::Receiver<T>,start:Instant,deadline:Duration,cancel:&Cancel)->Result<T>{
     loop{
         cancel.check()?;
@@ -72,10 +90,7 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
             Ok(())
         });}
     }
-    let child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("spawn action worker")?;
-    let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
-    // A real worker waits for EOF before dispatch. Attach the job before sending IPC.
-    #[cfg(windows)] {running.job=Some(crate::windows_job::Job::attach(running.child.as_ref().unwrap())?);}
+    let mut running=spawn_contained(command)?;
     cancel.check()?;
     let child=running.child.as_mut().unwrap();
     let mut input=child.stdin.take().context("missing worker input")?;
@@ -245,6 +260,15 @@ mod tests{
         assert!(format!("{err:#}").contains("deadline exceeded"));
         assert!(start.elapsed()<Duration::from_secs(2));
     }
+    #[cfg(windows)]
+    #[test]
+    fn contained_worker_has_job_membership(){
+        let mut running=spawn_contained(fixture()).unwrap();
+        let child=running.child.as_mut().unwrap();
+        assert!(running.job.as_ref().unwrap().contains_pid(child.id()).unwrap());
+        assert!(child.try_wait().unwrap().is_none());
+        drop(running);
+    }
     #[test]
     fn action_worker_does_not_receive_model_key(){
         let mut command=Command::new("unused-fixture");
@@ -354,9 +378,7 @@ impl PersistentDesktop {
             Ok(())
         });}
         }
-        let child=cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        let mut running=Running{child:Some(child),#[cfg(windows)] job:None};
-        #[cfg(windows)] {running.job=Some(crate::windows_job::Job::attach(running.child.as_ref().unwrap())?);}
+        let mut running=spawn_contained(cmd)?;
         cancel.check()?;
         let child=running.child.as_mut().unwrap();
         let mut input=child.stdin.take().context("missing desktop input")?;

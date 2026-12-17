@@ -97,6 +97,21 @@ class G0ManifestTests(unittest.TestCase):
         d["path"], d["sha256"] = c["path"], c["sha256"]
         with self.assertRaises(AssertionError):
             self.inspect_manifest()
+    def test_reused_log_alias_rejected(self):
+        c, d = self.m["commands"][3:5]
+        d["path"], d["sha256"] = "./" + c["path"], c["sha256"]
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
+    def test_manifest_type_confusion_rejected(self):
+        for field, bad in [("tracked_worktree_dirty", 0), ("cargo_lock_tracked", 1)]:
+            original = self.m[field]
+            self.m[field] = bad
+            with self.assertRaises(AssertionError):
+                self.inspect_manifest()
+            self.m[field] = original
+        self.m["commands"][0]["exit_code"] = False
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
     def test_gatechecker_command_rejected(self):
         self.m["commands"][-1]["argv"][-1] = "other"
         with self.assertRaises(AssertionError):

@@ -18,10 +18,10 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
         raise RuntimeError("qualification requires assertions enabled")
     manifest = directory / "manifest.json"
     m = json.loads(manifest.read_text(encoding="utf-8"))
-    assert m["revision"] == revision and not m["tracked_worktree_dirty"]
+    assert m["revision"] == revision and m["tracked_worktree_dirty"] is False
     assert m["os"].lower().startswith(expected_os)
     assert m["contract_sha256"] == contract_hash
-    assert m["cargo_lock_tracked"], "lockfile must be tracked"
+    assert m["cargo_lock_tracked"] is True, "lockfile must be tracked"
     assert m["cargo_lock_sha256"] == lock_hash, "lockfile checkout digest mismatch"
     assert m["cargo_lock_committed_sha256"] == lock_hash, "committed lockfile digest mismatch"
     assert m["cargo_lock_final_sha256"] == lock_hash, "lockfile changed during tests"
@@ -29,11 +29,17 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
     entries = {c["label"]: c for c in m["commands"]}
     assert len(entries) == len(m["commands"])
     paths = [manifest]
+    seen_paths = {manifest.resolve()}
     logs = {}
     for label, c in entries.items():
-        assert c["exit_code"] == 0, label
-        p = directory / c["path"]
-        assert p.resolve().is_relative_to(directory.resolve())
+        assert type(c["exit_code"]) is int and c["exit_code"] == 0, label
+        rel = Path(c["path"])
+        assert not rel.is_absolute() and ".." not in rel.parts, "nonrelative evidence path"
+        p = directory / rel
+        resolved = p.resolve()
+        assert resolved.is_relative_to(directory.resolve()) and p.is_file() and not p.is_symlink(), "invalid evidence log"
+        assert resolved not in seen_paths, "duplicate resolved command log paths"
+        seen_paths.add(resolved)
         assert digest(p) == c["sha256"], label
         paths.append(p)
         logs[label] = p.read_text(encoding="utf-8", errors="replace")
