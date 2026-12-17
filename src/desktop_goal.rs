@@ -17,6 +17,7 @@ pub enum Desired{
     VerticalScroll{value:UiaNumber},
     Invoke{witness:Query,value:String},
     InvokeAppear{witness_id:String,expected_name:String},
+    InvokeDisappear{witness_id:String,expected_name:String},
     ReadText,
     ReadGrid,
     ReadGridCell{row:u32,column:u32},
@@ -25,7 +26,7 @@ pub enum Desired{
 impl Desired{
     fn capability(&self)->Capability{match self{
         Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
-        Self::Invoke{..}|Self::InvokeAppear{..}=>Capability::Invoke,
+        Self::Invoke{..}|Self::InvokeAppear{..}|Self::InvokeDisappear{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
 }
@@ -44,7 +45,7 @@ impl Goal{
             ensure!(*row<=i32::MAX as u32&&*column<=i32::MAX as u32,"grid coordinate overflow");
         }
         if let Desired::Invoke{witness,..}=&self.desired{witness.validate()?;ensure!(witness.capability==Capability::Read,"invoke witness must be a readable exact selector");}
-        if let Desired::InvokeAppear{witness_id,expected_name}=&self.desired{
+        if let Desired::InvokeAppear{witness_id,expected_name}|Desired::InvokeDisappear{witness_id,expected_name}=&self.desired{
             // Witness lookup is window-wide, not subtree-scoped.
             ensure!(self.scope.path.is_empty(),"appearance goal requires approved window scope");
             ensure!(!witness_id.is_empty()&&witness_id.len()<=64&&witness_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'),"invalid appearance witness ID");
@@ -204,6 +205,10 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
         Desired::InvokeAppear{witness_id,expected_name}=>{
             crate::semantic::validate_appearance(&t,witness_id,expected_name)?;
             Action::DesktopUiaInvokeAppear{target:t,witness_id:witness_id.clone(),expected_name:expected_name.clone()}
+        },
+        Desired::InvokeDisappear{witness_id,expected_name}=>{
+            crate::semantic::validate_disappearance(&t,witness_id,expected_name)?;
+            Action::DesktopUiaInvokeDisappear{target:t,witness_id:witness_id.clone(),expected_name:expected_name.clone()}
         },
         Desired::ReadText=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Text},
         Desired::ReadGrid=>Action::DesktopUiaReadPattern{target:t,pattern:UiaReadPattern::Grid},
@@ -438,6 +443,24 @@ mod tests{
             Action::DesktopUiaSetValue{..}=>anyhow::bail!("outcome uncertain"),
             _=>panic!("must not retry")
         }}).is_err());assert_eq!(calls,2);
+    }
+    #[test]fn disappearance_goal_requires_native_identity_and_explicit_witness(){
+        let mut g=goal();g.query.capability=Capability::Invoke;g.query.role_hint=Some(50000);
+        g.desired=Desired::InvokeDisappear{witness_id:"status".into(),expected_name:"Ready".into()};
+        let mut c=candidate();c["role"]=json!(50000);c["target"]["role"]=json!(50000);
+        for native in [false,true]{
+            if native{c["target"]["native_handle"]=json!(9);}
+            let mut calls=0;
+            let result=run(&g,|a|{calls+=1;match a{
+                Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+                Action::DesktopUiaInvokeDisappear{target,witness_id,expected_name}=>{
+                    assert!(native);assert_eq!(target.native_handle,Some(9));assert_eq!(witness_id,"status");assert_eq!(expected_name,"Ready");
+                    Ok(json!({"verified":true,"target_disappearance_verified":true}))
+                },
+                _=>panic!("unexpected action"),
+            }});
+            assert_eq!(result.is_ok(),native);assert_eq!(calls,if native{2}else{1});
+        }
     }
     fn selection_goal()->Goal{
         let mut g=goal();g.query.capability=Capability::Select;g.query.automation_id=None;g.query.name=Some("Second".into());g.query.role_hint=Some(50007);g.desired=Desired::Select;g

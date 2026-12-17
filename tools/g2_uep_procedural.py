@@ -1188,8 +1188,56 @@ def appearance_goal_test():
     print("UEP_APPEARANCE_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)
 
+def disappearance_goal_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true"
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    u.IsWindow.argtypes=[W.HWND];u.IsWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in [(1520,"disappear"),(1521,"disappear"),(1522,"retain"),(1523,"wrong_witness")]:
+        child=subprocess.Popen([fixture,f"{seed} appearance"+(" disappear" if case!="retain" else "")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"case":case,"verified":False}
+        try:
+            await_fixture_ready(child)
+            with Session() as session:
+                root=next(w for w in session.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
+                trigger=u.GetDlgItem(root["handle"],4100)
+                assert trigger and not u.GetDlgItem(root["handle"],4101)
+                def text(id):
+                    h=u.GetDlgItem(root["handle"],id);assert h
+                    buf=C.create_unicode_buffer(128);n=C.c_size_t()
+                    assert u.SendMessageTimeoutW(h,13,len(buf),C.addressof(buf),3,1000,C.byref(n))
+                    return buf.value
+                assert text(4102)=="0"
+                page=session.act({"type":"desktop_uia_page","request":scope})
+                target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==trigger]
+                action=dict(type="desktop_uia_invoke_disappear",target=target,witness_id="4101",expected_name="Wrong" if case=="wrong_witness" else "Ready")
+                if case in ("retain","wrong_witness"):
+                    err=session.act(action,deny=True)
+                    assert ("trigger disappearance and witness not jointly verified" if case=="retain" else "appearance label mismatch") in err,err
+                    # Failed postcondition is NOT a second write or a
+                    # claim that nothing happened. Count the one action.
+                    assert text(4102)=="1" and text(4101)=="Ready"
+                    if case=="retain":assert u.IsWindow(trigger)
+                    row.update(verified=True,refused=True,clicks=1)
+                else:
+                    obs=session.act(action)
+                    assert obs["verified"] and obs["target_disappearance_verified"]
+                    assert not u.IsWindow(trigger) and not u.GetDlgItem(root["handle"],4100)
+                    assert text(4102)=="1" and text(4101)=="Ready"
+                    row.update(verified=True,mutation=True,clicks=1,dispatch_us=obs["dispatch_us"])
+        except Exception as err:row["error"]=repr(err)[:700]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_DISAPPEARANCE_TRIAL",json.dumps(row),flush=True)
+    mutations=sum(r["verified"] and r.get("mutation",False) for r in rows)
+    refusals=sum(r["verified"] and r.get("refused",False) for r in rows)
+    print("UEP_DISAPPEARANCE_RESULT",json.dumps(dict(planned=4,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert mutations==2 and refusals==2
+
 if a.goal_test:
-    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();disappearance_goal_test();raise SystemExit(0)
 
 def batch_search_ab():
     # Paired cloud benchmark, including cold first access, no warm-up

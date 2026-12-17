@@ -563,10 +563,14 @@ std::vector<Item> appearance_witnesses(HWND root,DWORD pid,const uint16_t* id){
     }
     return result;
 }
-extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* id,const uint16_t* expected,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
+extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* id,const uint16_t* expected,int disappear,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();
+        need(disappear==0||disappear==1,"invalid appearance mode");
+        need(!disappear||(target->path_len&&target->hwnd),"disappearance requires native path target");
+        HWND trigger=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
+        if(disappear)need(child_hwnd(root,pid,trigger),"disappearance trigger scope");
         // Keep the established hosted/legacy route for selectors without a
         // path. Exact-path targets use bounded, dedicated witness discovery.
         if(target->path_len){
@@ -586,12 +590,19 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
                 if(matches.size()==1){
                     auto& witness=matches.front();
                     need(witness.n.role==50020&&text_eq(witness.n.name,expected),"appearance label mismatch");
-                    fresh(root,pid,t,*target);fresh(root,pid,witness,witness.n);
+                    if(disappear){
+                        // The original native trigger must actually cease to
+                        // exist. Hidden, moved, replaced-in-place, or merely
+                        // renamed controls are not accepted as disappearance.
+                        if(IsWindow(trigger)){Sleep(5);continue;}
+                        fresh(root,pid,witness,witness.n);
+                        need(!IsWindow(trigger),"disappearance trigger returned");
+                    }else{fresh(root,pid,t,*target);fresh(root,pid,witness,witness.n);}
                     *verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
                 }
                 Sleep(5);
             }while(Clock::now()<deadline);
-            return "appearance witness absent; outcome uncertain";
+            return disappear?"trigger disappearance and witness not jointly verified; outcome uncertain":"appearance witness absent; outcome uncertain";
         }
         auto first=scan(root,pid,false);auto t=exact_from(first,pid,*target);
         need(t.n.role==50000&&(t.n.flags&16),"appearance target lacks invoke");

@@ -107,6 +107,14 @@ pub fn validate_appearance(t:&UiaTarget,id:&str,name:&str)->Result<()>{
     ensure!(!name.is_empty()&&name.encode_utf16().count()<=256&&!name.contains('\0'),"invalid appearance witness label");Ok(())
 }
 
+/// An explicit state transition in which a native trigger is destroyed
+/// and a separately named witness becomes visible. Not a generic waiver
+/// of post-dispatch identity checks.
+pub fn validate_disappearance(t:&UiaTarget,id:&str,name:&str)->Result<()>{
+    validate_appearance(t,id,name)?;
+    ensure!(t.hosted.is_none()&&t.tree_path.is_some()&&t.native_handle.is_some_and(|h|h>0&&h!=t.root.handle),"disappearance requires a path-pinned native child window");
+    Ok(())
+}
 pub const UIA_MAX_PATH:usize=24;
 pub const UIA_MAX_SIBLINGS:u32=512;
 pub const UIA_MAX_PAGE:u8=16;
