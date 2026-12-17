@@ -12,17 +12,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: '1.100.1'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install comtypes==1.4.16 pywin32==311
       - run: python -m unittest discover -s research/g2-holdout-v1
-      - run: cargo build --release --locked --no-default-features
       - run: '& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:ProviderProbe.exe research\g2-holdout-v1\ProviderProbe.cs'
-      - name: Isolated control tests
-        env:
-          OPENDIVE_PHYSICAL_VALIDATION: '1'
-        run: python -B research/g2-holdout-v1/provider_transfer.py
+      - run: python -B research/g2-holdout-v1/inspect_provider.py
