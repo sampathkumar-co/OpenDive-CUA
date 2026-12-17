@@ -124,8 +124,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
  if(std::wstring(cmd).find(L"expandcontract")!=std::wstring::npos){
-    auto combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,80,100,260,160,root,(HMENU)(INT_PTR)4302,instance,nullptr);
-    if(!combo)return 18;
+    // A genuine associated label provides the accessibility contract
+    // required by observed transitions. No executor-specific test hook.
+    auto label=CreateWindowExW(0,L"STATIC",(L"Choice "+std::to_wstring(seed)).c_str(),WS_CHILD|WS_VISIBLE|SS_LEFT,80,65,260,25,root,(HMENU)(INT_PTR)4300,instance,nullptr);
+    auto combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,80,100,260,160,root,(HMENU)(INT_PTR)4302,instance,nullptr);
+    if(!label||!combo)return 18;
     SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)L"Initial");
     SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)L"Alternative");
     SendMessageW(combo,CB_SETCURSEL,0,0);

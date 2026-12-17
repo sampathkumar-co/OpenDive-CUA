@@ -1316,19 +1316,24 @@ def observed_expand_test():
             await_fixture_ready(child)
             with Session() as s:
                 root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
-                h=u.GetDlgItem(root["handle"],4302);assert h
+                h=u.GetDlgItem(root["handle"],4302);assert h,("missing fixture combo",root)
                 def get(m):
                     n=C.c_size_t();assert u.SendMessageTimeoutW(h,m,0,0,3,1000,C.byref(n))
                     return n.value
                 scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
-                assert get(0x157)==0 and get(0x147)==0
+                initial=(get(0x157),get(0x147))
+                assert initial==(0,0),("native initial state",initial)
                 for expected,value in ((False,True),(True,False)):
                     page=s.act({"type":"desktop_uia_page","request":scope})
-                    target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h]
-                    assert target["name"] and target["automation_id"] and target["role"]==50003
+                    matches=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h]
+                    assert len(matches)==1,("combo native mapping",len(matches))
+                    target=matches[0]
+                    row.setdefault("selectors",[]).append({k:target[k] for k in ("name","automation_id","role")})
+                    assert target["name"] and target["automation_id"] and target["role"]==50003,("observed-state metadata prerequisite",row["selectors"][-1])
                     v=s.act(dict(type="desktop_uia_observed_transition",target=target,change=dict(pattern="expand_collapse",expected=expected,value=value)))
-                    assert v["scope_state_verified"] and v["same_element_after_dispatch_proven"] is False and "post_target" not in v
-                    assert bool(get(0x157))==value and get(0x147)==0
+                    assert v["scope_state_verified"] and v["same_element_after_dispatch_proven"] is False and "post_target" not in v,("invalid outcome contract",v)
+                    actual=(bool(get(0x157)),get(0x147))
+                    assert actual==(value,0),("independent native postcondition",actual,value)
                 row.update(verified=True,transitions=2)
         except Exception as err:row["error"]=repr(err)[:700]
         finally:
