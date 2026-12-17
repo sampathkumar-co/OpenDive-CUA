@@ -8,6 +8,7 @@ on:
       - '.github/workflows/g2-recovery-provider.yml'
       - 'src/windows_uia.cpp'
       - 'research/g2-holdout-v1/inspect_provider.py'
+      - 'research/g2-holdout-v1/MsaaProbe.cpp'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,14 +30,21 @@ jobs:
       - run: cargo fetch --locked
       - run: cargo build --release --locked --offline --no-default-features
       - run: '& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:ProviderProbe.exe research\g2-holdout-v1\ProviderProbe.cs'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build independent read-only MSAA probe
+        run: cl /nologo /EHsc /std:c++17 research\g2-holdout-v1\MsaaProbe.cpp /Fe:MsaaProbe.exe /link oleacc.lib ole32.lib oleaut32.lib user32.lib uuid.lib
       - name: Inspect independent provider metadata
-        run: python -B research/g2-holdout-v1/inspect_provider.py
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force provider-evidence | Out-Null
+          python -B research/g2-holdout-v1/inspect_provider.py 2>&1 | Tee-Object provider-evidence/provider-metadata.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run all predeclared provider transfer trials
         env:
           OPENDIVE_PHYSICAL_VALIDATION: '1'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path provider-evidence | Out-Null
+          New-Item -ItemType Directory -Force -Path provider-evidence | Out-Null
           git rev-parse HEAD | Set-Content provider-evidence/revision.txt
           Get-FileHash target/release/opendive.exe -Algorithm SHA256 | Out-String | Set-Content provider-evidence/binary-sha256.txt
           python -u research/g2-holdout-v1/provider_transfer.py 2>&1 | Tee-Object provider-evidence/trials.txt
