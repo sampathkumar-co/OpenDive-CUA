@@ -6,6 +6,8 @@ on:
       - 'research/g2-holdout-v1/provider_transfer.py'
       - 'research/g2-holdout-v1/provider_oracle.py'
       - '.github/workflows/g2-recovery-provider.yml'
+      - 'src/windows_uia.cpp'
+      - 'research/g2-holdout-v1/inspect_provider.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +29,8 @@ jobs:
       - run: cargo fetch --locked
       - run: cargo build --release --locked --offline --no-default-features
       - run: '& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:ProviderProbe.exe research\g2-holdout-v1\ProviderProbe.cs'
+      - name: Inspect independent provider metadata
+        run: python -B research/g2-holdout-v1/inspect_provider.py
       - name: Run all predeclared provider transfer trials
         env:
           OPENDIVE_PHYSICAL_VALIDATION: '1'

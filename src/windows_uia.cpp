@@ -80,6 +80,31 @@ void runtime_id(IUIAutomationElement* e,OdNode& n){
     n.n=hi-lo+1;
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
 }
+uint64_t physical_handle(HWND root,DWORD pid,IUIAutomationElement* e);
+bool child_hwnd(HWND root,DWORD pid,HWND h);
+// A native fallback is not an inferred capability from a class substring.
+// Require a live mapped UIA element and OS-confirmed standard combo semantics.
+bool native_combo_state(HWND root,DWORD pid,HWND h,bool& expanded){
+    if(!h||!child_hwnd(root,pid,h)||!IsWindowVisible(h)||!IsWindowEnabled(h))return false;
+    wchar_t cls[64]{};
+    if(!RealGetWindowClassW(h,cls,64)||_wcsicmp(cls,L"ComboBox")!=0)return false;
+    auto style=GetWindowLongPtrW(h,GWL_STYLE)&3;
+    if(style!=CBS_DROPDOWN&&style!=CBS_DROPDOWNLIST)return false;
+    COMBOBOXINFO info{};info.cbSize=sizeof(info);
+    if(!GetComboBoxInfo(h,&info)||info.hwndCombo!=h||!info.hwndList||!IsWindow(info.hwndList))return false;
+    DWORD list_pid=0;GetWindowThreadProcessId(info.hwndList,&list_pid);
+    if(list_pid!=pid)return false;
+    DWORD_PTR state=0;
+    if(!SendMessageTimeoutW(h,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,500,&state)||state>1)return false;
+    expanded=state!=0;return true;
+}
+bool mapped_combo_state(IUIAutomationElement* e,DWORD pid,bool& expanded){
+    UIA_HWND raw=nullptr;
+    if(FAILED(e->get_CurrentNativeWindowHandle(&raw))||!raw)return false;
+    HWND h=reinterpret_cast<HWND>(raw),root=GetAncestor(h,GA_ROOT);
+    if(!root||physical_handle(root,pid,e)!=reinterpret_cast<uintptr_t>(h))return false;
+    return native_combo_state(root,pid,h,expanded);
+}
 bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50024||t==50029;}
 bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
@@ -96,7 +121,8 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool gener
     if(with_value){
         if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");if(value_string(n,value.p,generic))n.flags|=2;}}}
         else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
-        else if(t==50003||t==50011){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}}
+        else if(t==50003||t==50011){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}
+            else if(t==50003){bool state=false;if(mapped_combo_state(e,pid,state)){n.value[0]=state?'1':'0';n.flags|=64;}}}
         else if(t==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
         if(t==50007||t==50013||t==50019||t==50024||t==50029){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE;hr(p->get_CurrentIsSelected(&selected),"selection state");n.value[0]=selected?'1':'0';n.flags|=32;}}
         if(t==50000||t==50011||generic){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
@@ -392,20 +418,19 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 start=Clock::now();hr(p->Select(),"select failed");
             }
         }
-        else if(op==5||op==6){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");wchar_t nativeClass[64]{};
+        else if(op==5||op==6){
+            auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);
+            if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");}
             auto mapped=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
-            // Choose the existing checked message route before any dispatch.
-            bool standard=target->role==50003&&mapped&&GetClassNameW(mapped,nativeClass,64)>0&&_wcsicmp(nativeClass,L"ComboBox")==0;
-            if(op==5&&!standard){start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
+            bool old=false;
+            bool standard=target->role==50003&&mapped&&physical_handle(root,pid,t.e.Get())==target->hwnd&&native_combo_state(root,pid,mapped,old);
+            // Route chosen before dispatch; no replay after a failed mutation.
+            if(op==5&&!standard){need(bool(p),"expand pattern missing");start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
             else{
-                need(target->hwnd,"physical combo fast path required");
-                HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
-                wchar_t cls[64]{};need(child_hwnd(root,pid,combo)&&IsWindowVisible(combo)&&IsWindowEnabled(combo)&&GetClassNameW(combo,cls,64)>0&&_wcsicmp(cls,L"ComboBox")==0,"not a standard native combo");
-                const auto style=GetWindowLongPtrW(combo,GWL_STYLE)&3;need(style==CBS_DROPDOWN||style==CBS_DROPDOWNLIST,"unsupported native combo style");
-                DWORD_PTR old=0,out=0;
-                need(SendMessageTimeoutW(combo,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&old)!=0&&bool(old)==(expected[0]=='1'),"native combo precondition");
-                start=Clock::now();
-                need(SendMessageTimeoutW(combo,CB_SHOWDROPDOWN,value[0]=='1',0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&out)!=0&&out!=0,"native combo dispatch failed");
+                need(standard,"physical combo fast path required");
+                need(old==(expected[0]=='1'),"native combo precondition");
+                DWORD_PTR out=0;start=Clock::now();
+                need(SendMessageTimeoutW(mapped,CB_SHOWDROPDOWN,value[0]=='1',0,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,500,&out)!=0&&out!=0,"native combo dispatch failed");
             }
         }
         else if(op==3){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke missing");start=Clock::now();hr(p->Invoke(),"invoke failed");}
@@ -441,7 +466,11 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 if((op==5||op==6)&&key.role==50003&&key.hwnd)
                     std::memcpy(key.name,after.name,sizeof(key.name));
                 fresh(root,pid,verify,key);
-                if(op==6){DWORD_PTR state=0;HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd));need(SendMessageTimeoutW(combo,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&state)!=0&&bool(state)==(postcondition[0]=='1'),"native combo readback mismatch");}
+                if((op==5||op==6)&&key.role==50003&&key.hwnd){
+                    HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd));bool state=false;
+                    if(op==6||!pattern<IUIAutomationExpandCollapsePattern>(verify.e.Get(),UIA_ExpandCollapsePatternId))
+                        need(native_combo_state(root,pid,combo,state)&&state==(postcondition[0]=='1'),"native combo readback mismatch");
+                }
                 *post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
             }
             Sleep(5);
