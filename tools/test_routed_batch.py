@@ -63,7 +63,7 @@ def window(stop,ready):
         gui.DeleteObject(font)
         gui.UnregisterClass(cls.lpszClassName,cls.hInstance)
 
-def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None):
+def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None,final_checks=None,expect_final_failure=False):
     cmd=[str(pathlib.Path(sys.argv[1]).resolve()),"browser","--execute","--trusted-local-browser",
          "--session","--trusted-desktop-batch","--session-permissions","--origin",origin,"--python",sys.executable]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as p:
@@ -78,7 +78,7 @@ def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None
             if change_after_probe and e.get("batch_step")==3 and e.get("step_verified"):
                 assert e["matched"] is True
                 change_after_probe()
-            if e.get("ready"):send(json.dumps({"steps":steps}))
+            if e.get("ready"):send(json.dumps({"steps":steps,"final_checks":final_checks or []}))
             if e.get("approval_required"):
                 # Only this static, self-owned fixture may answer automatically.
                 a=e["action"]
@@ -94,7 +94,12 @@ def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None
                 send("session" if "session_option" in e else "y")
         rc=p.wait(timeout=5)
         err=p.stderr.read()
-        if route_refusal:
+        if expect_final_failure:
+            assert rc!=0 and "declared final outcome not established" in err,err
+            assert not any(e.get("batch_done") for e in events)
+            assert sum(e.get("final_check") is not None for e in events)==1
+            assert any(e.get("final_check") and e.get("verified") is False for e in events)
+        elif route_refusal:
             assert rc!=0 and route_refusal in err,err
             assert not any(e.get("batch_done") or "auto_route" in e for e in events)
             assert not any(e.get("approval_required") and e.get("action",{}).get("type") in ("check","desktop_uia_transition") for e in events)
@@ -144,6 +149,27 @@ def check_single_goal(origin,controls):
     assert any(e.get("route")=="G2" for e in events) and gui.SendMessage(check,wc.BM_GETCHECK)==1
     gui.SendMessage(check,wc.BM_SETCHECK,0)
     print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":4,"planned":4,"qualification":False}),flush=True)
+
+def check_final_outcomes(origin,controls):
+    hwnd,check,edit,slider=controls
+    def web(t,**kw):return dict(kind="browser",action=dict(type=t,**kw))
+    start=web("navigate",url=origin+"/route-browser",expected_title="Local test")
+    probe=web("probe_text",id="dom_id:state",expected="checked")
+    change=web("check",id="dom_id:route_preview")
+    reset=web("check",id="dom_id:reset")
+    finish=web("finish")
+    contract=[dict(probe=2,equals=True)]
+    events=run(origin,[start,probe,change,finish],final_checks=contract)
+    assert any(e.get("batch_step")==2 and e.get("matched") is False for e in events)
+    assert any(e.get("final_check")==2 and e.get("matched") is True for e in events)
+    assert events[-1]["declared_postconditions_verified"] is True
+    assert events[-1]["final_checks_verified"]==1
+    events=run(origin,[start,probe,change,reset,finish],final_checks=contract,expect_final_failure=True)
+    # Both writes occurred exactly once; the contradictory final state
+    # stops execution instead of retrying the earlier checkbox action.
+    assert sum(e.get("step_verified") is True and e.get("batch_step") in (3,4) for e in events)==2
+    assert not any(e.get("approval_required") and e.get("action",{}).get("type")=="finish" for e in events)
+    print("G7_FINAL_OUTCOME_PHYSICAL_RESULT",json.dumps({"verified":2,"planned":2,"qualification":False}),flush=True)
 
 def check_all(origin,controls):
     hwnd,check,edit,slider=controls
@@ -254,6 +280,7 @@ def check_all(origin,controls):
     events=run(origin,[start,probe,goal(101,"toggle","toggle",True,phrase="Enable preview",require_visual=True,when=yes),finish])
     assert gui.SendMessage(check,wc.BM_GETCHECK)==1
     assert any(e.get("route")=="G2+G4" for e in events)
+    check_final_outcomes(origin,controls)
     print("All physical batch checks passed")
 
 if __name__=="__main__":
@@ -267,7 +294,7 @@ if __name__=="__main__":
         web.start()
         t.start()
         try:
-            check=check_single_goal if "--single-goal" in sys.argv[2:] else check_all
+            check=check_single_goal if "--single-goal" in sys.argv[2:] else check_final_outcomes if "--final-outcomes" in sys.argv[2:] else check_all
             check(f"http://127.0.0.1:{server.server_port}",ready.get(timeout=5))
         finally:
             stop.set()

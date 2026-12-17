@@ -721,12 +721,18 @@ impl Store{
     fn scoped_recipes(&self,scope:&str)->Result<BTreeMap<String,Skill>>{
         ensure!(hex(scope),"invalid discovery scope");
         let mut unique=BTreeMap::new();
-        for skill in self.recipes.values(){
-            if skill.scope!=scope{continue;}
-            let handle=skill.handle()?;
-            if let Some(old)=unique.insert(handle,skill.clone()){
-                ensure!(&old==skill,"recipe hash collision");
+        // Scope-first range lookup: unrelated workspaces never need to be
+        // traversed or hashed to enumerate this catalog.
+        for ((indexed_scope,handle),keys) in self.handles.range((scope.to_owned(),String::new())..){
+            if indexed_scope!=scope{break;}
+            let mut entries=keys.iter();
+            let key=entries.next().context("empty recipe index")?;
+            let skill=self.recipes.get(key).context("indexed recipe missing")?;
+            ensure!(skill.scope==scope&&skill.handle()?==*handle,"recipe index mismatch");
+            for key in entries{
+                ensure!(self.recipes.get(key)==Some(skill),"recipe hash collision or index mismatch");
             }
+            unique.insert(handle.clone(),skill.clone());
         }
         Ok(unique)
     }
