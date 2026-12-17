@@ -58,7 +58,9 @@ pub struct EditTarget {
 /// Semantic selection operations on bounded Unicode text. Positions use UTF-16.
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord, MoveLeft, MoveRight, ExtendLeft, ExtendRight }
+pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord, MoveLeft, MoveRight, ExtendLeft, ExtendRight,
+    MoveWordLeft, MoveWordRight, ExtendWordLeft, ExtendWordRight,
+    LineStart, LineEnd, ExtendLineStart, ExtendLineEnd }
 impl EditSelection {
     pub fn from_selection(&self,text:&str,before:[u16;2])->Result<(u16,u16)> {
         let [a,b]=before;
@@ -84,6 +86,36 @@ impl EditSelection {
             }
             let next=if left{(0..a).rev().find(|&i|boundary(i))}
                 else{(a+1..=n).find(|&i|boundary(i))}.ok_or_else(||anyhow::anyhow!("caret already at document boundary"))?;
+            return Ok(if extend{(a.min(next),a.max(next))}else{(next,next)});
+        }
+        // Logical word and hard-line movement. No visual line wrapping or
+        // locale-specific keyboard behavior is inferred. Require a real caret.
+        if matches!(self,Self::MoveWordLeft|Self::MoveWordRight|Self::ExtendWordLeft|Self::ExtendWordRight|
+            Self::LineStart|Self::LineEnd|Self::ExtendLineStart|Self::ExtendLineEnd){
+            ensure!(a==b,"ambiguous selection anchor");
+            let mut offsets=vec![0u16];
+            let chars:Vec<char>=text.chars().collect();
+            for c in &chars{offsets.push(offsets.last().copied().unwrap()+c.len_utf16() as u16);}
+            let i=offsets.binary_search(&a).map_err(|_|anyhow::anyhow!("invalid caret"))?;
+            let word=|c:char|c.is_alphanumeric()||c=='_';
+            let newline=|c:char|c=='\r'||c=='\n';
+            let mut j=i;
+            match self{
+                Self::MoveWordLeft|Self::ExtendWordLeft=>{
+                    while j>0&&!word(chars[j-1]){j-=1;}
+                    while j>0&&word(chars[j-1]){j-=1;}
+                },
+                Self::MoveWordRight|Self::ExtendWordRight=>{
+                    while j<chars.len()&&word(chars[j]){j+=1;}
+                    while j<chars.len()&&!word(chars[j]){j+=1;}
+                },
+                Self::LineStart|Self::ExtendLineStart=>while j>0&&!newline(chars[j-1]){j-=1;},
+                Self::LineEnd|Self::ExtendLineEnd=>while j<chars.len()&&!newline(chars[j]){j+=1;},
+                _=>unreachable!()
+            }
+            let next=offsets[j];
+            ensure!(boundary(next)&&next!=a,"caret already at requested boundary");
+            let extend=matches!(self,Self::ExtendWordLeft|Self::ExtendWordRight|Self::ExtendLineStart|Self::ExtendLineEnd);
             return Ok(if extend{(a.min(next),a.max(next))}else{(next,next)});
         }
         let range=match self {
@@ -121,7 +153,8 @@ impl EditSelection {
         ensure!((1..=2048).contains(&n)&&!text.contains('\0'),"selection text budget");
         let n=n as u16;
         let (a,b)=match *self {
-            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord|Self::MoveLeft|Self::MoveRight|Self::ExtendLeft|Self::ExtendRight=>anyhow::bail!("caret required"),
+            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord|Self::MoveLeft|Self::MoveRight|Self::ExtendLeft|Self::ExtendRight|
+            Self::MoveWordLeft|Self::MoveWordRight|Self::ExtendWordLeft|Self::ExtendWordRight|Self::LineStart|Self::LineEnd|Self::ExtendLineStart|Self::ExtendLineEnd=>anyhow::bail!("caret required"),
             Self::SelectAll=>(0,n), Self::Home=>(0,0), Self::End=>(n,n),
             Self::Range{start,end}=>{
                 ensure!(start<end&&end<=n,"selection outside document");
@@ -136,6 +169,22 @@ impl EditSelection {
         };
         Ok((a,b))
     }
+}
+#[test]
+fn logical_word_and_hard_line_operations(){
+    let t="ab 😀 cd_2\r\nxyz";
+    // UTF-16: ab=0..2, emoji=3..5, cd_2=6..10, CRLF=10..12.
+    assert_eq!(EditSelection::MoveWordRight.from_selection(t,[0,0]).unwrap(),(6,6));
+    assert_eq!(EditSelection::MoveWordLeft.from_selection(t,[12,12]).unwrap(),(6,6));
+    assert_eq!(EditSelection::ExtendWordRight.from_selection(t,[6,6]).unwrap(),(6,12));
+    assert_eq!(EditSelection::ExtendWordLeft.from_selection(t,[9,9]).unwrap(),(6,9));
+    assert_eq!(EditSelection::LineStart.from_selection(t,[8,8]).unwrap(),(0,0));
+    assert_eq!(EditSelection::ExtendLineEnd.from_selection(t,[8,8]).unwrap(),(8,10));
+    assert_eq!(EditSelection::ExtendLineStart.from_selection(t,[14,14]).unwrap(),(12,14));
+    assert!(EditSelection::LineEnd.from_selection(t,[10,10]).is_err());
+    assert!(EditSelection::MoveWordRight.from_selection(t,[4,4]).is_err());
+    assert!(EditSelection::ExtendWordRight.from_selection(t,[1,2]).is_err());
+    assert!(EditSelection::MoveWordLeft.bounds(t).is_err());
 }
 #[test]
 fn selection_boundaries(){
