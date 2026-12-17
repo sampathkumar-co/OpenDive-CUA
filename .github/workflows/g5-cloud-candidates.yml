@@ -1,0 +1,67 @@
+name: G5 offline cloud candidate evaluation
+on:
+  push:
+    branches: [development/g5-voice]
+    paths: ['tools/windows-g5/g5_reference_align.py','tools/windows-g5/test_g5_reference_align.py','tools/windows-g5/g5_alignment_replay.py','tools/windows-g5/g5_streaming_asr_compare.py','.github/workflows/g5-cloud-candidates.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  CUDA_VISIBLE_DEVICES: ''
+jobs:
+  alignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 ai-edge-litert==2.1.0 onnxruntime==1.23.2 webrtcvad-wheels==2.0.14
+      - run: python -m pip install --no-deps silero-vad==6.0.0
+      - run: python tools/windows-g5/test_g5_reference_align.py
+      - name: Pinned public assets
+        run: |
+          set -euo pipefail
+          git init /tmp/dtln
+          git -C /tmp/dtln remote add origin https://github.com/breizhn/DTLN-aec.git
+          git -C /tmp/dtln fetch --depth=1 origin 9d24e128b4f409db18227b8babb343016625921f
+          git -C /tmp/dtln checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/dtln rev-parse HEAD)" = 9d24e128b4f409db18227b8babb343016625921f
+          curl -fsSL --proto '=https' --retry 3 --max-time 180 -o mini.zip https://storage.googleapis.com/download.tensorflow.org/data/mini_speech_commands.zip
+      - run: python tools/windows-g5/g5_alignment_replay.py mini.zip /tmp/dtln/pretrained_models/dtln_aec_128 g5-alignment
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-alignment
+          path: g5-alignment/
+  recognizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 vosk==0.3.45 sherpa-onnx==2.0.4
+      - name: Local synthesizer and public model releases
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          curl -fsSL --proto '=https' --retry 3 --max-time 240 -o vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q vosk.zip
+          curl -fsSL --proto '=https' --retry 3 --max-time 300 --max-filesize 500000000 -o zipformer.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-2023-06-26.tar.bz2
+          tar -xjf zipformer.tar.bz2
+      - run: python tools/windows-g5/g5_streaming_asr_compare.py vosk-model-small-en-us-0.15 sherpa-onnx-streaming-zipformer-en-2023-06-26 g5-asr
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-asr
+          path: g5-asr/
