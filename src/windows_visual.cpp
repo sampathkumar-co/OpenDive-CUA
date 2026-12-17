@@ -412,17 +412,31 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             // the receiving window\'s client coordinate space, not ours.
             auto target_context=GetWindowDpiAwarenessContext(hwnd);
             need(target_context!=nullptr,"target DPI context unavailable");
-            client=screen;
-            need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&client)!=0,"physical to target logical mapping failed");
-            logical_screen=client;
-            POINT roundtrip{};
+            // ClientToScreen of the origin, with the outer PMv2 caller,
+            // gives the physical origin. Convert both absolute points once
+            // into the recipient's logical screen coordinates, then subtract.
+            // ScreenToClient on an already converted point double-scales
+            // DPI-unaware clients (observed on a 125% display).
+            POINT origin{};
+            need(ClientToScreen(hwnd,&origin)!=0,"physical client origin unavailable");
+            logical_screen=screen;
+            POINT logical_origin=origin;
+            need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_screen)!=0&&
+                PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_origin)!=0,"physical to target logical mapping failed");
+            const auto cx=int64_t(logical_screen.x)-logical_origin.x;
+            const auto cy=int64_t(logical_screen.y)-logical_origin.y;
+            need(cx>=0&&cy>=0&&cx<=32767&&cy<=32767,"visual click outside message coordinate range");
+            client={LONG(cx),LONG(cy)};
             {
                 Dpi target_dpi(target_context);
-                need(ScreenToClient(hwnd,&client)!=0,"visual client mapping failed");
-                RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client)&&client.x<=32767&&client.y<=32767,"visual click outside client");
-                roundtrip=client;need(ClientToScreen(hwnd,&roundtrip)!=0,"visual client roundtrip failed");
+                RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client),"visual click outside client");
             }
+            POINT roundtrip{LONG(logical_origin.x+cx),LONG(logical_origin.y+cy)};
             need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&roundtrip)!=0,"target logical to physical mapping failed");
+            POINT origin_roundtrip=logical_origin;
+            need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&origin_roundtrip)!=0&&
+                std::abs(int64_t(origin_roundtrip.x)-origin.x)<=2&&std::abs(int64_t(origin_roundtrip.y)-origin.y)<=2,
+                "visual client origin roundtrip mismatch");
             need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
