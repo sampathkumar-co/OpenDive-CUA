@@ -526,7 +526,7 @@ fn regular(m:&fs::Metadata)->bool{
 }
 struct Lock{path:PathBuf,_file:Option<File>}
 impl Drop for Lock{fn drop(&mut self){drop(self._file.take());let _=fs::remove_file(&self.path);}}
-struct Store{root:Workspace,_lock:Lock,entries:BTreeMap<String,(SystemTime,u64)>,recipes:BTreeMap<String,Skill>}
+struct Store{root:Workspace,_lock:Lock,entries:BTreeMap<String,(SystemTime,u64)>,recipes:BTreeMap<String,Skill>,handles:BTreeMap<(String,String),BTreeSet<String>>}
 impl Store{
     fn open(path:&Path,workspace:&Workspace)->Result<Self>{
         // Must already exist and be dedicated; never create directories or
@@ -539,6 +539,7 @@ impl Store{
             .context("cache busy or stale lock; inspect manually, never auto-unlock")?;
         let lock=Lock{path:lockpath,_file:Some(file)};
         let mut entries=BTreeMap::new();let mut recipes=BTreeMap::new();
+        let mut handles:BTreeMap<(String,String),BTreeSet<String>>=BTreeMap::new();
         for e in fs::read_dir(root.root())?{
             let e=e?;let name=e.file_name().into_string().map_err(|_|anyhow::anyhow!("unexpected cache filename"))?;
             if name=="writer.lock"{continue;}
@@ -548,10 +549,11 @@ impl Store{
             let text=root.read(&name)?;
             let rec:Record=serde_json::from_str(&text)?;rec.validate(id)?;
             entries.insert(id.to_owned(),(m.modified().unwrap_or(SystemTime::UNIX_EPOCH),m.len()));
+            handles.entry((rec.skill.scope.clone(),rec.skill.handle()?)).or_default().insert(id.to_owned());
             recipes.insert(id.to_owned(),rec.skill);
             ensure!(entries.len()<=MAX_ENTRIES,"cache count limit exceeded");
         }
-        Ok(Self{root,_lock:lock,entries,recipes})
+        Ok(Self{root,_lock:lock,entries,recipes,handles})
     }
     fn load(&self,id:&str,scope:&str)->Result<Option<Skill>>{
         let k=key(id,scope)?;
@@ -575,7 +577,13 @@ impl Store{
         if self.entries.len()>=MAX_ENTRIES{
             let oldest=self.entries.iter().min_by(|a,b|a.1.0.cmp(&b.1.0).then(a.0.cmp(b.0))).unwrap().0.clone();
             fs::remove_file(self.root.root().join(format!("{oldest}.skill")))?;
-            self.entries.remove(&oldest);self.recipes.remove(&oldest);
+            self.entries.remove(&oldest);
+            if let Some(old)=self.recipes.remove(&oldest){
+                let index=(old.scope.clone(),old.handle()?);
+                let keys=self.handles.get_mut(&index).context("missing evicted recipe index")?;
+                ensure!(keys.remove(&oldest),"missing evicted recipe key");
+                if keys.is_empty(){self.handles.remove(&index);}
+            }
         }
         let p=self.root.root().join(format!("{k}.skill"));
         let mut f=OpenOptions::new().write(true).create_new(true).open(&p)?;
@@ -583,6 +591,7 @@ impl Store{
             drop(f);let _=fs::remove_file(&p);return Err(e.into());
         }
         self.entries.insert(k.clone(),(f.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH),bytes.len() as u64));
+        self.handles.entry((s.scope.clone(),s.handle()?)).or_default().insert(k.clone());
         self.recipes.insert(k,s);
         Ok(true)
     }
@@ -734,14 +743,15 @@ impl Store{
         ensure!(hex(handle),"invalid recipe handle");
         // Selection never authorizes replay. Re-read the chosen disk record,
         // validate its checksum and compare with the snapshot.
-        for (key,skill) in &self.recipes{
-            if skill.scope!=scope||skill.handle()?!=handle{continue;}
-            let rec:Record=serde_json::from_str(&self.root.read(&format!("{key}.skill"))?)?;
-            rec.validate(key)?;
-            ensure!(&rec.skill==skill,"selected skill changed since discovery");
-            return Ok(Some(rec.skill));
-        }
-        Ok(None)
+        ensure!(hex(scope),"invalid recipe scope");
+        let Some(keys)=self.handles.get(&(scope.to_owned(),handle.to_owned())) else{return Ok(None)};
+        let key=keys.iter().next().context("empty recipe index")?;
+        let skill=self.recipes.get(key).context("indexed recipe missing")?;
+        ensure!(skill.scope==scope&&skill.handle()?==handle,"recipe index mismatch");
+        let rec:Record=serde_json::from_str(&self.root.read(&format!("{key}.skill"))?)?;
+        rec.validate(key)?;
+        ensure!(&rec.skill==skill,"selected skill changed since discovery");
+        Ok(Some(rec.skill))
     }
 }
 fn catalog_cli(a:&[std::ffi::OsString],browser:bool)->Result<()>{

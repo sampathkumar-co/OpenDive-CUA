@@ -213,4 +213,38 @@ mod tests {
             process_created:10,region:None
         }}).is_none());
     }
+    #[test]
+    fn generated_scope_confusion_and_revocation_cases(){
+        // Component regression only; not an OS isolation qualification.
+        // Each case obtains a real broker grant, then probes a different scope.
+        let mut denied=0;
+        for seed in 1u32..=40{
+            let original=page(seed,u64::from(seed)+100);
+            let original_scope=desktop(&original).unwrap();
+            let Action::DesktopUiaPage{request}=original.clone() else{unreachable!()};
+            let mut variants=vec![
+                page(seed+1000,request.process_created),
+                page(seed,request.process_created+1),
+                Action::DesktopInspect,
+                Action::DesktopLaunchScoped{app:ScopedApp::Paint},
+            ];
+            let mut other=request.clone();other.window.handle+=1;
+            variants.push(Action::DesktopUiaPage{request:other});
+            let mut other=request.clone();other.window.class.push('X');
+            variants.push(Action::DesktopUiaPage{request:other});
+            let cancel=Cancel::default();
+            let mut session=Session::default();
+            session.authorize(Some(original_scope.clone()),1,&original,&cancel,|_|Ok(()),||Ok(b"session".to_vec())).unwrap();
+            for action in variants{
+                assert!(session.authorize(desktop(&action),2,&action,&cancel,|v|{assert!(v.get("permission_used").is_none());Ok(())},||Ok(b"n".to_vec())).is_err());
+                denied+=1;
+            }
+            session.revoke();
+            assert!(session.authorize(Some(original_scope),3,&original,&cancel,|_|Ok(()),||Ok(b"n".to_vec())).is_err());
+            denied+=1;
+        }
+        assert_eq!(denied,280);
+        println!("G1_SCOPE_COMPONENT denied={denied} qualification=false os_effects_measured=false");
+    }
+
 }

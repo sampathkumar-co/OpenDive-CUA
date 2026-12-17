@@ -26,6 +26,9 @@ fn changed_packed(w:usize,h:usize,channels:usize,before:&[u8],after:&[u8])->Resu
     let stride=w*channels;
     for y in (0..h).step_by(TILE){
         let end_y=(y+TILE).min(h);
+        // Skip identical contiguous stripes before visiting individual tiles.
+        // Equality is exact, including alpha and single-pixel changes.
+        if before[y*stride..end_y*stride]==after[y*stride..end_y*stride]{continue;}
         for x in (0..w).step_by(TILE){
             let end_x=(x+TILE).min(w);
             let changed=(y..end_y).any(|row|{
