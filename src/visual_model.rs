@@ -114,7 +114,7 @@ pub fn compile_client_click(req:&ImageRequest,source:crate::visual_grounding::Vi
     req.validate()?;
     ensure!(req.region.is_none()&&region.x==0&&region.y==0&&region.width==source.width&&region.height==source.height,"visual action requires the complete approved window frame");
     let b=proposal.map(region)?.ok_or_else(||anyhow::anyhow!("model did not identify one target"))?;
-    let action=crate::visual_grounding::VisualClickRequest{window:req.window.clone(),process_created:req.process_created,source,frame_sha256_base64:digest,target:RegionInput{x:b.x,y:b.y,width:b.width,height:b.height},witness};
+    let action=crate::visual_grounding::VisualClickRequest{foreground_pointer:false,window:req.window.clone(),process_created:req.process_created,source,frame_sha256_base64:digest,target:RegionInput{x:b.x,y:b.y,width:b.width,height:b.height},witness};
     action.validate()?;Ok(action)
 }
 pub fn parse_response(v:&Value)->Result<Proposal>{

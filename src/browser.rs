@@ -17,7 +17,8 @@ const MAX_STEPS:usize=32;
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
-    Observe,Open{url:String},Finish,
+    Observe,Open{url:String},Finish,ScrollIntoView{id:String},
+    SpaTransition{id:String,verify_id:String,before:String,expected:String,url:String},
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
     ProbeText{id:String,expected:String},
@@ -82,8 +83,12 @@ impl Plan{
                 Action::Read{id:s,expected}|Action::ProbeText{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},
+                Action::SpaTransition{id:s,verify_id,before,expected,url}=>{
+                    validate_url(url,origin)?;
+                    ensure!(s!=verify_id&&id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"invalid SPA transition");
+                },
                 Action::ClickTransition{id:s,verify_id,before,expected}=>{ensure!(id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"transition field budget or unchanged state");},
-                Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid checkbox ID");},
+                Action::ScrollIntoView{id:s}|Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid control ID");},
                 Action::InspectControls{}=>{},
                 Action::InspectRoute{ids,capability}=>{
                     ensure!(ids.len()==capability.count()&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid route capability inspection");

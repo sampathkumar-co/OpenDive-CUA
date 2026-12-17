@@ -56,9 +56,22 @@ def resolve(host):
     ips=sorted({public_ipv4(row[4][0]) for row in data})
     return ips[0]
 
+def tls_context():
+    # Windows chain building can retrieve missing intermediate certificates
+    # from AIA. OpenSSL's static root snapshot cannot do that on a cold cache.
+    import sys
+    if sys.platform == "win32":
+        try:
+            import truststore
+        except ImportError:
+            pass
+        else:
+            return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    return ssl.create_default_context()
+
 class PinnedHTTPS(http.client.HTTPSConnection):
     def __init__(self,host,ip):
-        super().__init__(host,443,timeout=4,context=ssl.create_default_context())
+        super().__init__(host,443,timeout=4,context=tls_context())
         self.ip=public_ipv4(ip)
     def connect(self):
         if self._tunnel_host:raise ValueError("proxy tunnel denied")
@@ -99,7 +112,7 @@ def bounded_body(r):
     if len(raw)!=int(lengths[0]):raise ValueError("incomplete response")
     return media,raw
 
-def fetch(url,origin,approve):
+def fetch(url,origin,approve,*,interactive=False):
     host,target=scope(url,origin)
     if approve({"method":"GET","origin":origin,"url":url}) is not True:raise PermissionError("HTTPS GET declined")
     ip=resolve(host)
@@ -108,7 +121,21 @@ def fetch(url,origin,approve):
         connection.request("GET",target,headers={"Accept-Encoding":"identity","Accept":"text/html, text/plain, application/json","User-Agent":"OpenDive-HTTPS-pilot/1"})
         response=connection.getresponse()
         media,raw=bounded_body(response)
-        return {"url":url,"status":200,"media":media,"pinned_ipv4":ip,"bytes":len(raw),"body":raw.decode("utf-8",errors="strict"),"authorization":"observation_only","task_outcome_verified":False,"untrusted_content":True}
+        extra={}
+        if interactive:
+            security={}
+            for key,value in response.getheaders():
+                name=key.lower()
+                if name in ("content-security-policy","x-frame-options","x-content-type-options",
+                            "cross-origin-resource-policy","cross-origin-opener-policy",
+                            "cross-origin-embedder-policy","permissions-policy","referrer-policy"):
+                    if name in security or any(ord(c)<32 or ord(c)>126 for c in value):
+                        raise ValueError("ambiguous security header")
+                    security[name]=value
+                if name=="content-disposition":
+                    raise ValueError("download denied")
+            extra["security_headers"]=security
+        return {**extra,"url":url,"status":200,"media":media,"pinned_ipv4":ip,"bytes":len(raw),"body":raw.decode("utf-8",errors="strict"),"authorization":"observation_only","task_outcome_verified":False,"untrusted_content":True}
     finally:connection.close()
 
 if __name__=="__main__":

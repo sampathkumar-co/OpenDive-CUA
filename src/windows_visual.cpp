@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dwmapi.h>
+#include <psapi.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <windows.graphics.capture.interop.h>
@@ -259,13 +260,13 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
 // synchronous and sees only packed pixels for the duration of the call.
 // No WGC session, frame, or pixel buffer survives the request.
 extern "C" {
-struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns;};
+struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns,gap_p95_us,gap_max_us,gaps_over_60hz,cpu_us,peak_working_set,first_sample_100ns;};
 typedef int (*OdFrameConsumer)(void*,uint32_t,uint32_t,const uint8_t*,size_t);
 }
 extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,OdFrameConsumer consume,void* state,OdWatchInfo* out) noexcept{
     const char* phase="scope";
     try{
-        need(out&&consume&&state&&duration>=250&&duration<=2000,"invalid watch budget");
+        need(out&&consume&&state&&duration>=250&&duration<=10000,"invalid watch budget");
         *out={};auto started=Clock::now();
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);auto g=geometry(hwnd,pid);
         phase="resources";
@@ -289,18 +290,34 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         uint64_t interval_100ns=0;
         // Runtime capability check: old Windows keeps its original delivery cadence.
         if(winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession",L"MinUpdateInterval")){
-            session.MinUpdateInterval(std::chrono::milliseconds(8));
-            auto actual=session.MinUpdateInterval().count();need(actual>0,"invalid capture interval");interval_100ns=uint64_t(actual);
+            // SDK 22621 predates this projection. Query the published WinRT ABI
+            // (Microsoft windows-rs Windows/Graphics/Capture, IGraphicsCaptureSession5).
+            struct Span{INT64 duration;};
+            struct __declspec(uuid("67C0EA62-1F85-5061-925A-239BE0AC09CB")) IntervalSession : ::IInspectable{
+                virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval(Span*)=0;
+                virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(Span)=0;
+            };
+            auto control=session.as<IntervalSession>();
+            check_hresult(control->put_MinUpdateInterval(Span{80000}));
+            Span value{};check_hresult(control->get_MinUpdateInterval(&value));
+            auto actual=value.duration;need(actual>0,"invalid capture interval");interval_100ns=uint64_t(actual);
         }
         D3D11_TEXTURE2D_DESC desc{};desc.Width=g.w;desc.Height=g.h;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         com_ptr<ID3D11Texture2D> staging;check_hresult(r.device->CreateTexture2D(&desc,nullptr,staging.put()));
         std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
-        std::vector<uint64_t> times;times.reserve(512);
+        std::vector<uint64_t> times,gaps;times.reserve(2560);gaps.reserve(2560);
+        auto cpu=[]()->uint64_t{
+            FILETIME created,exited,kernel,user;
+            if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return 0;
+            auto ticks=[](FILETIME v){return (uint64_t(v.dwHighDateTime)<<32)|v.dwLowDateTime;};
+            return (ticks(kernel)+ticks(user))/10;
+        };
+        auto cpu_start=cpu();
         need(stable(),"watch scope changed before capture");
         phase="start";
         session.StartCapture();
         auto begin=Clock::now(),deadline=begin+std::chrono::milliseconds(duration);
-        long long previous=-1;uint32_t frames=0,duplicates=0;
+        long long previous=-1,first_stamp=-1;uint32_t frames=0,duplicates=0;
         while(Clock::now()<deadline){
             phase="wait";
             auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
@@ -313,10 +330,13 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                 auto frame=pool.TryGetNextFrame();if(!frame)break;
                 Close<Direct3D11CaptureFrame> close{frame};
                 auto stamp=frame.SystemRelativeTime().count();
-                need(stamp>=previous,"watch timestamp regressed");
-                if(stamp==previous){++duplicates;continue;}previous=stamp;
+                need(stamp>=0&&stamp>=previous,"watch timestamp regressed");
+                if(!frames)first_stamp=stamp;
+                if(stamp==previous){++duplicates;continue;}
+                if(previous>=0)gaps.push_back(uint64_t(stamp-previous));
+                previous=stamp;
                 auto content=frame.ContentSize();need(content.Width==source.w&&content.Height==source.h,"watch frame geometry changed");
-                need(frames<512,"watch frame budget exceeded");
+                need(frames<2560,"watch frame budget exceeded");
                 auto copy_start=Clock::now();
                 auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
                 com_ptr<ID3D11Texture2D> tex;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),tex.put_void()));
@@ -342,9 +362,17 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         need(stable(),"watch scope changed before completion");
         need(frames>=1,"no observed frame");
         std::sort(times.begin(),times.end());
+        std::sort(gaps.begin(),gaps.end());
+        // A gap can reflect static content or compositor scheduling, not necessarily loss.
+        auto late=gaps.end()-std::upper_bound(gaps.begin(),gaps.end(),10000000ULL/60);
+        auto cpu_end=cpu();
+        PROCESS_MEMORY_COUNTERS mem{};
+        auto peak=K32GetProcessMemoryInfo(GetCurrentProcess(),&mem,sizeof(mem))?mem.PeakWorkingSetSize:0;
         *out={g.x,g.y,uint32_t(g.w),uint32_t(g.h),frames,duplicates,
             uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end-begin).count()),
-            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(begin-started).count()),times[(times.size()*95+99)/100-1],interval_100ns};
+            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(begin-started).count()),times[(times.size()*95+99)/100-1],interval_100ns,
+            gaps.empty()?0:gaps[(gaps.size()*95+99)/100-1]/10,gaps.empty()?0:gaps.back()/10,
+            uint64_t(late),cpu_start&&cpu_end>=cpu_start?cpu_end-cpu_start:0,uint64_t(peak),uint64_t(first_stamp)};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual watch refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual watch refused at %s: %.130s",phase,e.what());return msg;}
@@ -396,10 +424,10 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
 }
 
 
-// Explicit client-surface input. No global cursor, SendInput, focus takeover,
+// Default client messages or explicit foreground SendInput. No cursor movement, focus takeover,
 // non-client actions, keyboard, child windows or arbitrary window messages.
 // This is intentionally a bounded pilot, not generic physical input.
-extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,const uint16_t* text,uint32_t text_len,uint64_t* dispatch) noexcept{
+extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,const uint16_t* text,uint32_t text_len,uint32_t foreground,uint64_t* dispatch) noexcept{
     const char* phase="scope";
     try{
         need(dispatch,"missing pointer output");
@@ -477,7 +505,28 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
         phase="dispatch";auto start=Clock::now();
         // Targeted messages are not equivalent to trusted hardware clicks.
         // If dispatch becomes uncertain, do not send a second click.
-        if(text_len){
+        if(foreground){
+            // Opt-in only, never retry a targeted message with global input.
+            // Refuse capture, modal loops, focus drift or a displaced cursor.
+            need(foreground==1&&!text_len&&!drag,"unsupported foreground operation");
+            GUITHREADINFO info{sizeof(GUITHREADINFO)};
+            POINT cursor{};
+            need(GetForegroundWindow()==hwnd&&GetGUIThreadInfo(0,&info)&&
+                info.hwndActive==hwnd&&info.hwndFocus==hwnd&&!info.hwndCapture&&
+                !(info.flags&(GUI_INMENUMODE|GUI_INMOVESIZE|GUI_POPUPMENUMODE|GUI_SYSTEMMENUMODE))&&
+                GetCursorPos(&cursor)&&cursor.x==x&&cursor.y==y&&WindowFromPoint(cursor)==hwnd&&
+                !(GetAsyncKeyState(VK_LWIN)&0x8000)&&!(GetAsyncKeyState(VK_RWIN)&0x8000)&&
+                !(GetAsyncKeyState(VK_MBUTTON)&0x8000),"foreground pointer scope unavailable");
+            INPUT events[2]{};
+            events[0].type=events[1].type=INPUT_MOUSE;
+            events[0].mi.dwFlags=wheel_delta?MOUSEEVENTF_WHEEL:MOUSEEVENTF_LEFTDOWN;
+            events[0].mi.mouseData=DWORD(wheel_delta);
+            events[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+            UINT count=wheel_delta?1:2;
+            auto sent=SendInput(count,events,sizeof(INPUT));
+            if(count==2&&sent==1)SendInput(1,&events[1],sizeof(INPUT)); // release only
+            need(sent==count,"foreground input incomplete; outcome uncertain");
+        }else if(text_len){
             // Never establish focus or redirect keyboard input to another HWND.
             // This is an explicit, already-focused custom Unicode client only.
             auto focused=[&]{

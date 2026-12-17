@@ -188,7 +188,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
         assert state["writes"]==1 and state["done"],state
         assert any(e.get("route")=="G4" and e.get("batch_step")==2 and e.get("step_verified") for e in events)
         assert approved.count(expected_visual)==1
-    row={"mode":mode,"case":case,"verified":True,"oracle":dict(state),"approved":approved,
+    row={"approved_geometry":geometry,"mode":mode,"case":case,"verified":True,"oracle":dict(state),"approved":approved,
          "timing":[e.get("last_sample") for e in events if e.get("batch_step")==2 and e.get("step_verified")]}
     return row
 
@@ -208,11 +208,14 @@ if __name__=="__main__":
         thread=threading.Thread(target=custom_window,args=(stop,ready));thread.start()
         try:
             hwnd,state=ready.get(timeout=10)
+            deadline=time.monotonic()+45
+            while gui.GetForegroundWindow()!=hwnd and time.monotonic()<deadline:
+                time.sleep(.05)
             if "--move-resize" in sys.argv:
                 gui.MoveWindow(hwnd,-12,72,1000,640,True)
                 time.sleep(.25)
             print("DISPLAY",json.dumps({"dpi":C.windll.user32.GetDpiForWindow(hwnd),
-                  "rect":gui.GetWindowRect(hwnd),"monitors":gui.GetSystemMetrics(80) if hasattr(gui,"GetSystemMetrics") else C.windll.user32.GetSystemMetrics(80)}))
+                  "rect":gui.GetWindowRect(hwnd),"monitors":C.windll.user32.GetSystemMetrics(80)}))
             for mode,case in cases:
                 try:row=run_case(exe,f"http://127.0.0.1:{server.server_port}",mode,case,hwnd,state)
                 except Exception as e:row={"mode":mode,"case":case,"verified":False,"error":repr(e)}

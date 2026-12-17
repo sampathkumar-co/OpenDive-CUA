@@ -9,6 +9,8 @@ type Hwnd=*mut c_void;
 extern "system"{
     fn EnumWindows(callback:unsafe extern "system" fn(Hwnd,isize)->i32,param:isize)->i32;
     fn IsWindowVisible(hwnd:Hwnd)->i32;
+    fn IsWindowEnabled(hwnd:Hwnd)->i32;
+    fn GetLastActivePopup(hwnd:Hwnd)->Hwnd;
     fn IsWindow(hwnd:Hwnd)->i32;
     fn GetAncestor(hwnd:Hwnd,flags:u32)->Hwnd;
     fn GetWindowThreadProcessId(hwnd:Hwnd,pid:*mut u32)->u32;
@@ -39,13 +41,25 @@ unsafe extern "system" fn collect(hwnd:Hwnd,param:isize)->i32{
         name:String::from_utf16_lossy(&title[..title_len as usize])});
     1
 }
+/// Child HWNDs can still accept targeted messages when a modal dialog
+/// disables their owner. Refuse the write and require fresh popup discovery.
+pub(crate) fn mutation_ready(root:&Window)->Result<()>{
+    revalidate_root(root)?;
+    let h=root.handle as usize as Hwnd;
+    ensure!(unsafe{IsWindowEnabled(h)!=0},"disabled root, inspect active dialog before mutation");
+    Ok(())
+}
 pub(crate) fn validate_popup(owner:&Window,popup:&Window,created:u64)->Result<()>{
     #[link(name="user32")]extern "system"{fn GetWindow(h:Hwnd,cmd:u32)->Hwnd;}
     ensure!(owner.pid==popup.pid && owner.handle!=popup.handle,"popup requires distinct same-process owner");
     let (_pin,start)=crate::windows_edit::process(popup.pid)?;
     ensure!(created==start,"popup process lifetime changed");
     revalidate_root(owner)?;
-    revalidate_root(popup)?;
+    mutation_ready(popup)?;
+    let owner_hwnd=owner.handle as usize as Hwnd;
+    if unsafe{IsWindowEnabled(owner_hwnd)==0}{
+        ensure!(unsafe{GetLastActivePopup(owner_hwnd)} as usize as u64==popup.handle,"modal popup changed");
+    }
     ensure!(unsafe{GetWindow(popup.handle as usize as Hwnd,4)} as usize as u64==owner.handle,"popup owner changed");
     Ok(())
 }
@@ -103,7 +117,13 @@ pub fn graph()->Result<serde_json::Value>{
     for window in &snapshot.windows{
         if let Some((_,created))=pinned.get(&window.pid){
             let owner=unsafe{GetWindow(window.handle as usize as Hwnd,4)} as usize as u64;
-            windows.push(json!({"window":window,"process_created":created,"observed_owner":if handles.contains(&owner){Some(owner)}else{None},"owner_unresolved":owner!=0&&!handles.contains(&owner)}));
+            let hwnd=window.handle as usize as Hwnd;
+            let active=unsafe{GetLastActivePopup(hwnd)} as usize as u64;
+            // A routing hint only. A modal target still requires a fresh
+            // approved scope, identity, direct ownership and enabled state.
+            let popup=snapshot.windows.iter().find(|w|w.handle==active&&w.pid==window.pid&&active!=window.handle);
+            windows.push(json!({"window":window,"process_created":created,
+                "enabled":unsafe{IsWindowEnabled(hwnd)!=0},"last_active_popup":popup.map(|w|w.handle),"observed_owner":if handles.contains(&owner){Some(owner)}else{None},"owner_unresolved":owner!=0&&!handles.contains(&owner)}));
         }
     }
     let fresh=inspect()?;

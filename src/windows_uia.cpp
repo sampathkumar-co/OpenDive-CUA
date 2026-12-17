@@ -55,16 +55,21 @@ bool value_string(OdNode& n,BSTR v,bool generic){
 }
 struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
 struct IdentityUnavailable:std::runtime_error{using std::runtime_error::runtime_error;};
+struct MissingRuntime:IdentityUnavailable{using IdentityUnavailable::IdentityUnavailable;};
+constexpr int runtime_from_property=0x40000000;
 // Only accept a nonempty provider-issued integer array. A missing direct
 // accessor is not itself proof that the runtime property is unavailable.
 bool copy_runtime_id(SAFEARRAY* a,OdNode& n){
-    if(!a||SafeArrayGetDim(a)!=1)return false;
+    if(!a)return false;
+    need(SafeArrayGetDim(a)==1,"malformed runtime ID dimensions");
     LONG lo=0,hi=-1;
-    if(FAILED(SafeArrayGetLBound(a,1,&lo))||FAILED(SafeArrayGetUBound(a,1,&hi))||hi<lo)return false;
+    hr(SafeArrayGetLBound(a,1,&lo),"runtime ID lower bound");
+    hr(SafeArrayGetUBound(a,1,&hi),"runtime ID upper bound");
+    if(hi<lo)return false;
     auto count=int64_t(hi)-lo+1;
     if(count>32)throw IdentityUnavailable("UIA runtime ID exceeds 32");
     VARTYPE type=VT_EMPTY;
-    if(FAILED(SafeArrayGetVartype(a,&type))||type!=VT_I4)return false;
+    need(SUCCEEDED(SafeArrayGetVartype(a,&type))&&type==VT_I4&&SafeArrayGetElemsize(a)==sizeof(LONG),"malformed runtime ID type");
     int32_t ids[32]{};
     for(int j=0;j<count;++j){
         LONG index=lo+j;
@@ -74,16 +79,31 @@ bool copy_runtime_id(SAFEARRAY* a,OdNode& n){
     std::copy(ids,ids+n.n,n.runtime);
     return true;
 }
+void runtime_property(IUIAutomationElement* e,OdNode& n,HRESULT direct){
+    struct Property { VARIANT v{}; ~Property(){VariantClear(&v);} } prop;
+    const auto property=e->GetCurrentPropertyValueEx(UIA_RuntimeIdPropertyId,TRUE,&prop.v);
+    if(SUCCEEDED(property)&&prop.v.vt==(VT_ARRAY|VT_I4)&&copy_runtime_id(prop.v.parray,n)){
+        n.flags|=runtime_from_property;
+        return;
+    }
+    // Transport and stale-element failures must never authorize negotiation.
+    need(SUCCEEDED(direct)||direct==E_NOTIMPL||direct==UIA_E_NOTSUPPORTED,"runtime ID provider error");
+    need(SUCCEEDED(property)||property==E_NOTIMPL||property==UIA_E_NOTSUPPORTED,"runtime property provider error");
+    if(SUCCEEDED(property)&&prop.v.vt!=VT_EMPTY&&prop.v.vt!=(VT_ARRAY|VT_I4)){
+        BOOL unsupported=FALSE;
+        hr(session().uia->CheckNotSupported(prop.v,&unsupported),"runtime property representation");
+        need(unsupported,"malformed runtime property");
+    }
+    // Never substitute a label, index, MSAA child ID, or generated hash.
+    // The independent negotiated-provider path handles unavailable identity.
+    throw MissingRuntime("empty or unavailable UIA runtime ID");
+}
+
 void runtime_id(IUIAutomationElement* e,OdNode& n){
     Array a;
     const auto direct=e->GetRuntimeId(&a.p);
     if(SUCCEEDED(direct)&&copy_runtime_id(a.p,n))return;
-    struct Property { VARIANT v{}; ~Property(){VariantClear(&v);} } prop;
-    if(SUCCEEDED(e->GetCurrentPropertyValueEx(UIA_RuntimeIdPropertyId,TRUE,&prop.v))&&
-       prop.v.vt==(VT_ARRAY|VT_I4)&&copy_runtime_id(prop.v.parray,n))return;
-    // Never substitute a label, index, MSAA child ID, or generated hash.
-    // The independent negotiated-provider path handles unavailable identity.
-    throw IdentityUnavailable("empty or unavailable UIA runtime ID");
+    runtime_property(e,n,direct);
 }
 
 uint64_t physical_handle(HWND root,DWORD pid,IUIAutomationElement* e);
@@ -404,8 +424,10 @@ std::vector<Item> scan_role(HWND h,DWORD pid,int role,const uint16_t* label){
     }
     return out;
 }
-extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,int role,const uint16_t* label,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
+extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,int role,const uint16_t* label,OdNode* out,uint32_t cap,uint32_t* count,uint32_t* missing) noexcept {
+    *missing=0;
     try{auto v=role?scan_role(reinterpret_cast<HWND>(root),pid,role,label):scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
+    catch(const MissingRuntime&){*missing=1;return "UIA observation failed or incomplete: empty or unavailable UIA runtime ID";}
     catch(const std::exception& e){
         static thread_local char msg[256];
         std::snprintf(msg,sizeof(msg),"UIA observation failed or incomplete: %.180s",e.what());

@@ -13,6 +13,8 @@ WIDTH,HEIGHT=1920,1080
 TILE=32
 UPDATE=wc.WM_APP+71
 CRITICAL=[(64+i*64,128) for i in range(8)]
+# Each pulse has a distinct tile. A complete observation requires both edges.
+PULSES=[(64+(i%8)*64,224+(i//8)*64,1<<(i%4)) for i in range(32)]
 u=C.WinDLL("user32",use_last_error=True)
 d=C.WinDLL("dwmapi")
 u.SetThreadDpiAwarenessContext.argtypes=[C.c_void_p]
@@ -27,7 +29,7 @@ def fixture(stop,ready):
     cls.hInstance=gui.GetModuleHandle(None)
     cls.lpszClassName="OpenDiveFullHDWatchFixture"
     cls.hbrBackground=wc.COLOR_WINDOW+1
-    state={"updates":0,"critical":[]}
+    state={"updates":0,"critical":[],"pulse":0,"edges":[0]*len(PULSES)}
     dark=gui.CreateSolidBrush(0)
     light=gui.CreateSolidBrush(0xffffff)
     def paint(hwnd):
@@ -36,6 +38,9 @@ def fixture(stop,ready):
             gui.FillRect(dc,(0,0,WIDTH,HEIGHT),light)
             if state["updates"]%2:
                 gui.FillRect(dc,(32,32,64,64),dark)
+            if state["pulse"]:
+                x,y,_=PULSES[state["pulse"]-1]
+                gui.FillRect(dc,(x,y,x+TILE,y+TILE),dark)
             for i in state["critical"]:
                 x,y=CRITICAL[i]
                 gui.FillRect(dc,(x,y,x+TILE,y+TILE),dark)
@@ -45,6 +50,10 @@ def fixture(stop,ready):
             paint(hwnd);return 0
         if msg==UPDATE:
             state["updates"]+=1
+            if l!=state["pulse"]:
+                for pulse in (state["pulse"],l):
+                    if pulse:state["edges"][pulse-1]+=1
+                state["pulse"]=l
             if 1<=w<=len(CRITICAL) and w-1 not in state["critical"]:
                 state["critical"].append(w-1)
             gui.InvalidateRect(hwnd,None,False);gui.UpdateWindow(hwnd)
@@ -71,30 +80,45 @@ def fixture(stop,ready):
         gui.DeleteObject(dark);gui.DeleteObject(light)
         u.SetThreadDpiAwarenessContext(previous)
 
-def run(exe,continuous=False):
+def run(exe,continuous=False,sustained=False):
+    continuous=continuous or sustained
+    duration=10000 if sustained else 2000
     stop=threading.Event();ready=queue.Queue()
     thread=threading.Thread(target=fixture,args=(stop,ready));thread.start()
-    producer=None;errors=[];samples=[]
+    producer=None;errors=[];samples=[];critical_start=[]
     try:
         hwnd,state=ready.get(timeout=10)
+        deadline=time.monotonic()+15
+        while gui.GetForegroundWindow()!=hwnd and time.monotonic()<deadline:
+            time.sleep(.05)
         assert gui.GetForegroundWindow()==hwnd,"foreground unavailable; no capture"
         times=[C.c_uint64() for _ in range(4)]
         assert C.windll.kernel32.GetProcessTimes(C.c_void_p(-1),*[C.byref(v) for v in times])
         action={"type":"desktop_visual_watch","request":{"window":{"handle":hwnd,"pid":os.getpid(),
             "name":"OpenDive disposable full-HD capture probe","class":"OpenDiveFullHDWatchFixture"},
-            "process_created":times[0].value,"duration_ms":2000}}
+            "process_created":times[0].value,"duration_ms":duration}}
         def produce():
             try:
                 # Initial stable frame, then persistent independently known tiles.
                 time.sleep(.12 if continuous else .30)
                 start=time.perf_counter()
                 critical=0
-                while time.perf_counter()-start<(2.25 if continuous else 1.45) and len(samples)<400:
+                next_pulse=0
+                remaining=0
+                while (not stop.is_set() and time.perf_counter()-start<
+                       (duration/1000+.25 if continuous else 1.45) and len(samples)<duration):
                     elapsed=time.perf_counter()-start
                     index=0
                     if critical<len(CRITICAL) and elapsed>=critical*.14+(.22 if continuous else 0):
                         critical+=1;index=critical
-                    count=gui.SendMessage(hwnd,UPDATE,index,0)
+                    if (sustained and not remaining and next_pulse<len(PULSES)
+                            and elapsed>=.75+next_pulse*.25):
+                        remaining=PULSES[next_pulse][2]
+                        next_pulse+=1
+                    pulse=next_pulse if remaining else 0
+                    if index:critical_start.append(time.perf_counter_ns())
+                    count=gui.SendMessage(hwnd,UPDATE,index,pulse)
+                    if remaining:remaining-=1
                     assert count==len(samples)+1
                     assert d.DwmFlush()==0
                     samples.append(time.perf_counter())
@@ -135,14 +159,40 @@ def run(exe,continuous=False):
             "critical_tiles_produced":len(expected),"critical_tiles_missed":missed,
             "raw_frame_files_retained":0,"capture_duration_us":v["duration_us"],
             "all_transient_changes_observed":False}
+        # Windows perf_counter and WGC SystemRelativeTime use the QPC epoch.
+        # A negative number warns the producer started changing the tile before
+        # WGC supplied its first sample. Still report all misses against the oracle.
+        if "first_sample_100ns" in v:
+            result["critical_start_from_baseline_us"]=[
+                (start-v["first_sample_100ns"]*100)//1000 for start in critical_start]
+        result["setup_us"]=v["setup_us"]
+        if sustained:
+            result.update({k:v[k] for k in (
+                "sample_gap_p95_us","sample_gap_max_us","sample_gaps_over_60hz_period",
+                "duplicate_timestamps","worker_cpu_us","worker_lifetime_peak_working_set_bytes",
+                "changed_transitions")})
+            counts={(r["x"],r["y"]):n for r,n in zip(
+                v["changed_regions"],v["region_transition_counts"],strict=True)}
+            result["pulse_trials"]=[
+                {"tile":[x,y],"producer_periods":periods,
+                 "produced_edges":state["edges"][i],"observed_edges":counts.get((x,y),0)}
+                for i,(x,y,periods) in enumerate(PULSES)]
+            result["incomplete_pulses"]=sum(
+                not (p["produced_edges"]==p["observed_edges"]==2)
+                for p in result["pulse_trials"])
+            result["heartbeat_transitions"]=counts.get((32,32),0)
         print("G4_FULLHD_DEVELOPMENT",json.dumps(result),flush=True)
         assert len(expected)==len(CRITICAL) and not missed,"critical tile evidence incomplete"
+        if sustained:
+            assert state["edges"]==[2]*len(PULSES),"incomplete pulse production"
+            assert not result["incomplete_pulses"],"not every pulse observed on both edges"
     finally:
+        stop.set()
         if producer:producer.join(timeout=5)
-        stop.set();thread.join(timeout=5)
+        thread.join(timeout=5)
         assert not thread.is_alive(),"fixture cleanup failed"
 
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("explicit physical validation required")
-    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:])
+    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:],sustained="--sustained" in sys.argv[2:])

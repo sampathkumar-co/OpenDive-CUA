@@ -48,7 +48,7 @@ pub struct VisualWatchRequest{
 impl VisualWatchRequest{
     pub fn validate(&self)->Result<()>{
         crate::semantic::Snapshot{windows:vec![self.window.clone()],truncated:false}.validate()?;
-        ensure!(self.process_created>0&&(250..=2000).contains(&self.duration_ms),"invalid visual watch duration or identity");Ok(())
+        ensure!(self.process_created>0&&(250..=10_000).contains(&self.duration_ms),"invalid visual watch duration or identity");Ok(())
     }
 }
 /// Conservative rectangular union of all changed tiles, with context padding.
@@ -74,13 +74,13 @@ pub fn perception_region(w:u32,h:u32,regions:&[Region])->Result<Option<crate::vi
 /// reuse it for another window. The union describes only sampled transitions.
 pub struct WatchAccumulator{
     width:usize,height:usize,previous:Vec<u8>,
-    union:std::collections::BTreeSet<(u32,u32)>,
+    union:std::collections::BTreeMap<(u32,u32),u32>,
     pub frames:u32,pub transitions:u32,pub delta_us:Vec<u128>,
 }
 impl WatchAccumulator{
     pub fn new()->Self{Self{width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
     pub fn push(&mut self,w:usize,h:usize,pixels:&[u8])->Result<()>{
-        ensure!(self.frames<512&&pixels.len()==frame_len(w,h,4)?,"visual frame budget");
+        ensure!(self.frames<2560&&pixels.len()==frame_len(w,h,4)?,"visual frame budget");
         if self.frames==0{
             self.width=w;self.height=h;self.previous=pixels.to_vec();
         }else{
@@ -89,7 +89,7 @@ impl WatchAccumulator{
             let changed=changed_bgra(w,h,&self.previous,pixels)?;
             if !changed.is_empty(){
                 self.transitions+=1;
-                for region in changed{self.union.insert((region.y,region.x));}
+                for region in changed{*self.union.entry((region.y,region.x)).or_default()+=1;}
                 self.previous.copy_from_slice(pixels);
             }
             // Measure the complete delta consumer, including union and copy.
@@ -97,8 +97,10 @@ impl WatchAccumulator{
         }
         self.frames+=1;Ok(())
     }
+    /// Parallel to regions() in row-major order, including reversions.
+    pub fn counts(&self)->Vec<u32>{self.union.values().copied().collect()}
     pub fn regions(&self)->Vec<Region>{
-        self.union.iter().map(|&(y,x)|Region{x,y,width:(self.width-x as usize).min(TILE) as u32,height:(self.height-y as usize).min(TILE) as u32}).collect()
+        self.union.keys().map(|&(y,x)|Region{x,y,width:(self.width-x as usize).min(TILE) as u32,height:(self.height-y as usize).min(TILE) as u32}).collect()
     }
 }
 #[cfg(test)]
@@ -124,6 +126,16 @@ mod tests{
         assert_eq!(watch.frames,4);assert_eq!(watch.transitions,2);
         assert_eq!(watch.regions(),vec![Region{x:64,y:32,width:1,height:1}]);
         assert_eq!(watch.delta_us.len(),3);
+        assert_eq!(watch.counts(),vec![2]);
+        let mut c=a.clone();c[0]=255;watch.push(w,h,&c).unwrap();
+        assert_eq!(watch.counts(),vec![1,2]);
+        assert!(watch.push(1,1,&[0;4]).is_err());
+    }
+    #[test]
+    fn sustained_watch_keeps_bounded_transition_counts(){
+        let mut watch=WatchAccumulator::new();
+        for i in 0..2560{watch.push(1,1,&[(i%2) as u8;4]).unwrap();}
+        assert_eq!(watch.counts(),vec![2559]);
         assert!(watch.push(1,1,&[0;4]).is_err());
     }
     #[test]

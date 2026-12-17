@@ -9,8 +9,10 @@ pub fn cli()->Result<()>{
     if enabled{args.pop();}
     let grants=std::cell::RefCell::new(crate::permissions::Session::default());
     let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
-    let visual_input=args==["--execute","--trusted-desktop-session","--goals","--visual-input"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
-    let goals=visual_model||visual_input||args==["--execute","--trusted-desktop-session","--goals"];
+    let offline=args==["--execute","--trusted-desktop-session","--goals","--local-visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--local-visual-model","--visual-input"];
+    let mut local=if offline{Some(crate::visual_local::Session::configured()?)}else{None};
+    let visual_input=(offline&&args.last().is_some_and(|s|s=="--visual-input"))||args==["--execute","--trusted-desktop-session","--goals","--visual-input"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
+    let goals=offline||visual_model||visual_input||args==["--execute","--trusted-desktop-session","--goals"];
     ensure!(goals||args==["--execute","--trusted-desktop-session"],"explicit trusted desktop session required");
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:visual_model,cache:false};
@@ -46,7 +48,8 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
+    let capabilities=local.as_ref().map(|session|session.capabilities(&cancel)).transpose()?;
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -81,6 +84,7 @@ pub fn cli()->Result<()>{
         let Some(raw)=read(262144)? else{return Ok(())};
         if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
             grants.borrow_mut().revoke();
+            if let Some(session)=local.as_mut(){session.clear();}
             emit(serde_json::json!({"permissions_revoked":true}))?;
             continue;
         }
@@ -88,8 +92,11 @@ pub fn cli()->Result<()>{
         let result=match serde_json::from_slice::<Frame>(&raw)?{
             Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},
             Frame::VisualModel{ground:request,witness}=>(||->Result<serde_json::Value>{
-                ensure!(visual_model&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"visual model session not enabled");
-                request.validate()?;let model=crate::visual_model::model_name()?;
+                ensure!((offline||visual_model&&cfg!(feature="model"))&&cfg!(feature="visual-ocr"),"visual model session not enabled");
+                request.validate()?;
+                if let Some(info)=&capabilities{
+                    ensure!(info["runtime"]["can_attempt"]==true,"offline model dependencies or pinned cache unavailable");
+                }
                 if let Some(w)=&witness{
                     ensure!(visual_input&&request.capture.region.is_none(),"model client action requires explicit visual input and whole window");
                     crate::visual_grounding::VisualGroundRequest{window:request.capture.window.clone(),process_created:request.capture.process_created,query:w.clone(),native_target:None,region:None}.validate()?;
@@ -100,6 +107,18 @@ pub fn cli()->Result<()>{
                 image.validate()?;
                 let region:crate::visual_grounding::RegionInput=serde_json::from_value(captured["observed_region"].clone())?;
                 ensure!(region.width==image.width&&region.height==image.height,"image region mismatch");
+                if let Some(session)=local.as_mut(){
+                    let source=serde_json::from_value(captured["source"].clone())?;
+                    steps.set(steps.get()+1);
+                    let (proposal,click)=session.ground(&request,source,region,&image,witness,&cancel)?;
+                    if let Some(click)=click{
+                        emit(serde_json::json!({"model_grounding_proposal":true,"observation":proposal}))?;
+                        let result=execute(&Action::DesktopVisualClick{request:click})?;
+                        return Ok(serde_json::json!({"verified":true,"route":"offline_model_visual_client","proposal":proposal,"result":result,"automatic_approval":false,"task_outcome_verified":false}));
+                    }
+                    return Ok(proposal);
+                }
+                let model=crate::visual_model::model_name()?;
                 let digest={use sha2::{Sha256,Digest};format!("{:x}",Sha256::digest(image.png_base64.as_bytes()))};
                 let step=steps.get()+1;steps.set(step);
                 emit(serde_json::json!({"approval_required":true,"step":step,"kind":"visual_model_upload","provider":"OpenAI","model":model,

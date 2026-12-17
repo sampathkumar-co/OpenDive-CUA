@@ -266,8 +266,66 @@ fn emit(v:Value)->Result<()> {
     Ok(())
 }
 
+// Only verified operations in this batch inform ranking. History carries no
+// text values, selectors, authorizations or reusable UIA target identities.
+#[derive(Clone,Copy,PartialEq)]
+enum Operation { Text, Toggle }
+struct Sample {
+    op:Operation,
+    native:Option<crate::semantic::UiaPageRequest>,
+    cost_us:u128,
+    observed:std::time::Instant,
+}
+impl Sample {
+    fn verified(step:&Step,route:&str,timing:&Value,result:&Value)->Option<Self>{
+        use desktop_goal::Desired;
+        let (op,native,discovery)=match step{
+            Step::Desktop{goal,owner:None,..} if route=="G2"&&goal.query.role_hint.is_some()=>{
+                let op=match goal.desired{
+                    Desired::Text{..}=>Operation::Text,Desired::Toggle{..}=>Operation::Toggle,_=>return None,
+                };
+                (op,Some(goal.scope.clone()),result["discovery_us"].as_u64()?)
+            }
+            Step::Browser{action,..} if route=="G3"=>{
+                let op=match action{
+                    Action::Fill{..}=>Operation::Text,Action::Check{..}|Action::Uncheck{..}=>Operation::Toggle,_=>return None,
+                };
+                (op,None,0)
+            }
+            _=>return None,
+        };
+        let cost_us=discovery as u128+timing["prepare_us"].as_u64()? as u128
+            +timing["dispatch_us"].as_u64()? as u128+timing["verify_us"].as_u64()? as u128;
+        Some(Self{op,native,cost_us,observed:std::time::Instant::now()})
+    }
+}
+
+// For equivalent exact role/name assignments, prefer stronger local success
+// evidence, breaking ties on measured end-to-end worker cost. Never infer
+// capability from speed. Both executors still discover the exact target anew.
+fn prefer_native(history:&[Sample],goal:&Goal)->bool{
+    let op=match goal.desired{
+        desktop_goal::Desired::Text{..}=>Operation::Text,
+        desktop_goal::Desired::Toggle{..}=>Operation::Toggle,
+        _=>return false,
+    };
+    let mut native=(0usize,0u128);
+    let mut web=(0usize,0u128);
+    for sample in history.iter().filter(|x|x.op==op&&x.observed.elapsed().as_secs()<15){
+        let score=match &sample.native{
+            Some(scope) if scope==&goal.scope=>&mut native,
+            None=>&mut web,
+            _=>continue,
+        };
+        score.0+=1;
+        score.1+=sample.cost_us;
+    }
+    web.0>0 && (native.0>web.0 || native.0==web.0 && native.1<web.1)
+}
+
 fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Value>)->Result<()> {
     let mut probes=[None;8];
+    let mut history=Vec::new();
     // Readiness evidence is short lived. Track only match results and timing.
     // The actual operation always resolves and revalidates its own target.
     let mut evidence:[Option<(std::time::Instant,u128,usize,bool)>;8]=[None;8];
@@ -311,7 +369,8 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         }
         let routing=std::time::Instant::now();
         let chosen;
-        let s=if let Step::Resolve{target,..}=s{
+        let mut alternate=None;
+        let mut s=if let Step::Resolve{target,..}=s{
             let (native,web,visual)=target.compile()?;
             let mut selected=None;
             if let Some(a)=web{
@@ -337,9 +396,12 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                     "unsupported"=>ensure!(counts.iter().all(|n|n==1),"inconsistent unsupported route"),
                     _=>anyhow::bail!("browser route blocked; no fallback"),
                 }
-                emit(json!({"batch_step":i+1,"route_capability_status":status}));
+                emit(json!({"batch_step":i+1,"route_capability_status":status}))?;
                 // Only verified absence or verified capability mismatch permits
                 // another explicitly offered equivalent surface. No error replay.
+            }
+            if selected.is_some() && native.as_ref().is_some_and(|g|prefer_native(&history,g)){
+                alternate=selected.take();
             }
             chosen=match selected{
                 Some(s)=>s,
@@ -350,7 +412,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             };
             emit(json!({"batch_step":i+1,"routing_ns":routing.elapsed().as_nanos(),
                 "auto_route":if matches!(chosen,Step::Browser{..}){"G3"}else if matches!(chosen,Step::GroundedVisual{..}){"G4"}else{"native_first"},
-                "compiled_from_single_goal":true}))?;
+                "compiled_from_single_goal":true,"measured_native_preference":alternate.is_some()}))?;
             &chosen
         }else if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,refresh_routes,..}=s {
             if *refresh_routes{
@@ -387,7 +449,17 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         let mut samples=0;
         let result=loop {
             cancel.check()?;
-            let v=run(s,i+1).with_context(||format!("batch step {} stopped, no replay",i+1))?;
+            let attempt=run(s,i+1);
+            let v=match (attempt,alternate.as_ref()){
+                (Err(e),Some(web)) if desktop_goal::absent_before_mutation(&e)=>{
+                    cancel.check()?;
+                    emit(json!({"batch_step":i+1,"auto_route":"G3","reason":"verified_native_absence"}))?;
+                    history.retain(|sample:&Sample|sample.native.is_none());
+                    s=web;
+                    run(s,i+1)
+                }
+                (outcome,_)=>outcome,
+            }.with_context(||format!("batch step {} stopped, no replay",i+1))?;
             samples+=1;
             cancel.check()?;
             ensure!(v["verified"]==true,"unverified batch step {}",i+1);
@@ -408,7 +480,19 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             evidence[i]=Some((std::time::Instant::now(),start.elapsed().as_micros()/samples as u128,samples,matched));
         }
         if !s.probe() {
+            // A mutation on an equivalent surface may change both views.
+            // Keep historical conditions, but invalidate route readiness.
+            let equivalent=match &batch.steps[i]{
+                Step::Auto{goal,..}=>Some(&goal.scope.window),
+                Step::Resolve{target,..} if target.browser=>target.desktop.as_ref().map(|d|&d.window),
+                _=>None,
+            };
             for (prior,slot) in batch.steps[..i].iter().zip(evidence.iter_mut()) {
+                if let Some(window)=equivalent{
+                    if matches!(prior,Step::Browser{..})||matches!(prior,Step::Desktop{goal,..} if &goal.scope.window==window){
+                        *slot=None;
+                    }
+                }
                 match (s,prior) {
                     (Step::Desktop{goal:a,..},Step::Desktop{goal:b,..}) if a.scope.window==b.scope.window=>*slot=None,
                     (Step::Browser{..},Step::Browser{..})=>*slot=None,
@@ -436,6 +520,10 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         };
         executed+=1;
         let timing=if route=="G3"||matches!(s,Step::Visual{..}|Step::GroundedVisual{..}) {&result} else {&result["result"]};
+        if matches!(s,Step::Browser{action:Action::Navigate{..}|Action::Open{..},..}){
+            history.clear();
+        }
+        if let Some(sample)=Sample::verified(s,route,timing,&result){history.push(sample);}
         emit(json!({"batch_step":i+1,"step_total_us":step_clock.elapsed().as_micros(),
             "last_sample":{"dispatch_us":timing["dispatch_us"],"verify_us":timing["verify_us"],
             "perception_us":if route=="G3"{&result["prepare_us"]}else{&result["discovery_us"]}},
@@ -625,6 +713,82 @@ mod tests {
         assert_eq!(calls,[1,2,3,1]);
     }
 
+    #[test]
+    fn equivalent_surfaces_lose_readiness_together(){
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let batch:Batch=serde_json::from_value(json!({"steps":[
+            {"kind":"desktop","goal":{"scope":scope,"query":{"capability":"read","automation_id":"21"},
+                "desired":{"kind":"probe_text","expected":"ready"}}},
+            {"kind":"browser","action":{"type":"probe_text","id":"dom_id:state","expected":"ready"}},
+            {"kind":"resolve","target":{"label":"Title","desired":{"kind":"text","value":"A"},"desktop":scope,"browser":true}},
+            {"kind":"auto","goal":{"scope":scope,"query":{"capability":"set_value","automation_id":"21"},
+                "desired":{"kind":"text","value":"B"}},"action":{"type":"fill","id":"dom_id:edit","value":"B"},
+                "desktop_ready":1,"browser_ready":2},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        for count in 0..=1{
+            let mut calls=Vec::new();
+            let err=drive(&batch,&Cancel::default(),|step,n|{
+                calls.push(n);
+                if matches!(step,Step::Browser{action:Action::InspectRoute{..},..}){
+                    return Ok(json!({"verified":true,"counts":[count],"input_dispatched":false,
+                        "capability_status":if count==0{"missing"}else{"ready"}}));
+                }
+                Ok(json!({"verified":true,"matched":true}))
+            }).unwrap_err();
+            assert!(err.to_string().contains("no fresh matching route"));
+            assert_eq!(calls,[1,2,3,3]);
+        }
+    }
+    #[test]
+    fn measured_assignment_never_replays_uncertain_native_mutation(){
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let resolve=|label:&str,web:bool|json!({"kind":"resolve","target":{"label":label,
+            "desired":{"kind":"text","value":"Report"},"desktop":scope,"browser":web}});
+        let batch:Batch=serde_json::from_value(json!({"steps":[
+            resolve("A",false),resolve("B",true),resolve("C",true),
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        for (scenario,cost,expected) in [
+            ("native",1,vec!["native"]),("browser",900,vec!["browser"]),
+            ("absent",1,vec!["native","browser"]),("uncertain",1,vec!["native"]),
+            ("skipped",1,vec!["native"])
+        ]{
+            let mut attempts=Vec::new();
+            let result=drive(&batch,&Cancel::default(),|step,index|match step{
+                Step::Browser{action:Action::InspectRoute{..},..}=>Ok(json!({"verified":true,"counts":[1],
+                    "input_dispatched":false,"capability_status":"ready"})),
+                Step::Browser{action:Action::Fill{..},..}=>{
+                    if index==3{attempts.push("browser");}
+                    Ok(json!({"verified":true,"prepare_us":2,"dispatch_us":200,"verify_us":2}))
+                }
+                Step::Desktop{goal,..}=>{
+                    if index==3{
+                        attempts.push("native");
+                        if scenario=="uncertain"{anyhow::bail!("goal has no unique exact candidate");}
+                        if matches!(scenario,"absent"|"skipped"){
+                            return desktop_goal::run(goal,|a|{
+                                assert!(matches!(a,engine::Action::DesktopUiaSearch{..}));
+                                Ok(json!({"verified":true,"authorization":"proposal_only","visible_traversal_exhausted":true,
+                                    "candidates":[],"candidate_count":0,"identity_skipped":usize::from(scenario=="skipped"),
+                                    "pending_pages":0,"depth_limited":false,"sibling_limited":false,
+                                    "status":"no_candidate_in_observed_scope"}))
+                            });
+                        }
+                    }
+                    Ok(json!({"verified":true,"discovery_us":cost,"result":{"prepare_us":1,"dispatch_us":1,"verify_us":1}}))
+                }
+                Step::Browser{action:Action::Finish,..}=>Ok(json!({"verified":true})),
+                _=>panic!("unexpected route"),
+            });
+            assert_eq!(result.is_ok(),!matches!(scenario,"uncertain"|"skipped"),"{scenario}: {result:?}");
+            assert_eq!(attempts,expected,"{scenario}");
+        }
+    }
     #[test]
     fn single_goal_compiles_routes_and_refuses_ambiguity_or_replay(){
         let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},

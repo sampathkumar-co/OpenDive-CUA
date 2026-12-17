@@ -56,13 +56,48 @@ pub struct EditTarget {
     pub control_id:i32,pub process_created:u64,pub multiline:bool,
 }
 /// Semantic selection operations on bounded Unicode text. Positions use UTF-16.
+/// Logical edit chords. These have no global keyboard or clipboard effects.
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum EditKey { A, Left, Right, Home, End }
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum EditModifier { Ctrl, Shift }
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord, MoveLeft, MoveRight, ExtendLeft, ExtendRight,
+pub enum EditSelection {
+    Shortcut{key:EditKey,modifiers:Vec<EditModifier>},
+    SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord, MoveLeft, MoveRight, ExtendLeft, ExtendRight,
     MoveWordLeft, MoveWordRight, ExtendWordLeft, ExtendWordRight,
     LineStart, LineEnd, ExtendLineStart, ExtendLineEnd }
 impl EditSelection {
     pub fn from_selection(&self,text:&str,before:[u16;2])->Result<(u16,u16)> {
+        if let Self::Shortcut{key,modifiers}=self {
+            let ctrl=modifiers.contains(&EditModifier::Ctrl);
+            let shift=modifiers.contains(&EditModifier::Shift);
+            ensure!(modifiers.len()==ctrl as usize+shift as usize,"duplicate edit modifier");
+            let operation=match (key,ctrl,shift) {
+                (EditKey::A,true,false)=>Self::SelectAll,
+                (EditKey::A,_,_)=>anyhow::bail!("unsupported edit chord"),
+                (EditKey::Left,false,false)=>Self::MoveLeft,
+                (EditKey::Left,false,true)=>Self::ExtendLeft,
+                (EditKey::Left,true,false)=>Self::MoveWordLeft,
+                (EditKey::Left,true,true)=>Self::ExtendWordLeft,
+                (EditKey::Right,false,false)=>Self::MoveRight,
+                (EditKey::Right,false,true)=>Self::ExtendRight,
+                (EditKey::Right,true,false)=>Self::MoveWordRight,
+                (EditKey::Right,true,true)=>Self::ExtendWordRight,
+                (EditKey::Home,false,false)=>Self::LineStart,
+                (EditKey::Home,false,true)=>Self::ExtendLineStart,
+                (EditKey::Home,true,false)=>Self::Home,
+                (EditKey::Home,true,true)=>Self::ExtendToStart,
+                (EditKey::End,false,false)=>Self::LineEnd,
+                (EditKey::End,false,true)=>Self::ExtendLineEnd,
+                (EditKey::End,true,false)=>Self::End,
+                (EditKey::End,true,true)=>Self::ExtendToEnd,
+            };
+            return operation.from_selection(text,before);
+        }
         let [a,b]=before;
         let len=text.encode_utf16().count();
         ensure!(len<=2048 && a<=b && b as usize<=len,"invalid selection");
@@ -153,6 +188,7 @@ impl EditSelection {
         ensure!((1..=2048).contains(&n)&&!text.contains('\0'),"selection text budget");
         let n=n as u16;
         let (a,b)=match *self {
+            Self::Shortcut{..}=>anyhow::bail!("shortcut requires a selection snapshot"),
             Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord|Self::MoveLeft|Self::MoveRight|Self::ExtendLeft|Self::ExtendRight|
             Self::MoveWordLeft|Self::MoveWordRight|Self::ExtendWordLeft|Self::ExtendWordRight|Self::LineStart|Self::LineEnd|Self::ExtendLineStart|Self::ExtendLineEnd=>anyhow::bail!("caret required"),
             Self::SelectAll=>(0,n), Self::Home=>(0,0), Self::End=>(n,n),
@@ -169,6 +205,23 @@ impl EditSelection {
         };
         Ok((a,b))
     }
+}
+#[test]
+fn logical_shortcuts_are_bounded_and_order_independent(){
+    use EditKey::*;
+    use EditModifier::*;
+    let run=|key,modifiers|EditSelection::Shortcut{key,modifiers}.from_selection("ab cd\r\n😀",[3,3]);
+    assert_eq!(run(A,vec![Ctrl]).unwrap(),(0,9));
+    assert_eq!(run(Right,vec![Shift,Ctrl]).unwrap(),(3,9));
+    assert_eq!(run(Right,vec![Ctrl,Shift]).unwrap(),(3,9));
+    assert_eq!(run(End,vec![Shift]).unwrap(),(3,5));
+    assert_eq!(run(Home,vec![Ctrl]).unwrap(),(0,0));
+    assert!(run(A,vec![]).is_err());
+    assert!(run(Left,vec![Ctrl,Ctrl]).is_err());
+    assert!(serde_json::from_str::<EditSelection>(r#"{"kind":"shortcut","key":"left","modifiers":["alt"]}"#).is_err());
+    let op=serde_json::from_str::<EditSelection>(r#"{"kind":"shortcut","key":"right","modifiers":["shift"]}"#).unwrap();
+    assert_eq!(op.from_selection("😀",[0,0]).unwrap(),(0,2));
+    assert!(op.from_selection("😀",[1,1]).is_err());
 }
 #[test]
 fn logical_word_and_hard_line_operations(){

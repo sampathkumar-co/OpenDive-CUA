@@ -115,12 +115,14 @@ class OriginProxy:
 class Browser:
     def __init__(self,allowed_origin,transport="playwright",shared_browser=None,shared_proxy=None):
         if transport not in ("playwright","local_http","proxy_http","proxy_direct"):raise ValueError("unknown transport")
-        self.transport=transport
-        self.connection=None
-        self.route_us=[]
         self.allowed=origin(allowed_origin)
         if urlsplit(allowed_origin).path not in ("","/") or urlsplit(allowed_origin).query or urlsplit(allowed_origin).fragment:
             raise ValueError("origin must not contain path, query or fragment")
+        self._initialize(transport,shared_browser,shared_proxy)
+    def _initialize(self,transport,shared_browser,shared_proxy):
+        self.transport=transport
+        self.connection=None
+        self.route_us=[]
         self.pw=None
         self.browser=shared_browser
         self.owns_browser=shared_browser is None
@@ -277,6 +279,14 @@ class Browser:
                 finally:
                     if self.owns_proxy and self.proxy:self.proxy.close();self.proxy=None
     @staticmethod
+    def json_matches(raw,expected):
+        def unique(pairs):
+            result=dict(pairs)
+            if len(result)!=len(pairs):raise ValueError("duplicate JSON key")
+            return result
+        canonical=lambda value:json.dumps(value,sort_keys=True,allow_nan=False)
+        return canonical(json.loads(raw,object_pairs_hook=unique))==canonical(expected)
+    @staticmethod
     def selector(s):
         if not isinstance(s,str):raise ValueError("invalid selector")
         attr,value="data-testid",s
@@ -327,7 +337,7 @@ class Browser:
         if loc is not None:
             # A newly resolved matching node is not authority to act.
             # Require the original live handle AND unique matching query.
-            if loc.count()!=1 or not loc.evaluate("(el, pinned) => el === pinned",arg=node,timeout=1500) or loc.count()!=1:
+            if not loc.evaluate_all("(els, pinned) => els.length === 1 && els[0] === pinned",arg=node):
                 raise ValueError("stale or ambiguous semantic target")
         # Keep exact-attribute identity and exclusion checks in the same DOM
         # observation. The separate Playwright visibility oracle still runs.
@@ -447,7 +457,7 @@ class Browser:
         kind=a.get("type")
         if pin!="exact" and (pin not in ("bind","reuse") or kind not in ("check","uncheck","fill","drag_transition")):
             raise ValueError("invalid session input contract")
-        schemas={"inspect_route":{"type","ids","capability"},"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+        schemas={"inspect_route":{"type","ids","capability"},"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"scroll_into_view":{"type","id"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
@@ -455,6 +465,7 @@ class Browser:
                  "activate":{"type","id","verify_id","expected"},
                  "probe_text":{"type","id","expected"},
                  "drag_transition":{"type","id","destination","verify_id","before","expected"},
+                 "spa_transition":{"type","id","verify_id","before","expected","url"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
@@ -586,6 +597,22 @@ class Browser:
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
             if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
             if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
+        elif kind=="scroll_into_view":
+            node=self.locator(a["id"])
+            try:
+                self.revalidate(node,a["id"])
+                start=perf_counter_ns()
+                node.scroll_into_view_if_needed()
+                dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+                self.revalidate(node,a["id"])
+                if not node.evaluate("""el => new Promise(resolve=>{
+                    const observer=new IntersectionObserver(([entry])=>{
+                        observer.disconnect(); resolve(entry.intersectionRatio>0);
+                    });
+                    observer.observe(el);
+                    setTimeout(()=>{observer.disconnect();resolve(false)},750);
+                })"""):raise RuntimeError("target outside viewport")
+            finally:node.dispose()
         elif kind in ("read","probe_text"):
             loc=self.locator(a["id"]);start=perf_counter_ns()
             if (loc.get_attribute("type") or "").lower() in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
@@ -627,7 +654,7 @@ class Browser:
             start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
-        elif kind in ("click_transition","drag_transition"):
+        elif kind in ("click_transition","drag_transition","spa_transition"):
             # Explicit outcome contract. Resolve exact original target and
             # witness before the only mutation. The witness may be replaced
             # after dispatch, but must remain unique in the same document.
@@ -648,7 +675,10 @@ class Browser:
                 if not loc.is_enabled():raise ValueError("disabled transition target")
                 scope();witness(verify,a["before"]);self.revalidate(loc,a["id"])
                 start=perf_counter_ns()
-                if kind=="click_transition":loc.click()
+                if kind in ("click_transition","spa_transition"):
+                    if loc.evaluate("(el,w) => el===w",verify):raise ValueError("aliased witness")
+                    if kind=="spa_transition" and before_url==a["url"]:raise ValueError("unchanged SPA URL")
+                    loc.click()
                 else:
                     # HTML5 only. No global mouse or automatic replay.
                     dst=self.locator(a["destination"])
@@ -664,7 +694,9 @@ class Browser:
                                 accepted=node.evaluate("""(el,p) => {
                                     const [source,dest,witness,type,transfer]=p;
                                     if(new Set([source,dest,witness]).size!==3 || !source.draggable ||
-                                       source.contains(dest) || dest.contains(source) ||
+                                       // A successful drop may have moved the exact pinned
+                                       // source into the pinned destination before dragend.
+                                       source.contains(dest) || (dest.contains(source) && type!=="dragend") ||
                                        [source,dest,witness].some(n=>!n.isConnected || n.ownerDocument!==document ||
                                          n.closest('a,form,input,textarea,[contenteditable]')))
                                         throw Error('unsafe drag endpoints');
@@ -675,7 +707,31 @@ class Browser:
                         finally:transfer.dispose()
                     finally:dst.dispose()
                 dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+                if kind=="spa_transition":
+                    self.page.wait_for_url(lambda url:url==a["url"],timeout=1000)
+                    before_url=a["url"]
                 scope()
+                # Wait for an asynchronous same-document witness. Never retry input.
+                if self.semantic_locator(a["verify_id"]) is None:
+                    attr,value=self.selector(a["verify_id"])
+                    self.page.evaluate("""([attr,value,before,expected])=>new Promise((resolve,reject)=>{
+                        const observer=new MutationObserver(check);
+                        const timer=setTimeout(()=>finish("transition timed out"),1000);
+                        function finish(error){
+                            clearTimeout(timer);observer.disconnect();
+                            if(error)reject(new Error(error));else resolve(true);
+                        }
+                        function check(){
+                            const matches=document.querySelectorAll('['+attr+'="'+value+'"]');
+                            if(matches.length>1)return finish("ambiguous transition witness");
+                            if(!matches.length)return;
+                            const actual=matches[0].innerText;
+                            if(actual===expected)return finish();
+                            if(actual!==before)return finish("unexpected transition witness");
+                        }
+                        observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true});
+                        check();
+                    })""",[attr,value,a["before"],a["expected"]])
                 after=self.locator(a["verify_id"])
                 try:
                     self.revalidate(after,a["verify_id"])
@@ -713,14 +769,14 @@ class Browser:
                 if self.connection is None:self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
                 media,raw=strict_get(self.connection,a["url"],self.allowed)
                 dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
-                if media!="application/json" or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
+                if media!="application/json" or not self.json_matches(raw,a["expected"]):raise RuntimeError("API postcondition failed")
             else:
                 r=self.context.request.get(a["url"],max_redirects=0,timeout=1500)
                 dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
                 try:
                     if not r.ok or not self.allowed_url(r.url):raise RuntimeError("API failed or redirected")
                     raw=r.body()
-                    if len(raw)>MAX_RESPONSE or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
+                    if len(raw)>MAX_RESPONSE or not self.json_matches(raw,a["expected"]):raise RuntimeError("API postcondition failed")
                 finally:r.dispose()
         if self.proxy and self.proxy.counts()[1]!=proxy_start[1]:raise RuntimeError("origin proxy denied traffic during action")
         if self.bad or (kind not in ("api_get","finish") and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")

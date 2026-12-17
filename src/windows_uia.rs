@@ -25,7 +25,7 @@ extern "C"{
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
     fn od_uia_observed_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
-    fn od_uia_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
+    fn od_uia_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut Node,cap:u32,count:*mut u32,missing:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,disappear:i32,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node,edit_route:*mut i32)->*const c_char;
 }
@@ -46,17 +46,40 @@ pub fn observe_named(root:&Window,role:i32,label:&str)->Result<Value>{
     ensure!(role>0&&!label.is_empty(),"role and label required");
     observe_scoped(root,None,role,Some(label))
 }
+#[derive(Debug)]
+struct MissingRuntime;
+impl std::fmt::Display for MissingRuntime {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        f.write_str("UIA observation failed or incomplete: empty or unavailable UIA runtime ID")
+    }
+}
+impl std::error::Error for MissingRuntime {}
+fn may_use_legacy(role:i32,err:&anyhow::Error)->bool{
+    matches!(role,50007|50019)&&err.is::<MissingRuntime>()
+}
+#[test]
+fn only_typed_missing_identity_negotiates(){
+    let missing=anyhow::Error::new(MissingRuntime);
+    assert!(may_use_legacy(50007,&missing)&&may_use_legacy(50019,&missing));
+    assert!(!may_use_legacy(50013,&missing));
+    for message in [missing.to_string(),"UIA runtime ID exceeds 32".into(),"stale".into()]{
+        assert!(!may_use_legacy(50019,&anyhow::anyhow!(message)));
+    }
+}
 fn observe_scoped(root:&Window,hosted:Option<&HostedScope>,role:i32,label:Option<&str>)->Result<Value>{
     let filter=label.map(wide);
     scope_check(root,hosted)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();64];let mut count=0;
-    check(unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,role,filter.as_ref().map_or(std::ptr::null(),|s|s.as_ptr()),nodes.as_mut_ptr(),64,&mut count)})?;
+    let mut missing=0;
+    let error=unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,role,filter.as_ref().map_or(std::ptr::null(),|s|s.as_ptr()),nodes.as_mut_ptr(),64,&mut count,&mut missing)};
+    if missing==1&&!error.is_null(){return Err(MissingRuntime.into());}
+    check(error)?;
     ensure!(count<=64,"UIA node count");let mut out=Vec::new();
     for n in &nodes[..count as usize]{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");
         let t=UiaTarget{tree_path:None,hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         t.validate()?;
         if let Some(name)=label{ensure!(t.name==name&&t.role==role,"selector changed during observation");}
-        out.push(json!({"label":t.name,
+        out.push(json!({"label":t.name,"runtime_source":if n.flags&0x40000000!=0{"property"}else{"direct"},
             "expanded":if n.flags&64!=0{Some(n.value[0]==49)}else{None},
             "content":if n.flags&128!=0{None}else if n.flags&10!=0{Some(text(&n.value)?)}else{Some(t.name.clone())},
             "content_kind":if n.flags&128!=0{"omitted"}else if n.flags&10!=0{"value"}else{"label"},
@@ -467,7 +490,7 @@ fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i
     use crate::visual_grounding::{VisualGroundRequest,VisualSource};
     use crate::visual_model::ImageRequest;
     use std::time::{Instant,Duration};
-    extern "C"{fn od_visual_client_pointer(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32,wheel_delta:i32,drag:u32,ex:i32,ey:i32,text:*const u16,text_len:u32,dispatch:*mut u64)->*const c_char;}
+    extern "C"{fn od_visual_client_pointer(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32,wheel_delta:i32,drag:u32,ex:i32,ey:i32,text:*const u16,text_len:u32,foreground:u32,dispatch:*mut u64)->*const c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual click process");
     let ground=VisualGroundRequest{window:req.window.clone(),process_created:req.process_created,query:req.witness.clone(),native_target:None,region:None};
@@ -484,7 +507,7 @@ fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited");
     let (x,y)=req.point();let (ex,ey)=drag.unwrap_or((x,y));let mut dispatch=0;
     let units:Vec<u16>=text.unwrap_or("").encode_utf16().collect();
-    check(unsafe{od_visual_client_pointer(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,wheel_delta,u32::from(drag.is_some()),ex,ey,units.as_ptr(),units.len() as u32,&mut dispatch)})?;
+    check(unsafe{od_visual_client_pointer(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,wheel_delta,u32::from(drag.is_some()),ex,ey,units.as_ptr(),units.len() as u32,u32::from(req.foreground_pointer),&mut dispatch)})?;
     let done=Instant::now();
     // Read-only observations, never another click. Require the specified
     // previously absent visible witness on two complete scoped captures.
@@ -500,7 +523,7 @@ fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i
             if b["candidates"]==a["candidates"]&&b["status"]=="unique_proposal_requires_review"{
                 scope_check(&req.window,None)?;
                 ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited; outcome uncertain");
-                return Ok(json!({"verified":true,"adapter":if text.is_some(){"scoped_window_client_type"}else if drag.is_some(){"scoped_window_client_drag"}else if wheel_delta==0{"scoped_window_client_click"}else{"scoped_window_client_scroll"},"dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
+                return Ok(json!({"verified":true,"adapter":if req.foreground_pointer{"foreground_send_input"}else if text.is_some(){"scoped_window_client_type"}else if drag.is_some(){"scoped_window_client_drag"}else if wheel_delta==0{"scoped_window_client_click"}else{"scoped_window_client_scroll"},"dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
             }
         }
         ensure!(done.elapsed()<Duration::from_millis(1500),"visual witness not established; outcome uncertain");
@@ -518,7 +541,7 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     use std::ffi::c_void;
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64}
+    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64,gap_p95_us:u64,gap_max_us:u64,gaps_over_60hz:u64,cpu_us:u64,peak_working_set:u64,first_sample_100ns:u64}
     type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize)->i32;
     extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
     // C++ invokes synchronously on the same thread. The pixel slice lives
@@ -543,6 +566,13 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     let suggested_region=crate::visual_delta::perception_region(info.w,info.h,&regions)?;
     Ok(json!({"verified":true,"adapter":"wgc_bounded_visual_watch","authorization":"observation_only",
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"frames":info.frames,
+        "first_sample_100ns":info.first_sample_100ns,
+        "region_transition_counts":acc.counts(),
+        "sample_gap_p95_us":(info.frames>1).then_some(info.gap_p95_us),
+        "sample_gap_max_us":(info.frames>1).then_some(info.gap_max_us),
+        "sample_gaps_over_60hz_period":info.gaps_over_60hz,
+        "worker_cpu_us":(info.cpu_us>0).then_some(info.cpu_us),
+        "worker_lifetime_peak_working_set_bytes":(info.peak_working_set>0).then_some(info.peak_working_set),
         "duplicate_timestamps":info.duplicates,"changed_transitions":acc.transitions,"changed_regions":regions,
         "suggested_perception_region":suggested_region,"suggested_region_requires_fresh_approval":true,
         "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames)*1_000_000.0/info.elapsed_us as f64,
@@ -796,10 +826,7 @@ pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
         Err(err)=>{
             // Only the known missing provider identity is a negotiation
             // outcome. Scope, budget, stale and other errors remain terminal.
-            let reason=err.to_string();
-            ensure!(matches!(role,50007|50019)&&matches!(reason.as_str(),
-                "UIA observation failed or incomplete: empty UIA runtime ID"|
-                "UIA observation failed or incomplete: empty or oversized UIA runtime property"),"{err}");
+            if !may_use_legacy(role,&err){return Err(err);}
             let obs=legacy_observe(root,role,name)?;
             Action::DesktopLegacySelect{target:serde_json::from_value(obs["target"].clone())?}
         }

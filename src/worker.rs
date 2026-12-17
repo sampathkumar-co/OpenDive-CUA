@@ -106,7 +106,7 @@ fn receive<T>(rx:mpsc::Receiver<T>,start:Instant,deadline:Duration,cancel:&Cance
         }
     }
 }
-fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
+pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
     cancel.check()?;
     ensure!(request.len()<=MAX_REQUEST,"worker request exceeds limit");
     let start=Instant::now();

@@ -175,6 +175,9 @@ pub struct VisualSource{pub x:i32,pub y:i32,pub width:u32,pub height:u32}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VisualClickRequest{
+    /// Explicit one-action opt-in. The cursor must already be on the center.
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub foreground_pointer:bool,
     pub window:crate::semantic::Window,pub process_created:u64,
     pub source:VisualSource,pub frame_sha256_base64:String,
     pub target:RegionInput,pub witness:String,
@@ -196,7 +199,7 @@ impl VisualClickRequest{
 }
 #[cfg(test)]
 #[test]fn visual_click_contract_rejects_invalid_frame_or_witness(){
-    let mut req=VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()};
+    let mut req=VisualClickRequest{foreground_pointer:false,window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()};
     assert!(req.validate().is_ok());assert_eq!(req.point(),(-130,115));
     req.target.x=640;assert!(req.validate().is_err());req.target.x=20;
     req.frame_sha256_base64="bad".into();assert!(req.validate().is_err());req.frame_sha256_base64="a".repeat(64);
@@ -220,7 +223,7 @@ impl VisualScrollRequest{
 }
 #[cfg(test)]
 #[test]fn visual_scroll_contract_bounds_direction_and_scope(){
-    let mut r=VisualScrollRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Next page".into()},detents:1};
+    let mut r=VisualScrollRequest{surface:VisualClickRequest{foreground_pointer:false,window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Next page".into()},detents:1};
     for n in [-3,-2,-1,1,2,3]{r.detents=n;assert!(r.validate().is_ok());}
     for n in [i32::MIN,-4,0,4,i32::MAX]{r.detents=n;assert!(r.validate().is_err());}
     r.detents=1;r.surface.target.x=640;assert!(r.validate().is_err());
@@ -238,6 +241,7 @@ impl VisualDragRequest{
     pub fn validate(&self)->Result<()>{
         self.surface.validate()?;
         let s=self.surface.source;
+        ensure!(!self.surface.foreground_pointer,"foreground drag is unsupported");
         self.destination.validate(s.width,s.height)?;
         ensure!(self.destination.width>=2&&self.destination.height>=2,"visual drag destination too small");
         let (x,y)=self.surface.point();let (ex,ey)=self.end_point();
@@ -250,8 +254,9 @@ impl VisualDragRequest{
 }
 #[cfg(test)]
 #[test]fn visual_drag_contract_bounds_both_endpoints(){
-    let mut r=VisualDragRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},destination:RegionInput{x:350,y:40,width:100,height:50}};
+    let mut r=VisualDragRequest{surface:VisualClickRequest{foreground_pointer:false,window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},destination:RegionInput{x:350,y:40,width:100,height:50}};
     assert!(r.validate().is_ok());assert_eq!(r.end_point(),(200,115));
+    r.surface.foreground_pointer=true;assert!(r.validate().is_err());r.surface.foreground_pointer=false;
     r.destination=r.surface.target;assert!(r.validate().is_err());
     r.destination.x=640;assert!(r.validate().is_err());
 }
@@ -276,13 +281,15 @@ fn validate_client_text(text:&str)->Result<()>{
 impl VisualTypeRequest{
     pub fn validate(&self)->Result<()>{
         self.surface.validate()?;
+        ensure!(!self.surface.foreground_pointer,"foreground pointer cannot type");
         validate_client_text(&self.text)
     }
 }
 #[test]
 fn visual_type_contract_excludes_control_input(){
-    let mut r=VisualTypeRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:0,y:0,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},text:"draft 42".into()};
+    let mut r=VisualTypeRequest{surface:VisualClickRequest{foreground_pointer:false,window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:0,y:0,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},text:"draft 42".into()};
     assert!(r.validate().is_ok());
+    r.surface.foreground_pointer=true;assert!(r.validate().is_err());r.surface.foreground_pointer=false;
     for good in ["café 中文","नमस्ते",&"🚀".repeat(32)]{
         r.text=good.into();assert!(r.validate().is_ok());
     }
@@ -342,7 +349,7 @@ impl LabelGoal{
                 &&v["status"]=="unique_proposal_requires_review","no unique fresh visual proposal");
             let candidates=v["candidates"].as_array().context("missing visual candidate array")?;
             ensure!(candidates.len()==1,"ambiguous visual proposal");
-            let r=VisualClickRequest{window:self.window.clone(),process_created:self.process_created,
+            let r=VisualClickRequest{foreground_pointer:false,window:self.window.clone(),process_created:self.process_created,
                 source:serde_json::from_value(v["source"].clone())?,
                 frame_sha256_base64:v["frame_sha256_base64"].as_str().context("missing frame binding")?.into(),
                 target:serde_json::from_value(candidates[0].clone())?,witness:self.witness.clone()};

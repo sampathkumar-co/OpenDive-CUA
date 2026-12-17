@@ -142,6 +142,10 @@ impl std::fmt::Display for NativeTargetAbsent{
     }
 }
 impl std::error::Error for NativeTargetAbsent{}
+/// This private marker is only issued by completed, read-only discovery.
+pub(crate) fn absent_before_mutation(error:&anyhow::Error)->bool{
+    error.downcast_ref::<NativeTargetAbsent>().is_some()
+}
 pub(crate) fn validate_auto_invoke(g:&Goal,phrase:&str)->Result<()>{
     validate_assisted(g,phrase)?;
     let Desired::InvokeAppear{expected_name,..}=&g.desired else{
