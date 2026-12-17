@@ -102,8 +102,13 @@ fn relative(parent:&File,name:&str,directory:Option<bool>,create:bool,write:bool
 pub fn relative_pin(parent:&File,name:&str,directory:Option<bool>)->Result<File>{relative(parent,name,directory,false,false)}
 pub fn relative_create(parent:&File,name:&str,directory:bool)->Result<File>{relative(parent,name,Some(directory),true,!directory)}
 pub fn list_handle(dir:&File)->Result<Vec<String>>{
+    let report=list_report_handle(dir,".")?;
+    ensure!(report.unsupported==0,"directory contains unsupported names");
+    Ok(report.entries)
+}
+pub(crate) fn list_report_handle(dir:&File,parent:&str)->Result<crate::workspace::DirectoryListing>{
     check(dir,Some(true))?;
-    let mut result=Vec::new();
+    let mut result=crate::workspace::DirectoryListing::default();
     let mut buffer=[0u64;8192]; // aligned native output buffer
     let mut restart=1u8;
     loop{
@@ -124,14 +129,14 @@ pub fn list_handle(dir:&File)->Result<Vec<String>>{
             let len=u32::from_ne_bytes(data[offset+8..offset+12].try_into()?) as usize;
             ensure!(len%2==0&&len<=data.len()-offset-12,"invalid directory name");
             let name:Vec<u16>=data[offset+12..offset+12+len].chunks_exact(2).map(|x|u16::from_ne_bytes([x[0],x[1]])).collect();
-            let name=String::from_utf16(&name)?;
-            if name!="."&&name!=".."{
-                ensure!(result.len()<1024,"directory exceeds entry limit");result.push(name);
+            let name=String::from_utf16(&name).ok();
+            if !matches!(name.as_deref(),Some("."|"..")){
+                result.push(parent,name)?;
             }
             if next==0{break;}
             ensure!(next>=12+len&&next<=data.len()-offset,"invalid directory next offset");
             offset+=next;
         }
     }
-    result.sort();Ok(result)
+    result.entries.sort();Ok(result)
 }

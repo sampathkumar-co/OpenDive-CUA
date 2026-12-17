@@ -159,3 +159,20 @@ fn largest_accepted_file_can_be_read_back(){
     std::fs::write(d.path().join("too-large"),"x".repeat(opendive::workspace::MAX_FILE_BYTES+1)).unwrap();
     assert!(w.read("too-large").is_err());
 }
+
+
+#[cfg(unix)]
+#[test]
+fn list_does_not_invent_lossy_names_or_hide_unsupported_count(){
+    use std::os::unix::ffi::OsStringExt;
+    let d=tempfile::tempdir().unwrap();
+    for name in ["safe.txt","a:b.txt","a\u{202E}b","trailing."]{
+        std::fs::write(d.path().join(name),"x").unwrap();
+    }
+    std::fs::write(d.path().join(std::ffi::OsString::from_vec(vec![b'x',0xff])),"x").unwrap();
+    let mut e=Engine{workspace:Workspace::open(d.path()).unwrap(),desktop:Fake(true),allow_desktop:false,cancel:Cancel::default()};
+    let mut events=Vec::new();
+    e.run(&plan(vec![Action::List{path:".".into()}]),|_|Ok(true),|ev|events.push(ev)).unwrap();
+    assert_eq!(events[0].observation,json!({"entries":["safe.txt"],"unsupported":4}));
+    assert!(e.workspace.list(".").is_err());
+}

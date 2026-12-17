@@ -262,7 +262,7 @@ impl<D: Desktop> Engine<D> {
     }
     fn dispatch(&mut self, a:&Action) -> Result<Value> {
         Ok(match a {
-            Action::List{path} => json!({"entries":self.workspace.list(path)?}),
+            Action::List{path} => {let report=self.workspace.list_report(path)?;json!({"entries":report.entries,"unsupported":report.unsupported})},
             Action::Read{path} => json!({"text":self.workspace.read(path)?}),
             Action::Exists{path} => json!({"exists":self.workspace.probe(path)?}),
             Action::Mkdir{path} => {self.workspace.mkdir(path)?;json!({"created":path})},

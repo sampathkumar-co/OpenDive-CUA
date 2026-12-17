@@ -22,6 +22,25 @@ fn ordinary(m:&fs::Metadata)->bool {
     #[cfg(unix)] { use std::os::unix::fs::MetadataExt; if m.is_file() && m.nlink()!=1{return false;} }
     m.is_file()||m.is_dir()
 }
+/// Names that round-trip through the portable action path grammar.
+/// This does not assert file type, permissions or future existence.
+#[derive(Debug,Default,PartialEq,Eq)]
+pub struct DirectoryListing {
+    pub entries:Vec<String>,
+    pub unsupported:usize,
+}
+impl DirectoryListing {
+    pub(crate) fn push(&mut self,parent:&str,name:Option<String>)->Result<()>{
+        ensure!(self.entries.len()+self.unsupported<1024,"directory exceeds entry limit");
+        if let Some(name)=name{
+            let path=if parent=="."{name.clone()}else{format!("{parent}/{name}")};
+            if name!="."&&name!=".."&&!name.contains('/')&&validate_path(&path).is_ok(){
+                self.entries.push(name);return Ok(());
+            }
+        }
+        self.unsupported+=1;Ok(())
+    }
+}
 pub struct Workspace {
     root: PathBuf,
     #[cfg(target_os = "linux")]
@@ -168,35 +187,39 @@ impl Workspace {
             }
         }
     }
+    /// Compatibility API: do not silently omit unrepresentable entries.
+    pub fn list(&self,s:&str)->Result<Vec<String>>{
+        let report=self.list_report(s)?;
+        ensure!(report.unsupported==0,"directory contains unsupported names; use list_report");
+        Ok(report.entries)
+    }
     #[cfg(target_os = "linux")]
-    pub fn list(&self, s: &str) -> Result<Vec<String>> {
+    pub fn list_report(&self, s: &str) -> Result<DirectoryListing> {
         use rustix::fs::{Dir, OFlags};
         let fd = self.linux_open(s, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NONBLOCK)?;
-        let mut out = Vec::new();
+        let mut out = DirectoryListing::default();
         for entry in Dir::read_from(fd)? {
             let entry = entry?;
             let name = entry.file_name();
             if matches!(name.to_bytes(), b"." | b"..") { continue; }
-            ensure!(out.len()<1024,"directory exceeds entry limit");
-            out.push(name.to_string_lossy().into_owned());
+            out.push(s,name.to_str().ok().map(str::to_owned))?;
         }
-        out.sort();
+        out.entries.sort();
         Ok(out)
     }
     #[cfg(windows)]
-    pub fn list(&self,s:&str)->Result<Vec<String>>{
+    pub fn list_report(&self,s:&str)->Result<DirectoryListing>{
         let (_pins,dir)=self.windows_target(s,Some(true))?;
-        crate::windows_fs::list_handle(&dir)
+        crate::windows_fs::list_report_handle(&dir,s)
     }
     #[cfg(not(any(target_os = "linux",windows)))]
-    pub fn list(&self,s:&str)->Result<Vec<String>>{
+    pub fn list_report(&self,s:&str)->Result<DirectoryListing>{
         let p=self.resolve(s,false)?;
-        let mut out=Vec::new();
+        let mut out=DirectoryListing::default();
         for e in fs::read_dir(p)? {
-            ensure!(out.len()<1024,"directory exceeds entry limit");
-            out.push(e?.file_name().to_string_lossy().into_owned());
+            out.push(s,e?.file_name().into_string().ok())?;
         }
-        out.sort();Ok(out)
+        out.entries.sort();Ok(out)
     }
     #[cfg(target_os = "linux")]
     pub fn read(&self, s: &str) -> Result<String> {
@@ -328,5 +351,23 @@ mod recovery_path_tests {
         for p in ["తెలుగు.txt","مرحبا.txt","dir/日本語.txt","క\u{0C4D}\u{200C}.txt","క\u{0C4D}\u{200D}.txt"] {
             assert!(validate_path(p).is_ok(),"{p}");
         }
+    }
+}
+
+
+#[cfg(test)]
+mod listing_tests{
+    use super::*;
+    #[test]
+    fn full_relative_path_budget_and_all_entries_count(){
+        let mut r=DirectoryListing::default();
+        let parent=format!("{}/{}", "a".repeat(250),"b".repeat(250));
+        r.push(&parent,Some("short".into())).unwrap();
+        r.push(&parent,Some("x".repeat(20))).unwrap();
+        r.push(&parent,None).unwrap();
+        assert_eq!(r.entries,vec!["short"]);
+        assert_eq!(r.unsupported,2);
+        for _ in 3..1024{r.push(".",None).unwrap();}
+        assert!(r.push(".",Some("safe".into())).is_err());
     }
 }
