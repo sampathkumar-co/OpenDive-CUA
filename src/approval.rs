@@ -78,7 +78,7 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
 /// Serialize for terminal display, not for the machine-readable event stream.
 /// JSON already escapes ASCII controls; additionally escape terminal C1 and
 /// bidi formatting controls. The displayed JSON still round-trips exactly.
-fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
+pub fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
     let json=serde_json::to_string(value)?;
     let mut out=String::new();
     for c in json.chars(){

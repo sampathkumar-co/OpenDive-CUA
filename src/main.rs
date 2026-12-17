@@ -77,7 +77,7 @@ fn main()->Result<()>{
         else{
             ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
             opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
-            ensure!(consent(&format!("Send this instruction to OpenAI? {}",serde_json::to_string(i)?),&cancel)?,"network consent denied");
+            ensure!(consent(&format!("Send this instruction to OpenAI? {}",opendive::approval::display_json(i)?),&cancel)?,"network consent denied");
             cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
         }
     };

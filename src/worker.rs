@@ -117,12 +117,22 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
     ensure!(bytes.len()<=MAX_REPLY,"worker response exceeds limit");
     Ok(bytes)
 }
+// Model credentials are only needed in dedicated inference workers.
+// Do not pass them to ordinary filesystem/desktop action processes.
+// Other inherited environment variables in trusted mode are not sandboxed.
+fn configure_request_env(command:&mut Command,request:&Request){
+    match request{
+        Request::Action{isolated:true,..}=>{command.env_clear();},
+        Request::Action{..}=>{command.env_remove("OPENDIVE_API_KEY");},
+        _=>{}
+    }
+}
 fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
     let mut command=Command::new(std::env::current_exe()?);
     #[cfg(windows)]
     if matches!(request,Request::Action{isolated:true,..}){command.arg("--internal-appcontainer-launcher");}else{command.arg("--internal-action-worker");}
     #[cfg(not(windows))] command.arg("--internal-action-worker");
-    if matches!(request,Request::Action{isolated:true,..}){command.env_clear();}
+    configure_request_env(&mut command,request);
     let bytes=supervise(command,&serde_json::to_vec(request)?,cancel,deadline)?;
     match serde_json::from_slice::<Reply>(&bytes)?{
         Reply::Value{value}=>Ok(value),
@@ -130,6 +140,8 @@ fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
     }
 }
 pub fn action(workspace:&Workspace,policy:Policy,a:&Action,cancel:&Cancel)->Result<Value>{
+    policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
+    cancel.check()?;
     invoke(&Request::Action{root:workspace.root().to_owned(),identity:workspace.identity()?,isolated:policy.mode==Mode::Isolated,desktop:policy.desktop,action:a.clone()},cancel,Duration::from_secs(15))
 }
 pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
@@ -234,6 +246,22 @@ mod tests{
         assert!(start.elapsed()<Duration::from_secs(2));
     }
     #[test]
+    fn action_worker_does_not_receive_model_key(){
+        let mut command=Command::new("unused-fixture");
+        command.env("OPENDIVE_API_KEY","synthetic-not-a-real-key");
+        configure_request_env(&mut command,&Request::Action{root:PathBuf::new(),identity:[0,0],isolated:false,desktop:false,action:Action::List{path:".".into()}});
+        assert!(command.get_envs().any(|(name,value)|name==std::ffi::OsStr::new("OPENDIVE_API_KEY")&&value.is_none()));
+    }
+    #[test]
+    fn public_worker_rejects_invalid_policy_before_dispatch(){
+        let d=tempfile::tempdir().unwrap();
+        let ws=Workspace::open(d.path()).unwrap();
+        let policy=Policy{mode:Mode::Isolated,desktop:false,cloud:true,cache:false};
+        let err=action(&ws,policy,&Action::Mkdir{path:"out".into()},&Cancel::default()).unwrap_err();
+        assert!(err.to_string().contains("isolated mode forbids"));
+        assert!(!d.path().join("out").exists());
+    }
+    #[test]
     fn mismatched_root_identity_rejected(){
         let d=tempfile::tempdir().unwrap();
         let mut identity=Workspace::open(d.path()).unwrap().identity().unwrap();identity[1]^=1;
@@ -294,8 +322,8 @@ mod linux_io_tests{
     }
 }
 
-// A dedicated read-only desktop worker. No filesystem, cloud, mutation, or
-// general command requests can enter this endpoint. Broker remains the consent
+// A dedicated typed desktop worker, with verified mutations on Windows.
+// No filesystem, cloud or general command requests can enter this endpoint. Broker remains the consent
 // boundary; this is not a separate OS identity or an arbitrary code sandbox.
 #[cfg(any(target_os="linux",windows))]
 pub struct PersistentDesktop {

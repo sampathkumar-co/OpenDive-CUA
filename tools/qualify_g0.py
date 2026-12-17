@@ -14,6 +14,8 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def inspect(directory, revision, expected_os, contract_hash, lock_hash):
+    if not __debug__:
+        raise RuntimeError("qualification requires assertions enabled")
     manifest = directory / "manifest.json"
     m = json.loads(manifest.read_text(encoding="utf-8"))
     assert m["revision"] == revision and not m["tracked_worktree_dirty"]
@@ -35,13 +37,17 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
         assert digest(p) == c["sha256"], label
         paths.append(p)
         logs[label] = p.read_text(encoding="utf-8", errors="replace")
-    for label in ("release","all_features","no_model"):
-        argv = entries[label]["argv"]
-        assert "--locked" in argv and "--offline" in argv
-        assert argv[:2] == (["cargo","build"] if label=="release" else ["cargo","test"])
-    assert "--release" in entries["release"]["argv"]
-    assert "--all-features" in entries["all_features"]["argv"]
-    assert "--no-default-features" in entries["no_model"]["argv"]
+    expected = {
+        "rustc": ["rustc", "-Vv"],
+        "cargo": ["cargo", "-V"],
+        "release": ["cargo", "build", "--release", "--all-features", "--locked", "--offline"],
+        "all_features": ["cargo", "test", "--all-targets", "--all-features", "--locked", "--offline", "--", "--nocapture"],
+        "no_model": ["cargo", "test", "--all-targets", "--no-default-features", "--locked", "--offline", "--", "--nocapture"],
+    }
+    for label, argv in expected.items():
+        assert entries[label]["argv"] == argv, f"unexpected {label} command"
+    assert entries["gatechecker"]["argv"][1:] == ["-m", "unittest", "discover", "-s", "tests", "-p", "test_gatecheck.py", "-v"]
+    assert len(set(c["path"] for c in entries.values())) == len(entries), "duplicate command log paths"
     def tests(label):
         # Count unique named successful tests, not nested child summary totals.
         s = re.sub(r"\x1b\[[0-9;]*m", "", logs[label])
