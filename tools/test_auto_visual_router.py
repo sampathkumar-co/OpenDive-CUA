@@ -157,7 +157,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
                         assert mode=="invoke" and a["request"]["root"]==scope and a["request"]["query"]["name"]=="Apply"
                     elif kind=="desktop_visual_ground":
                         assert a["request"]["window"]==scope["window"] and a["request"]["process_created"]==scope["process_created"]
-                        assert a["request"]["query"] in (MODES[mode],"Drop") and a["request"]["region"] is None
+                        assert a["request"]["query"] in (MODES[mode],"Drop") and a["request"].get("region") is None
                     elif kind==expected_visual:
                         req=a["request"];surface=req if mode=="invoke" else req["surface"]
                         assert surface["window"]==scope["window"] and surface["process_created"]==scope["process_created"] and surface["witness"]=="Completed"
