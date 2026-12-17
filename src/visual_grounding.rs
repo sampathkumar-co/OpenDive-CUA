@@ -280,3 +280,114 @@ fn visual_type_contract_excludes_control_input(){
         r.text=bad.into();assert!(r.validate().is_err());
     }
 }
+
+/// A semantic visual goal. Coordinates are compiled locally from a fresh
+/// full-window observation and are never accepted from this goal's caller.
+#[derive(Debug,Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LabelGoal{
+    pub window:crate::semantic::Window,pub process_created:u64,
+    pub label:String,pub witness:String,pub operation:LabelOperation,
+}
+#[derive(Debug,Clone,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum LabelOperation{
+    Click,Scroll{detents:i32},Type{text:String},Drag{destination:String},
+}
+impl LabelGoal{
+    fn request(&self,query:&str)->VisualGroundRequest{
+        VisualGroundRequest{window:self.window.clone(),process_created:self.process_created,
+            query:query.into(),native_target:None,region:None}
+    }
+    pub(crate) fn validate(&self)->Result<()>{
+        self.request(&self.label).validate()?;
+        self.request(&self.witness).validate()?;
+        ensure!(self.label!=self.witness,"visual goal target and witness must differ");
+        match &self.operation{
+            LabelOperation::Click=>{},
+            LabelOperation::Scroll{detents}=>ensure!((-3..=3).contains(detents)&&*detents!=0,"invalid wheel detents"),
+            LabelOperation::Type{text}=>ensure!((1..=64).contains(&text.len())&&!text.trim().is_empty()
+                &&text.bytes().all(|c|(32..=126).contains(&c)),"invalid focused text"),
+            LabelOperation::Drag{destination}=>{
+                self.request(destination).validate()?;
+                ensure!(destination!=&self.label&&destination!=&self.witness,"drag labels must be distinct");
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn run(&self,mut execute:impl FnMut(&crate::engine::Action)->Result<serde_json::Value>)->Result<serde_json::Value>{
+        use crate::engine::{Action,Plan};
+        use anyhow::Context;
+        use serde_json::{json,Value};
+        self.validate()?;
+        let mut checked=|a:Action|->Result<Value>{
+            Plan{version:1,steps:vec![a.clone()]}.validate()?;
+            let v=execute(&a)?;
+            ensure!(v["verified"]==true,"unverified visual goal step");
+            Ok(v)
+        };
+        let mut observe=|label:&str|->Result<VisualClickRequest>{
+            let v=checked(Action::DesktopVisualGround{request:self.request(label)})?;
+            ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false
+                &&v["executable_target"]==false&&v["whole_frame_examined"]==true
+                &&v["status"]=="unique_proposal_requires_review","no unique fresh visual proposal");
+            let candidates=v["candidates"].as_array().context("missing visual candidate array")?;
+            ensure!(candidates.len()==1,"ambiguous visual proposal");
+            let r=VisualClickRequest{window:self.window.clone(),process_created:self.process_created,
+                source:serde_json::from_value(v["source"].clone())?,
+                frame_sha256_base64:v["frame_sha256_base64"].as_str().context("missing frame binding")?.into(),
+                target:serde_json::from_value(candidates[0].clone())?,witness:self.witness.clone()};
+            r.validate()?;Ok(r)
+        };
+        let surface=observe(&self.label)?;
+        let action=match &self.operation{
+            LabelOperation::Click=>Action::DesktopVisualClick{request:surface},
+            LabelOperation::Scroll{detents}=>Action::DesktopVisualScroll{request:VisualScrollRequest{surface,detents:*detents}},
+            LabelOperation::Type{text}=>Action::DesktopVisualType{request:VisualTypeRequest{surface,text:text.clone()}},
+            LabelOperation::Drag{destination}=>{
+                let end=observe(destination)?;
+                ensure!(surface.source==end.source&&surface.frame_sha256_base64==end.frame_sha256_base64,
+                    "drag observations belong to different frames");
+                Action::DesktopVisualDrag{request:VisualDragRequest{surface,destination:end.target}}
+            }
+        };
+        // Every proposed mutation passes the ordinary exact approval broker.
+        // Failure after dispatch is terminal: never re-observe and replay.
+        let result=checked(action)?;
+        ensure!(result["visible_witness_verified"]==true&&result["input_dispatched"]==true,"visual outcome uncertain; no replay");
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn label_goals_compile_all_visual_operations_and_reject_stale_drag(){
+    use crate::engine::Action;
+    use serde_json::json;
+    let mut g=LabelGoal{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},
+        process_created:3,label:"Source".into(),witness:"Completed".into(),operation:LabelOperation::Click};
+    for (i,operation) in [LabelOperation::Click,LabelOperation::Scroll{detents:-2},
+        LabelOperation::Type{text:"draft".into()},LabelOperation::Drag{destination:"Destination".into()}].into_iter().enumerate(){
+        g.operation=operation;
+        for stale in [false,true]{
+            let mut writes=0;let mut reads=0;
+            let result=g.run(|a|match a{
+                Action::DesktopVisualGround{request}=>{
+                    reads+=1;let dest=request.query=="Destination";
+                    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
+                        "executable_target":false,"whole_frame_examined":true,"status":"unique_proposal_requires_review",
+                        "source":{"x":0,"y":0,"width":640,"height":480},"frame_sha256_base64":if stale&&dest{"b".repeat(64)}else{"a".repeat(64)},
+                        "candidates":[{"x":if dest{300}else{20},"y":40,"width":100,"height":50}]}))
+                },
+                _=>{
+                    writes+=1;
+                    assert!(match i{0=>matches!(a,Action::DesktopVisualClick{..}),1=>matches!(a,Action::DesktopVisualScroll{..}),
+                        2=>matches!(a,Action::DesktopVisualType{..}),_=>matches!(a,Action::DesktopVisualDrag{..})});
+                    Ok(json!({"verified":true,"visible_witness_verified":true,"input_dispatched":true}))
+                }
+            });
+            assert_eq!(result.is_ok(),!(i==3&&stale));assert_eq!(reads,if i==3{2}else{1});
+            assert_eq!(writes,usize::from(!(i==3&&stale)));
+        }
+    }
+}

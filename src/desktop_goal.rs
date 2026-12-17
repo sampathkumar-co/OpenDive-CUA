@@ -159,7 +159,7 @@ pub(crate) fn validate_auto_invoke(g:&Goal,phrase:&str)->Result<()>{
 /// An opt-in native-first invocation with a single independent local OCR fallback.
 /// No mutation is repeated, even if the first executor returns an error.
 pub(crate) fn run_auto_invoke(g:&Goal,phrase:&str,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
-    use crate::visual_grounding::{VisualGroundRequest,VisualClickRequest};
+    use crate::visual_grounding::{LabelGoal,LabelOperation};
     validate_auto_invoke(g,phrase)?;
     let mut mutation_attempted=false;
     let native=run_assisted(g,phrase,|a|{
@@ -176,27 +176,8 @@ pub(crate) fn run_auto_invoke(g:&Goal,phrase:&str,mut execute:impl FnMut(&Action
         Err(e)=>return Err(e),
     }
     let Desired::InvokeAppear{expected_name,..}=&g.desired else{unreachable!()};
-    let observed=checked(Action::DesktopVisualGround{request:VisualGroundRequest{
-        window:g.scope.window.clone(),process_created:g.scope.process_created,
-        query:phrase.to_owned(),native_target:None,region:None}},&mut execute)?;
-    ensure!(observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false
-        &&observed["executable_target"]==false&&observed["whole_frame_examined"]==true
-        &&observed["status"]=="unique_proposal_requires_review","no unique fresh visual proposal");
-    let candidates=observed["candidates"].as_array().context("missing visual candidate array")?;
-    ensure!(candidates.len()==1,"ambiguous visual proposal");
-    let request=VisualClickRequest{
-        window:g.scope.window.clone(),process_created:g.scope.process_created,
-        source:serde_json::from_value(observed["source"].clone())?,
-        frame_sha256_base64:observed["frame_sha256_base64"].as_str().context("missing frame binding")?.to_owned(),
-        target:serde_json::from_value(candidates[0].clone())?,
-        witness:expected_name.clone(),
-    };
-    request.validate()?;
-    // Broker displays exact coordinates and the witness for separate approval.
-    // Worker recaptures frame and verifies the previously absent visible witness.
-    let result=checked(Action::DesktopVisualClick{request},&mut execute)?;
-    ensure!(result["visible_witness_verified"]==true&&result["input_dispatched"]==true,
-        "visual outcome uncertain; no replay");
+    let result=LabelGoal{window:g.scope.window.clone(),process_created:g.scope.process_created,
+        label:phrase.into(),witness:expected_name.clone(),operation:LabelOperation::Click}.run(&mut execute)?;
     Ok(json!({"verified":true,"goal_kind":"auto_invoke","auto_route":"G4","independent_visual":true,
         "visual_confirmed":false,"native_identity_verified":false,"task_outcome_verified":false,
         "model_calls":0,"automatic_approval":false,"result":result}))
