@@ -87,10 +87,13 @@ impl WatchAccumulator{
             ensure!(w==self.width&&h==self.height,"visual watch geometry changed");
             let start=std::time::Instant::now();
             let changed=changed_bgra(w,h,&self.previous,pixels)?;
+            if !changed.is_empty(){
+                self.transitions+=1;
+                for region in changed{self.union.insert((region.y,region.x));}
+                self.previous.copy_from_slice(pixels);
+            }
+            // Measure the complete delta consumer, including union and copy.
             self.delta_us.push(start.elapsed().as_micros());
-            if !changed.is_empty(){self.transitions+=1;}
-            for region in changed{self.union.insert((region.y,region.x));}
-            self.previous.copy_from_slice(pixels);
         }
         self.frames+=1;Ok(())
     }

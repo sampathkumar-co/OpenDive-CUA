@@ -267,7 +267,12 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         GraphicsCaptureItem item{nullptr};
         check_hresult(factory->CreateForWindow(hwnd,guid_of<winrt::Windows::Graphics::Capture::IGraphicsCaptureItem>(),put_abi(item)));
-        auto size=item.Size();need(size.Width==g.w&&size.Height==g.h,"watch geometry differs from physical window bounds");
+        auto size=item.Size();
+        const auto source=capture_source(hwnd,g,size.Width,size.Height);
+        auto stable=[&]{return same(g,geometry(hwnd,pid))&&same(source,capture_source(hwnd,g,size.Width,size.Height));};
+        const auto offset_x=uint32_t(g.x-source.x),offset_y=uint32_t(g.y-source.y);
+        const D3D11_BOX box{offset_x,offset_y,0,offset_x+uint32_t(g.w),offset_y+uint32_t(g.h),1};
+        need(stable(),"watch geometry changed before frame pool");
         phase="session";
         auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(r.graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
         Close<Direct3D11CaptureFramePool> pool_close{pool};
@@ -284,7 +289,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         com_ptr<ID3D11Texture2D> staging;check_hresult(r.device->CreateTexture2D(&desc,nullptr,staging.put()));
         std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
         std::vector<uint64_t> times;times.reserve(512);
-        need(same(g,geometry(hwnd,pid)),"watch scope changed before capture");
+        need(stable(),"watch scope changed before capture");
         phase="start";
         session.StartCapture();
         auto begin=Clock::now(),deadline=begin+std::chrono::milliseconds(duration);
@@ -294,7 +299,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
             auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(left,1,25)));
             need(wait==WAIT_OBJECT_0||wait==WAIT_TIMEOUT,"watch event wait failed");
-            need(same(g,geometry(hwnd,pid)),"watch scope or geometry changed");
+            need(stable(),"watch scope or geometry changed");
             if(wait!=WAIT_OBJECT_0)continue;
             for(int i=0;i<2&&Clock::now()<deadline;i++){
                 phase="frame";
@@ -303,22 +308,23 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                 auto stamp=frame.SystemRelativeTime().count();
                 need(stamp>=previous,"watch timestamp regressed");
                 if(stamp==previous){++duplicates;continue;}previous=stamp;
-                auto content=frame.ContentSize();need(content.Width==g.w&&content.Height==g.h,"watch frame geometry changed");
+                auto content=frame.ContentSize();need(content.Width==source.w&&content.Height==source.h,"watch frame geometry changed");
                 need(frames<512,"watch frame budget exceeded");
                 auto copy_start=Clock::now();
                 auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
                 com_ptr<ID3D11Texture2D> tex;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),tex.put_void()));
                 D3D11_TEXTURE2D_DESC actual{};tex->GetDesc(&actual);
-                need(actual.Width==desc.Width&&actual.Height==desc.Height&&actual.Format==desc.Format&&actual.MipLevels==1&&actual.ArraySize==1&&actual.SampleDesc.Count==1,"watch texture mismatch");
+                need(actual.Width==uint32_t(source.w)&&actual.Height==uint32_t(source.h)&&actual.Format==desc.Format&&actual.MipLevels==1&&actual.ArraySize==1&&actual.SampleDesc.Count==1,"watch texture mismatch");
                 phase="readback";
-                r.context->CopyResource(staging.get(),tex.get());
+                // Copy only the exact approved visible rectangle.
+                r.context->CopySubresourceRegion(staging.get(),0,0,0,0,tex.get(),0,&box);
                 D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(r.context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
                 {
                     Mapped guard{r.context.get(),staging.get()};need(mapped.RowPitch>=uint32_t(g.w*4),"watch row pitch");
                     for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);
                 }
                 times.push_back(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-copy_start).count()));
-                need(same(g,geometry(hwnd,pid)),"watch scope changed during readback");
+                need(stable(),"watch scope changed during readback");
                 phase="delta consumer";
                 need(consume(state,g.w,g.h,pixels.data(),pixels.size())==1,"watch delta consumer refused frame");
                 ++frames;
@@ -326,7 +332,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         }
         auto end=Clock::now();
         phase="close";arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
-        need(same(g,geometry(hwnd,pid)),"watch scope changed before completion");
+        need(stable(),"watch scope changed before completion");
         need(frames>=1,"no observed frame");
         std::sort(times.begin(),times.end());
         *out={g.x,g.y,uint32_t(g.w),uint32_t(g.h),frames,duplicates,

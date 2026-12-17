@@ -71,20 +71,22 @@ def custom_window(stop, ready):
         gui.InvalidateRect(hwnd,None,True);gui.UpdateWindow(hwnd)
     def proc(hwnd,msg,w,l):
         if msg==RESET:
-            state.update(mode=list(MODES)[w],writes=0,done=bool(l),typed="",wheel=0,moves=0,pressed=False)
+            state.clear()
+            state.update(mode=list(MODES)[w],writes=0,done=bool(l),typed="",wheel=0,moves=0,pressed=False,drag_start=None,drag_end=None)
             redraw(hwnd);return 1
         mode=state["mode"]
         if msg==wc.WM_PAINT:paint(hwnd);return 0
         if msg==wc.WM_ACTIVATE and (w&65535)!=0:
             gui.SetFocus(hwnd);return 0
         if msg==wc.WM_LBUTTONDOWN and mode=="drag":
-            state["pressed"]=inside(point(l),SOURCE);return 0
+            state["drag_start"]=point(l);state["pressed"]=inside(point(l),SOURCE);return 0
         if msg==wc.WM_MOUSEMOVE and mode=="drag":
             if state["pressed"] and (w&wc.MK_LBUTTON):state["moves"]+=1
             return 0
         if msg==wc.WM_CANCELMODE:state["pressed"]=False;return 0
         if msg==wc.WM_LBUTTONUP and mode in ("drag","invoke"):
             state["writes"]+=1
+            if mode=="drag":state["drag_end"]=point(l)
             state["done"]=(inside(point(l),SOURCE) if mode=="invoke"
                 else state["pressed"] and state["moves"]>0 and inside(point(l),DEST))
             state["pressed"]=False;redraw(hwnd);return 0
@@ -179,7 +181,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
         assert any(e.get("matched") is True for e in events) and state["writes"]==0
         assert expected_visual not in approved
     else:
-        assert rc==0,err
+        assert rc==0,{"error":err,"fixture_oracle":dict(state)}
         assert state["writes"]==1 and state["done"],state
         assert any(e.get("route")=="G4" and e.get("batch_step")==2 and e.get("step_verified") for e in events)
         assert approved.count(expected_visual)==1
