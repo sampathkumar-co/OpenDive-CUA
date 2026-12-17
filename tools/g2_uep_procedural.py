@@ -80,6 +80,41 @@ def created(pid):
   assert k.GetProcessTimes(h,*[C.byref(x) for x in t])
   return t[0].dwHighDateTime<<32|t[0].dwLowDateTime
  finally:k.CloseHandle(h)
+def await_fixture_ready(child, expected_windows=1, timeout=5.0):
+ # Test setup only: independent native readiness, before any measured
+ # production action. No retry of discovery or mutation after dispatch.
+ u.EnumWindows.argtypes=[CB,W.LPARAM];u.EnumWindows.restype=W.BOOL
+ u.IsWindowVisible.argtypes=[W.HWND];u.IsWindowVisible.restype=W.BOOL
+ deadline=time.monotonic()+timeout
+ start=time.monotonic()
+ while True:
+  assert child.poll() is None,("fixture exited before readiness",child.returncode)
+  windows=[]
+  @CB
+  def visit(h,_):
+   owner=W.DWORD()
+   u.GetWindowThreadProcessId(h,C.byref(owner))
+   if owner.value==child.pid and u.IsWindowVisible(h):
+    windows.append(h)
+   return True
+  assert u.EnumWindows(visit,0),"independent window enumeration failed"
+  if len(windows)==expected_windows:
+   remaining=deadline-time.monotonic()
+   if remaining>0:
+    responsive=True
+    for h in windows:
+     remaining=deadline-time.monotonic()
+     if remaining<=0:
+      responsive=False;break
+     result=C.c_size_t()
+     if not u.SendMessageTimeoutW(h,0,0,0,3,min(100,max(1,int(remaining*1000))),C.byref(result)):
+      responsive=False;break
+    if responsive:
+     print("UEP_FIXTURE_READY",json.dumps({"windows":len(windows),"setup_ms":round((time.monotonic()-start)*1000,3),"qualification":False}),flush=True)
+     return
+  assert time.monotonic()<deadline,("fixture readiness timeout",expected_windows,len(windows))
+  time.sleep(.02)
+
 def state(root):
  result={}
  @CB
@@ -164,7 +199,7 @@ def pattern_tests():
     results=[]
     child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
-        time.sleep(.35)
+        await_fixture_ready(child)
         with Session() as s:
             ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1
             root=m[0];q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
@@ -183,7 +218,7 @@ def pattern_tests():
         child=subprocess.Popen([fixture,"101 patterns"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         r={"case":case,"verified":False}
         try:
-            time.sleep(.35)
+            await_fixture_ready(child)
             with Session() as s:
                 ws=s.act({"type":"desktop_inspect"})["windows"];m=[w for w in ws if w["pid"]==child.pid];assert len(m)==1
                 root=m[0];creation=created(child.pid)
@@ -1118,7 +1153,7 @@ def appearance_goal_test():
         child=subprocess.Popen([fixture,f"{seed} appearance"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row={"seed":seed,"verified":False,"qualification":False}
         try:
-            time.sleep(.35)
+            await_fixture_ready(child)
             with Session(goals=True) as s:
                 root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
                 def text(id):
