@@ -165,3 +165,31 @@ fn windows_isolated_mode_fails_closed(){
     assert!(!o.status.success());assert!(!d.path().join("out").exists());
     assert!(String::from_utf8_lossy(&o.stderr).contains("hostile-workspace isolation requires a provisioned AppContainer"));
 }
+
+
+#[test]
+fn long_create_review_is_not_approval(){
+    let d=tempfile::tempdir().unwrap();
+    let p=tempfile::NamedTempFile::new().unwrap();
+    let payload=format!("{}{}", "a".repeat(260),"\u{202e}\u{0085}\nfinal-marker");
+    let plan=serde_json::json!({"version":1,"steps":[{"type":"create","path":"out","text":payload}]});
+    std::fs::write(p.path(),serde_json::to_vec(&plan).unwrap()).unwrap();
+    let args=["--execute","--trusted-workspace","--plan",p.path().to_str().unwrap()];
+    let denied=cli(d.path(),&args,"n\n");
+    assert!(!denied.status.success());
+    assert!(!String::from_utf8_lossy(&denied.stderr).contains("final-marker"));
+    assert!(!d.path().join("out").exists());
+    for input in ["y\n","y\nn\n"]{
+        let o=cli(d.path(),&args,input);
+        let stderr=String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success());
+        assert!(stderr.contains("final-marker")&&stderr.contains("Approve exact action?"),"{stderr}");
+        assert!(!stderr.contains('\u{202e}')&&!stderr.contains('\u{0085}'));
+        assert!(!d.path().join("out").exists());
+    }
+    let o=cli(d.path(),&args,"y\ny\n");
+    assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(d.path().join("out")).unwrap(),payload);
+    let output=String::from_utf8_lossy(&o.stdout);
+    assert_eq!(serde_json::from_str::<Value>(output.lines().next().unwrap()).unwrap()["plan"],plan);
+}

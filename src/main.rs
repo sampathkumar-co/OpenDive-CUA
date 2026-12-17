@@ -82,7 +82,7 @@ fn main()->Result<()>{
     let mut engine=Engine{workspace,desktop:NativeDesktop,allow_desktop:desktop,cancel:cancel.clone()};
     #[cfg(any(target_os="linux",windows))]
     let mut persistent:Option<opendive::worker::PersistentDesktop>=None;
-    engine.run_using(&plan,|a|consent(&format!("Approve exact action? {}",serde_json::to_string(a)?),&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),
+    engine.run_using(&plan,|a|opendive::approval::consent_action(a,&cancel),|e|println!("{}",serde_json::to_string(&e).expect("serializable event")),
         |e,a|{
             #[cfg(any(target_os="linux",windows))]
             if a.desktop(){

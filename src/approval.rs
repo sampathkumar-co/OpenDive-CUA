@@ -74,9 +74,63 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     if result.is_ok(){reader.join().map_err(|_|anyhow::anyhow!("approval reader panicked"))?;}
     result
 }
+
+/// Serialize for terminal display, not for the machine-readable event stream.
+/// JSON already escapes ASCII controls; additionally escape terminal C1 and
+/// bidi formatting controls. The displayed JSON still round-trips exactly.
+fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
+    let json=serde_json::to_string(value)?;
+    let mut out=String::new();
+    for c in json.chars(){
+        if c.is_control()||matches!(c,'\u{061C}'|'\u{200E}'|'\u{200F}'|'\u{202A}'..='\u{202E}'|'\u{2066}'..='\u{2069}'){
+            use std::fmt::Write as _;
+            write!(&mut out,"\\u{:04x}",c as u32)?;
+        }else{out.push(c);}
+    }
+    Ok(out)
+}
+
+/// Large create requests require a deliberate review followed by fresh
+/// exact-action consent. Neither summary nor the first answer authorizes
+/// dispatch. The CLI JSON plan on stdout is unchanged for existing clients.
+pub fn consent_action(action:&crate::engine::Action,cancel:&Cancel)->Result<bool>{
+    use crate::engine::Action;
+    if let Action::Create{path,text}=action{
+        if text.chars().count()>200{
+            use sha2::{Digest,Sha256};
+            let digest=format!("{:x}",Sha256::digest(text.as_bytes()));
+            let path=display_json(path)?;
+            if !consent(&format!("Review full create payload? path={path}, bytes={}, sha256={digest}",text.len()),cancel)?{
+                return Ok(false);
+            }
+            // JSON string chunks concatenate to the exact proposed text.
+            // No truncation, lossy conversion, or executable terminal escapes.
+            eprintln!("Exact payload follows; concatenate the decoded JSON strings in order:");
+            let mut chunk=String::new();
+            let mut count=0;
+            for c in text.chars(){
+                cancel.check()?;
+                chunk.push(c);count+=1;
+                if count==80{eprintln!("{}",display_json(&chunk)?);chunk.clear();count=0;}
+            }
+            if !chunk.is_empty(){eprintln!("{}",display_json(&chunk)?);}
+            cancel.check()?;
+            return consent(&format!("Approve exact action? create path={path}, bytes={}, sha256={digest}",text.len()),cancel);
+        }
+    }
+    consent(&format!("Approve exact action? {}",display_json(action)?),cancel)
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn terminal_json_escapes_controls_without_changing_value(){
+        let s="a\u{202e}\u{0085}\u{001b}\nతెలుగు";
+        let shown=display_json(s).unwrap();
+        assert!(!shown.contains('\u{202e}')&&!shown.contains('\u{0085}')&&!shown.contains('\u{001b}'));
+        assert_eq!(serde_json::from_str::<String>(&shown).unwrap(),s);
+    }
     #[test]
     fn cancellation_unblocks_wait(){
         let (_tx,rx)=mpsc::channel();let cancel=Cancel::default();let c=cancel.clone();
