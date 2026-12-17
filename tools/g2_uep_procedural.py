@@ -1236,8 +1236,76 @@ def disappearance_goal_test():
     print("UEP_DISAPPEARANCE_RESULT",json.dumps(dict(planned=4,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
     assert mutations==2 and refusals==2
 
+def observed_transition_test():
+    # Real UIA TogglePattern and HWND oracle, with deliberate control replacement
+    # and no access to product logic from the fixture.
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true"
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    u.IsWindow.argtypes=[W.HWND];u.IsWindow.restype=W.BOOL
+    u.GetWindow.argtypes=[W.HWND,W.UINT];u.GetWindow.restype=W.HWND
+    cases=["retain","replace","replace","wrongstate","preduplicate","postduplicate","stale","strict_replace"]
+    rows=[]
+    for seed,case in enumerate(cases,49200):
+        child=subprocess.Popen([fixture,f"{seed} statecontract {case}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row=dict(seed=seed,case=case,verified=False)
+        try:
+            await_fixture_ready(child)
+            with Session() as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                h=root["handle"];old=u.GetDlgItem(h,4301);assert old
+                def msg(hwnd,m):
+                    n=C.c_size_t();assert u.SendMessageTimeoutW(hwnd,m,0,0,3,1000,C.byref(n))
+                    return n.value
+                def inventory():
+                    items=[];item=u.GetWindow(h,5)
+                    while item:
+                        if u.GetDlgCtrlID(item)==4301:items.append((item,msg(item,0xF0)))
+                        item=u.GetWindow(item,2)
+                    return items
+                assert msg(h,0x8000+90)==1
+                before=inventory()
+                assert len(before)==(2 if case=="preduplicate" else 1) and all(v==0 for _,v in before)
+                scope=dict(window=root,process_created=created(child.pid),path=[],parent_runtime=[],offset=0,limit=16)
+                page=s.act({"type":"desktop_uia_page","request":scope})
+                target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==old]
+                action=dict(type="desktop_uia_transition" if case=="strict_replace" else "desktop_uia_observed_transition",
+                            target=target,change=dict(kind="toggle",expected=False,value=True))
+                if case=="stale":
+                    assert msg(h,0x8000+91)==1 and not u.IsWindow(old)
+                if case in ("retain","replace"):
+                    v=s.act(action)
+                    assert v["verified"] and v["scope_state_verified"] and v["same_element_after_dispatch_proven"] is False and v["additional_action_authorized"] is False and "post_target" not in v
+                    after=inventory()
+                    assert len(after)==1 and after[0][1]==1 and msg(h,0x8000+90)==2
+                    assert (after[0][0]==old)==(case=="retain")
+                    if case=="replace":assert not u.IsWindow(old)
+                    row.update(verified=True,mutation=True,dispatch_us=v["dispatch_us"],replaced=case=="replace")
+                else:
+                    err=s.act(action,deny=True)
+                    if case in ("preduplicate","stale"):
+                        assert msg(h,0x8000+90)==1 and all(v==0 for _,v in inventory()),err
+                        if case=="preduplicate":assert "predicate target ambiguous" in err,err
+                        else:assert "stale" in err or "identity" in err,err
+                    else:
+                        assert msg(h,0x8000+90)==2,err
+                        after=inventory()
+                        assert not u.IsWindow(old)
+                        if case=="wrongstate":assert len(after)==1 and after[0][1]==0 and "outcome uncertain" in err,err
+                        elif case=="postduplicate":assert len(after)==2 and "predicate target ambiguous" in err,err
+                        else:assert len(after)==1 and after[0][1]==1,err
+                    row.update(verified=True,refused=True,error_phase=err[:220])
+        except Exception as err:row["error"]=repr(err)[:700]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_OBSERVED_TRANSITION_TRIAL",json.dumps(row),flush=True)
+    mutations=sum(r["verified"] and r.get("mutation",False) for r in rows)
+    refusals=sum(r["verified"] and r.get("refused",False) for r in rows)
+    print("UEP_OBSERVED_TRANSITION_RESULT",json.dumps(dict(planned=len(cases),verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert mutations==3 and refusals==5
+
 if a.goal_test:
-    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();disappearance_goal_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();disappearance_goal_test();observed_transition_test();raise SystemExit(0)
 
 def batch_search_ab():
     # Paired cloud benchmark, including cold first access, no warm-up

@@ -14,6 +14,14 @@ static bool preview_mode=false;
 static bool appearance_mode=false,appearance_disappear=false;
 static int appearance_clicks=0;
 static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=false;
+static int state_case=0,state_clicks=0;
+static HWND state_target=nullptr;
+static std::wstring state_label;
+HWND new_state_target(HWND root,bool checked){
+    auto h=CreateWindowExW(0,L"BUTTON",state_label.c_str(),WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,80,100,260,40,root,(HMENU)(INT_PTR)4301,GetModuleHandleW(nullptr),nullptr);
+    if(h)SendMessageW(h,BM_SETCHECK,checked?BST_CHECKED:BST_UNCHECKED,0);
+    return h;
+}
 static bool reference_mode=false,reference_duplicate=false,reference_missing=false;
 static unsigned reference_seed=0;
 static bool watch_mode=false,watch_changed=false;
@@ -63,6 +71,21 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(watch_mode&&m==WM_APP+85){watch_changed=!watch_changed;++watch_updates;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return watch_updates;}
  if(watch_mode&&m==WM_APP+86)return watch_updates+1;
  if(watch_mode&&m==WM_APP+87)return SetWindowDisplayAffinity(w,0x11)?1:0;
+ if(state_case&&m==WM_APP+90)return state_clicks+1;
+ if(state_case&&m==WM_APP+91){
+    // Test-only stale target: create replacement before destroying old HWND.
+    auto old=state_target;auto next=new_state_target(w,false);if(!next)return 0;
+    state_target=next;DestroyWindow(old);return 1;
+ }
+ if(state_case&&m==WM_COMMAND&&LOWORD(p)==4301&&HIWORD(p)==BN_CLICKED){
+    ++state_clicks;
+    if(state_case==2||state_case==3||state_case==4){
+        auto old=state_target;auto next=new_state_target(w,state_case!=3);
+        if(next){state_target=next;DestroyWindow(old);}
+        if(state_case==4)new_state_target(w,true);
+    }
+    return 0;
+ }
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
  if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){
     ++grounding_clicks;
@@ -100,6 +123,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  reference_mode=std::wstring(cmd).find(L"visualreference")!=std::wstring::npos;
  HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(std::wstring(cmd).find(L"statecontract")!=std::wstring::npos){
+    auto args=std::wstring(cmd);
+    state_case=args.find(L"postduplicate")!=std::wstring::npos?4:args.find(L"wrongstate")!=std::wstring::npos?3:args.find(L"replace")!=std::wstring::npos?2:1;
+    state_label=L"State "+std::to_wstring(rng());
+    state_target=new_state_target(root,false);if(!state_target)return 16;
+    if(args.find(L"preduplicate")!=std::wstring::npos&&!new_state_target(root,false))return 17;
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ }
  if(reference_mode){
     reference_seed=seed;
     reference_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;

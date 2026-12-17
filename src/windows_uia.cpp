@@ -926,7 +926,7 @@ extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const
     const char* phase="resolve";
     try{
         auto overall=Clock::now();HWND root=reinterpret_cast<HWND>(h);
-        need(target->path_len&&target->name[0]&&(op==4||op==5)&&(expected==0||expected==1)&&(value==0||value==1)&&expected!=value,"invalid observed transition");
+        need(target->path_len&&target->name[0]&&target->id[0]&&(op==4||op==5)&&(expected==0||expected==1)&&(value==0||value==1)&&expected!=value,"invalid observed transition");
         const uint32_t mask=1u<<(op-1);
         auto top=path_element(root,pid,nullptr,0);
         auto before=path_exact(root,pid,*target);
