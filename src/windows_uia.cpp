@@ -26,8 +26,13 @@ void hr(HRESULT h,const char* m){need(SUCCEEDED(h),m);}
 struct Session {
     ComPtr<IUIAutomation> uia;
     Session(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"UIA COM init failed");
-        try{hr(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
-        catch(...){CoUninitialize();throw;}}
+        try{
+            hr(CoCreateInstance(__uuidof(CUIAutomation8),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");
+            ComPtr<IUIAutomation2> bounded;hr(uia.As(&bounded),"UIA timeout interface unavailable");
+            hr(bounded->put_ConnectionTimeout(1000),"UIA connection timeout");
+            hr(bounded->put_TransactionTimeout(1500),"UIA transaction timeout");
+        }
+        catch(...){uia.Reset();CoUninitialize();throw;}}
     ~Session(){uia.Reset();CoUninitialize();}
 };
 Session& session(){static thread_local Session s;return s;}
