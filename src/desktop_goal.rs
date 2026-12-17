@@ -479,7 +479,7 @@ mod tests{
         let mut calls=0;
         let r=run(&g,|a|{calls+=1;match a{
             Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
-            Action::DesktopUiaObservedTransition{change,..}=>{assert_eq!(change,&UiaTransition::Toggle{expected:false,value:true});Ok(json!({"verified":true,"scope_state_verified":true,"same_element_after_dispatch_proven":false}))},
+            Action::DesktopUiaObservedTransition{change,..}=>{assert_eq!(change,&UiaTransition::Toggle{expected:false,value:true});let wire=serde_json::to_value(a)?;assert_eq!(wire["change"],json!({"pattern":"toggle","expected":false,"value":true}));assert_eq!(wire["type"],"desktop_uia_observed_transition");Ok(json!({"verified":true,"scope_state_verified":true,"same_element_after_dispatch_proven":false}))},
             _=>panic!("unexpected route")
         }});assert!(r.is_ok());assert_eq!(calls,2);
         g.query.parent_name=Some("Narrow".into());calls=0;

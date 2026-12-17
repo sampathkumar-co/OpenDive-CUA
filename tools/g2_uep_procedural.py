@@ -1270,7 +1270,7 @@ def observed_transition_test():
                 page=s.act({"type":"desktop_uia_page","request":scope})
                 target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==old]
                 action=dict(type="desktop_uia_transition" if case=="strict_replace" else "desktop_uia_observed_transition",
-                            target=target,change=dict(kind="toggle",expected=False,value=True))
+                            target=target,change=dict(pattern="toggle",expected=False,value=True))
                 if case=="stale":
                     assert msg(h,0x8000+91)==1 and not u.IsWindow(old)
                 if case in ("retain","replace"):
@@ -1326,7 +1326,7 @@ def observed_expand_test():
                     page=s.act({"type":"desktop_uia_page","request":scope})
                     target,=[n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h]
                     assert target["name"] and target["automation_id"] and target["role"]==50003
-                    v=s.act(dict(type="desktop_uia_observed_transition",target=target,change=dict(kind="expand_collapse",expected=expected,value=value)))
+                    v=s.act(dict(type="desktop_uia_observed_transition",target=target,change=dict(pattern="expand_collapse",expected=expected,value=value)))
                     assert v["scope_state_verified"] and v["same_element_after_dispatch_proven"] is False and "post_target" not in v
                     assert bool(get(0x157))==value and get(0x147)==0
                 row.update(verified=True,transitions=2)
