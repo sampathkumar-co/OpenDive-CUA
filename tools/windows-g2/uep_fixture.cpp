@@ -19,11 +19,12 @@ static bool canvas_mode=false,canvas_wrong=false,canvas_duplicate=false,canvas_d
 static int canvas_x=80,canvas_clicks=0,canvas_last_x=-1,canvas_last_y=-1;
 static HFONT canvas_font=nullptr;
 static int canvas_scroll_expected=0,canvas_scroll_received=0;
+static bool canvas_drag=false,canvas_drag_started=false;static int canvas_drag_moves=0;
 void paint_canvas(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
  auto old=SelectObject(dc,canvas_font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(0,0,0));
  RECT button{canvas_x-12,55,canvas_x+200,125};Rectangle(dc,button.left,button.top,button.right,button.bottom);
- if(canvas_scroll_expected)TextOutW(dc,canvas_x,65,L"Browse",6);else TextOutW(dc,canvas_x,65,L"Apply",5);
+ if(canvas_drag){TextOutW(dc,canvas_x,65,L"Move",4);Rectangle(dc,490,55,690,125);TextOutW(dc,500,65,L"Drop",4);}else if(canvas_scroll_expected)TextOutW(dc,canvas_x,65,L"Browse",6);else TextOutW(dc,canvas_x,65,L"Apply",5);
  if(canvas_done&&!canvas_wrong){
     TextOutW(dc,80,200,L"Completed",9);
     if(canvas_duplicate)TextOutW(dc,80,300,L"Completed",9);
@@ -99,10 +100,18 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
     InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
  }
  if(canvas_mode&&m==WM_APP+94){canvas_changed=true;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
+ if(canvas_mode&&canvas_drag&&m==WM_APP+101)return canvas_drag_moves+1;
+ if(canvas_mode&&canvas_drag&&m==WM_LBUTTONDOWN){
+    int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
+    canvas_drag_started=x>=canvas_x-12&&x<canvas_x+200&&y>=55&&y<125;return 0;
+ }
+ if(canvas_mode&&canvas_drag&&m==WM_MOUSEMOVE){if(canvas_drag_started&&(p&MK_LBUTTON))++canvas_drag_moves;return 0;}
+ if(canvas_mode&&canvas_drag&&m==WM_CANCELMODE){canvas_drag_started=false;return 0;}
  if(canvas_mode&&m==WM_LBUTTONUP){
     int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
     ++canvas_clicks;canvas_last_x=x;canvas_last_y=y;
-    if(x>=canvas_x-12&&x<canvas_x+200&&y>=55&&y<125)canvas_done=true;
+    if(canvas_drag){if(canvas_drag_started&&canvas_drag_moves>0&&x>=490&&x<690&&y>=55&&y<125)canvas_done=true;canvas_drag_started=false;}
+    else if(x>=canvas_x-12&&x<canvas_x+200&&y>=55&&y<125)canvas_done=true;
     InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
  }
  if(reference_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_reference(w,dc);EndPaint(w,&ps);return 0;}
@@ -165,6 +174,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(!root)return 2;
  if(canvas_mode){
     auto args=std::wstring(cmd);canvas_x=80+(seed%5)*37;
+    canvas_drag=args.find(L"dragmode")!=std::wstring::npos;
     if(args.find(L"scrollup")!=std::wstring::npos)canvas_scroll_expected=120;
     if(args.find(L"scrolldown")!=std::wstring::npos)canvas_scroll_expected=-240;
     canvas_wrong=args.find(L"wrongwitness")!=std::wstring::npos;

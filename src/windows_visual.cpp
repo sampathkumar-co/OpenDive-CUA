@@ -385,16 +385,17 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
 // Explicit client-surface input. No global cursor, SendInput, focus takeover,
 // non-client actions, keyboard, child windows or arbitrary window messages.
 // This is intentionally a bounded pilot, not generic physical input.
-extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint64_t* dispatch) noexcept{
+extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,uint64_t* dispatch) noexcept{
     const char* phase="scope";
     try{
         need(dispatch,"missing pointer output");
         need(wheel_delta>=-360&&wheel_delta<=360&&wheel_delta%120==0,"invalid wheel delta");
+        need(drag<=1&&(!drag||wheel_delta==0),"invalid pointer operation");
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
         Geometry approved{sx,sy,int32_t(w),int32_t(h)};
-        POINT screen{x,y};
         POINT client{},logical_screen{};
-        auto validate=[&]{
+        auto validate=[&](int32_t x,int32_t y){
+            POINT screen{x,y};
             need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"visual click scope changed");
             need(x>=sx&&y>=sy&&int64_t(x)<int64_t(sx)+w&&int64_t(y)<int64_t(sy)+h,"visual click outside frame");
             need(WindowFromPoint(screen)==hwnd,"visual click not on approved client surface");
@@ -416,17 +417,48 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
-        validate();auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
+        validate(x,y);auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
+        // Four bounded intermediate positions; validate the entire sampled path before mutation.
+        POINT path[5]{};
+        if(drag){
+            need(ex>=sx&&ey>=sy&&int64_t(ex)<int64_t(sx)+w&&int64_t(ey)<int64_t(sy)+h,"drag destination outside frame");
+            need(std::max(std::abs(int64_t(ex)-x),std::abs(int64_t(ey)-y))>=8,"drag endpoints too close");
+            for(int i=0;i<5;++i){
+                path[i]={LONG(int64_t(x)+(int64_t(ex)-x)*(i+1)/5),LONG(int64_t(y)+(int64_t(ey)-y)*(i+1)/5)};
+                validate(path[i].x,path[i].y);
+            }
+            validate(x,y);
+            need(MAKELPARAM(client.x,client.y)==lparam,"drag source mapping changed");
+        }
         phase="dispatch";auto start=Clock::now();
         // Targeted messages are not equivalent to trusted hardware clicks.
         // If dispatch becomes uncertain, do not send a second click.
-        if(wheel_delta!=0){
+        if(drag){
+            auto send=[&](UINT message,WPARAM flags,LPARAM point){
+                need(SendMessageTimeoutW(hwnd,message,flags,point,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&reply)!=0,"visual drag dispatch failed; outcome uncertain");
+            };
+            try{
+                send(WM_LBUTTONDOWN,MK_LBUTTON,lparam);
+                for(auto const& pt:path){
+                    validate(pt.x,pt.y);
+                    send(WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(client.x,client.y));
+                }
+                validate(ex,ey);
+                send(WM_LBUTTONUP,0,MAKELPARAM(client.x,client.y));
+            }catch(...){
+                // Never release at a different target or retry the drag.
+                // Best-effort cancellation only on the original owned HWND.
+                DWORD owner=0;GetWindowThreadProcessId(hwnd,&owner);
+                if(owner==pid)SendMessageTimeoutW(hwnd,WM_CANCELMODE,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&reply);
+                throw;
+            }
+        }else if(wheel_delta!=0){
             // WM_MOUSEWHEEL uses signed screen coordinates, unlike clicks.
             need(logical_screen.x>=-32768&&logical_screen.x<=32767&&logical_screen.y>=-32768&&logical_screen.y<=32767,"wheel screen point outside message range");
             need(SendMessageTimeoutW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(0,short(wheel_delta)),MAKELPARAM(logical_screen.x,logical_screen.y),SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual wheel dispatch failed");
         }else{
             need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
-            validate();need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
+            validate(x,y);need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
             need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button up failed");
         }
         *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());

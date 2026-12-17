@@ -225,3 +225,33 @@ impl VisualScrollRequest{
     for n in [i32::MIN,-4,0,4,i32::MAX]{r.detents=n;assert!(r.validate().is_err());}
     r.detents=1;r.surface.target.x=640;assert!(r.validate().is_err());
 }
+
+/// An explicitly approved same-client drag, with both endpoints bound to one frame.
+/// No cross-window drops, physical cursor injection or implicit permission reuse.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualDragRequest{
+    pub surface:VisualClickRequest,
+    pub destination:RegionInput,
+}
+impl VisualDragRequest{
+    pub fn validate(&self)->Result<()>{
+        self.surface.validate()?;
+        let s=self.surface.source;
+        self.destination.validate(s.width,s.height)?;
+        ensure!(self.destination.width>=2&&self.destination.height>=2,"visual drag destination too small");
+        let (x,y)=self.surface.point();let (ex,ey)=self.end_point();
+        ensure!((x-ex).abs().max((y-ey).abs())>=8,"visual drag endpoints too close");
+        Ok(())
+    }
+    pub fn end_point(&self)->(i32,i32){
+        (self.surface.source.x+(self.destination.x+self.destination.width/2) as i32,self.surface.source.y+(self.destination.y+self.destination.height/2) as i32)
+    }
+}
+#[cfg(test)]
+#[test]fn visual_drag_contract_bounds_both_endpoints(){
+    let mut r=VisualDragRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},destination:RegionInput{x:350,y:40,width:100,height:50}};
+    assert!(r.validate().is_ok());assert_eq!(r.end_point(),(200,115));
+    r.destination=r.surface.target;assert!(r.validate().is_err());
+    r.destination.x=640;assert!(r.validate().is_err());
+}
