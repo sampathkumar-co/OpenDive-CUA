@@ -653,3 +653,18 @@ pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
     unique()?;root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"selection process exited");
     Ok(json!({"verified":true,"authorization":"proposal_only","task_outcome_verified":false,"input_dispatched":false,"action":action}))
 }
+
+
+pub fn scoped_selection_observe(scope:&UiaPageRequest,role:i32,name:&str)->Result<Value>{
+    use crate::engine::{Action,Plan};
+    let action=Action::DesktopScopedSelectionObserve{scope:scope.clone(),role,name:name.into()};
+    Plan{version:1,steps:vec![action]}.validate()?;
+    root_check(&scope.window)?;
+    let(p,created)=process(scope.window.pid)?;
+    ensure!(created==scope.process_created,"stale selection scope process");
+    let result=selection_observe(&scope.window,role,name)?;
+    root_check(&scope.window)?;
+    ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"selection scope process exited");
+    ensure!(result["action"]["target"]["process_created"].as_u64()==Some(created),"selection scope changed");
+    Ok(result)
+}

@@ -85,6 +85,31 @@ fn verify_scope(t:&UiaTarget,scope:&UiaPageRequest)->Result<()>{
 }
 pub fn run(g:&Goal,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
+    // Negotiate only when the exact role and label fully express the query
+    // and the approved scope is the ordinary unhosted window. Never discard
+    // a parent, automation ID, hosted scope or pinned subtree constraint.
+    if matches!(&g.desired,Desired::Select)&&g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()&&g.scope.hosted.is_none()&&g.query.automation_id.is_none()&&g.query.parent_name.is_none(){
+        if let (Some(role),Some(name))=(g.query.role_hint,g.query.name.as_ref()){
+            if matches!(role,50007|50013|50019|50024|50029){
+                let v=checked(Action::DesktopScopedSelectionObserve{scope:g.scope.clone(),role,name:name.clone()},&mut execute)?;
+                ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["task_outcome_verified"]==false,"invalid selection proposal");
+                let action:Action=serde_json::from_value(v["action"].clone())?;
+                match &action{
+                    Action::DesktopUiaSelect{target}=>{
+                        target.validate()?;
+                        ensure!(target.root==g.scope.window&&target.hosted.is_none()&&target.process_created==g.scope.process_created&&target.role==role&&target.name==*name,"selection proposal outside goal");
+                    },
+                    Action::DesktopLegacySelect{target}=>{
+                        target.validate()?;
+                        ensure!(target.root==g.scope.window&&target.process_created==g.scope.process_created&&target.role==role&&target.name==*name,"legacy proposal outside goal");
+                    },
+                    _=>anyhow::bail!("invalid selection proposal action"),
+                }
+                let result=checked(action,&mut execute).context("structured selection operation")?;
+                return Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":"window","selection_negotiated":true,"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":false}));
+            }
+        }
+    }
     let depth=(crate::semantic::UIA_MAX_PATH-g.scope.path.len()).min(12) as u8;
     let search=|q:&Query|Action::DesktopUiaSearch{request:SearchRequest{root:g.scope.clone(),query:q.clone(),max_pages:if q.automation_id.is_some()&&matches!(q.capability,Capability::ReadGrid|Capability::ReadTable|Capability::ReadText){64}else{24},max_depth:depth,cached:false,exact_prefilter:q.automation_id.as_ref().map(|_|true),exact_name:q.name.as_ref().map(|_|true)}};
     let (discovery,witness_observation)=if g.batch_discovery.unwrap_or(false){
@@ -294,6 +319,36 @@ pub fn replace_document(req:&DocumentCandidatesRequest,value:&str,allow_format_l
 mod tests{
     use super::*;
     fn goal()->Goal{serde_json::from_value(json!({"scope":{"window":{"handle":1,"pid":2,"name":"arbitrary","class":"test"},"process_created":3,"path":[],"parent_runtime":[],"offset":0,"limit":16},"query":{"capability":"set_value","automation_id":"42"},"desired":{"kind":"text","value":"new"}})).unwrap()}
+    fn selection_goal()->Goal{
+        let mut g=goal();g.query.capability=Capability::Select;g.query.automation_id=None;g.query.name=Some("Second".into());g.query.role_hint=Some(50007);g.desired=Desired::Select;g
+    }
+    fn legacy_proposal(g:&Goal)->Value{
+        json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false,"action":{"type":"desktop_legacy_select","target":{"root":g.scope.window,"process_created":g.scope.process_created,"parent":4,"parent_runtime":[42,4],"role":50007,"name":"Second","child_id":2,"inventory":[{"id":1,"flags":2097154,"name":"First"},{"id":2,"flags":2097152,"name":"Second"}]}}})
+    }
+    #[test]fn selection_goal_negotiates_then_separately_executes(){
+        let g=selection_goal();let mut calls=0;
+        let v=run(&g,|a|{calls+=1;match a{
+            Action::DesktopScopedSelectionObserve{scope,role,name}=>{assert_eq!(scope,&g.scope);assert_eq!(*role,50007);assert_eq!(name,"Second");Ok(legacy_proposal(&g))},
+            Action::DesktopLegacySelect{target}=>{assert_eq!(target.child_id,2);Ok(json!({"verified":true}))},
+            _=>panic!("unexpected action"),
+        }}).unwrap();
+        assert_eq!(calls,2);assert_eq!(v["selection_negotiated"],true);assert_eq!(v["automatic_approval"],false);
+    }
+    #[test]fn selection_goal_rejects_foreign_or_already_dispatched_proposal(){
+        let g=selection_goal();
+        for kind in 0..4{
+            let mut p=legacy_proposal(&g);
+            match kind{0=>p["action"]["target"]["process_created"]=json!(9),1=>p["action"]["target"]["name"]=json!("Other"),2=>p["input_dispatched"]=json!(true),_=>p["action"]=json!({"type":"desktop_inspect"})}
+            let mut calls=0;assert!(run(&g,|_|{calls+=1;Ok(p.clone())}).is_err());assert_eq!(calls,1);
+        }
+    }
+    #[test]fn selection_goal_does_not_widen_constraints(){
+        for kind in 0..3{
+            let mut g=selection_goal();
+            match kind{0=>g.query.automation_id=Some("42".into()),1=>g.query.parent_name=Some("Pane".into()),_=>{g.scope.path=vec![1];g.scope.parent_runtime=vec![42,1];}}
+            let mut calls=0;assert!(run(&g,|a|{calls+=1;assert!(matches!(a,Action::DesktopUiaSearch{..}));anyhow::bail!("stop after discovery")}).is_err());assert_eq!(calls,1);
+        }
+    }
     fn candidate()->Value{json!({"automation_id":"42","name":"Field","role":50004,"value_omitted":false,"observed_value":"old","target":{"root":{"handle":1,"pid":2,"name":"arbitrary","class":"test"},"process_created":3,"runtime":[42,4],"role":50004,"name":"Field","automation_id":"42","tree_path":[0]}})}
     fn obs(c:Vec<Value>,complete:bool)->Value{json!({"verified":true,"authorization":"proposal_only","visible_traversal_exhausted":complete,"candidate_count":c.len(),"candidates":c})}
     #[test]fn observed_precondition_compiles(){let mut calls=0;let r=run(&goal(),|a|{calls+=1;match a{Action::DesktopUiaSearch{..}=>Ok(obs(vec![candidate()],true)),Action::DesktopUiaSetValue{expected,value,..}=>{assert_eq!(expected,"old");assert_eq!(value,"new");Ok(json!({"verified":true}))},_=>panic!()}}).unwrap();assert_eq!(calls,2);assert_eq!(r["automatic_approval"],false);}

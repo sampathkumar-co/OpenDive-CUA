@@ -12,6 +12,7 @@ on:
       - 'src/windows_uia.rs'
       - 'src/semantic.rs'
       - 'src/engine.rs'
+      - 'src/desktop_goal.rs'
       - 'src/worker.rs'
       - 'src/desktop.rs'
       - 'build.rs'
