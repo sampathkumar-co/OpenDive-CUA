@@ -123,7 +123,10 @@ std::vector<Item> scan(HWND h,DWORD pid,bool values){
         auto current=queue[i].first;int depth=queue[i].second;
         int cp=0;hr(current->get_CurrentProcessId(&cp),"UIA scope PID");
         if(DWORD(cp)!=pid)continue; // no foreign-process subtree
-        OdNode n{};if(i&&node(current.Get(),pid,n,values)){need(out.size()<64,"UIA result budget");if(values){n.hwnd=physical_handle(h,pid,current.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(h,pid,current.Get());}out.push_back({current,n});}
+        OdNode n{};if(i&&node(current.Get(),pid,n,values)){
+            // Only snapshots cross the 64-result ABI. Resolution needs every candidate
+            // within the bounded tree so ambiguity checks see later matches too.
+            if(values){need(out.size()<64,"UIA result budget");n.hwnd=physical_handle(h,pid,current.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(h,pid,current.Get());}out.push_back({current,n});}
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(current.Get(),child.GetAddressOf()),"UIA child enumeration");
         while(child){
             need(depth<12&&queue.size()<256,"UIA tree incomplete");
