@@ -16,7 +16,7 @@ class DiscoveryTests(unittest.TestCase):
     def resolve(self,roots,responses):
         def act(req):
             self.assertIn(req["type"],("desktop_uia_observe_named","desktop_uia_observe_role"))
-            self.assertEqual(req.get("name"),self.goal.get("name"))
+            if req["type"]=="desktop_uia_observe_named":self.assertEqual(req.get("name"),self.goal.get("name"))
             root=req["window"]
             return {"controls":[{"target":{"name":name,"role":50019,"root":root}}
                                 for name in next(responses)]}

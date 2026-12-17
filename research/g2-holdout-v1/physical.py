@@ -1,5 +1,6 @@
 """Local G2 replay. Requires an explicitly opted-in Windows desktop and pywin32."""
 import hashlib
+from capabilities import plan,typed_read
 from owned import OwnedTree,candidates,resolve
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time,tempfile,zipfile,traceback
 from ctypes import wintypes as W
@@ -90,25 +91,18 @@ def task(goal,fixture):
             op=goal["op"]
             if op=="read":
                 # Read actual accessible text/value, not a launch count.
+                row["typed_readback"]=typed_read(x,before)
                 expected=before["value"] if before["value"] is not None else before["name"]
                 if before["selected"] is not None:
                     row["typed_state_verified"]=x.get("selected") is before["selected"] and x["label"]==before["name"]
                 assert x["value"] is not None and x["value"]==expected,"readback mismatch"
                 row["verified"]=True
                 return row
-            if op=="select":
-                assert x["select"] and x["value"]=="0" and before["selected"] is False,"not an actionable unselected item"
-                action={"type":"desktop_uia_select","target":t}
-                check=lambda z:z["selected"] is True
-            elif op=="edit":
-                assert x["set_value"] and x["value"]==before["value"] and before["value"]!=goal["value"],"not an actionable edit"
-                action={"type":"desktop_uia_set_value","target":t,"expected":x["value"],"value":goal["value"]}
-                check=lambda z:z["value"]==goal["value"]
-            elif op=="expand":
-                assert x["expand"] and x["value"]=="0" and before["expanded"]=="Collapsed","not a collapsed combo"
-                action={"type":"desktop_uia_expand","target":t,"expected":False,"value":True}
-                check=lambda z:z["expanded"]=="Expanded"
-            else:raise RuntimeError("unsupported frozen goal")
+            if op=="select" and not x.get("select"):
+                row["alternate_expand"]=bool(x.get("expand") and before["expanded"]=="Collapsed")
+                row["invoke_needs_witness"]=bool(x.get("invoke"))
+            action,check=plan(x,goal,before)
+            row["route"]=action["type"]
             phase="dispatch"
             assert child.owns(root["pid"]) and eligible(root) and candidates(child,eligible)==scope,"window ownership or modality changed"
             v=s.act(action);dispatch.append(v["dispatch_us"])

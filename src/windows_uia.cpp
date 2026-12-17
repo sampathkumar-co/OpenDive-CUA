@@ -75,7 +75,7 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool gener
     if(with_value){
         if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");if(value_string(n,value.p,generic))n.flags|=2;}}}
         else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
-        else if(t==50003){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}}
+        else if(t==50003||t==50011){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}}
         else if(t==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
         if(t==50007||t==50013||t==50019||t==50024||t==50029){auto p=pattern<IUIAutomationSelectionItemPattern>(e,UIA_SelectionItemPatternId);if(p){BOOL selected=FALSE;hr(p->get_CurrentIsSelected(&selected),"selection state");n.value[0]=selected?'1':'0';n.flags|=32;}}
         if(t==50000||t==50011||generic){if(pattern<IUIAutomationInvokePattern>(e,UIA_InvokePatternId))n.flags|=16;}
@@ -257,6 +257,15 @@ std::vector<Item> scan_role(HWND h,DWORD pid,int role,const uint16_t* label){
     }
     hr(root->FindAll(TreeScope_Descendants,label?combined.Get():both.Get(),items.GetAddressOf()),"role enumeration");
     int count=0;hr(items->get_Length(&count),"role count");
+    // Some providers omit meaningful descendants from ControlView. Only
+    // consider exact role/name pairs, then validate their approved ancestry.
+    if(count==0&&label){
+        ComPtr<IUIAutomationCondition> exact;
+        hr(u->CreateAndCondition(by_type.Get(),named.Get(),exact.GetAddressOf()),"exact raw filter");
+        items.Reset();
+        hr(root->FindAll(TreeScope_Descendants,exact.Get(),items.GetAddressOf()),"raw role enumeration");
+        hr(items->get_Length(&count),"raw role count");
+    }
     need(count>=0&&count<=64,"role budget exceeded");
     std::vector<Item> out;
     for(int i=0;i<count;++i){
@@ -387,7 +396,9 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 // Only AFTER dispatch, bind the new name to the same physical
                 // HWND, runtime ID, role and AutomationId. No additional action
                 // is authorized. Return the new exact selector for fresh consent.
-                if(op==5||op==6){need(key.hwnd&&key.role==50003,"physical combo required");std::memcpy(key.name,after.name,sizeof(key.name));}
+                if(op==6)need(key.hwnd&&key.role==50003,"physical combo required");
+                if((op==5||op==6)&&key.role==50003&&key.hwnd)
+                    std::memcpy(key.name,after.name,sizeof(key.name));
                 fresh(root,pid,verify,key);
                 if(op==6){DWORD_PTR state=0;HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd));need(SendMessageTimeoutW(combo,CB_GETDROPPEDSTATE,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&state)!=0&&bool(state)==(postcondition[0]=='1'),"native combo readback mismatch");}
                 *post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;

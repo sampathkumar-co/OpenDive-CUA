@@ -55,7 +55,11 @@ fn observe_scoped(root:&Window,hosted:Option<&HostedScope>,role:i32,label:Option
         let t=UiaTarget{tree_path:None,hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         t.validate()?;
         if let Some(name)=label{ensure!(t.name==name&&t.role==role,"selector changed during observation");}
-        out.push(json!({"label":t.name,"selected":if n.flags&32!=0{Some(n.value[0]==49)}else{None},"target":t,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
+        out.push(json!({"label":t.name,
+            "expanded":if n.flags&64!=0{Some(n.value[0]==49)}else{None},
+            "content":if n.flags&128!=0{None}else if n.flags&10!=0{Some(text(&n.value)?)}else{Some(t.name.clone())},
+            "content_kind":if n.flags&128!=0{"omitted"}else if n.flags&10!=0{"value"}else{"label"},
+            "selected":if n.flags&32!=0{Some(n.value[0]==49)}else{None},"target":t,"value":if n.flags&110!=0{Some(text(&n.value)?)}else{None},"set_value":n.flags&2!=0,"toggle":n.flags&4!=0,"invoke":n.flags&16!=0,"select":n.flags&32!=0,"expand":n.flags&64!=0}));
     }
     scope_check(root,hosted)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited");
     Ok(json!({"verified":true,"adapter":"native_uia","controls":out}))

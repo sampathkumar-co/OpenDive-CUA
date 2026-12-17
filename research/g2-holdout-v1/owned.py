@@ -1,5 +1,6 @@
 """Bounded, supervised Windows application discovery for interactive tests."""
 import os,subprocess,time,uuid
+from capabilities import suggest
 import win32api,win32con,win32gui,win32job,win32process
 
 class OwnedTree:
@@ -82,6 +83,14 @@ def resolve(tree,eligible,session,goal,row):
                 req=dict(type="desktop_uia_observe_role",window=root,role=goal["role"])
                 if "name" in goal:req.update(type="desktop_uia_observe_named",name=goal["name"])
                 obs=session.act(req)
+                # One bounded, read-only discovery fallback. A fuzzy result
+                # cannot change the frozen selector or become an approved target.
+                if observations>=4 and not obs["controls"] and "name" in goal and "review" not in row and observations<15:
+                    row["review"]=None
+                    observations+=1
+                    alt=session.act(dict(type="desktop_uia_observe_role",window=root,role=goal["role"]))
+                    row["role_count"]=len(alt["controls"])
+                    row["review"]=suggest(alt["controls"],goal)
                 for control in obs["controls"]:
                     target=control["target"]
                     assert target["root"]==root and target["role"]==goal["role"]
