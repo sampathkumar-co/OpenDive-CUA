@@ -222,6 +222,56 @@ pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Res
     }
     Ok(Some(steps.clone()))
 }
+// An optional local fast path for explicitly quoted, single-control requests.
+// Exact labels or observed selectors only; unknown or ambiguous input never
+// supplies permission, bypasses a capability check, or triggers a mutation.
+fn quoted_literal(input:&str)->Option<(String,&str)>{
+    let input=input.trim_start();
+    if !input.starts_with('"'){return None;}
+    let mut escaped=false;
+    for (i,c) in input.char_indices().skip(1){
+        if escaped{escaped=false;continue;}
+        if c=='\\'{escaped=true;continue;}
+        if c=='"'{
+            let value: String=serde_json::from_str(&input[..=i]).ok()?;
+            if value.is_empty()||value.chars().any(char::is_control){return None;}
+            return Some((value,input[i+1..].trim_start()));
+        }
+    }
+    None
+}
+fn literal_parts(intent:&str)->Option<(&str,String,Option<String>)>{
+    let (verb,rest)=intent.trim().split_once(' ')?;
+    if !matches!(verb,"fill"|"check"|"uncheck"|"select"|"read"){return None;}
+    let (label,tail)=quoted_literal(rest)?;
+    let value=match verb{
+        "fill"|"select"=>{
+            let (v,end)=quoted_literal(tail.strip_prefix(if verb=="fill"{"with "}else{"option "})?)?;
+            if !end.is_empty(){return None;}Some(v)
+        }
+        _=>{if !tail.is_empty(){return None;}None}
+    };
+    Some((verb,label,value))
+}
+fn local_browser_proposal(q:&BrowserQuery)->Result<Option<Vec<crate::browser::Action>>>{
+    use crate::browser::Action as A;
+    q.validate()?;
+    let Some((verb,label,value))=literal_parts(&q.intent) else{return Ok(None)};
+    let mut hits=q.controls.iter().filter(|c|c.selector==label||c.label==label);
+    let Some(c)=hits.next() else{return Ok(None)};
+    if hits.next().is_some(){return Ok(None);}
+    let id=c.selector.clone();
+    let a=match(verb,&c.kind){
+        ("fill",ControlKind::Edit)=>A::Fill{id,value:value.unwrap()},
+        ("select",ControlKind::Select)=>A::Select{id,value:value.unwrap()},
+        ("check",ControlKind::Checkbox)=>A::Check{id},
+        ("uncheck",ControlKind::Checkbox)=>A::Uncheck{id},
+        ("read",ControlKind::Text)=>A::Read{id,expected:c.text.clone()},
+        _=>return Ok(None),
+    };
+    // Same validator used for model proposals; local syntax grants no authority.
+    Ok(validate_browser_proposal(q,&BrowserProposal::Actions{steps:vec![a]}).ok().flatten())
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserNaturalRequest{
@@ -248,12 +298,18 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     ensure!(consent("Open dedicated trusted browser skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_browser(cache,&w,origin)?;
     let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
+    let mut model_calls=0usize;
     let verified=crate::browser::run_observed(python,origin,navigation,|controls|{
         let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
         q.validate()?;
+        if let Some(steps)=local_browser_proposal(&q)?{
+            println!("{}",json!({"event":"local_grounded_browser_plan","steps":steps}));
+            return Ok(steps);
+        }
         ensure!(consent(&format!("Send exact browser intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"browser model consent denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"browser_grounded_plan"}));
+        model_calls+=1;
         let proposal=worker::browser_cloud(&q,&cancel)?;
         let steps=validate_browser_proposal(&q,&proposal)?.context("model abstained from browser planning")?;
         println!("{}",json!({"event":"observed_browser_plan","steps":steps}));
@@ -265,8 +321,8 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
         cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
     }
     cancel.check()?;
-    println!("{}",json!({"event":"adaptive_browser_completed","source":"model_observed_browser_plan","verified":true,
-        "plan":verified,"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    println!("{}",json!({"event":"adaptive_browser_completed","source":if model_calls==0{"local_grounded_browser_plan"}else{"model_observed_browser_plan"},"verified":true,
+        "plan":verified,"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
@@ -393,6 +449,21 @@ fn desktop_inventory(intent:String,observation:&Value)->Result<(DesktopQuery,Vec
     }
     let q=DesktopQuery{intent,controls:metadata};q.validate()?;Ok((q,before))
 }
+fn local_desktop_proposal(q:&DesktopQuery)->Result<Option<DesktopProposal>>{
+    q.validate()?;
+    let Some((verb,label,value))=literal_parts(&q.intent) else{return Ok(None)};
+    let mut hits=q.controls.iter().filter(|c|c.selector.name==label||c.selector.automation_id==label);
+    let Some(c)=hits.next() else{return Ok(None)};
+    if hits.next().is_some(){return Ok(None);}
+    let action=match(verb,&c.capability){
+        ("fill",DesktopCapability::Edit)=>DesktopModelAction::SetValue{id:c.id,value:value.unwrap()},
+        ("check",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:true},
+        ("uncheck",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:false},
+        _=>return Ok(None),
+    };
+    let p=DesktopProposal::Actions{steps:vec![action]};
+    Ok(validate_desktop_proposal(q,&p).is_ok().then_some(p))
+}
 fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Result<Vec<crate::skills::DesktopRequest>>{
     use crate::skills::DesktopRequest as R;
     validate_desktop_proposal(q,p)?;
@@ -432,11 +503,18 @@ fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cance
     let start=Instant::now();let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
+    let mut model_calls=0usize;
     let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
         let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
+        if let Some(p)=local_desktop_proposal(&q)?{
+            let actions=materialize_desktop(&q,&before,&p)?;
+            println!("{}",json!({"event":"local_grounded_desktop_plan","steps":actions.len()}));
+            return Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions));
+        }
         ensure!(consent(&format!("Send exact desktop intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"desktop model consent denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"desktop_grounded_plan"}));
+        model_calls+=1;
         let proposal=worker::desktop_cloud(&q,&cancel)?;
         let actions=materialize_desktop(&q,&before,&proposal)?;
         // Reuse G6 only when the typed proposal exactly matches its recipe.
@@ -449,8 +527,8 @@ fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cance
         cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
     }
     cancel.check()?;
-    println!("{}",json!({"event":"adaptive_desktop_completed","source":"model_observed_desktop_plan","verified":true,
-        "steps":verified.len(),"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":if model_calls==0{"local_grounded_desktop_plan"}else{"model_observed_desktop_plan"},"verified":true,
+        "steps":verified.len(),"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
@@ -1119,6 +1197,27 @@ mod tests{
         }
         assert!(validate_browser_proposal(&q,&BrowserProposal::Abstain{}).unwrap().is_none());
         assert!(serde_json::from_str::<BrowserProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+    }
+    #[test]
+    fn explicit_local_intents_are_grounded_or_abstain(){
+        use crate::browser::Action as A;
+        let mut q:BrowserQuery=serde_json::from_value(json!({"intent":"fill \"Title\" with \"New\"","origin":"http://127.0.0.1:8080","controls":[
+            {"selector":"dom_id:title","kind":"edit","label":"Title","text":"","options":[],"checked":null},
+            {"selector":"dom_id:color","kind":"select","label":"Color","text":"","options":["blue","red"],"checked":null}
+        ]})).unwrap();
+        assert_eq!(local_browser_proposal(&q).unwrap(),Some(vec![A::Fill{id:"dom_id:title".into(),value:"New".into()}]));
+        for intent in [r#"fill "Missing" with "New""#,r#"fill "Title" with "New" then click"#,r#"select "Color" option "green""#,r#"fill "Color" with "blue""#]{
+            q.intent=intent.into();assert!(local_browser_proposal(&q).unwrap().is_none());
+        }
+        q.intent=r#"fill "Title" with "New""#.into();
+        q.controls[1].label="Title".into();
+        assert!(local_browser_proposal(&q).unwrap().is_none());
+        let mut d:DesktopQuery=serde_json::from_value(json!({"intent":"check \"Option\"","controls":[
+            {"id":1,"selector":{"role":50002,"automation_id":"option","name":"Option"},"capability":"toggle","checked":false}
+        ]})).unwrap();
+        assert!(matches!(local_desktop_proposal(&d).unwrap(),Some(DesktopProposal::Actions{..})));
+        d.controls[0].checked=Some(true);
+        assert!(local_desktop_proposal(&d).unwrap().is_none());
     }
     #[test]
     fn recovery_proposals_are_strict_and_grounded(){

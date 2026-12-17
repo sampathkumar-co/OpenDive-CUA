@@ -7,9 +7,17 @@ fn cli(root:&Path,args:&[&str],input:&str)->Output{
         .arg(root).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().unwrap();
     let mut stdin=child.stdin.take().unwrap();
-    if !input.is_empty() { stdin.write_all(input.as_bytes()).unwrap(); }
+    let early_close=if input.is_empty(){false}else{match stdin.write_all(input.as_bytes()){
+        Ok(())=>false,
+        Err(e) if e.kind()==std::io::ErrorKind::BrokenPipe=>true,
+        Err(e)=>panic!("approval pipe write: {e}"),
+    }};
     drop(stdin);
-    child.wait_with_output().unwrap()
+    let output=child.wait_with_output().unwrap();
+    // A rejected plan can close its input before the test supplies approval.
+    // Do not treat a closed pipe as successful execution or hide other errors.
+    assert!(!early_close||!output.status.success(),"unexpected successful early input closure");
+    output
 }
 #[test]
 fn session_groups_reviewed_workspace_steps_only(){
