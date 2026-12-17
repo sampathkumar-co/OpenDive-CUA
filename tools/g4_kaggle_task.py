@@ -6,7 +6,7 @@ import time
 import pathlib
 import kaggle_benchmarks as kbench
 from kaggle_benchmarks.content_types import images
-from g4_benchmark import PROMPT,load_sealed,score,summarize
+from g4_benchmark import PROMPT,load_sealed,score,summarize,strict_json,valid_box
 
 @kbench.task(name="opendive_visual_grounding_v1")
 def evaluate(llm, dataset_root: str, manifest_seal: str) -> float:
@@ -30,6 +30,18 @@ def evaluate(llm, dataset_root: str, manifest_seal: str) -> float:
     result=summarize(manifest,rows)
     import json
     print("G4_BENCHMARK_RESULT",json.dumps(result,allow_nan=False))
+    # Public ScreenSpot reports center-point hit separately from strict box IoU.
+    if manifest["split"]=="public_screenspot_v2":
+        hits=0
+        for case,row in zip(manifest["cases"],rows):
+            try:
+                proposal=strict_json(row["response"]);b=proposal["box"]
+                if set(proposal)!={"status","box"} or proposal["status"]!="target" or not valid_box(b,1000,1000):continue
+                x=(b[0]+b[2])*case["width"]/2000;y=(b[1]+b[3])*case["height"]/2000
+                l,t,r,d=case["target_box"];hits+=int(l<=x<r and t<=y<d)
+            except (ValueError,TypeError,KeyError):pass
+        print("SCREENSPOT_CENTER_ACCURACY",hits/len(rows),"STRICT_BOX_ACCURACY",result["accuracy"])
+        return hits/len(rows)
     # This is a model-only score. No native execution or G4 qualification.
     return result["accuracy"]
 # Explicitly run from the notebook after confirming quota and selecting model:

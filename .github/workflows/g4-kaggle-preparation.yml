@@ -1,0 +1,28 @@
+name: G4 Kaggle public grounding preparation
+on:
+  push:
+    branches: [development/g4-visual-fallback]
+    paths: ['tools/g4_prepare_kaggle.py','tools/test_g4_prepare_kaggle.py','tools/g4_benchmark.py','tools/g4_kaggle_task.py','.github/workflows/g4-kaggle-preparation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==11.3.0
+      - run: python tools/g4_benchmark.py self-test
+      - run: python tools/test_g4_prepare_kaggle.py
+      - run: python -m py_compile tools/g4_kaggle_task.py
+      - run: python tools/g4_prepare_kaggle.py g4-kaggle-public
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4-kaggle-public-200
+          path: g4-kaggle-public/

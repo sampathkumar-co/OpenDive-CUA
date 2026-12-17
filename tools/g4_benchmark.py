@@ -74,7 +74,7 @@ def load_sealed(root,expected_seal):
     root=pathlib.Path(root)
     manifest=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
     if digest(canonical(manifest))!=expected_seal:raise ValueError("manifest seal mismatch")
-    if manifest.get("version")!=1 or manifest.get("split") not in {"synthetic_smoke","independent_real_holdout"}:raise ValueError("manifest version/split")
+    if manifest.get("version")!=1 or manifest.get("split") not in {"synthetic_smoke","independent_real_holdout","public_screenspot_v2"}:raise ValueError("manifest version/split")
     cases=manifest["cases"]
     if len(cases)!=(20 if manifest["split"]=="synthetic_smoke" else 200):raise ValueError("fixed case count")
     ids=set();images=set()
