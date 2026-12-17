@@ -1,0 +1,57 @@
+name: G5 correctness-first complete speech turns
+on:
+  push:
+    branches: [development/g5-voice]
+    paths: ['tools/windows-g5/g5_complete_turn.py','tools/windows-g5/g5_reviewed_voice.py','tools/windows-g5/test_g5_complete_turn.py','tools/windows-g5/g5_correctness_compare.py','.github/workflows/g5-correctness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '2'
+  CUDA_VISIBLE_DEVICES: ''
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 ai-edge-litert==2.1.0 vosk==0.3.45 faster-whisper==1.2.1
+      - run: python tools/windows-g5/test_g5_complete_turn.py
+      - run: python -m py_compile tools/windows-g5/g5_reviewed_voice.py
+      - name: Public models, resolve immutable revision before inference
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          curl -fsSL --proto '=https' --retry 3 --max-time 240 -o vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q vosk.zip
+          mkdir -p g5-assets
+          python - <<'PY'
+          from huggingface_hub import HfApi,snapshot_download
+          from pathlib import Path
+          import re
+          repo="Systran/faster-whisper-small.en"
+          sha=HfApi().model_info(repo).sha
+          assert re.fullmatch("[0-9a-f]{40}",sha)
+          Path("g5-assets/revision.txt").write_text(repo+" "+sha+"\n")
+          snapshot_download(repo_id=repo,revision=sha,local_dir="faster-whisper-small.en",allow_patterns=["*.json","*.bin","*.txt"])
+          PY
+          sha256sum vosk.zip faster-whisper-small.en/model.bin > g5-assets/model.sha256
+          python -m pip freeze > g5-assets/dependencies.txt
+      - name: Actual paired CPU recognition, no speed threshold
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: python tools/windows-g5/g5_correctness_compare.py vosk-model-small-en-us-0.15 faster-whisper-small.en g5-correctness
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g5-correctness-first
+          path: |
+            g5-assets/
+            g5-correctness/
