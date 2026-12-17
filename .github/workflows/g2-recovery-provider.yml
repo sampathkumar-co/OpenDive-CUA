@@ -9,6 +9,7 @@ on:
       - 'src/windows_uia.cpp'
       - 'research/g2-holdout-v1/inspect_provider.py'
       - 'research/g2-holdout-v1/MsaaProbe.cpp'
+      - 'research/g2-holdout-v1/msaa_selection_experiment.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +40,15 @@ jobs:
           New-Item -ItemType Directory -Force provider-evidence | Out-Null
           python -B research/g2-holdout-v1/inspect_provider.py 2>&1 | Tee-Object provider-evidence/provider-metadata.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Experimental legacy selection with independent native oracle
+        env:
+          OPENDIVE_PHYSICAL_VALIDATION: '1'
+        shell: pwsh
+        run: |
+          python -u research/g2-holdout-v1/msaa_selection_experiment.py 2>&1 | Tee-Object provider-evidence/msaa-experiment.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run all predeclared provider transfer trials
+        if: success() || failure()
         env:
           OPENDIVE_PHYSICAL_VALIDATION: '1'
         shell: pwsh

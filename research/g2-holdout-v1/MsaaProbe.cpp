@@ -18,15 +18,19 @@ int wmain(int argc,wchar_t** argv){
     DWORD rp=0,pp=0;GetWindowThreadProcessId(root,&rp);GetWindowThreadProcessId(parent,&pp);
     if(!IsWindow(root)||!IsWindow(parent)||!IsChild(root,parent)||rp!=pid||pp!=pid||!IsWindowVisible(parent))return 3;
     wchar_t cls[80]{};if(!RealGetWindowClassW(parent,cls,80))return 4;
-    if(_wcsicmp(cls,L"SysTabControl32")&&_wcsicmp(cls,L"ListBox"))return 5;
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 6;
     int rc=0;
     {
         ComPtr<IAccessible> a;
         if(FAILED(AccessibleObjectFromWindow(parent,OBJID_CLIENT,IID_IAccessible,reinterpret_cast<void**>(a.GetAddressOf())))||!a)rc=7;
         else{
+            Variant self,role;self.v.vt=VT_I4;self.v.lVal=CHILDID_SELF;
             long count=0;
-            if(FAILED(a->get_accChildCount(&count))||count<1||count>64)rc=8;
+            // Match an actual accessibility container role rather than the
+            // window class name of a managed framework wrapper.
+            if(FAILED(a->get_accRole(self.v,&role.v))||role.v.vt!=VT_I4||
+               (role.v.lVal!=ROLE_SYSTEM_LIST&&role.v.lVal!=ROLE_SYSTEM_PAGETABLIST))rc=5;
+            else if(FAILED(a->get_accChildCount(&count))||count<1||count>64)rc=8;
             else{
                 VARIANT children[64];for(auto& v:children)VariantInit(&v);
                 long actual=0;
