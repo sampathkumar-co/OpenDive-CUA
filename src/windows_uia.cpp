@@ -453,10 +453,76 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
     catch(...){return "UIA action refused or failed; outcome uncertain";}
 }
 
+// Window-scoped, visible ControlView witness lookup. No text/value
+// reads on unrelated controls, and no assumption of absence if traversal
+// is incomplete. Paths remain relative to the same pinned window.
+std::vector<Item> appearance_witnesses(HWND root,DWORD pid,const uint16_t* id){
+    struct Pending{ComPtr<IUIAutomationElement> e;std::vector<uint32_t> path;};
+    auto& u=session().uia;
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"appearance walker");
+    std::vector<Pending> queue;queue.push_back({path_element(root,pid,nullptr,0),{}});
+    std::vector<Item> result;
+    const auto deadline=Clock::now()+std::chrono::seconds(2);
+    for(size_t i=0;i<queue.size();++i){
+        need(Clock::now()<deadline,"appearance traversal deadline");
+        auto cur=queue[i].e;auto path=queue[i].path;
+        int owner=0;BOOL secret=TRUE,hidden=TRUE;
+        hr(cur->get_CurrentProcessId(&owner),"appearance PID");
+        if(DWORD(owner)!=pid)continue;
+        hr(cur->get_CurrentIsPassword(&secret),"appearance password");
+        if(secret)continue;
+        hr(cur->get_CurrentIsOffscreen(&hidden),"appearance visibility");
+        if(i&&!hidden){
+            Bstr current_id;hr(cur->get_CurrentAutomationId(&current_id.p),"appearance ID");
+            size_t len=0;while(id[len])++len;
+            if(SysStringLen(current_id.p)==len&&(len==0||std::memcmp(current_id.p,id,len*2)==0)){
+                OdNode n{};
+                need(node(cur.Get(),pid,n,false,true),"appearance witness identity unavailable");
+                need(text_eq(n.id,id),"appearance witness changed during discovery");
+                n.path_len=static_cast<uint32_t>(path.size());std::copy(path.begin(),path.end(),n.path);
+                result.push_back({cur,n});need(result.size()<=1,"ambiguous appearance witness");
+            }
+        }
+        ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(cur.Get(),child.GetAddressOf()),"appearance children");
+        uint32_t sibling=0;
+        while(child){
+            need(path.size()<24&&sibling<512&&queue.size()<512&&Clock::now()<deadline,"appearance traversal incomplete");
+            auto p=path;p.push_back(sibling++);queue.push_back({child,std::move(p)});
+            ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"appearance sibling");child=next;
+        }
+    }
+    return result;
+}
 extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* id,const uint16_t* expected,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();
+        // Keep the established hosted/legacy route for selectors without a
+        // path. Exact-path targets use bounded, dedicated witness discovery.
+        if(target->path_len){
+            auto t=exact(root,pid,*target);
+            need(t.n.role==50000&&(t.n.flags&16),"appearance target lacks invoke");
+            need(appearance_witnesses(root,pid,id).empty(),"appearance witness already visible");
+            phase="pre-dispatch revalidation";
+            fresh(root,pid,t,*target);
+            need(appearance_witnesses(root,pid,id).empty(),"appearance witness already visible");
+            fresh(root,pid,t,*target);
+            auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"appearance invoke unavailable");
+            phase="dispatch";auto start=Clock::now();hr(p->Invoke(),"appearance invoke failed");
+            auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+            phase="verify";auto deadline=done+std::chrono::milliseconds(700);
+            do{
+                auto matches=appearance_witnesses(root,pid,id);
+                if(matches.size()==1){
+                    auto& witness=matches.front();
+                    need(witness.n.role==50020&&text_eq(witness.n.name,expected),"appearance label mismatch");
+                    fresh(root,pid,t,*target);fresh(root,pid,witness,witness.n);
+                    *verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
+                }
+                Sleep(5);
+            }while(Clock::now()<deadline);
+            return "appearance witness absent; outcome uncertain";
+        }
         auto first=scan(root,pid,false);auto t=exact_from(first,pid,*target);
         need(t.n.role==50000&&(t.n.flags&16),"appearance target lacks invoke");
         auto absent=[&](const std::vector<Item>& items){for(auto& x:items)need(!text_eq(x.n.id,id),"appearance witness already visible");};

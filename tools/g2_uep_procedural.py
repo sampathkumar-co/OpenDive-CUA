@@ -1108,8 +1108,53 @@ def scoped_goal_test():
     print("UEP_SCOPED_GOAL_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)
 
+def appearance_goal_test():
+    # A real Win32 control is created by the application on invocation.
+    # Independent HWND oracle counts clicks and reads the witness label.
+    u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
+    u.IsWindowVisible.argtypes=[W.HWND];u.IsWindowVisible.restype=W.BOOL
+    rows=[]
+    for seed in (1501,1502,1503):
+        child=subprocess.Popen([fixture,f"{seed} appearance"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"verified":False,"qualification":False}
+        try:
+            time.sleep(.35)
+            with Session(goals=True) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                def text(id):
+                    h=u.GetDlgItem(root["handle"],id)
+                    assert h and u.IsWindowVisible(h)
+                    buf=C.create_unicode_buffer(128)
+                    n=C.c_size_t()
+                    assert u.SendMessageTimeoutW(h,13,len(buf),C.addressof(buf),3,1000,C.byref(n)) and n.value>0
+                    return buf.value
+                assert not u.GetDlgItem(root["handle"],4101) and text(4102)=="0"
+                q={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                query={"capability":"invoke","automation_id":"4100"}
+                actions=[]
+                def discover(a):
+                    assert a["type"]=="desktop_uia_search" and a["request"]["root"]==q and a["request"]["query"]==query
+                def invoke(a):
+                    assert a["type"]=="desktop_uia_invoke_appear" and a["witness_id"]=="4101" and a["expected_name"]=="Ready"
+                    assert u.GetDlgCtrlID(a["target"]["native_handle"])==4100 and a["target"]["tree_path"]
+                    assert not a["target"].get("hosted") and not u.GetDlgItem(root["handle"],4101)
+                    actions.append(a)
+                goal={"scope":q,"query":query,"desired":{"kind":"invoke_appear","witness_id":"4101","expected_name":"Ready"}}
+                result,trace=s.goal({"request":"goal","goal":goal},[discover,invoke])
+                assert result["observation"]["verified"] and len(trace)==2
+                assert text(4101)=="Ready" and text(4102)=="1"
+                err=s.act(actions[0],deny=True)
+                assert "appearance witness already visible" in err and text(4102)=="1"
+                row.update(verified=True,dispatch_us=trace[1]["dispatch_us"],preexisting_witness_denied=True,click_count=1)
+        except Exception as e:row["error"]=repr(e)[:2000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("UEP_APPEARANCE_TRIAL",json.dumps(row),flush=True)
+    print("UEP_APPEARANCE_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.goal_test:
-    goal_test();label_goal_test();workflow_test();scoped_goal_test();raise SystemExit(0)
+    goal_test();label_goal_test();workflow_test();scoped_goal_test();appearance_goal_test();raise SystemExit(0)
 
 def batch_search_ab():
     # Paired cloud benchmark, including cold first access, no warm-up
