@@ -4,6 +4,8 @@ on:
     branches: [recovery/opendive-v1]
     paths:
       - 'research/g2-holdout-v1/provider_transfer.py'
+      - 'research/g2-holdout-v1/transfer.py'
+      - 'research/g2-holdout-v1/transfer.ps1'
       - 'research/g2-holdout-v1/provider_oracle.py'
       - '.github/workflows/g2-recovery-provider.yml'
       - 'src/windows_uia.cpp'
@@ -70,6 +72,14 @@ jobs:
         shell: pwsh
         run: |
           python -u research/g2-holdout-v1/provider_transfer.py --selection-resolver 2>&1 | Tee-Object provider-evidence/negotiated-trials.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate genuine modern WPF selection provider negotiation
+        if: success() || failure()
+        env:
+          OPENDIVE_PHYSICAL_VALIDATION: '1'
+        shell: pwsh
+        run: |
+          python -u research/g2-holdout-v1/transfer.py --selection-resolver 2>&1 | Tee-Object provider-evidence/wpf-negotiation.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run all predeclared provider transfer trials
         if: success() || failure()
