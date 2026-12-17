@@ -1194,8 +1194,8 @@ def disappearance_goal_test():
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
     u.IsWindow.argtypes=[W.HWND];u.IsWindow.restype=W.BOOL
     rows=[]
-    for seed,case in [(1520,"disappear"),(1521,"disappear"),(1522,"retain"),(1523,"wrong_witness")]:
-        child=subprocess.Popen([fixture,f"{seed} appearance"+(" disappear" if case!="retain" else "")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for seed,case in [(1520,"disappear"),(1521,"disappear"),(1522,"retain"),(1523,"wrong_witness"),(1524,"disappear"),(1525,"wrong_witness")]:
+        child=subprocess.Popen([fixture,f"{seed} appearance"+(" disappear" if case!="retain" else "")+(" slowtransition" if seed>=1524 else "")],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row={"seed":seed,"case":case,"verified":False}
         try:
             await_fixture_ready(child)
@@ -1233,8 +1233,8 @@ def disappearance_goal_test():
         rows.append(row);print("UEP_DISAPPEARANCE_TRIAL",json.dumps(row),flush=True)
     mutations=sum(r["verified"] and r.get("mutation",False) for r in rows)
     refusals=sum(r["verified"] and r.get("refused",False) for r in rows)
-    print("UEP_DISAPPEARANCE_RESULT",json.dumps(dict(planned=4,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
-    assert mutations==2 and refusals==2
+    print("UEP_DISAPPEARANCE_RESULT",json.dumps(dict(planned=6,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert mutations==3 and refusals==3
 
 def observed_transition_test():
     # Real UIA TogglePattern and HWND oracle, with deliberate control replacement

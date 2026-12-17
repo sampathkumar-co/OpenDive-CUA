@@ -598,6 +598,7 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
         // Keep the established hosted/legacy route for selectors without a
         // path. Exact-path targets use bounded, dedicated witness discovery.
         if(target->path_len){
+            auto approved_root=path_element(root,pid,nullptr,0);
             auto t=exact(root,pid,*target);
             need(t.n.role==50000&&(t.n.flags&16),"appearance target lacks invoke");
             need(appearance_witnesses(root,pid,id).empty(),"appearance witness already visible");
@@ -609,7 +610,16 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
             phase="dispatch";auto start=Clock::now();hr(p->Invoke(),"appearance invoke failed");
             auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
             phase="verify";auto deadline=done+std::chrono::milliseconds(700);
+            auto check_root=[&]{
+                auto current=path_element(root,pid,nullptr,0);
+                BOOL same=FALSE;hr(session().uia->CompareElements(approved_root.Get(),current.Get(),&same),"appearance root identity");
+                need(same,"appearance root replaced");
+            };
             do{
+                check_root();
+                // Do not enumerate a tree whose explicitly expected
+                // destruction has not yet completed.
+                if(disappear&&IsWindow(trigger)){Sleep(5);continue;}
                 auto matches=appearance_witnesses(root,pid,id);
                 if(matches.size()==1){
                     auto& witness=matches.front();
@@ -618,8 +628,24 @@ extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNod
                         // The original native trigger must actually cease to
                         // exist. Hidden, moved, replaced-in-place, or merely
                         // renamed controls are not accepted as disappearance.
-                        if(IsWindow(trigger)){Sleep(5);continue;}
-                        fresh(root,pid,witness,witness.n);
+                        need(!IsWindow(trigger),"disappearance trigger returned");
+                        // Appearance witness is a new observation, not an
+                        // action selector. Confirm a second complete inventory
+                        // and live identity instead of reusing a sibling index
+                        // captured while the application changed its tree.
+                        Sleep(15);
+                        check_root();
+                        auto current=appearance_witnesses(root,pid,id);
+                        if(current.empty()){Sleep(5);continue;}
+                        auto& next=current.front();
+                        need(next.n.role==50020&&text_eq(next.n.name,expected),"appearance label mismatch");
+                        BOOL same=FALSE;
+                        hr(session().uia->CompareElements(witness.e.Get(),next.e.Get(),&same),"appearance witness stability");
+                        if(!same||!identity(witness.n,next.n)){Sleep(5);continue;}
+                        need(within_root(root,pid,next.e.Get()),"appearance witness outside approved root");
+                        OdNode state{};
+                        need(node(next.e.Get(),pid,state,false,true)&&identity(state,next.n),"appearance witness identity changed");
+                        check_root();
                         need(!IsWindow(trigger),"disappearance trigger returned");
                     }else{fresh(root,pid,t,*target);fresh(root,pid,witness,witness.n);}
                     *verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;

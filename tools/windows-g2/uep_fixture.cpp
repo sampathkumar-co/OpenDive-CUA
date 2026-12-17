@@ -13,6 +13,7 @@
 static bool preview_mode=false;
 static bool appearance_mode=false,appearance_disappear=false;
 static int appearance_clicks=0;
+static UINT appearance_delay=25;
 static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=false;
 static int state_case=0,state_clicks=0;
 static HWND state_target=nullptr;
@@ -108,7 +109,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
     ++appearance_clicks;
     SetWindowTextW(GetDlgItem(w,4102),std::to_wstring(appearance_clicks).c_str());
     if(!GetDlgItem(w,4101))CreateWindowExW(0,L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,20,100,200,30,w,(HMENU)(INT_PTR)4101,GetModuleHandleW(nullptr),nullptr);
-    if(appearance_disappear)SetTimer(w,88,25,nullptr);
+    if(appearance_disappear)SetTimer(w,88,appearance_delay,nullptr);
     return 0;
  }
  if(m==WM_APP+81){NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,w,OBJID_CLIENT,CHILDID_SELF);return 1;}
@@ -193,6 +194,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  }
  if(std::wstring(cmd).find(L"appearance")!=std::wstring::npos){
     appearance_mode=true;appearance_disappear=std::wstring(cmd).find(L"disappear")!=std::wstring::npos;
+    if(std::wstring(cmd).find(L"slowtransition")!=std::wstring::npos)appearance_delay=120;
     HWND trigger=CreateWindowExW(0,L"BUTTON",L"Reveal status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON|WS_TABSTOP,20,20,200,36,root,(HMENU)(INT_PTR)4100,instance,nullptr);
     HWND counter=CreateWindowExW(0,L"STATIC",L"0",WS_CHILD|WS_VISIBLE|SS_LEFT,20,65,200,30,root,(HMENU)(INT_PTR)4102,instance,nullptr);
     if(!trigger||!counter)return 10;
