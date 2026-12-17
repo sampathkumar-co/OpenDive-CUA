@@ -232,7 +232,7 @@ bool text_eq(const uint16_t* a,const uint16_t* b){return std::wcscmp(reinterpret
 bool within_root(HWND root,DWORD pid,IUIAutomationElement* element);
 // Scope a provider query to one approved window and control type. No unrelated
 // value reads. Never accept partial output or silently drop missing identities.
-std::vector<Item> scan_role(HWND h,DWORD pid,int role){
+std::vector<Item> scan_role(HWND h,DWORD pid,int role,const uint16_t* label){
     need(role_ok(role),"unsupported role");
     auto& u=session().uia;
     ComPtr<IUIAutomationElement> root;
@@ -245,7 +245,17 @@ std::vector<Item> scan_role(HWND h,DWORD pid,int role){
     hr(u->get_ControlViewCondition(control.GetAddressOf()),"role control view");
     hr(u->CreateAndCondition(by_type.Get(),control.Get(),both.GetAddressOf()),"role conditions");
     ComPtr<IUIAutomationElementArray> items;
-    hr(root->FindAll(TreeScope_Descendants,both.Get(),items.GetAddressOf()),"role enumeration");
+    // Match metadata before resolving identities. Unrelated controls must
+    // not block an exact lookup. Every returned candidate still needs a live ID.
+    ComPtr<IUIAutomationCondition> named,combined;
+    if(label){
+        Bstr name;name.p=SysAllocString(reinterpret_cast<const wchar_t*>(label));
+        need(name.p!=nullptr,"allocate exact label");
+        VARIANT text{};text.vt=VT_BSTR;text.bstrVal=name.p;
+        hr(u->CreatePropertyCondition(UIA_NamePropertyId,text,named.GetAddressOf()),"name filter");
+        hr(u->CreateAndCondition(both.Get(),named.Get(),combined.GetAddressOf()),"name and role");
+    }
+    hr(root->FindAll(TreeScope_Descendants,label?combined.Get():both.Get(),items.GetAddressOf()),"role enumeration");
     int count=0;hr(items->get_Length(&count),"role count");
     need(count>=0&&count<=64,"role budget exceeded");
     std::vector<Item> out;
@@ -264,8 +274,8 @@ std::vector<Item> scan_role(HWND h,DWORD pid,int role){
     }
     return out;
 }
-extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,int role,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
-    try{auto v=role?scan_role(reinterpret_cast<HWND>(root),pid,role):scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
+extern "C" const char* od_uia_observe(uintptr_t root,uint32_t pid,int role,const uint16_t* label,OdNode* out,uint32_t cap,uint32_t* count) noexcept {
+    try{auto v=role?scan_role(reinterpret_cast<HWND>(root),pid,role,label):scan(reinterpret_cast<HWND>(root),pid,true);need(v.size()<=cap,"UIA output budget");*count=static_cast<uint32_t>(v.size());for(size_t i=0;i<v.size();i++)out[i]=v[i].n;return nullptr;}
     catch(const std::exception& e){
         static thread_local char msg[256];
         std::snprintf(msg,sizeof(msg),"UIA observation failed or incomplete: %.180s",e.what());
