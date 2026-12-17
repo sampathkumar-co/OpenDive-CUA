@@ -54,7 +54,25 @@ struct IdentityUnavailable:std::runtime_error{using std::runtime_error::runtime_
 void runtime_id(IUIAutomationElement* e,OdNode& n){
     Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");if(!a.p||SafeArrayGetDim(a.p)!=1)throw IdentityUnavailable("bad UIA runtime ID");
     LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
-    if(hi<lo)throw IdentityUnavailable("empty UIA runtime ID");
+    if(hi<lo){
+        // Some proxies return an empty array on the direct accessor. Only
+        // accept a provider-issued integer array, never a label or list index.
+        struct Property { VARIANT v{}; ~Property(){VariantClear(&v);} } prop;
+        if(FAILED(e->GetCurrentPropertyValue(UIA_RuntimeIdPropertyId,&prop.v)) ||
+           prop.v.vt!=(VT_ARRAY|VT_I4) || !prop.v.parray ||
+           SafeArrayGetDim(prop.v.parray)!=1)throw IdentityUnavailable("empty UIA runtime ID");
+        SAFEARRAY* ids=prop.v.parray;
+        hr(SafeArrayGetLBound(ids,1,&lo),"property runtime lower bound");
+        hr(SafeArrayGetUBound(ids,1,&hi),"property runtime upper bound");
+        auto size=int64_t(hi)-lo+1;
+        if(size<1||size>32)throw IdentityUnavailable("empty or oversized UIA runtime property");
+        n.n=static_cast<int32_t>(size);
+        for(int j=0;j<n.n;++j){
+            LONG index=lo+j;
+            hr(SafeArrayGetElement(ids,&index,&n.runtime[j]),"property runtime ID item");
+        }
+        return;
+    }
     if(int64_t(hi)-lo>=32)throw IdentityUnavailable("UIA runtime ID length "+std::to_string(int64_t(hi)-lo+1)+" exceeds 32");
     n.n=hi-lo+1;
     for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
@@ -158,11 +176,14 @@ Item physical_exact(HWND root,DWORD pid,const OdNode& target){
     need(physical_handle(root,pid,result.e.Get())==target.hwnd,"physical UIA mapping changed");
     result.n.hwnd=target.hwnd;return result;
 }
+std::vector<Item> scan_role(HWND,DWORD,int,const uint16_t*);
 Item scoped_exact(HWND root,DWORD pid,const OdNode& target){
     need(target.container!=0&&!target.hwnd,"invalid selection container identity");
     HWND h=reinterpret_cast<HWND>(static_cast<uintptr_t>(target.container));
     need(child_hwnd(root,pid,h),"stale selection container scope");
-    auto item=exact_from(scan(h,pid,false),pid,target);
+    // Narrow enumeration to the exact approved role and name. Resolve
+    // again on each check and require full identity and container equality.
+    auto item=exact_from(scan_role(h,pid,target.role,target.name),pid,target);
     need((item.n.flags&32)&&selection_container(root,pid,item.e.Get())==target.container,"selection container changed");
     item.n.container=target.container;return item;
 }
@@ -323,8 +344,18 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
             HWND edit=reinterpret_cast<HWND>(target->hwnd);
             wchar_t cls[64]{};
             if(edit && target->role==50004 && GetClassNameW(edit,cls,64)>0 && _wcsicmp(cls,L"Edit")==0){
-                need(child_hwnd(root,pid,edit)&&IsWindowVisible(edit)&&IsWindowEnabled(edit)&&IsWindowUnicode(edit),
+                need(child_hwnd(root,pid,edit)&&IsWindowVisible(edit)&&IsWindowEnabled(edit),
                      "native edit scope changed");
+                const BOOL unicode=IsWindowUnicode(edit);
+                if(!unicode){
+                    // The target process may have a different active code page.
+                    // Restrict legacy ANSI edits to invariant ASCII in both directions.
+                    auto invariant=[](const uint16_t* s){
+                        for(;*s;++s)if(*s>127)return false;
+                        return true;
+                    };
+                    need(invariant(expected)&&invariant(value),"ANSI edit requires lossless ASCII");
+                }
                 auto style=GetWindowLongPtrW(edit,GWL_STYLE);
                 need(style!=0 && !(style&(ES_READONLY|ES_PASSWORD)),"protected native edit");
                 need(physical_handle(root,pid,t.e.Get())==target->hwnd,"edit provider changed");
@@ -334,7 +365,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                      && count<=2048 && count==std::wcslen(prior)
                      && std::wcscmp(prior,reinterpret_cast<const wchar_t*>(expected))==0,
                      "independent edit precondition changed");
-                need(child_hwnd(root,pid,edit)&&GetWindowLongPtrW(edit,GWL_STYLE)==style&&IsWindowEnabled(edit),
+                need(child_hwnd(root,pid,edit)&&GetWindowLongPtrW(edit,GWL_STYLE)==style&&IsWindowEnabled(edit)&&IsWindowVisible(edit)&&IsWindowUnicode(edit)==unicode,
                      "native edit changed");
                 DWORD_PTR accepted=0;*edit_route=1;
                 start=Clock::now();
@@ -358,7 +389,11 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 start=Clock::now();hr(p->Select(),"select failed");
             }
         }
-        else if(op==5||op==6){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");if(op==5){start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
+        else if(op==5||op==6){auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"expand pattern missing");ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand precondition");need((expected[0]=='0'&&s==ExpandCollapseState_Collapsed)||(expected[0]=='1'&&s==ExpandCollapseState_Expanded),"expand state changed");wchar_t nativeClass[64]{};
+            auto mapped=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
+            // Choose the existing checked message route before any dispatch.
+            bool standard=target->role==50003&&mapped&&GetClassNameW(mapped,nativeClass,64)>0&&_wcsicmp(nativeClass,L"ComboBox")==0;
+            if(op==5&&!standard){start=Clock::now();if(value[0]=='1')hr(p->Expand(),"expand failed");else hr(p->Collapse(),"collapse failed");}
             else{
                 need(target->hwnd,"physical combo fast path required");
                 HWND combo=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
