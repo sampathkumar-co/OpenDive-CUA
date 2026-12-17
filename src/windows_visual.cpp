@@ -229,7 +229,8 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         };
         uint32_t count=0;double text_angle=0;
         recognize(pixels,1,words,count,text_angle);
-        // Native fusion only. Reuse this exact frame, bounded by the same pixel cap.
+        // Native fusion or explicit frame-bound target proposals only.
+        // Reuse this exact frame, bounded by the same pixel cap.
         if(extra && extra_count && extra_angle && uint64_t(crop_w)*crop_h*4<=1920*1080 &&
             2*crop_w<=OcrEngine::MaxImageDimension() && 2*crop_h<=OcrEngine::MaxImageDimension()){
             std::vector<uint8_t> enlarged(pixels.size()*4);

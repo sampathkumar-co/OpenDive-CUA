@@ -109,8 +109,8 @@ pub(crate) fn validate_adaptive(plan:&Plan,alternatives:&[Vec<String>],origin:&s
     for(a,alt)in plan.steps.iter().zip(alternatives){
         ensure!(matches!(a,Action::Navigate{..}|Action::Read{..}|Action::Fill{..}|Action::Activate{..}
             |Action::Check{..}|Action::Uncheck{..}|Action::CheckKey{..}|Action::UncheckKey{..}
-            |Action::Select{..}|Action::ApiGet{..}),"unsupported adaptive action");
-        if let Action::Activate{id,verify_id,..}=a{ensure!(id!=verify_id,"activation requires distinct witness");}
+            |Action::Select{..}|Action::ApiGet{..}|Action::ClickTransition{..}|Action::DragTransition{..}),"unsupported adaptive action");
+        if let Action::Activate{id,verify_id,..}|Action::ClickTransition{id,verify_id,..}=a{ensure!(id!=verify_id,"activation requires distinct witness");}
         if alt.is_empty(){continue;}
         let primary=a.adaptive_selector().context("alternative not supported for this action")?;
         ensure!(alt.len()<=2&&alt.iter().all(|s|id(s)&&s!=primary)&&alt.iter().collect::<std::collections::BTreeSet<_>>().len()==alt.len(),"invalid selector alternatives");

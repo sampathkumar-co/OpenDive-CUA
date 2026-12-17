@@ -375,6 +375,8 @@ enum BrowserStep{
     Check{selector:String},Uncheck{selector:String},
     CheckKey{selector:String},UncheckKey{selector:String},
     Activate{selector:String,witness:String,expected:String},
+    ClickTransition{selector:String,witness:String,before:String,expected:String},
+    DragTransition{selector:String,destination:String,witness:String,before:String,expected:String},
 }
 impl BrowserStep{
     fn slots(&self)->Vec<&str>{
@@ -385,6 +387,8 @@ impl BrowserStep{
             Self::Fill{selector,value}|Self::Select{selector,value}=>vec![selector,value],
             Self::Check{selector}|Self::Uncheck{selector}|Self::CheckKey{selector}|Self::UncheckKey{selector}=>vec![selector],
             Self::Activate{selector,witness,expected}=>vec![selector,witness,expected],
+            Self::ClickTransition{selector,witness,before,expected}=>vec![selector,witness,before,expected],
+            Self::DragTransition{selector,destination,witness,before,expected}=>vec![selector,destination,witness,before,expected],
         }
     }
 }
@@ -417,6 +421,8 @@ impl Skill{
                 A::CheckKey{id}=>BrowserStep::CheckKey{selector:find(id)?},
                 A::UncheckKey{id}=>BrowserStep::UncheckKey{selector:find(id)?},
                 A::Activate{id,verify_id,expected}=>BrowserStep::Activate{selector:find(id)?,witness:find(verify_id)?,expected:find(expected)?},
+                A::ClickTransition{id,verify_id,before,expected}=>BrowserStep::ClickTransition{selector:find(id)?,witness:find(verify_id)?,before:find(before)?,expected:find(expected)?},
+                A::DragTransition{id,destination,verify_id,before,expected}=>BrowserStep::DragTransition{selector:find(id)?,destination:find(destination)?,witness:find(verify_id)?,before:find(before)?,expected:find(expected)?},
                 _=>anyhow::bail!("unsupported browser skill action"),
             });
         }
@@ -449,10 +455,12 @@ impl Skill{
                 BrowserStep::CheckKey{selector}=>A::CheckKey{id:get(selector)?},
                 BrowserStep::UncheckKey{selector}=>A::UncheckKey{id:get(selector)?},
                 BrowserStep::Activate{selector,witness,expected}=>A::Activate{id:get(selector)?,verify_id:get(witness)?,expected:get(expected)?},
+                BrowserStep::ClickTransition{selector,witness,before,expected}=>A::ClickTransition{id:get(selector)?,verify_id:get(witness)?,before:get(before)?,expected:get(expected)?},
+                BrowserStep::DragTransition{selector,destination,witness,before,expected}=>A::DragTransition{id:get(selector)?,destination:get(destination)?,verify_id:get(witness)?,before:get(before)?,expected:get(expected)?},
             });
         }
         let p=P{version:1,steps};p.validate(origin)?;
-        for a in &p.steps{if let A::Activate{id,verify_id,..}=a{
+        for a in &p.steps{if let A::Activate{id,verify_id,..}|A::ClickTransition{id,verify_id,..}=a{
             ensure!(id!=verify_id,"learned activation needs a separate witness");
         }}
         Ok(p)
@@ -605,7 +613,7 @@ impl Store{
 /// current workspace/origin, not authorization tokens.
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate}
+enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate,BrowserClickTransition,BrowserDragTransition}
 #[derive(Clone,Debug,Serialize,PartialEq,Eq)]
 struct Descriptor{
     handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
@@ -648,6 +656,8 @@ impl Skill{
                 BrowserStep::CheckKey{selector}=>{operations.push(Operation::BrowserCheckKey);add(selector,"semantic_selector");}
                 BrowserStep::UncheckKey{selector}=>{operations.push(Operation::BrowserUncheckKey);add(selector,"semantic_selector");}
                 BrowserStep::Activate{selector,witness,expected}=>{operations.push(Operation::BrowserActivate);add(selector,"semantic_selector");add(witness,"semantic_selector");add(expected,"expected_text");}
+                BrowserStep::ClickTransition{selector,witness,before,expected}=>{operations.push(Operation::BrowserClickTransition);add(selector,"semantic_selector");add(witness,"semantic_selector");add(before,"expected_text");add(expected,"expected_text");}
+                BrowserStep::DragTransition{selector,destination,witness,before,expected}=>{operations.push(Operation::BrowserDragTransition);add(selector,"semantic_selector");add(destination,"semantic_selector");add(witness,"semantic_selector");add(before,"expected_text");add(expected,"expected_text");}
             }}
             ("browser",serde_json::to_value(steps)?)
         }else{
@@ -696,6 +706,8 @@ impl Skill{
                 A::CheckKey{id}=>BrowserStep::CheckKey{selector:slot("selector",id.clone())},
                 A::UncheckKey{id}=>BrowserStep::UncheckKey{selector:slot("selector",id.clone())},
                 A::Activate{id,verify_id,expected}=>BrowserStep::Activate{selector:slot("selector",id.clone()),witness:slot("witness",verify_id.clone()),expected:slot("expected",expected.clone())},
+                A::ClickTransition{id,verify_id,before,expected}=>BrowserStep::ClickTransition{selector:slot("selector",id.clone()),witness:slot("witness",verify_id.clone()),before:slot("before",before.clone()),expected:slot("expected",expected.clone())},
+                A::DragTransition{id,destination,verify_id,before,expected}=>BrowserStep::DragTransition{selector:slot("selector",id.clone()),destination:slot("destination",destination.clone()),witness:slot("witness",verify_id.clone()),before:slot("before",before.clone()),expected:slot("expected",expected.clone())},
                 _=>anyhow::bail!("unsupported browser induction action"),
             });
         }
@@ -1196,6 +1208,27 @@ mod tests{
         assert!(s.instantiate(&Bindings::new()).is_err());
         let mutation:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[{"type":"click","id":"editor","verify_id":"status","expected":"test"}]})).unwrap();
         assert!(Skill::compile_browser(&mutation,&b,"a".repeat(64),origin).is_err());
+    }
+    #[test]
+    fn browser_transition_skills_keep_preconditions_and_support_new_bindings(){
+        let origin="http://127.0.0.1:8080";
+        let plan:crate::browser::Plan=serde_json::from_value(serde_json::json!({"version":1,"steps":[
+            {"type":"click_transition","id":"private-source","verify_id":"private-status","before":"private-before","expected":"private-after"},
+            {"type":"drag_transition","id":"private-card","destination":"private-destination","verify_id":"private-status","before":"private-after","expected":"private-final"}
+        ]})).unwrap();
+        let (skill,bindings)=Skill::induce_browser(&plan,"a".repeat(64),origin).unwrap();
+        assert_eq!(skill.instantiate_browser(&bindings,origin).unwrap(),plan);
+        assert!(!serde_json::to_string(&skill).unwrap().contains("private-"));
+        let mut next=bindings.clone();
+        next.insert("s1_selector".into(),"new-source".into());
+        next.insert("s2_destination".into(),"new-destination".into());
+        assert_ne!(skill.instantiate_browser(&next,origin).unwrap(),plan);
+        next.insert("s2_destination".into(),next["s2_selector"].clone());
+        assert!(skill.instantiate_browser(&next,origin).is_err());
+        let mut wrong=bindings.clone();wrong.insert("s1_expected".into(),wrong["s1_before"].clone());
+        assert!(skill.instantiate_browser(&wrong,origin).is_err());
+        let mut wrong=bindings.clone();wrong.insert("s1_witness".into(),wrong["s1_selector"].clone());
+        assert!(skill.instantiate_browser(&wrong,origin).is_err());
     }
     #[test]
     fn desktop_adaptation_rejects_ambiguity_and_invalid_alternatives(){

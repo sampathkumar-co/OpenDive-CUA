@@ -288,7 +288,7 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
     let mut frame_pixels=if bind_frame{vec![0u8;crate::visual_delta::MAX_PIXELS*4]}else{Vec::new()};
     let frame_ptr=if bind_frame{frame_pixels.as_mut_ptr()}else{std::ptr::null_mut()};
-    let mut extra=if req.native_target.is_some() && req.region.is_none(){raw.clone()}else{Vec::new()};
+    let mut extra=if (req.native_target.is_some() || bind_frame) && req.region.is_none(){raw.clone()}else{Vec::new()};
     let extra_ptr=if extra.is_empty(){std::ptr::null_mut()}else{extra.as_mut_ptr()};
     let mut extra_count=0u32;
     let mut extra_angle=0.0;
