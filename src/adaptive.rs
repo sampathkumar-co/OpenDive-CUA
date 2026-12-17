@@ -1,0 +1,1158 @@
+//! G7 initial bounded observe-act-verify controller. The authority is the
+//! caller's explicit goal and approval, never an observation or model output.
+//! Current scope: trusted read-only workspace. No implicit fallback to writes,
+//! shell, browser, desktop, vision, or an unapproved alternative.
+use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy},
+    skills::SkillSession,workspace::{validate_path,Workspace},worker};
+use anyhow::{ensure,Context,Result};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
+use std::{collections::BTreeSet,io::Read,path::Path,time::Instant};
+
+const MAX_GOALS:usize=8;
+const MAX_ALTERNATIVES:usize=3;
+const MAX_RECOVERIES:usize=2;
+const MAX_DISPATCH:usize=32;
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum Op{List,Exists}
+#[derive(Clone,Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Goal{operation:Op,alternatives:Vec<String>}
+impl Goal{
+    fn validate(&self)->Result<()>{
+        ensure!((1..=MAX_ALTERNATIVES).contains(&self.alternatives.len()),"invalid alternatives count");
+        let mut seen=BTreeSet::new();
+        for p in &self.alternatives{
+            validate_path(p)?;
+            ensure!(!p.contains('/')&&p.len()<=256,"only exact root names or root itself supported");
+            ensure!(seen.insert(p),"duplicate alternatives");
+        }
+        Ok(())
+    }
+    fn action(&self,path:&str)->Action{
+        match self.operation{Op::List=>Action::List{path:path.into()},Op::Exists=>Action::Exists{path:path.into()}}
+    }
+    fn select(&self,names:&[String],used:&BTreeSet<String>)->Option<String>{
+        self.alternatives.iter().find(|p|!used.contains(*p)&&(p.as_str()=="."||names.contains(p))).cloned()
+    }
+}
+#[derive(Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum Request{
+    Structured{goals:Vec<Goal>,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool},
+    Natural{intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+        #[serde(default)] model_recovery:bool,#[serde(default)] initial_plan:Option<Plan>},
+}
+/// Strict, bounded recovery proposal. A model may suggest a newly observed
+/// name, not authorize it, change the operation, or extend the plan.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryQuery{
+    intent:String, failed:Action, before:Vec<String>, after:Vec<String>,
+    tried:Vec<String>, completed:Vec<Action>, remaining:Vec<Action>,
+}
+impl RecoveryQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid recovery intent");
+        for names in [&self.before,&self.after]{
+            ensure!(crate::planner::voice_inventory(names.to_vec())?==*names,"invalid recovery inventory");
+        }
+        let path=self.failed.path().context("missing failed path")?;
+        ensure!(path!="."&&self.before.iter().any(|n|n==path)&&!self.after.iter().any(|n|n==path),"failed target not confirmed absent");
+        ensure!((1..=MAX_RECOVERIES+1).contains(&self.tried.len())&&self.tried.iter().any(|s|s==path),"invalid recovery attempts");
+        let mut seen=BTreeSet::new();
+        for s in &self.tried{validate_path(s)?;ensure!(s!="."&&!s.contains('/')&&seen.insert(s),"invalid attempted target");}
+        let steps=self.completed.iter().chain(std::iter::once(&self.failed)).chain(self.remaining.iter()).cloned().collect::<Vec<_>>();
+        ensure!(steps.len()<=MAX_GOALS&&steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"invalid recovery action scope");
+        let plan=Plan{version:1,steps};plan.validate()?;
+        ensure!(plan.steps.iter().all(|a|a.path().is_some_and(|s|!s.contains('/'))),"nested recovery paths unsupported");
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"recovery payload budget");
+        Ok(())
+    }
+    fn candidates(&self)->Vec<&str>{
+        self.after.iter().filter(|n|!self.before.contains(n)&&!self.tried.contains(n)
+            &&!self.completed.iter().chain(&self.remaining).any(|a|a.path()==Some(n.as_str())))
+            .map(String::as_str).collect()
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum RecoveryProposal{Replace{path:String},Abstain{}}
+pub(crate) fn validate_recovery(q:&RecoveryQuery,p:&RecoveryProposal)->Result<Option<String>>{
+    q.validate()?;
+    match p{
+        RecoveryProposal::Abstain{}=>Ok(None),
+        RecoveryProposal::Replace{path}=>{
+            ensure!(q.candidates().contains(&path.as_str()),"replacement not in newly observed eligible names");
+            Ok(Some(path.clone()))
+        }
+    }
+}
+
+fn yes()->bool{true}
+fn read_request(path:&Path)->Result<Request>{
+    let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;
+    ensure!(b.len()<=262144,"request too large");Ok(serde_json::from_slice(&b)?)
+}
+fn hash(value:&Value)->Result<String>{Ok(format!("{:x}",Sha256::digest(serde_json::to_vec(value)?)))}
+fn entries(value:Value)->Result<Vec<String>>{
+    let mut names:Vec<String>=serde_json::from_value(value.get("entries").cloned().context("missing listing")?)?;
+    ensure!(names.len()<=4096&&names.iter().all(|s|s.len()<=512),"listing verification budget");
+    names.sort();
+    ensure!(names.windows(2).all(|w|w[0]!=w[1]),"duplicate listing entries");
+    Ok(names)
+}
+struct Run<'a>{
+    w:&'a Workspace,policy:Policy,cancel:&'a Cancel,dispatches:usize,recoveries:usize,
+}
+impl Run<'_>{
+    fn call(&mut self,a:&Action)->Result<Value>{
+        self.cancel.check()?;
+        ensure!(self.dispatches<MAX_DISPATCH,"adaptive dispatch budget exhausted");
+        ensure!(matches!(a,Action::List{..}|Action::Exists{..}),"unsupported adaptive action");
+        self.policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
+        self.dispatches+=1;
+        let result=worker::action(self.w,self.policy,a,self.cancel)?;
+        self.cancel.check()?;Ok(result)
+    }
+    fn observe(&mut self,reason:&str)->Result<Vec<String>>{
+        ensure!(consent(&format!("Inspect workspace root names locally ({reason})?"),self.cancel)?,"inventory denied");
+        let names=entries(self.call(&Action::List{path:".".into()})?)?;
+        // Root inventory is complete or rejected; no truncation.
+        crate::planner::voice_inventory(names)
+    }
+    fn check(&mut self,a:&Action,first:Value)->Result<Value>{
+        // Independent readback request in another supervised worker. For
+        // Exists, use a different operation (root listing). For List, compare
+        // a second listing. This is fresh-state verification, not an
+        // independently implemented OS oracle.
+        match a{
+            Action::List{path}=>{
+                let expected=entries(first)?;
+                let actual=entries(self.call(&Action::List{path:path.clone()})?)?;
+                ensure!(actual==expected,"listing changed before verification");
+                Ok(json!({"entries":actual}))
+            }
+            Action::Exists{path}=>{
+                ensure!(first["exists"].as_bool()==Some(true),"missing existence result");
+                let names=entries(self.call(&Action::List{path:".".into()})?)?;
+                ensure!(path=="."||names.contains(path),"target absent in fresh readback");
+                Ok(json!({"exists":true}))
+            }
+            _=>anyhow::bail!("unsupported verification")
+        }
+    }
+    fn try_action(&mut self,a:&Action)->Result<Value>{
+        let first=self.call(a)?;
+        self.check(a,first)
+    }
+}
+fn validate_goals(goals:&[Goal])->Result<()>{
+    ensure!((1..=MAX_GOALS).contains(&goals.len()),"invalid goal count");
+    for g in goals{g.validate()?;}Ok(())
+}
+fn plan_goals(goals:&[Goal],names:&[String])->Result<Plan>{
+    validate_goals(goals)?;
+    let mut steps=Vec::new();
+    for g in goals{
+        let p=g.select(names,&BTreeSet::new()).context("no observed permitted target")?;
+        steps.push(g.action(&p));
+    }
+    let plan=Plan{version:1,steps};plan.validate()?;Ok(plan)
+}
+/// Model-facing observation contract for the selected local browser page.
+/// This is an explicit route, not automatic cross-application route selection.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+enum ControlKind{Edit,Select,Checkbox,Text}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserControl{
+    selector:String,kind:ControlKind,label:String,text:String,options:Vec<String>,checked:Option<bool>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserQuery{
+    intent:String,origin:String,controls:Vec<BrowserControl>,
+}
+impl BrowserQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        crate::browser::validate_origin(&self.origin)?;
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid browser intent");
+        ensure!((1..=64).contains(&self.controls.len()),"browser observation budget");
+        let mut seen=BTreeSet::new();
+        for c in &self.controls{
+            ensure!(crate::browser::id(&c.selector)&&seen.insert(&c.selector),"invalid or duplicate observed selector");
+            ensure!(c.label.len()<=1024&&c.text.len()<=2048&&c.options.len()<=32&&c.options.iter().all(|s|s.len()<=1024),"observed metadata budget");
+            match c.kind{
+                ControlKind::Edit=>ensure!(c.text.is_empty()&&c.options.is_empty()&&c.checked.is_none(),"unexpected edit metadata"),
+                ControlKind::Select=>ensure!(c.text.is_empty()&&c.checked.is_none(),"unexpected select metadata"),
+                ControlKind::Checkbox=>ensure!(c.text.is_empty()&&c.options.is_empty()&&c.checked.is_some(),"unexpected checkbox metadata"),
+                ControlKind::Text=>ensure!(c.options.is_empty()&&c.checked.is_none(),"unexpected text metadata"),
+            }
+        }
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"browser model payload budget");
+        Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum BrowserProposal{Actions{steps:Vec<crate::browser::Action>},Abstain{}}
+pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Result<Option<Vec<crate::browser::Action>>>{
+    use crate::browser::Action as A;
+    q.validate()?;
+    let BrowserProposal::Actions{steps}=p else{return Ok(None)};
+    ensure!((1..=8).contains(&steps.len()),"browser proposal step budget");
+    crate::browser::Plan{version:1,steps:steps.clone()}.validate(&q.origin)?;
+    let mut used=BTreeSet::new();
+    for a in steps{
+        let id=a.adaptive_selector().context("unsupported observed browser action")?;
+        ensure!(used.insert(id),"repeated observed control; no speculative multi-mutation");
+        let c=q.controls.iter().find(|c|c.selector==id).context("unobserved browser selector")?;
+        match(a,&c.kind){
+            (A::Read{expected,..},ControlKind::Text)=>ensure!(expected==&c.text,"read witness not observed"),
+            (A::Fill{value,..},ControlKind::Edit)=>ensure!(value.len()<=4096,"input budget"),
+            (A::Select{value,..},ControlKind::Select)=>ensure!(c.options.contains(value),"unobserved option"),
+            (A::Check{..},ControlKind::Checkbox)=>ensure!(c.checked==Some(false),"checkbox already checked"),
+            (A::Uncheck{..},ControlKind::Checkbox)=>ensure!(c.checked==Some(true),"checkbox already unchecked"),
+            _=>anyhow::bail!("observed control capability mismatch"),
+        }
+    }
+    Ok(Some(steps.clone()))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserNaturalRequest{
+    intent:String,url:String,expected_title:String,#[serde(default)] learn:bool,
+}
+#[cfg(any(target_os="linux",windows))]
+fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==7&&a[6]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled browser cloud consent required");
+    let origin=a[4].to_str().context("invalid origin")?;
+    crate::browser::validate_origin(origin)?;
+    let python=Path::new(&a[5]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"browser request budget");
+    let r:BrowserNaturalRequest=serde_json::from_slice(&bytes)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_browser_natural(Path::new(&a[1]),Path::new(&a[2]),r,origin,python,&cancel,0)
+}
+#[cfg(any(target_os="linux",windows))]
+fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize)->Result<()>{
+    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
+    let start=Instant::now();
+    let w=Workspace::open(workspace)?;
+    ensure!(consent("Open dedicated trusted browser skill cache?",cancel)?,"cache denied");
+    let mut session=SkillSession::open_browser(cache,&w,origin)?;
+    let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
+    let verified=crate::browser::run_observed(python,origin,navigation,|controls|{
+        let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
+        q.validate()?;
+        ensure!(consent(&format!("Send exact browser intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"browser model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"browser_grounded_plan"}));
+        let proposal=worker::browser_cloud(&q,&cancel)?;
+        let steps=validate_browser_proposal(&q,&proposal)?.context("model abstained from browser planning")?;
+        println!("{}",json!({"event":"observed_browser_plan","steps":steps}));
+        Ok(steps)
+    },&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified browser workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_browser_completed","source":"model_observed_browser_plan","verified":true,
+        "plan":verified,"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserGoal{
+    action:crate::browser::Action,
+    #[serde(default)] alternatives:Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserRequest{
+    version:u8,steps:Vec<BrowserGoal>,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+}
+#[cfg(any(target_os="linux",windows))]
+fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==6,"usage: opendive adaptive --trusted-local-browser WORKSPACE CACHE REQUEST ORIGIN PYTHON");
+    let origin=a[4].to_str().context("invalid origin")?;
+    let python=Path::new(&a[5]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"browser adaptive request budget");
+    let request:BrowserRequest=serde_json::from_slice(&bytes)?;
+    let alternatives=request.steps.iter().map(|s|s.alternatives.clone()).collect::<Vec<_>>();
+    let plan=crate::browser::Plan{version:request.version,steps:request.steps.into_iter().map(|s|s.action).collect()};
+    crate::browser::validate_adaptive(&plan,&alternatives,origin)?;
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted browser skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open_browser(Path::new(&a[2]),&w,origin)?;
+    let (p,source)=if request.use_skills{
+        match session.reuse_exact_browser(&plan,origin)?{Some(p)=>(p,"typed_browser_skill"),None=>(plan,"typed_browser_plan")}
+    }else{(plan,"typed_browser_plan")};
+    println!("{}",json!({"event":"adaptive_browser_planned","source":source,"plan":p,"model_calls":0}));
+    let verified=crate::browser::run_adaptive(python,origin,&p,&alternatives,&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if request.learn&&consent("Store only verified browser workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_browser_completed","verified":true,"plan":verified,"source":source,"learned":learned,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+/// Metadata only. Existing editable values are retained in the local
+/// observation, never copied into the outbound query.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+enum DesktopCapability{Edit,Toggle}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopControl{
+    id:u32,selector:crate::skills::DesktopSelector,capability:DesktopCapability,checked:Option<bool>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DesktopQuery{intent:String,controls:Vec<DesktopControl>}
+impl DesktopQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid desktop intent");
+        ensure!((1..=64).contains(&self.controls.len()),"desktop inventory budget");
+        let mut ids=BTreeSet::new();
+        for (i,c) in self.controls.iter().enumerate(){
+            ensure!(c.id==i as u32+1&&ids.insert(c.id),"invalid observed ID");
+            let s=&c.selector;
+            ensure!(!s.automation_id.is_empty()&&[&s.automation_id,&s.name].iter().all(|v|v.encode_utf16().count()<=256&&!v.chars().any(char::is_control)),"invalid observed selector");
+            ensure!(self.controls.iter().filter(|x|x.selector==c.selector).count()==1,"ambiguous observed control");
+            match c.capability{
+                DesktopCapability::Edit=>ensure!(s.role==50004&&c.checked.is_none(),"invalid edit capability"),
+                DesktopCapability::Toggle=>ensure!(s.role==50002&&c.checked.is_some(),"invalid toggle capability"),
+            }
+        }
+        ensure!(serde_json::to_vec(self)?.len()<=32768,"desktop model payload budget");Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum DesktopModelAction{SetValue{id:u32,value:String},Toggle{id:u32,value:bool}}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum DesktopProposal{Actions{steps:Vec<DesktopModelAction>},Abstain{}}
+pub(crate) fn validate_desktop_proposal(q:&DesktopQuery,p:&DesktopProposal)->Result<()>{
+    q.validate()?;
+    let DesktopProposal::Actions{steps}=p else{return Ok(())};
+    ensure!((1..=8).contains(&steps.len()),"desktop proposal budget");
+    let mut used=BTreeSet::new();
+    for a in steps{
+        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        ensure!(used.insert(id),"repeated desktop target");
+        let c=q.controls.iter().find(|c|c.id==id).context("unobserved desktop target")?;
+        match(a,&c.capability){
+            (DesktopModelAction::SetValue{value,..},DesktopCapability::Edit)=>ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid edit value"),
+            (DesktopModelAction::Toggle{value,..},DesktopCapability::Toggle)=>ensure!(c.checked==Some(!*value),"toggle state already satisfied"),
+            _=>anyhow::bail!("desktop capability mismatch"),
+        }
+    }
+    Ok(())
+}
+/// Build a sanitized inventory and a separate local precondition map.
+fn desktop_inventory(intent:String,observation:&Value)->Result<(DesktopQuery,Vec<String>)>{
+    ensure!(observation["verified"]==true,"unverified observation");
+    let controls=observation["controls"].as_array().context("missing UIA controls")?;
+    ensure!(controls.len()<=64,"UIA inventory budget");
+    let mut metadata=Vec::new();let mut before=Vec::new();
+    let targets=controls.iter().map(|c|serde_json::from_value::<crate::semantic::UiaTarget>(c["target"].clone())).collect::<std::result::Result<Vec<_>,_>>()?;
+    for (c,t) in controls.iter().zip(&targets){
+        t.validate()?;
+        if t.automation_id.is_empty()||[&t.automation_id,&t.name].iter().any(|s|s.chars().any(char::is_control)){continue;}
+        if targets.iter().filter(|x|x.role==t.role&&x.automation_id==t.automation_id&&x.name==t.name).count()!=1{continue;}
+        let Some(value)=c["value"].as_str() else{continue};
+        let (capability,checked)=if t.role==50004&&c["set_value"]==true{
+            if value.encode_utf16().count()>2048||value.contains('\0'){continue;}
+            (DesktopCapability::Edit,None)
+        }else if t.role==50002&&c["toggle"]==true{
+            let checked=match value{"0"=>false,"1"=>true,_=>continue};
+            (DesktopCapability::Toggle,Some(checked))
+        }else{continue};
+        metadata.push(DesktopControl{id:metadata.len() as u32+1,
+            selector:crate::skills::DesktopSelector{role:t.role,automation_id:t.automation_id.clone(),name:t.name.clone()},capability,checked});
+        before.push(value.to_owned());
+    }
+    let q=DesktopQuery{intent,controls:metadata};q.validate()?;Ok((q,before))
+}
+fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Result<Vec<crate::skills::DesktopRequest>>{
+    use crate::skills::DesktopRequest as R;
+    validate_desktop_proposal(q,p)?;
+    ensure!(before.len()==q.controls.len(),"local state mismatch");
+    let DesktopProposal::Actions{steps}=p else{anyhow::bail!("model abstained from desktop planning")};
+    let mut result=Vec::new();
+    for a in steps{
+        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        let i=id as usize-1;let c=&q.controls[i];
+        let r=match a{
+            DesktopModelAction::SetValue{value,..}=>R::SetValue{selector:c.selector.clone(),expected:before[i].clone(),value:value.clone()},
+            DesktopModelAction::Toggle{value,..}=>R::Toggle{selector:c.selector.clone(),expected:c.checked.context("missing toggle state")?,value:*value},
+        };
+        result.push(r);
+    }
+    crate::skills::validate_desktop_adaptive(&result,&vec![vec![];result.len()])?;
+    Ok(result)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopNaturalRequest{
+    intent:String,window:crate::skills::DesktopWindow,#[serde(default)] learn:bool,
+}
+#[cfg(windows)]
+fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled desktop cloud consent required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"desktop request budget");
+    let r:DesktopNaturalRequest=serde_json::from_slice(&bytes)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_desktop_natural(Path::new(&a[1]),Path::new(&a[2]),r,&cancel,0)
+}
+#[cfg(windows)]
+fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize)->Result<()>{
+    r.window.validate()?;
+    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
+    let start=Instant::now();let w=Workspace::open(workspace)?;
+    ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
+    let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
+    let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
+        let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
+        ensure!(consent(&format!("Send exact desktop intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"desktop model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"desktop_grounded_plan"}));
+        let proposal=worker::desktop_cloud(&q,&cancel)?;
+        let actions=materialize_desktop(&q,&before,&proposal)?;
+        // Reuse G6 only when the typed proposal exactly matches its recipe.
+        // The cloud call already happened; no inference saving is claimed.
+        Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions))
+    },&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified desktop workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":"model_observed_desktop_plan","verified":true,
+        "steps":verified.len(),"model_calls":1+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopGoal{
+    action:crate::skills::DesktopRequest,
+    #[serde(default)] alternatives:Vec<crate::skills::DesktopSelector>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopAdaptiveRequest{
+    window:crate::skills::DesktopWindow,steps:Vec<DesktopGoal>,
+    #[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+}
+#[cfg(windows)]
+fn desktop_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==4,"usage: opendive adaptive --trusted-desktop WORKSPACE CACHE REQUEST");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"desktop adaptive request budget");
+    let r:DesktopAdaptiveRequest=serde_json::from_slice(&bytes)?;
+    let alternatives=r.steps.iter().map(|s|s.alternatives.clone()).collect::<Vec<_>>();
+    let requested=r.steps.into_iter().map(|s|s.action).collect::<Vec<_>>();
+    crate::skills::validate_desktop_adaptive(&requested,&alternatives)?;
+    let start=Instant::now();
+    let w=Workspace::open(Path::new(&a[1]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    ensure!(consent("Open dedicated trusted desktop skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open_desktop(Path::new(&a[2]),&w,&r.window)?;
+    let (actions,source)=if r.use_skills{
+        match session.reuse_exact_desktop(&requested)?{Some(s)=>(s,"typed_desktop_skill"),None=>(requested,"typed_desktop_plan")}
+    }else{(requested,"typed_desktop_plan")};
+    println!("{}",json!({"event":"adaptive_desktop_planned","source":source,"requests":actions,"model_calls":0}));
+    let verified=crate::skills::execute_desktop_adaptive(&actions,&r.window,&alternatives,&cancel)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store only verified desktop workflow structure?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":source,"verified":true,"requests":verified,
+        "learned":learned,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+/// Route selection is distinct from action planning. Only caller-offered
+/// scopes can be selected, and route selection is never action approval.
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum Route{Filesystem,Browser,Desktop}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteOffer{route:Route,label:String}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RouteQuery{intent:String,offers:Vec<RouteOffer>}
+impl RouteQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid routing intent");
+        ensure!((1..=3).contains(&self.offers.len()),"invalid route count");
+        let mut routes=BTreeSet::new();
+        for offer in &self.offers{
+            ensure!(routes.insert(offer.route)&&!offer.label.trim().is_empty()&&offer.label.len()<=512&&!offer.label.chars().any(char::is_control),"invalid route offer");
+        }
+        Ok(())
+    }
+    fn local_route(&self)->Result<Option<Route>>{
+        self.validate()?;
+        Ok(if self.offers.len()==1{Some(self.offers[0].route)}else{None})
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum RouteProposal{Select{route:Route},Abstain{}}
+pub(crate) fn validate_route_proposal(q:&RouteQuery,p:&RouteProposal)->Result<Option<Route>>{
+    q.validate()?;
+    match p{
+        RouteProposal::Select{route}=>{
+            ensure!(q.offers.iter().any(|o|o.route==*route),"model selected unoffered route");
+            Ok(Some(*route))
+        }
+        RouteProposal::Abstain{}=>Ok(None),
+    }
+}
+#[derive(Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilesystemOffer{label:String,#[serde(default)] model_recovery:bool}
+#[derive(Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrowserOffer{label:String,origin:String,url:String,expected_title:String,python:std::path::PathBuf}
+#[derive(Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopOffer{label:String,window:crate::skills::DesktopWindow}
+#[derive(Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoutedRequest{
+    intent:String,#[serde(default)] learn:bool,#[serde(default="yes")] use_skills:bool,
+    #[serde(default)] filesystem:Option<FilesystemOffer>,
+    #[serde(default)] browser:Option<BrowserOffer>,
+    #[serde(default)] desktop:Option<DesktopOffer>,
+}
+impl RoutedRequest{
+    fn query(&self)->Result<RouteQuery>{
+        let mut offers=Vec::new();
+        if let Some(f)=&self.filesystem{offers.push(RouteOffer{route:Route::Filesystem,label:f.label.clone()});}
+        if let Some(b)=&self.browser{
+            ensure!(cfg!(any(target_os="linux",windows)),"browser route unsupported on this platform");
+            crate::browser::validate_origin(&b.origin)?;
+            ensure!(b.python.is_absolute()&&b.python.is_file(),"explicit absolute browser interpreter required");
+            crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Navigate{url:b.url.clone(),expected_title:b.expected_title.clone()}]}.validate(&b.origin)?;
+            offers.push(RouteOffer{route:Route::Browser,label:b.label.clone()});
+        }
+        if let Some(d)=&self.desktop{
+            ensure!(cfg!(windows),"native desktop route unsupported on this platform");
+            d.window.validate()?;
+            offers.push(RouteOffer{route:Route::Desktop,label:d.label.clone()});
+        }
+        let q=RouteQuery{intent:self.intent.clone(),offers};q.validate()?;Ok(q)
+    }
+}
+fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --route WORKSPACE CACHE REQUEST --cloud (model feature required)");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"routing request budget");
+    let r:RoutedRequest=serde_json::from_slice(&bytes)?;
+    let q=r.query()?;
+    let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();
+    let (route,calls)=if let Some(route)=q.local_route()?{(route,0)}else{
+        ensure!(consent(&format!("Send exact instruction and offered route labels to OpenAI for route selection? {}",crate::approval::display_json(&q)?),&cancel)?,"routing model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"route_selection"}));
+        let p=worker::route_cloud(&q,&cancel)?;
+        (validate_route_proposal(&q,&p)?.context("model abstained from routing")?,1)
+    };
+    execute_route(workspace,cache,r,route,&cancel,calls)?;
+    cancel.check()?;
+    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:&Cancel,calls:usize)->Result<()>{
+    // Confirm the actual selected scope locally, not only a model-visible
+    // label. Never execute another route if the selected one fails.
+    let scope=match route{
+        Route::Filesystem=>json!({"workspace":workspace}),
+        Route::Browser=>{
+            let b=r.browser.as_ref().context("browser scope missing")?;
+            json!({"origin":b.origin,"url":b.url,"expected_title":b.expected_title,"python":b.python})
+        }
+        Route::Desktop=>json!({"window":r.desktop.as_ref().context("desktop scope missing")?.window}),
+    };
+    ensure!(consent(&format!("Use selected route {} with this exact local scope? {}",crate::approval::display_json(&route)?,crate::approval::display_json(&scope)?),&cancel)?,"selected route declined");
+    cancel.check()?;
+    println!("{}",json!({"event":"route_selected","route":route,"routing_model_calls":calls}));
+    match route{
+        Route::Filesystem=>{
+            let f=r.filesystem.context("filesystem scope missing")?;
+            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,model_recovery:f.model_recovery,initial_plan:None},true,&cancel,calls)?;
+        }
+        Route::Browser=>{
+            #[cfg(any(target_os="linux",windows))]
+            {
+                let b=r.browser.context("browser scope missing")?;
+                run_browser_natural(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},&b.origin,&b.python,&cancel,calls)?;
+            }
+            #[cfg(not(any(target_os="linux",windows)))]
+            anyhow::bail!("browser route unavailable");
+        }
+        Route::Desktop=>{
+            #[cfg(windows)]
+            {
+                let d=r.desktop.context("desktop scope missing")?;
+                run_desktop_natural(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},&cancel,calls)?;
+            }
+            #[cfg(not(windows))]
+            anyhow::bail!("desktop route unavailable");
+        }
+    }
+    cancel.check()?;
+    Ok(())
+}
+/// Initial ordered multi-scope orchestration. Only independently expressible
+/// stages are supported: no implicit sharing of observations or credentials.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkflowStage{route:Route,intent:String}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum WorkflowProposal{Stages{stages:Vec<WorkflowStage>},Abstain{}}
+pub(crate) fn validate_workflow(q:&RouteQuery,p:&WorkflowProposal)->Result<Option<Vec<WorkflowStage>>>{
+    q.validate()?;
+    match p{
+        WorkflowProposal::Abstain{}=>Ok(None),
+        WorkflowProposal::Stages{stages}=>{
+            ensure!((2..=3).contains(&stages.len()),"workflow stage budget");
+            let mut routes=BTreeSet::new();
+            for stage in stages{
+                ensure!(q.offers.iter().any(|o|o.route==stage.route)&&routes.insert(stage.route),"unoffered or repeated workflow scope");
+                ensure!(!stage.intent.trim().is_empty()&&stage.intent.len()<=2048&&!stage.intent.chars().any(char::is_control),"invalid workflow stage intent");
+            }
+            ensure!(serde_json::to_vec(p)?.len()<=16384,"workflow proposal budget");
+            Ok(Some(stages.clone()))
+        }
+    }
+}
+fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST --cloud");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"workflow request budget");
+    let r:RoutedRequest=serde_json::from_slice(&bytes)?;let q=r.query()?;
+    ensure!(q.offers.len()>=2,"workflow requires multiple approved scope offers");
+    // Keep the initial stage/model budget bounded; no adaptive cloud retries.
+    ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();
+    ensure!(consent(&format!("Send instruction and offered scope labels to OpenAI for an ordered workflow proposal? {}",crate::approval::display_json(&q)?),&cancel)?,"workflow model consent denied");
+    cancel.check()?;
+    println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
+    let proposal=worker::workflow_cloud(&q,&cancel)?;
+    let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
+    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
+    let mut completed=0;
+    for (i,stage) in stages.iter().enumerate(){
+        cancel.check()?;
+        let mut local=r.clone();local.intent=stage.intent.clone();local.learn=false;
+        println!("{}",json!({"event":"workflow_stage_start","stage":i+1,"route":stage.route,"completed_stages":completed}));
+        if let Err(e)=execute_route(Path::new(&a[1]),Path::new(&a[2]),local,stage.route,&cancel,0){
+            println!("{}",json!({"event":"workflow_stopped","stage":i+1,"completed_stages":completed,"verified":false,"task_completed":false,"automatic_replay":false}));
+            return Err(e.context("workflow stopped; prior effects may persist"));
+        }
+        cancel.check()?;completed+=1;
+        println!("{}",json!({"event":"workflow_stage_verified","stage":i+1,"route":stage.route}));
+    }
+    // This asserts only stage-level verified execution, not semantic
+    // satisfaction of the original goal or an inter-application data transfer.
+    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":completed,"planned_stages":stages.len(),"stage_execution_verified":true,"task_completed":false,"goal_verified":false,"model_calls":1+completed,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+/// Semantic-first locate request. No mutation is supported here. A visual
+/// match cannot authorize a click, assert persistence, or teach a skill.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocateRequest{
+    window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
+    #[serde(default)] vision_region:Option<crate::visual_grounding::RegionInput>,
+    #[serde(default)] auto_region:bool,
+    #[serde(default)] vision_invoke:Option<LocateInvoke>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocateInvoke{#[serde(default)] witness_name:Option<String>,expected:String,value:String,#[serde(default)] custom_surface:bool}
+// The user defines the transition. Match only a currently observed readable
+// precondition; never guess a witness or ask a model to assert completion.
+fn witness_matches(g:&LocateInvoke,t:&crate::semantic::UiaTarget,observed:&Value)->bool{
+    matches!(t.role,50004|50020)&&observed.as_str()==Some(g.expected.as_str())&&
+        g.witness_name.as_ref().is_none_or(|name|name==&t.name)
+}
+fn validate_locate_query(query:&str)->Result<()>{
+    ensure!(!query.trim().is_empty()&&query.len()<=256&&!query.chars().any(char::is_control)&&(1..=8).contains(&query.split_whitespace().count()),"invalid locate query");
+    Ok(())
+}
+#[cfg(windows)]
+fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
+    use crate::semantic::{Snapshot,UiaTarget};
+    ensure!(a.len()==2||a.len()==3&&a[2]=="--cloud","usage: opendive adaptive --visual-locate REQUEST [--cloud]");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[1]))?.take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=65536,"locate request budget");
+    let r:LocateRequest=serde_json::from_slice(&bytes)?;
+    validate_locate_query(&r.query)?;r.window.validate()?;
+    let vision=a.len()==3;
+    ensure!(!(r.auto_region&&r.vision_region.is_some())&&vision==(r.auto_region||r.vision_region.is_some()),"vision requires explicit cloud flag and exactly one region mode");
+    ensure!(r.vision_invoke.is_none(),"use the foreground-checked desktop-session visual input broker for mutations");
+    if let Some(region)=r.vision_region{region.validate(4096,4096)?;}
+    if vision{ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let start=Instant::now();
+    ensure!(consent(&format!("Inspect desktop for selected window? {}",crate::approval::display_json(&r.window)?),&cancel)?,"window discovery denied");
+    let mut worker=crate::worker::PersistentDesktop::start(policy,&cancel)?;
+    let initial=worker.action(&Action::DesktopInspect,policy,&cancel)?;
+    let snap:Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
+    snap.validate()?;ensure!(!snap.truncated,"incomplete window inventory");
+    let candidates=snap.windows.iter().filter(|w|w.pid==r.window.pid&&w.class==r.window.class&&w.name==r.window.name).collect::<Vec<_>>();
+    ensure!(candidates.len()==1,"selected window absent or ambiguous");
+    let window=candidates[0].clone();
+    let observe=Action::DesktopUiaObserve{window:window.clone()};
+    ensure!(consent(&format!("Inspect exact selected window controls? {}",crate::approval::display_json(&observe)?),&cancel)?,"semantic observation denied");
+    let result=worker.action(&observe,policy,&cancel)?;
+    ensure!(result["verified"]==true,"unverified native observation");
+    let created=result["process_created"].as_u64().filter(|n|*n>0).context("missing observed process identity")?;
+    let controls=result["controls"].as_array().context("missing native controls")?;
+    let mut exact=Vec::new();let mut witnesses=Vec::new();
+    for c in controls{
+        let t:UiaTarget=serde_json::from_value(c["target"].clone())?;
+        t.validate()?;
+        ensure!(t.root==window&&t.process_created==created,"foreign native observation");
+        if r.vision_invoke.as_ref().is_some_and(|g|witness_matches(g,&t,&c["value"])){witnesses.push(t.clone());}
+        if t.name==r.query{exact.push(json!({"name":t.name,"automation_id":t.automation_id,"role":t.role}));}
+    }
+    if !exact.is_empty(){
+        ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: semantic target found; use native planning");
+        println!("{}",json!({"event":"locate_observation","route":"semantic","status":if exact.len()==1{"unique_proposal_requires_review"}else{"ambiguous"},
+            "candidates":exact,"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+        return Ok(());
+    }
+    println!("{}",json!({"event":"semantic_miss","scope":"supported observed UIA control subset","input_dispatched":false}));
+    ensure!(r.visual_fallback,"visual fallback not enabled");
+    ensure!(cfg!(feature="visual-ocr"),"local visual OCR feature unavailable");
+    let request=crate::visual_grounding::VisualGroundRequest{native_target:None,window:window.clone(),process_created:created,query:r.query.clone(),region:None};
+    let action=Action::DesktopVisualGround{request};
+    ensure!(consent(&format!("Capture selected window locally for OCR proposal only? {}",crate::approval::display_json(&action)?),&cancel)?,"visual observation denied");
+    cancel.check()?;
+    let observed=worker.action(&action,policy,&cancel)?;
+    cancel.check()?;
+    ensure!(observed["verified"]==true&&observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false&&observed["executable_target"]==false&&observed["transcript_returned"]==false,"invalid visual observation contract");
+    if vision&&observed["status"]=="not_found_in_observed_text"{
+        let source:crate::visual_model::FrameSource=serde_json::from_value(observed["source"].clone())?;
+        let region=if r.auto_region{ensure!(observed["whole_frame_examined"]==true,"automatic region requires whole-frame observation");source.full_region()?}else{r.vision_region.context("missing explicit region")?};
+        if r.vision_invoke.is_some(){ensure!(witnesses.len()==1,"independent native witness absent or ambiguous");}
+        // Region mode is explicitly selected; automatic means full selected
+        // window, never desktop. No automatic redaction or transmission.
+        let capture=crate::visual_model::ImageRequest{window,process_created:created,region:Some(region)};
+        if let Some(goal)=&r.vision_invoke{println!("{}",json!({"event":"vision_witness_selected","mode":if goal.witness_name.is_some(){"explicit"}else{"unique_precondition"},"target":witnesses[0],"input_dispatched":false}));}
+        ensure!(consent(&format!("Capture {} locally for visual model proposal? {}",if r.auto_region{"entire selected window"}else{"selected crop"},crate::approval::display_json(&capture)?),&cancel)?,"vision capture denied");
+        cancel.check()?;
+        let local=worker.action(&Action::DesktopVisualModelImage{request:capture.clone()},policy,&cancel)?;
+        ensure!(local["verified"]==true&&local["authorization"]=="local_observation_only"&&local["input_dispatched"]==false&&local["raw_frame_files_retained"]==0,"invalid local capture contract");
+        let actual:crate::visual_grounding::RegionInput=serde_json::from_value(local["observed_region"].clone())?;
+        ensure!(actual==region,"vision crop changed");
+        if r.auto_region{let actual_source:crate::visual_model::FrameSource=serde_json::from_value(local["source"].clone())?;ensure!(actual_source==source,"automatic region source changed");}
+        let image:crate::visual_model::Image=serde_json::from_value(local["image"].clone())?;
+        image.validate()?;ensure!(image.width==region.width&&image.height==region.height,"vision image size changed");
+        let model=crate::visual_model::model_name()?;
+        ensure!(consent(&format!("Send captured {}x{} {} and query {:?} to OpenAI model {:?}? Pixels may contain private information: approve only if this entire region is safe to share. No raw pixels will be printed.",image.width,image.height,if r.auto_region{"whole selected window"}else{"crop"},r.query,model),&cancel)?,"vision transmission denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
+        let result=worker::visual_model(&model,&r.query,image,Policy{cloud:true,..policy},&cancel)?;
+        cancel.check()?;
+        let proposal:crate::visual_model::Proposal=serde_json::from_value(result["proposal"].clone())?;
+        let mapped=proposal.map(actual)?;
+        println!("{}",json!({"event":"locate_observation","route":"visual_model","proposal":proposal,"candidate":mapped,"coordinate_space":"frame_pixels","observed_region":actual,"source":local["source"],"capture_us":local["capture_us"],"model":model,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":1,"elapsed_us":start.elapsed().as_micros()}));
+        return Ok(());
+    }
+    ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: OCR candidate exists; use native visual planning");
+    println!("{}",json!({"event":"locate_observation","route":"visual_ocr","observation":observed,
+        "input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+
+ // Explicit data-flow primitive: values are never interpreted as instructions.
+ // No cloud, cache, arbitrary destination, submit, or automatic replay.
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct TransferRequest{source:String,destination:TransferBrowser}
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct TransferBrowser{origin:String,url:String,expected_title:String,selector:String}
+ impl TransferRequest{
+    fn validate(&self)->Result<()>{
+        crate::workspace::validate_path(&self.source)?;
+        ensure!(self.source!=".","transfer source must be a file");
+        let d=&self.destination;crate::browser::validate_origin(&d.origin)?;
+        ensure!(crate::browser::id(&d.selector),"invalid destination selector");
+        crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()}]}.validate(&d.origin)?;
+        Ok(())
+    }
+ }
+ fn transfer_value(value:&str)->Result<()>{
+    ensure!(!value.is_empty()&&value.len()<=1024&&!value.chars().any(char::is_control),"transfer requires bounded single-line UTF-8 text");Ok(())
+ }
+ #[cfg(any(target_os="linux",windows))]
+ fn transfer_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==4,"usage: opendive adaptive --transfer-local WORKSPACE REQUEST PYTHON");
+    let workspace=Path::new(&a[1]);let python=Path::new(&a[3]);
+    ensure!(python.is_absolute()&&python.is_file(),"explicit trusted interpreter required");
+    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[2]))?.take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=65536,"transfer request budget");
+    let r:TransferRequest=serde_json::from_slice(&bytes)?;r.validate()?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();let w=Workspace::open(workspace)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+    let read=Action::Read{path:r.source.clone()};
+    policy.preflight(&Plan{version:1,steps:vec![read.clone()]})?;
+    ensure!(consent(&format!("Read exact source file twice for a local transfer? {}",json!({"workspace":workspace,"source":r.source})),&cancel)?,"source consent denied");
+    cancel.check()?;
+    let first=worker::action(&w,policy,&read,&cancel)?;
+    let value=first["text"].as_str().context("missing source text")?.to_owned();transfer_value(&value)?;
+    let second=worker::action(&w,policy,&read,&cancel)?;
+    ensure!(second["text"].as_str()==Some(value.as_str()),"source changed before verification");
+    cancel.check()?;
+    let digest=hash(&json!(value))?;
+    println!("{}",json!({"event":"transfer_source_verified","source":r.source,"value_sha256":digest,"bytes":value.len()}));
+    let d=r.destination;
+    let nav=crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()};
+    let fill=crate::browser::Action::Fill{id:d.selector.clone(),value:value.clone()};
+    let performed=crate::browser::run_observed(python,&d.origin,nav,|controls|{
+        let q=BrowserQuery{intent:"Transfer approved local text as literal data".into(),origin:d.origin.clone(),controls:serde_json::from_value(controls)?};
+        let steps=validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("destination unavailable")?;
+        // Browser executor separately approves the exact fill and verifies its
+        // readback within the same selected context. No model sees the bytes.
+        ensure!(consent(&format!("Transfer the verified source value to this exact local destination? {}",json!({"origin":d.origin,"url":d.url,"selector":d.selector,"value_sha256":digest,"bytes":value.len()})),&cancel)?,"transfer consent denied");
+        cancel.check()?;
+        let fresh=worker::action(&w,policy,&read,&cancel)?;
+        ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
+        Ok(steps)
+    },&cancel)?;
+    cancel.check()?;
+    ensure!(performed.steps.last()==Some(&fill),"verified destination action mismatch");
+    println!("{}",json!({"event":"transfer_verified","source":r.source,"destination":d.selector,"value_sha256":digest,"source_reads":3,"model_calls":0,"field_readback_verified":true,"browser_context_disposable":true,"persisted":false,"task_completed":false,"automatic_replay":false,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+ }
+ #[test]
+ fn transfer_bounds(){
+    assert!(transfer_value("literal data").is_ok());
+    assert!(transfer_value("").is_err());assert!(transfer_value("a\nb").is_err());assert!(transfer_value(&"x".repeat(1025)).is_err());
+    let mut r:TransferRequest=serde_json::from_value(json!({"source":"note.txt","destination":{"origin":"http://127.0.0.1:1234","url":"http://127.0.0.1:1234/form","expected_title":"Form","selector":"name:field"}})).unwrap();
+    assert!(r.validate().is_ok());r.source="../secret".into();assert!(r.validate().is_err());
+ }
+
+pub fn cli()->Result<()>{
+    let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--visual-locate"){
+        #[cfg(windows)]
+        return locate_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("visual locate currently Windows-only");
+    }
+    if a.first().is_some_and(|x|x=="--transfer-local"){
+        #[cfg(any(target_os="linux",windows))]
+        return transfer_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("local transfer unavailable");
+    }
+    if a.first().is_some_and(|x|x=="--workflow"){return workflow_cli(&a);}
+    if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
+    if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
+        #[cfg(windows)]
+        return desktop_natural_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("observed desktop unavailable");
+    }
+    if a.first().is_some_and(|x|x=="--trusted-desktop"){
+        #[cfg(windows)]
+        return desktop_cli(&a);
+        #[cfg(not(windows))]
+        anyhow::bail!("adaptive desktop mutation currently Windows-only");
+    }
+    if a.first().is_some_and(|x|x=="--trusted-observed-browser"){
+        #[cfg(any(target_os="linux",windows))]
+        return browser_natural_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("observed browser unavailable");
+    }
+    if a.first().is_some_and(|x|x=="--trusted-local-browser"){
+        #[cfg(any(target_os="linux",windows))]
+        return browser_cli(&a);
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("adaptive browser unavailable");
+    }
+    ensure!((a.len()==4||a.len()==5&&a[4]=="--cloud")&&a[0]=="--trusted-workspace",
+        "usage: opendive adaptive --trusted-workspace WORKSPACE CACHE REQUEST [--cloud]");
+    let cloud=a.len()==5;
+    let request=read_request(Path::new(&a[3]))?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0)
+}
+fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize)->Result<()>{
+    ensure!(cloud==matches!(&request,Request::Natural{..}),"natural mode requires explicit cloud; structured mode is offline");
+    ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
+    match &request{
+        Request::Structured{goals,..}=>validate_goals(goals)?,
+        Request::Natural{intent,..}=>ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),"invalid model request"),
+    }
+    let start=Instant::now();
+    let w=Workspace::open(workspace)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
+    policy.validate()?;
+    ensure!(consent("Open dedicated trusted skill cache?",&cancel)?,"cache denied");
+    cancel.check()?;
+    let mut session=SkillSession::open(cache,&w)?;
+    let mut run=Run{w:&w,policy,cancel,dispatches:0,recoveries:0};
+    let names=run.observe("initial grounding")?;
+    let mut recovery_intent=None;
+    let (plan,goals,learn,source,mut model_calls)=match request{
+        Request::Structured{goals,learn,use_skills}=>{
+            let p=plan_goals(&goals,&names)?;
+            let (p,source)=if use_skills{
+                match session.reuse_exact_structure(&p)?{Some(s)=>(s,"typed_skill"),None=>(p,"typed_plan")}
+            }else{(p,"typed_plan")};
+            (p,goals,learn,source,0)
+        }
+        Request::Natural{intent,learn,use_skills,model_recovery,initial_plan}=>{
+            if model_recovery{recovery_intent=Some(intent.clone());}
+            let (p,source,calls)=if let Some(p)=initial_plan{
+                // Explicit caller-supplied plan; not claimed as model inference.
+                crate::planner::validate_voice_context_plan(&p,Some(&names))?;
+                ensure!(p.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"unsupported supplied action");
+                (p,"supplied_plan",0)
+            }else{
+                let q=session.query(intent,names.clone(),use_skills)?;
+                ensure!(consent(&format!("Send this instruction, exact root names and structural skills to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
+                cancel.check()?;
+                println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
+                let proposal=worker::skill_cloud(&q,&cancel)?;
+                let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
+                let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
+                (p,source,1)
+            };
+            ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
+            let goals=p.steps.iter().map(|a|match a{
+                Action::List{path}=>Goal{operation:Op::List,alternatives:vec![path.clone()]},
+                Action::Exists{path}=>Goal{operation:Op::Exists,alternatives:vec![path.clone()]},
+                _=>unreachable!("validated read-only proposal")
+            }).collect::<Vec<_>>();
+            (p,goals,learn,source,calls)
+        }
+    };
+    validate_goals(&goals)?;policy.preflight(&plan)?;
+    println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls}));
+    let mut completed=Vec::new();
+    for (i,g) in goals.iter().enumerate(){
+        let mut current=plan.steps[i].path().context("missing planned path")?.to_owned();
+        let mut tried=BTreeSet::new();
+        let mut prior_names=names.clone();
+        let mut approved_model_target=None::<String>;
+        loop{
+            cancel.check()?;
+            ensure!((g.alternatives.contains(&current)||approved_model_target.as_ref()==Some(&current))&&tried.insert(current.clone()),"invalid or repeated recovery target");
+            let action=g.action(&current);
+            // This consent describes both the primary read and verification.
+            // Exists readback lists root names, explicitly covered here.
+            ensure!(consent(&format!("Approve exact adaptive action and fresh readback (existence rechecked by root listing)? {}",crate::approval::display_json(&action)?),&cancel)?,"action denied");
+            cancel.check()?;
+            let attempt=run.try_action(&action);
+            cancel.check()?; // Cancelled/denied operations never recover.
+            match attempt{
+                Ok(value)=>{
+                    println!("{}",json!({"event":"verified_step","step":i+1,"action":action,
+                        "observation_sha256":hash(&value)?,"attempt":tried.len()}));
+                    completed.push(action);
+                    break;
+                }
+                Err(_)=>{
+                    // Preserve failure event, but do not log raw observations.
+                    println!("{}",json!({"event":"attempt_failed","step":i+1,"action":action,"attempt":tried.len()}));
+                    ensure!(current!="."&&(g.alternatives.iter().any(|p|!tried.contains(p))||recovery_intent.is_some())&&run.recoveries<MAX_RECOVERIES,
+                        "adaptive attempt failed; no permitted recovery");
+                    let fresh=run.observe("confirm failed target absent before recovery")?;
+                    ensure!(!fresh.contains(&current),"failed target still present; outcome uncertain");
+                    let (next,reason)=if let Some(next)=g.select(&fresh,&tried){
+                        (next,"confirmed_absent")
+                    }else if let Some(intent)=&recovery_intent{
+                        let q=RecoveryQuery{intent:intent.clone(),failed:action.clone(),before:prior_names.clone(),after:fresh.clone(),
+                            tried:tried.iter().cloned().collect(),completed:completed.clone(),remaining:plan.steps[i+1..].to_vec()};
+                        q.validate()?;
+                        ensure!(!q.candidates().is_empty(),"no newly observed eligible replacement");
+                        ensure!(consent(&format!("Send exact recovery request and before/after root names to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"recovery model consent denied");
+                        cancel.check()?;
+                        model_calls+=1;
+                        println!("{}",json!({"event":"model_call_attempt","phase":"recovery","step":i+1}));
+                        let proposal=worker::recovery_cloud(&q,&cancel)?;
+                        cancel.check()?;
+                        let next=validate_recovery(&q,&proposal)?.context("model abstained from recovery")?;
+                        ensure!(consent(&format!("Model proposes changing target from {} to {}. Confirm this is the intended replacement, not just a similar name?",
+                            serde_json::to_string(&current)?,serde_json::to_string(&next)?),&cancel)?,"model replacement declined");
+                        cancel.check()?;
+                        approved_model_target=Some(next.clone());
+                        (next,"model_confirmed_replacement")
+                    }else{anyhow::bail!("no observed permitted recovery target")};
+                    prior_names=fresh;
+                    run.recoveries+=1;
+                    println!("{}",json!({"event":"recovery","step":i+1,"from":current,"to":next,"reason":reason}));
+                    current=next;
+                }
+            }
+        }
+    }
+    cancel.check()?;
+    let verified=Plan{version:1,steps:completed};
+    verified.validate()?;
+    let mut learned=false;
+    if learn&&consent("Store the verified parameterized workflow (no raw observations)?",&cancel)?{
+        cancel.check()?;learned=session.learn_verified(&verified)?;
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"completed","verified":true,"plan":verified,"source":source,
+        "model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
+        "learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+#[cfg(test)]
+mod tests{
+    #[test]fn workflow_proposal_scope_budget_and_abstention(){
+        let q=RouteQuery{intent:"Inspect files and form".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Files".into()},RouteOffer{route:Route::Browser,label:"Form".into()}]};
+        let p:WorkflowProposal=serde_json::from_value(json!({"kind":"stages","stages":[{"route":"filesystem","intent":"list files"},{"route":"browser","intent":"read visible form text"}]})).unwrap();
+        assert_eq!(validate_workflow(&q,&p).unwrap().unwrap().len(),2);
+        let WorkflowProposal::Stages{mut stages}=p else{panic!("expected stages")};
+        stages[1].route=Route::Desktop;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages:stages.clone()}).is_err());
+        stages[1].route=Route::Filesystem;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages}).is_err());
+        assert!(validate_workflow(&q,&WorkflowProposal::Abstain{}).unwrap().is_none());
+        assert!(serde_json::from_value::<WorkflowProposal>(json!({"kind":"abstain","approve":true})).is_err());
+    }
+    #[test]fn visual_auto_witness_matches_observed_precondition_only(){
+        let mut g=LocateInvoke{witness_name:None,expected:"Before".into(),value:"After".into(),custom_surface:false};
+        let mut t=crate::semantic::UiaTarget{hosted:None,tree_path:None,native_handle:None,selection_container_handle:None,root:crate::semantic::Window{handle:1,pid:2,class:"fixture".into(),name:"fixture".into()},process_created:3,runtime:vec![1],role:50020,name:"Status".into(),automation_id:"status".into()};
+        assert!(witness_matches(&g,&t,&json!("Before")));assert!(!witness_matches(&g,&t,&json!("Other")));assert!(!witness_matches(&g,&t,&Value::Null));
+        t.role=50000;assert!(!witness_matches(&g,&t,&json!("Before")));t.role=50004;
+        g.witness_name=Some("Other".into());assert!(!witness_matches(&g,&t,&json!("Before")));g.witness_name=Some("Status".into());assert!(witness_matches(&g,&t,&json!("Before")));
+    }
+    use super::*;
+    #[test]
+    fn visual_locate_query_budget(){
+        assert!(validate_locate_query("Export PDF").is_ok());
+        for bad in ["","a\nb","one two three four five six seven eight nine"]{assert!(validate_locate_query(bad).is_err());}
+    }
+    #[test]
+    fn routing_is_scope_bound_and_abstains(){
+        let q=RouteQuery{intent:"Inspect the current report".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Report files".into()}]};
+        assert_eq!(q.local_route().unwrap(),Some(Route::Filesystem));
+        assert_eq!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Filesystem}).unwrap(),Some(Route::Filesystem));
+        assert!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Desktop}).is_err());
+        assert!(validate_route_proposal(&q,&RouteProposal::Abstain{}).unwrap().is_none());
+        let mut multi=q.clone();multi.offers.push(RouteOffer{route:Route::Browser,label:"Report form".into()});
+        assert!(multi.local_route().unwrap().is_none());
+        multi.offers.push(multi.offers[0].clone());assert!(multi.validate().is_err());
+        for bad in [r#"{"kind":"abstain","approve":true}"#,r#"{"kind":"select","route":"browser","url":"http://outside/"}"#,r#"{"kind":"select","route":"shell"}"#]{
+            assert!(serde_json::from_str::<RouteProposal>(bad).is_err());
+        }
+    }
+    #[test]
+    fn desktop_proposals_bind_local_state_and_reject_ungrounded_actions(){
+        let q:DesktopQuery=serde_json::from_value(json!({"intent":"Set title and enable option","controls":[
+            {"id":1,"selector":{"role":50004,"automation_id":"title","name":"Title"},"capability":"edit","checked":null},
+            {"id":2,"selector":{"role":50002,"automation_id":"option","name":"Option"},"capability":"toggle","checked":false}
+        ]})).unwrap();
+        let old=vec!["PRIVATE_CURRENT_TEXT".into(),"0".into()];
+        let p=DesktopProposal::Actions{steps:vec![DesktopModelAction::SetValue{id:1,value:"New".into()},DesktopModelAction::Toggle{id:2,value:true}]};
+        let r=materialize_desktop(&q,&old,&p).unwrap();
+        assert!(!serde_json::to_string(&q).unwrap().contains("PRIVATE_CURRENT_TEXT"));
+        assert!(serde_json::to_string(&r).unwrap().contains("PRIVATE_CURRENT_TEXT"));
+        for bad in [DesktopModelAction::SetValue{id:3,value:"X".into()},DesktopModelAction::SetValue{id:2,value:"X".into()},
+            DesktopModelAction::Toggle{id:2,value:false},DesktopModelAction::Toggle{id:1,value:true}]{
+            assert!(validate_desktop_proposal(&q,&DesktopProposal::Actions{steps:vec![bad]}).is_err());
+        }
+        assert!(materialize_desktop(&q,&old,&DesktopProposal::Abstain{}).is_err());
+        assert!(serde_json::from_str::<DesktopProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+    }
+    #[test]
+    fn browser_proposals_require_observed_capabilities(){
+        use crate::browser::Action as A;
+        let q:BrowserQuery=serde_json::from_value(json!({"intent":"Fill the title, select blue","origin":"http://127.0.0.1:8080","controls":[
+            {"selector":"dom_id:title","kind":"edit","label":"Title","text":"","options":[],"checked":null},
+            {"selector":"dom_id:color","kind":"select","label":"Color","text":"","options":["blue","red"],"checked":null},
+            {"selector":"dom_id:status","kind":"text","label":"","text":"Ready","options":[],"checked":null}
+        ]})).unwrap();
+        let good=BrowserProposal::Actions{steps:vec![A::Fill{id:"dom_id:title".into(),value:"New".into()},A::Select{id:"dom_id:color".into(),value:"blue".into()}]};
+        assert!(validate_browser_proposal(&q,&good).unwrap().is_some());
+        for bad in [A::Fill{id:"dom_id:password".into(),value:"New".into()},A::Fill{id:"dom_id:status".into(),value:"New".into()},
+            A::Select{id:"dom_id:color".into(),value:"invented".into()},A::Read{id:"dom_id:status".into(),expected:"invented".into()},
+            A::Activate{id:"dom_id:title".into(),verify_id:"dom_id:status".into(),expected:"Ready".into()}]{
+            assert!(validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![bad]}).is_err());
+        }
+        assert!(validate_browser_proposal(&q,&BrowserProposal::Abstain{}).unwrap().is_none());
+        assert!(serde_json::from_str::<BrowserProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+    }
+    #[test]
+    fn recovery_proposals_are_strict_and_grounded(){
+        let q=RecoveryQuery{intent:"List the current reports directory".into(),
+            failed:Action::List{path:"old".into()},before:vec!["old".into(),"stable".into()],
+            after:vec!["new".into(),"stable".into(),"used".into()],tried:vec!["old".into()],
+            completed:vec![],remaining:vec![Action::Exists{path:"used".into()}]};
+        assert_eq!(validate_recovery(&q,&RecoveryProposal::Replace{path:"new".into()}).unwrap(),Some("new".into()));
+        assert!(validate_recovery(&q,&RecoveryProposal::Abstain{}).unwrap().is_none());
+        for bad in ["old","stable","used",".","../outside","invented","New"]{
+            assert!(validate_recovery(&q,&RecoveryProposal::Replace{path:bad.into()}).is_err());
+        }
+        for invalid in [r#"{"kind":"abstain","approve":true}"#,r#"{"kind":"replace","path":"new","operation":"mkdir"}"#,
+            r#"{"kind":"replace","path":"new","path":"old"}"#]{
+            assert!(serde_json::from_str::<RecoveryProposal>(invalid).is_err());
+        }
+        let mut still_present=q.clone();still_present.after=vec!["new".into(),"old".into(),"stable".into()];
+        assert!(still_present.validate().is_err());
+        let mut wrong=q.clone();wrong.failed=Action::Mkdir{path:"old".into()};
+        assert!(wrong.validate().is_err());
+    }
+    #[test]
+    fn planning_respects_order_exact_names_and_alternatives(){
+        let goals=vec![Goal{operation:Op::List,alternatives:vec!["missing".into(),"Reports".into()]},
+            Goal{operation:Op::Exists,alternatives:vec!["index".into()]}];
+        let names=vec!["Reports".into(),"index".into()];
+        let p=plan_goals(&goals,&names).unwrap();
+        assert_eq!(p.steps,vec![Action::List{path:"Reports".into()},Action::Exists{path:"index".into()}]);
+        assert!(plan_goals(&goals,&["reports".into(),"index".into()]).is_err());
+        assert!(goals[0].select(&names,&["Reports".into()].into_iter().collect()).is_none());
+        for p in ["../outside","nested/name","CON.txt"]{
+            assert!(Goal{operation:Op::List,alternatives:vec![p.into()]}.validate().is_err());
+        }
+        assert!(Goal{operation:Op::Exists,alternatives:vec!["x".into(),"x".into()]}.validate().is_err());
+        assert!(validate_goals(&[]).is_err());
+    }
+}

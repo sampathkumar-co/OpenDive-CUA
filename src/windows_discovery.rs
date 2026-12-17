@@ -1,5 +1,5 @@
 //! Native Win32 read-only discovery. No input injection, no launch, no shell.
-//! A future persistent UI Automation COM adapter is still needed for G2.
+//! Desktop brokers must independently pin targets before dispatch.
 #![cfg(windows)]
 use anyhow::{ensure,Result};
 use crate::semantic::{Snapshot,Window,MAX_WINDOWS};
@@ -38,6 +38,16 @@ unsafe extern "system" fn collect(hwnd:Hwnd,param:isize)->i32{
         class:String::from_utf16_lossy(&class[..class_len as usize]),
         name:String::from_utf16_lossy(&title[..title_len as usize])});
     1
+}
+pub(crate) fn validate_popup(owner:&Window,popup:&Window,created:u64)->Result<()>{
+    #[link(name="user32")]extern "system"{fn GetWindow(h:Hwnd,cmd:u32)->Hwnd;}
+    ensure!(owner.pid==popup.pid && owner.handle!=popup.handle,"popup requires distinct same-process owner");
+    let (_pin,start)=crate::windows_edit::process(popup.pid)?;
+    ensure!(created==start,"popup process lifetime changed");
+    revalidate_root(owner)?;
+    revalidate_root(popup)?;
+    ensure!(unsafe{GetWindow(popup.handle as usize as Hwnd,4)} as usize as u64==owner.handle,"popup owner changed");
+    Ok(())
 }
 pub fn inspect()->Result<Snapshot>{
     let mut ctx=Context{snapshot:Snapshot{windows:Vec::with_capacity(MAX_WINDOWS),truncated:false},unstable:false};

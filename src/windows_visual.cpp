@@ -178,7 +178,7 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
 }
 }
 static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
-extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info,uint8_t* frame_out,size_t frame_capacity) noexcept{
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info,uint8_t* frame_out,size_t frame_capacity,OdVisualWord* extra,uint32_t* extra_count,double* extra_angle) noexcept{
     const char* phase="initialization";
     try{
         need(words&&info&&cap>0&&cap<=512,"visual word output budget");
@@ -200,27 +200,42 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         phase="local OCR";
         r.ensure_ocr();auto& engine=r.ocr;
         need(crop_w<=OcrEngine::MaxImageDimension()&&crop_h<=OcrEngine::MaxImageDimension(),"OCR dimension budget");
-        SoftwareBitmap image(BitmapPixelFormat::Bgra8,crop_w,crop_h,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
-        DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(pixels.data(),pixels.data()+pixels.size()));image.CopyFromBuffer(writer.DetachBuffer());
-        auto recognized=engine.RecognizeAsync(image).get();
-        const auto angle_ref=recognized.TextAngle();
-        const double text_angle=angle_ref?angle_ref.Value():0.0;
-        need(std::isfinite(text_angle)&&std::abs(text_angle)<=360.0,"invalid OCR text angle");
-        // Bounded transient word metadata goes only to the local Rust
-        // matcher. The broker never serializes the full OCR transcript.
-        uint32_t line_index=0,count=0;
-        for(auto const& line:recognized.Lines()){
-            need(line_index<128,"OCR line budget");
-            for(auto const& word:line.Words()){
-                need(count<cap,"OCR word budget");auto text=word.Text();auto r=word.BoundingRect();
-                need(text.size()>0&&text.size()<=256&&std::isfinite(r.X)&&std::isfinite(r.Y)&&std::isfinite(r.Width)&&std::isfinite(r.Height)&&r.Width>0&&r.Height>0&&r.X>=0&&r.Y>=0&&r.X+r.Width<=crop_w&&r.Y+r.Height<=crop_h,"invalid OCR word geometry or length");
-                auto left=uint32_t(std::floor(r.X)),top=uint32_t(std::floor(r.Y));
-                auto right=uint32_t(std::ceil(r.X+r.Width)),bottom=uint32_t(std::ceil(r.Y+r.Height));
-                need(right<=crop_w&&bottom<=crop_h&&right>left&&bottom>top,"OCR box outside frame");
-                auto& out=words[count++];out={};out.line=line_index;out.x=left+crop_x;out.y=top+crop_y;out.w=right-left;out.h=bottom-top;
-                std::memcpy(out.text,text.c_str(),text.size()*sizeof(wchar_t));
+        auto recognize=[&](const std::vector<uint8_t>& data,uint32_t scale,OdVisualWord* output,uint32_t& count,double& angle){
+            const uint32_t width=crop_w*scale,height=crop_h*scale;
+            count=0;
+            SoftwareBitmap image(BitmapPixelFormat::Bgra8,width,height,BitmapAlphaMode::Ignore);Close<SoftwareBitmap> image_close{image};
+            DataWriter writer;writer.WriteBytes(array_view<const uint8_t>(data.data(),data.data()+data.size()));image.CopyFromBuffer(writer.DetachBuffer());
+            auto recognized=engine.RecognizeAsync(image).get();
+            const auto angle_ref=recognized.TextAngle();
+            angle=angle_ref?angle_ref.Value():0.0;
+            need(std::isfinite(angle)&&std::abs(angle)<=360.0,"invalid OCR text angle");
+            // Bounded transient word metadata goes only to the local Rust
+            // matcher. The broker never serializes the full OCR transcript.
+            uint32_t line_index=0;
+            for(auto const& line:recognized.Lines()){
+                need(line_index<128,"OCR line budget");
+                for(auto const& word:line.Words()){
+                    need(count<cap,"OCR word budget");auto text=word.Text();auto r=word.BoundingRect();
+                    need(text.size()>0&&text.size()<=256&&std::isfinite(r.X)&&std::isfinite(r.Y)&&std::isfinite(r.Width)&&std::isfinite(r.Height)&&r.Width>0&&r.Height>0&&r.X>=0&&r.Y>=0&&r.X+r.Width<=width&&r.Y+r.Height<=height,"invalid OCR word geometry or length");
+                    auto left=uint32_t(std::floor(r.X)),top=uint32_t(std::floor(r.Y));
+                    auto right=uint32_t(std::ceil(r.X+r.Width)),bottom=uint32_t(std::ceil(r.Y+r.Height));
+                    need(right<=width&&bottom<=height&&right>left&&bottom>top,"OCR box outside frame");
+                    auto& out=output[count++];out={};out.line=line_index;out.x=left/scale+crop_x;out.y=top/scale+crop_y;
+                    out.w=(right+scale-1)/scale-left/scale;out.h=(bottom+scale-1)/scale-top/scale;
+                    std::memcpy(out.text,text.c_str(),text.size()*sizeof(wchar_t));
+                }
+                ++line_index;
             }
-            ++line_index;
+        };
+        uint32_t count=0;double text_angle=0;
+        recognize(pixels,1,words,count,text_angle);
+        // Native fusion only. Reuse this exact frame, bounded by the same pixel cap.
+        if(extra && extra_count && extra_angle && uint64_t(crop_w)*crop_h*4<=1920*1080 &&
+            2*crop_w<=OcrEngine::MaxImageDimension() && 2*crop_h<=OcrEngine::MaxImageDimension()){
+            std::vector<uint8_t> enlarged(pixels.size()*4);
+            for(uint32_t y=0;y<2*crop_h;++y)for(uint32_t x=0;x<2*crop_w;++x)
+                std::memcpy(&enlarged[(size_t(y)*2*crop_w+x)*4],&pixels[(size_t(y/2)*crop_w+x/2)*4],4);
+            recognize(enlarged,2,extra,*extra_count,*extra_angle);
         }
         need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
         auto finished=Clock::now();

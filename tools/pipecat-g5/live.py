@@ -24,7 +24,7 @@ def main():
         from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
         from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
         from pipecat.transports.base_transport import TransportParams
-        from voice_pipeline import make_pipeline
+        from voice_pipeline import make_pipeline, services
         done=asyncio.Event()
         token=secrets.token_hex(24)
         state={'claimed':False,'peer':None,'runner':None,'task':None,'origin':None}
@@ -34,6 +34,9 @@ def main():
         bridge=Bridge(emit)
         assets=Path(os.environ['OPENDIVE_PIPECAT_ASSETS'])
         if not assets.is_absolute(): raise ValueError('absolute assets path required')
+        # Prepare the local models before publishing the consent URL. This does
+        # not open a microphone; it avoids losing the first words to cold setup.
+        prepared=services(assets)
         def check(request):
             if request.host!=state['origin'].split('://',1)[1]: raise web.HTTPForbidden()
             if request.headers.get('Origin')!=state['origin']: raise web.HTTPForbidden()
@@ -59,7 +62,7 @@ def main():
                 await asyncio.wait_for(peer.initialize(sdp=data['sdp'],type='offer'),15)
                 transport=SmallWebRTCTransport(peer,TransportParams(audio_in_enabled=True,audio_out_enabled=True,
                     audio_in_sample_rate=16000,audio_out_sample_rate=24000))
-                pipeline=make_pipeline(transport,assets,bridge)
+                pipeline=make_pipeline(transport,assets,bridge,prepared=prepared)
                 worker=PipelineWorker(pipeline,params=PipelineParams(audio_in_sample_rate=16000,audio_out_sample_rate=24000),
                     processor_unusable_policy=ProcessorUnusablePolicy.END)
                 runner=WorkerRunner(handle_sigint=False)

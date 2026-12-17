@@ -15,6 +15,13 @@ enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
     VisualModel{model:String,query:String,image:crate::visual_model::Image},
+    VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
+    SkillCloud{query:crate::skills::SkillQuery},
+    RecoveryCloud{query:crate::adaptive::RecoveryQuery},
+    BrowserCloud{query:crate::adaptive::BrowserQuery},
+    DesktopCloud{query:crate::adaptive::DesktopQuery},
+    RouteCloud{query:crate::adaptive::RouteQuery},
+    WorkflowCloud{query:crate::adaptive::RouteQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -193,16 +200,69 @@ pub fn visual_model(model:&str,query:&str,image:crate::visual_model::Image,polic
     policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
     invoke(&Request::VisualModel{model:model.into(),query:query.into(),image},cancel,Duration::from_secs(30))
 }
+pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
+    voice_cloud_with_context(intent,None,cancel)
+}
+pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Cancel)->Result<Plan>{
+    ensure!(intent.len()<=120,"voice transcript exceeds limit");
+    if let Some(names)=context{ensure!(crate::planner::voice_inventory(names.to_vec())?==names,"invalid context inventory");}
+    let plan:Plan=serde_json::from_value(invoke(&Request::VoiceCloud{intent:intent.into(),context:context.map(|n|n.to_vec())},cancel,Duration::from_secs(35))?)?;
+    crate::planner::validate_voice_context_plan(&plan,context)?;
+    Ok(plan)
+}
+pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel)->Result<crate::skills::SkillProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::SkillCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::skills::validate_skill_proposal(query,&proposal)?;
+    Ok(proposal)
+}
+pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cancel)->Result<crate::adaptive::RecoveryProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::RecoveryCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_recovery(query,&proposal)?;
+    Ok(proposal)
+}
+pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)->Result<crate::adaptive::BrowserProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::BrowserCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_browser_proposal(query,&proposal)?;
+    Ok(proposal)
+}
+pub(crate) fn desktop_cloud(query:&crate::adaptive::DesktopQuery,cancel:&Cancel)->Result<crate::adaptive::DesktopProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::DesktopCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_desktop_proposal(query,&proposal)?;
+    Ok(proposal)
+}
+pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::RouteProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::RouteCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_route_proposal(query,&proposal)?;
+    Ok(proposal)
+}
+pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
+    query.validate()?;
+    let proposal=serde_json::from_value(invoke(&Request::WorkflowCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    crate::adaptive::validate_workflow(query,&proposal)?;Ok(proposal)
+
+}
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
         Request::VisualModel{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
+        Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
+        Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
+        Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
+        Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
+        Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
+        Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
+        Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
             let plan=Plan{version:1,steps:vec![action]};
             policy.preflight(&plan)?;
             #[cfg(windows)]
-            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter()?)}else{None};
+            let _reduced=if !isolated&&!plan.steps[0].desktop(){Some(crate::windows_token::ReducedToken::enter().context("enter reduced worker token")?)}else{None};
             #[cfg(windows)]
             if isolated{crate::windows_appcontainer::verify_current(identity,plan.steps[0].writes())?;}
             #[cfg(target_os="linux")]
@@ -212,7 +272,7 @@ fn perform(req:Request)->Result<Value>{
                 if rc<0{return Err(std::io::Error::last_os_error()).context("close inherited descriptors");}
             }
             #[cfg(windows)]
-            let workspace=if isolated{Workspace::open_container_root(&root,identity)?}else{Workspace::open(&root)?};
+            let workspace=if isolated{Workspace::open_container_root(&root,identity).context("open isolated worker workspace")?}else{Workspace::open(&root).context("open trusted worker workspace")?};
             #[cfg(not(windows))]
             let workspace=Workspace::open(&root)?;
             ensure!(workspace.identity()?==identity,"workspace identity changed before worker dispatch");
@@ -464,7 +524,7 @@ impl PersistentDesktop {
     fn action_inner(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"desktop permission missing");
-        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopAppCatalog{..}|Action::DesktopClassicAppCatalog{..}|Action::DesktopWindowIdentity{..}|Action::DesktopAppActivate{..}|Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopScopedSelectionObserve{..}|Action::DesktopSelectionObserve{..}|Action::DesktopLegacyObserve{..}|Action::DesktopLegacySelect{..}|Action::DesktopUiaObserveNamed{..}|Action::DesktopUiaObserveRole{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualResolve{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualFrame{..}|Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaRevealGridCell{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopUiaObservedTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaInvokeDisappear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchRegistered{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
+        ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopAppCatalog{..}|Action::DesktopClassicAppCatalog{..}|Action::DesktopWindowIdentity{..}|Action::DesktopAppActivate{..}|Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopEditSelection{..}|Action::DesktopSetText{..}|Action::DesktopScopedSelectionObserve{..}|Action::DesktopSelectionObserve{..}|Action::DesktopLegacyObserve{..}|Action::DesktopLegacySelect{..}|Action::DesktopUiaObserveNamed{..}|Action::DesktopUiaObserveRole{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualResolve{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualFrame{..}|Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaRevealGridCell{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopUiaObservedTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaInvokeDisappear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchRegistered{..}|Action::DesktopLaunchScoped{..}),"unsupported persistent action");
         ensure!(self.count<crate::engine::MAX_STEPS as u32,"desktop session limit reached");
         cancel.check()?;
         let mut b=serde_json::to_vec(a)?;b.push(b'\n');
@@ -509,7 +569,7 @@ pub fn desktop_entry()->Result<()>{
         let result=(||->Result<Value>{
             let a=serde_json::from_slice::<Action>(&b)?;
             policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
-            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopAppCatalog{..}|Action::DesktopClassicAppCatalog{..}|Action::DesktopWindowIdentity{..}|Action::DesktopAppActivate{..}|Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopSetText{..}|Action::DesktopScopedSelectionObserve{..}|Action::DesktopSelectionObserve{..}|Action::DesktopLegacyObserve{..}|Action::DesktopLegacySelect{..}|Action::DesktopUiaObserveNamed{..}|Action::DesktopUiaObserveRole{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualResolve{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualFrame{..}|Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaRevealGridCell{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopUiaObservedTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaInvokeDisappear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchRegistered{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
+            ensure!(matches!(a,Action::DesktopInspect|Action::DesktopObserve{..}) || cfg!(windows)&&matches!(a,Action::DesktopAppCatalog{..}|Action::DesktopClassicAppCatalog{..}|Action::DesktopWindowIdentity{..}|Action::DesktopAppActivate{..}|Action::DesktopWindowGraph|Action::DesktopEditControls{..}|Action::DesktopEditSelection{..}|Action::DesktopSetText{..}|Action::DesktopScopedSelectionObserve{..}|Action::DesktopSelectionObserve{..}|Action::DesktopLegacyObserve{..}|Action::DesktopLegacySelect{..}|Action::DesktopUiaObserveNamed{..}|Action::DesktopUiaObserveRole{..}|Action::DesktopUiaObserve{..}|Action::DesktopUiaPage{..}|Action::DesktopUiaCachedPage{..}|Action::DesktopNativeDocumentControls{..}|Action::DesktopNativeDocumentRead{..}|Action::DesktopNativeDocumentReplace{..}|Action::DesktopDocumentCandidates{..}|Action::DesktopUiaHit{..}|Action::DesktopWindowPreview{..}|Action::DesktopVisualDelta{..}|Action::DesktopVisualResolve{..}|Action::DesktopVisualGround{..}|Action::DesktopVisualReference{..}|Action::DesktopVisualModelImage{..}|Action::DesktopVisualFrame{..}|Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualWatch{..}|Action::DesktopVisualPrepare|Action::DesktopUiaFindPage{..}|Action::DesktopUiaSearch{..}|Action::DesktopUiaIndexedSearch{..}|Action::DesktopUiaSearchBatch{..}|Action::DesktopUiaWatch{..}|Action::DesktopUiaReadPattern{..}|Action::DesktopUiaRevealGridCell{..}|Action::DesktopUiaGridCell{..}|Action::DesktopUiaTransition{..}|Action::DesktopUiaObservedTransition{..}|Action::DesktopHostedDiscover{..}|Action::DesktopHostedObserve{..}|Action::DesktopUiaSetValue{..}|Action::DesktopUiaToggle{..}|Action::DesktopUiaInvoke{..}|Action::DesktopUiaInvokeAppear{..}|Action::DesktopUiaInvokeDisappear{..}|Action::DesktopUiaSelect{..}|Action::DesktopUiaExpand{..}|Action::DesktopLaunchRegistered{..}|Action::DesktopLaunchScoped{..}),"unsupported desktop worker action");
             #[cfg(target_os="linux")]
             let mut v={
                 if session.is_none(){session=Some(crate::linux_atspi::ReadSession::start()?);}

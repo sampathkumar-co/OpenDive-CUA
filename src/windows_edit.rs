@@ -77,11 +77,44 @@ pub fn observe(root:&Window)->Result<Value>{
     let mut out=Vec::new();
     for h in c.handles{if let Ok(t)=identify(root,h,created){
         let value=text(h)?;ensure!(identify(root,h,created)?==t,"edit identity changed during observation");
-        out.push(json!({"target":t,"value":value}));
+        let selection=if unsafe{IsWindowUnicode(h)!=0}{selection_of(h).ok()}else{None};
+        ensure!(identify(root,h,created)?==t,"edit changed during selection observation");
+        out.push(json!({"target":t,"value":value,"selection":selection}));
         ensure!(out.len()<=32,"edit control budget exceeded");
     }}
     root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"target process exited");
     Ok(json!({"verified":true,"adapter":"win32_classic_edit","controls":out}))
+}
+fn selection_of(h:H)->Result<[u16;2]>{
+    let raw=send(h,0x00b0,0,0)? as u32; // EM_GETSEL
+    ensure!(raw!=u32::MAX,"selection not representable");
+    Ok([raw as u16,(raw>>16) as u16])
+}
+pub fn select_text(target:&EditTarget,expected:&str,before:[u16;2],op:&crate::semantic::EditSelection)->Result<Value>{
+    target.validate()?;
+    let (a,b)=op.from_selection(expected,before)?;
+    let (p,created)=process(target.root.pid)?;
+    let h=hwnd(target.handle)?;
+    let check_live=||->Result<()>{
+        root_check(&target.root)?;
+        ensure!(created==target.process_created && unsafe{WaitForSingleObject(p.as_raw_handle(),0)==258 && IsWindowUnicode(h)!=0}
+            &&identify(&target.root,h,created)?==*target,"stale edit identity");
+        Ok(())
+    };
+    check_live()?;
+    ensure!(before!=[a,b] && text(h)?==expected && selection_of(h)?==before,"edit selection precondition mismatch");
+    check_live()?;
+    let start=Instant::now();
+    send(h,0x00b1,a as usize,b as isize)?; // EM_SETSEL, no keyboard or clipboard
+    let dispatch=start.elapsed().as_micros();
+    let verifying=Instant::now();
+    let verify=||->Result<()>{
+        check_live()?;
+        ensure!(selection_of(h)?==[a,b] && text(h)?==expected,"selection or text changed");
+        check_live()
+    };
+    verify().map_err(|e|anyhow::anyhow!("selection outcome uncertain: {e}"))?;
+    Ok(json!({"verified":true,"adapter":"win32_edit_selection","selection":[a,b],"dispatch_us":dispatch,"verify_us":verifying.elapsed().as_micros()}))
 }
 pub fn set_text(target:&EditTarget,expected:&str,value:&str)->Result<Value>{
     target.validate()?;root_check(&target.root)?;let (p,created)=process(target.root.pid)?;

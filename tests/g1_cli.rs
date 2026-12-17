@@ -12,6 +12,38 @@ fn cli(root:&Path,args:&[&str],input:&str)->Output{
     child.wait_with_output().unwrap()
 }
 #[test]
+fn session_groups_reviewed_workspace_steps_only(){
+    let d=tempfile::tempdir().unwrap();
+    let plan=d.path().join("plan.json");
+    std::fs::write(&plan,r#"{"version":1,"steps":[{"type":"create","path":"a.txt","text":"one"},{"type":"create","path":"b.txt","text":"two"},{"type":"read","path":"a.txt"},{"type":"exists","path":"b.txt"}]}"#).unwrap();
+    let args=["--execute","--trusted-workspace","--plan",plan.to_str().unwrap(),"--session-read","--session-create"];
+    let denied=cli(d.path(),&args,"y\nn\n");
+    assert!(!denied.status.success());
+    assert!(!d.path().join("a.txt").exists());
+    let out=cli(d.path(),&args,"y\ny\n");
+    let log=String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(),"{log}");
+    assert_eq!(log.matches("[y/N]").count(),2);
+    assert!(log.contains("one") && log.contains("two"));
+    assert_eq!(std::fs::read_to_string(d.path().join("b.txt")).unwrap(),"two");
+    assert!(!cli(d.path(),&args,"").status.success());
+}
+
+#[test]
+fn session_grants_do_not_cover_large_payloads_or_implicit_intent(){
+    let d=tempfile::tempdir().unwrap();
+    let plan=d.path().join("plan.json");
+    let payload=serde_json::json!({"version":1,"steps":[{"type":"create","path":"big","text":"z".repeat(201)}]});
+    std::fs::write(&plan,payload.to_string()).unwrap();
+    let out=cli(d.path(),&["--execute","--trusted-workspace","--plan",plan.to_str().unwrap(),"--session-create"],"y\nn\n");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Review full create payload"));
+    assert!(!d.path().join("big").exists());
+    assert!(!cli(d.path(),&["--execute","--trusted-workspace","--session-create","--intent","mkdir out"],"y\n").status.success());
+    assert!(!d.path().join("out").exists());
+}
+
+#[test]
 fn execution_requires_explicit_mode(){
     let d=tempfile::tempdir().unwrap();
     let o=cli(d.path(),&["--execute","--intent","mkdir out"],"");

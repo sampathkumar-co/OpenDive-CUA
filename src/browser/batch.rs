@@ -1,0 +1,344 @@
+//! One bounded local batch, with no model callbacks, implicit approvals or replay.
+use super::{PinMode,Action,Plan,browser_scope,read_session_frame};
+use crate::{desktop_goal::{self,Goal},engine::{self,Cancel},permissions::{self,Session},
+    policy::{Mode,Policy},worker::PersistentDesktop};
+use anyhow::{ensure,Context,Result};
+use serde::Deserialize;
+use serde_json::{json,Value};
+use std::io::Write;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Batch { steps: Vec<Step> }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct When { probe: usize, equals: bool, #[serde(default)] fresh: bool }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Until { equals: bool, attempts: usize, interval_ms: u64 }
+
+impl Until {
+    fn validate(&self)->Result<()> {
+        ensure!((2..=8).contains(&self.attempts) && (25..=1000).contains(&self.interval_ms),
+            "wait requires 2-8 samples spaced 25-1000 ms apart");
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum Step {
+    Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, when:Option<When> },
+    Browser { action: Action, when: Option<When>, until: Option<Until> },
+    Desktop { goal: Goal, owner:Option<crate::semantic::Window>, phrase: Option<String>, #[serde(default)] require_visual: bool, when: Option<When>, until: Option<Until> },
+}
+impl Step {
+    fn probe(&self)->bool {
+        matches!(self,Self::Browser{action:Action::ProbeText{..},..} |
+            Self::Desktop{goal:Goal{desired:desktop_goal::Desired::ProbeText{..},..},..})
+    }
+    fn wait(&self)->Option<&Until> {
+        match self {Self::Auto{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}
+    }
+    fn condition(&self) -> Option<&When> {
+        match self { Self::Auto{when,..}|Self::Browser{when,..}|Self::Desktop{when,..}=>when.as_ref() }
+    }
+}
+
+impl Batch {
+    fn validate(&self,origin:&str)->Result<()> {
+        ensure!((2..=8).contains(&self.steps.len()),"expected 2-8 steps including finish");
+        let mut worst=0;
+        for (i,s) in self.steps.iter().enumerate() {
+            worst+=if let Some(wait)=s.wait() {
+                ensure!(s.probe(),"only observation probes may loop");
+                wait.validate()?;
+                wait.attempts
+            } else if matches!(s,Step::Desktop{..}|Step::Auto{..}) && !s.probe(){3}else{1};
+            if let Some(w)=s.condition() {
+                worst+=usize::from(w.fresh);
+                ensure!(w.probe>0 && w.probe<=i && self.steps[w.probe-1].probe() && !s.probe(),"condition requires earlier unconditional probe");
+            }
+            let finish=matches!(s,Step::Browser{action:Action::Finish,when:None,..});
+            ensure!(finish==(i+1==self.steps.len()),"require one unconditional final finish");
+            match s {
+                Step::Auto{goal,action,phrase,desktop_ready,browser_ready,..}=>{
+                    use desktop_goal::Desired;
+                    goal.validate()?;
+                    Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
+                    ensure!(match (&goal.desired,action) {
+                        (Desired::Text{value},Action::Fill{value:v,..})=>value==v,
+                        (Desired::Toggle{value:true},Action::Check{..}) |
+                        (Desired::Toggle{value:false},Action::Uncheck{..})=>true,
+                        _=>false,
+                    },"auto alternatives must have an equivalent text or checkbox outcome");
+                    ensure!((1..=i).contains(desktop_ready)&&(1..=i).contains(browser_ready),"route probe order");
+                    let d=&self.steps[desktop_ready-1];
+                    let b=&self.steps[browser_ready-1];
+                    ensure!(d.probe()&&matches!(d,Step::Desktop{goal:g,..} if g.scope==goal.scope)
+                        && b.probe()&&matches!(b,Step::Browser{..}),"route readiness scope mismatch");
+                    if let Some(p)=phrase {
+                        ensure!(cfg!(feature="visual-ocr"),"local OCR unavailable");
+                        desktop_goal::validate_assisted(goal,p)?;
+                    }
+                }
+                Step::Browser{action,when,..}=>{
+                    ensure!(when.is_none() || !matches!(action,Action::Finish|Action::ProbeText{..}),"conditional control step");
+                    Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
+                }
+                Step::Desktop{goal,phrase,require_visual,owner,..}=>{
+                    goal.validate()?;
+                    if let Some(o)=owner {
+                        crate::semantic::Snapshot{windows:vec![o.clone()],truncated:false}.validate()?;
+                        ensure!(goal.scope.hosted.is_none()&&o.pid==goal.scope.window.pid&&o.handle!=goal.scope.window.handle,"invalid popup scope");
+                    }
+                    if let Some(p)=phrase {
+                        ensure!(cfg!(feature="visual-ocr"),"local OCR unavailable");
+                        if *require_visual {desktop_goal::validate_visual(goal,p)?;}
+                        else {desktop_goal::validate_assisted(goal,p)?;}
+                    } else {ensure!(!require_visual,"visual confirmation needs phrase");}
+                }
+            }
+        }
+        ensure!(worst<=engine::MAX_STEPS,"batch could exceed dispatch budget");
+        Ok(())
+    }
+}
+
+fn emit(v:Value)->Result<()> {
+    let mut out=std::io::stdout().lock();
+    writeln!(out,"{v}")?;
+    out.flush()?;
+    Ok(())
+}
+
+fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Value>)->Result<()> {
+    let mut probes=[None;8];
+    // Readiness evidence is short lived. Track only match results and timing.
+    // The actual operation always resolves and revalidates its own target.
+    let mut evidence:[Option<(std::time::Instant,u128,usize)>;8]=[None;8];
+    let total=std::time::Instant::now();
+    let mut executed=0;
+    for (i,s) in batch.steps.iter().enumerate() {
+        cancel.check()?;
+        let step_clock=std::time::Instant::now();
+        if let Some(w)=s.condition() {
+            if w.fresh {
+                let refresh=std::time::Instant::now();
+                let obs=run(&batch.steps[w.probe-1],w.probe)?;
+                cancel.check()?;
+                ensure!(obs["verified"]==true,"unverified condition refresh");
+                let value=obs["matched"].as_bool().context("missing refreshed predicate")?;
+                emit(json!({"refreshed_probe":w.probe,"changed":probes[w.probe-1]!=Some(value),"matched":value}))?;
+                // Preserve historical conditions, but never route on contradicted evidence.
+                evidence[w.probe-1]=value.then(||(std::time::Instant::now(),refresh.elapsed().as_micros(),1));
+                if value!=w.equals {
+                    emit(json!({"batch_step":i+1,"skipped":true,"probe":w.probe}))?;
+                    continue;
+                }
+            } else if probes[w.probe-1].context("missing verified probe")? != w.equals {
+                emit(json!({"batch_step":i+1,"skipped":true,"probe":w.probe}))?;
+                continue;
+            }
+        }
+        let routing=std::time::Instant::now();
+        let chosen;
+        let s=if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,..}=s {
+            let rank=|i:usize,strong:bool| {
+                let (ts,micros,samples)=evidence[i-1]?;
+                if ts.elapsed().as_secs()>=15{return None;}
+                Some((strong,std::cmp::Reverse(samples),std::cmp::Reverse(micros)))
+            };
+            let native=rank(*desktop_ready,goal.query.automation_id.is_some() || goal.query.name.is_some()&&goal.query.role_hint.is_some());
+            let dom=rank(*browser_ready,action.adaptive_selector().is_some_and(|id|id.starts_with("dom_id:")||id.starts_with("role:")));
+            ensure!(native.is_some()||dom.is_some(),"no fresh matching route");
+            let web=dom>native;
+            emit(json!({"batch_step":i+1,"routing_ns":routing.elapsed().as_nanos(),"auto_route":if web{"G3"}else{"G2"},"native_ready":native.is_some(),"browser_ready":dom.is_some()}))?;
+            chosen=if web {Step::Browser{action:action.clone(),when:None,until:None}}
+                else {Step::Desktop{goal:goal.clone(),owner:match &batch.steps[desktop_ready-1] {
+                    Step::Desktop{owner,..}=>owner.clone(),
+                    _=>anyhow::bail!("missing desktop readiness scope"),
+                },phrase:phrase.clone(),require_visual:false,when:None,until:None}};
+            &chosen
+        }else{s};
+        let start=std::time::Instant::now();
+        let mut samples=0;
+        let result=loop {
+            cancel.check()?;
+            let v=run(s,i+1).with_context(||format!("batch step {} stopped, no replay",i+1))?;
+            samples+=1;
+            cancel.check()?;
+            ensure!(v["verified"]==true,"unverified batch step {}",i+1);
+            let Some(wait)=s.wait() else {break v};
+            ensure!(s.probe(),"mutation loop denied");
+            if v["matched"].as_bool().context("missing wait observation")?==wait.equals {break v;}
+            ensure!(samples<wait.attempts,"wait exhausted at batch step {}",i+1);
+            let pause=std::time::Duration::from_millis(wait.interval_ms);
+            let clock=std::time::Instant::now();
+            while clock.elapsed()<pause {
+                cancel.check()?;
+                std::thread::sleep(pause.saturating_sub(clock.elapsed()).min(std::time::Duration::from_millis(10)));
+            }
+        };
+        if s.probe() {
+            let matched=result["matched"].as_bool().context("missing predicate result")?;
+            probes[i]=Some(matched);
+            evidence[i]=matched.then(||(std::time::Instant::now(),start.elapsed().as_micros()/samples as u128,samples));
+        }
+        if !s.probe() {
+            for (prior,slot) in batch.steps[..i].iter().zip(evidence.iter_mut()) {
+                match (s,prior) {
+                    (Step::Desktop{goal:a,..},Step::Desktop{goal:b,..}) if a.scope.window==b.scope.window=>*slot=None,
+                    (Step::Browser{..},Step::Browser{..})=>*slot=None,
+                    _=>{}
+                }
+            }
+        }
+        let route=match s {
+            Step::Auto{..}=>anyhow::bail!("unresolved route"),
+            Step::Browser{..}=>"G3",
+            Step::Desktop{require_visual,..}=>{
+                let visual=result["visual_confirmed"]==true;
+                ensure!(!require_visual||visual,"missing required visual evidence");
+                if visual {"G2+G4"} else {"G2"}
+            }
+        };
+        executed+=1;
+        let timing=if route=="G3" {&result} else {&result["result"]};
+        emit(json!({"batch_step":i+1,"step_total_us":step_clock.elapsed().as_micros(),
+            "last_sample":{"dispatch_us":timing["dispatch_us"],"verify_us":timing["verify_us"],
+            "perception_us":if route=="G3"{&result["prepare_us"]}else{&result["discovery_us"]}},
+            "route":route,"step_verified":true,"samples":samples,"elapsed_us":start.elapsed().as_micros(),
+            "matched":probes[i]}))?;
+    }
+    emit(json!({"batch_done":true,"batch_wall_us":total.elapsed().as_micros(),"executed_including_finish":executed,"skipped":batch.steps.len()-executed,
+        "task_outcome_verified":false}))
+}
+
+pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,
+    dispatch:&mut impl FnMut(&Action,usize,usize,bool,PinMode)->Result<Value>)->Result<()> {
+    emit(json!({"ready":true,"batch":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
+    let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
+    batch.validate(origin)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let mut worker=None;
+    let mut grants=Session::default();
+    let mut sequence=0;
+    let mut budget=0;
+    drive(&batch,cancel,|step,index|{
+        let mut approve=|scope,action:Value|->Result<PinMode>{
+            budget+=1;
+            ensure!(budget<=engine::MAX_STEPS,"action budget");
+            grants.authorize(if enabled{scope}else{None},budget,&action,cancel,
+                |mut event|{event["batch_step"]=json!(index);emit(event)},||read_session_frame(128,cancel))
+        };
+        match step {
+            Step::Auto{..}=>anyhow::bail!("unresolved route"),
+            Step::Browser{action,..}=>{
+                let pin=approve(browser_scope(action,origin),serde_json::to_value(action)?)?;
+                sequence+=1;
+                dispatch(action,0,sequence-1,matches!(action,Action::Finish),pin)
+            }
+            Step::Desktop{goal,phrase,require_visual,owner,..}=>{
+                let validate_popup=||->Result<()>{
+                    if let Some(o)=owner {
+                        crate::windows_discovery::validate_popup(o,&goal.scope.window,goal.scope.process_created)?;
+                    }
+                    Ok(())
+                };
+                let mut native=|a:&engine::Action|->Result<Value>{
+                    ensure!(a.desktop(),"non-desktop action");
+                    policy.preflight(&engine::Plan{version:1,steps:vec![a.clone()]})?;
+                    validate_popup()?;
+                    if let Some(o)=owner {
+                        approve(None,json!({"popup_owner":o,"operation":a}))?;
+                    } else {approve(permissions::desktop(a),serde_json::to_value(a)?)?;}
+                    cancel.check()?;
+                    if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
+                    validate_popup()?;
+                    let observation=worker.as_mut().unwrap().action(a,policy,cancel)?;
+                    cancel.check()?;
+                    validate_popup().context("popup changed after dispatch, outcome uncertain")?;
+                    Ok(observation)
+                };
+                let result=match phrase {
+                    None=>desktop_goal::run(goal,&mut native),
+                    Some(p) if *require_visual=>desktop_goal::run_visual(goal,p,&mut native),
+                    Some(p)=>desktop_goal::run_assisted(goal,p,&mut native),
+                }?;
+                if !step.probe(){emit(json!({"desktop_step":index,"result":result["result"]}))?;}
+                Ok(result)
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn example()->Batch {
+        serde_json::from_value(json!({"steps":[
+            {"kind":"browser","action":{"type":"probe_text","id":"status","expected":"ready"}},
+            {"kind":"browser","action":{"type":"check","id":"a"},"when":{"probe":1,"equals":true}},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap()
+    }
+    #[test]
+    fn false_is_a_verified_skip_and_failure_is_terminal() {
+        let b=example();
+        b.validate("http://127.0.0.1:8100").unwrap();
+        let mut seen=vec![];
+        drive(&b,&Cancel::default(),|_,n|{seen.push(n);Ok(json!({"verified":true,"matched":false}))}).unwrap();
+        assert_eq!(seen,[1,3]);
+        seen.clear();
+        assert!(drive(&b,&Cancel::default(),|_,n|{
+            seen.push(n);
+            if n==2 {anyhow::bail!("uncertain");}
+            Ok(json!({"verified":true,"matched":true}))
+        }).is_err());
+        assert_eq!(seen,[1,2]);
+        assert!(drive(&b,&Cancel::default(),|_,_|Ok(json!({"verified":true}))).is_err());
+    }
+    #[test]
+    fn wait_is_bounded_and_only_repeats_reads() {
+        let mut b=example();
+        let Step::Browser{until,..}=&mut b.steps[0] else {unreachable!()};
+        *until=Some(Until{equals:true,attempts:2,interval_ms:25});
+        b.validate("http://127.0.0.1:8100").unwrap();
+        let mut calls=vec![];
+        drive(&b,&Cancel::default(),|_,i| {
+            calls.push(i); Ok(json!({"verified":true,"matched":calls.len()>1}))
+        }).unwrap();
+        assert_eq!(calls,[1,1,2,3]);
+        calls.clear();
+        assert!(drive(&b,&Cancel::default(),|_,i| {
+            calls.push(i);Ok(json!({"verified":true,"matched":false}))
+        }).is_err());
+        assert_eq!(calls,[1,1]);
+        let Step::Browser{until,..}=&mut b.steps[1] else {unreachable!()};
+        *until=Some(Until{equals:true,attempts:2,interval_ms:25});
+        assert!(b.validate("http://127.0.0.1:8100").is_err());
+    }
+    #[test]
+    fn refreshed_false_skips_mutation() {
+        let mut b=example();
+        let Step::Browser{when:Some(w),..}=&mut b.steps[1] else {unreachable!()};
+        w.fresh=true;
+        let mut calls=vec![];
+        drive(&b,&Cancel::default(),|_,i| {
+            calls.push(i);Ok(json!({"verified":true,"matched":calls.len()==1}))
+        }).unwrap();
+        assert_eq!(calls,[1,1,3]);
+    }
+    #[test]
+    fn reject_forward_reference_and_unfinished_batch() {
+        let mut b=example();
+        b.steps.swap(0,1);
+        assert!(b.validate("http://127.0.0.1:8100").is_err());
+        b.steps.swap(0,1);
+        b.steps.pop();
+        assert!(b.validate("http://127.0.0.1:8100").is_err());
+    }
+}

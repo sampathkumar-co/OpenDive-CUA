@@ -6,6 +6,7 @@ pub mod desktop;
 pub mod isolation;
 pub mod policy;
 pub mod approval;
+mod permissions;
 pub mod worker;
 #[cfg(windows)] mod windows_job;
 #[cfg(windows)] mod windows_fs;
@@ -49,3 +50,6 @@ pub mod app_identity;
 #[cfg(windows)] mod windows_apps;
 
 #[cfg(windows)] mod windows_classic;
+
+pub mod skills;
+pub mod adaptive;

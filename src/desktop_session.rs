@@ -4,7 +4,10 @@ use anyhow::{ensure,Result,Context};
 use crate::{engine::{Action,Plan,Cancel,MAX_STEPS},policy::{Mode,Policy},worker::PersistentDesktop};
 use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
 pub fn cli()->Result<()>{
-    let args:Vec<_>=std::env::args().skip(2).collect();
+    let mut args:Vec<_>=std::env::args().skip(2).collect();
+    let enabled=args.last().is_some_and(|a|a=="--session-permissions");
+    if enabled{args.pop();}
+    let grants=std::cell::RefCell::new(crate::permissions::Session::default());
     let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
     let visual_input=args==["--execute","--trusted-desktop-session","--goals","--visual-input"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
     let goals=visual_model||visual_input||args==["--execute","--trusted-desktop-session","--goals"];
@@ -52,9 +55,8 @@ pub fn cli()->Result<()>{
         ensure!(a.desktop(),"only desktop actions allowed");
         if matches!(a,Action::DesktopVisualClick{..}|Action::DesktopVisualScroll{..}|Action::DesktopVisualFrame{..}){ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");}
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
-        emit(serde_json::json!({"approval_required":true,"step":step,"action":a}))?;
-        let answer=read(128)?.context("approval input closed")?;
-        ensure!(std::str::from_utf8(&answer)?.trim()=="y","action declined");
+        let scope=if enabled{crate::permissions::desktop(a)}else{None};
+        grants.borrow_mut().authorize(scope,step,a,&cancel,&emit,||read(128)?.context("approval input closed"))?;
         cancel.check()?;
         let start=Instant::now();
         if worker.is_none(){worker=Some(PersistentDesktop::start(policy,&cancel)?);}
@@ -77,6 +79,11 @@ pub fn cli()->Result<()>{
     enum Frame{VisualModel{ground:crate::visual_model::GroundRequest,#[serde(default)] witness:Option<String>},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
+        if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
+            grants.borrow_mut().revoke();
+            emit(serde_json::json!({"permissions_revoked":true}))?;
+            continue;
+        }
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
         let result=match serde_json::from_slice::<Frame>(&raw)?{
             Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},

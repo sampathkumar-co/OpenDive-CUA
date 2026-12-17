@@ -9,6 +9,7 @@ use crate::{engine::{Action,Plan},semantic::{UiaPageRequest,UiaTarget,UiaTransit
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub enum Desired{
     Text{value:String},
+    ProbeText{expected:String},
     Toggle{value:bool},
     Select,
     Expand{value:bool},
@@ -27,7 +28,7 @@ pub enum Desired{
 }
 impl Desired{
     fn capability(&self)->Capability{match self{
-        Self::Text{..}=>Capability::SetValue,Self::Toggle{..}|Self::ToggleObserved{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}|Self::ExpandObserved{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
+        Self::ProbeText{..}=>Capability::Read,Self::Text{..}=>Capability::SetValue,Self::Toggle{..}|Self::ToggleObserved{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}|Self::ExpandObserved{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
         Self::Invoke{..}|Self::InvokeAppear{..}|Self::InvokeDisappear{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
@@ -41,7 +42,7 @@ impl Goal{
         ensure!(self.scope.offset==0&&self.scope.limit==16,"goal requires full first page of approved scope");
         // A non-root page carries an observed runtime identity; native discovery rechecks it.
         ensure!(self.query.capability==self.desired.capability(),"goal capability mismatch");
-        if let Desired::Text{value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
+        if let Desired::Text{value}|Desired::ProbeText{expected:value}|Desired::Invoke{value,..}=&self.desired{ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"goal text budget");}
         if let Desired::HorizontalScroll{value}|Desired::VerticalScroll{value}=&self.desired{ensure!((0.0..=100.0).contains(&f64::from(*value)),"scroll goal outside percentage bounds");}
         if let Desired::ReadGridCell{row,column}=&self.desired{
             ensure!(*row<=i32::MAX as u32&&*column<=i32::MAX as u32,"grid coordinate overflow");
@@ -98,20 +99,28 @@ pub fn run(g:&Goal,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
 }
 // Explicit cross-gate route: semantic discovery -> fresh local visual
 // confirmation -> separately approved native action. Never coordinates-only.
-pub fn run_visual(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+pub(crate) fn validate_visual(g:&Goal,phrase:&str)->Result<()>{
     g.validate()?;
     ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"visual goal requires unhosted scope and single discovery");
     ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}),"unsupported visual goal operation");
     crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
+    Ok(())
+}
+pub fn run_visual(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    validate_visual(g,phrase)?;
     run_inner(g,Some(phrase),true,execute)
 }
 /// Native-first, caller-authorized visual assistance for ambiguous exact
 /// native candidates only. Never call vision after an uncertain write.
-pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+pub(crate) fn validate_assisted(g:&Goal,phrase:&str)->Result<()>{
     g.validate()?;
     ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"assisted goal requires unhosted scope and single discovery");
     ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}|Desired::ExpandObserved{..}|Desired::ToggleObserved{..}|Desired::InvokeDisappear{..}),"unsupported assisted goal operation");
     crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
+    Ok(())
+}
+pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    validate_assisted(g,phrase)?;
     run_inner(g,Some(phrase),false,execute)
 }
 fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
@@ -183,10 +192,16 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
     if let Some(phrase)=visual.filter(|_|mandatory_visual&&!visually_resolved){
         let v=checked(Action::DesktopVisualGround{request:crate::visual_grounding::VisualGroundRequest{
             window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:Some(t.clone()),region:None}},&mut execute)?;
-        ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["native_hit_verified"]==true&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual/native goal confirmation failed");
+        ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&(v["native_hit_verified"]==true||(matches!(g.desired,Desired::Select)&&t.name==phrase&&v["selection_label_verified"]==true&&v["physical_point"].is_null()))&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual/native goal confirmation failed");
     }
     let bool_state=|k:&str|n["observed_patterns"][k].as_bool().context("missing boolean precondition");
     let action=match &g.desired{
+        Desired::ProbeText{expected}=>{
+            ensure!(n["value_omitted"]==false,"probe value omitted");
+            let observed=n["observed_value"].as_str().context("missing probe value")?;
+            return Ok(json!({"verified":true,"matched":observed==expected,"discovery_us":discovery["observation_us"],"visual_confirmed":false,
+                "task_outcome_verified":false,"input_dispatched":false,"model_calls":0}));
+        },
         Desired::Text{value}=>{
             ensure!(n["value_omitted"]==false,"goal value omitted");
             let old=n["observed_value"].as_str().context("missing text precondition")?;

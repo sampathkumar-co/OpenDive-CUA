@@ -1293,7 +1293,37 @@ void hit_scope(HWND root,DWORD pid,POINT pt){
     if(hit)GetWindowThreadProcessId(hit,&hit_pid);
     need(hit&&hit_pid==pid&&GetAncestor(hit,GA_ROOT)==root,"native point outside approved foreground root");
 }
-void check_hit(HWND root,DWORD pid,const Item& t,POINT pt){
+// A writable property can label a selectable parent. It is never a direct
+// hit on the parent. Only a non-focusable property with the exact label
+// is evidence, and only the parent's SelectionItem pattern may be used.
+void selection_label(IUIAutomationElement* child,const Item& row,POINT pt){
+    auto& u=session().uia;
+    BOOL focused=TRUE,focusable=TRUE;
+    UIA_HWND native=nullptr;
+    hr(child->get_CurrentHasKeyboardFocus(&focused),"label focus");
+    hr(child->get_CurrentIsKeyboardFocusable(&focusable),"label focusability");
+    hr(child->get_CurrentNativeWindowHandle(&native),"label handle");
+    need(!focused&&!focusable&&!native,"independent editor");
+    RECT rect{};hr(child->get_CurrentBoundingRectangle(&rect),"label bounds");
+    need(PtInRect(&rect,pt),"point outside property");
+    for(auto id:{UIA_InvokePatternId,UIA_TogglePatternId,UIA_SelectionItemPatternId,
+                 UIA_ExpandCollapsePatternId,UIA_RangeValuePatternId,UIA_TextPatternId}){
+        ComPtr<IUnknown> p;hr(child->GetCurrentPattern(id,p.GetAddressOf()),"label pattern");
+        need(!p,"competing property action");
+    }
+    auto select=pattern<IUIAutomationSelectionItemPattern>(row.e.Get(),UIA_SelectionItemPatternId);
+    auto value=pattern<IUIAutomationValuePattern>(child,UIA_ValuePatternId);
+    need(select&&value,"missing selection or property value");
+    Bstr a,b;hr(row.e->get_CurrentName(&a.p),"row label");hr(value->get_CurrentValue(&b.p),"property value");
+    need(SysStringLen(a.p)>0&&SysStringLen(a.p)<=256&&SysStringLen(a.p)==SysStringLen(b.p)&&
+         !std::memcmp(a.p,b.p,SysStringLen(a.p)*sizeof(wchar_t)),"selection label mismatch");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"label walker");
+    ComPtr<IUIAutomationElement> parent;hr(walker->GetParentElement(child,parent.GetAddressOf()),"label parent");
+    BOOL same=FALSE;need(bool(parent),"missing label parent");
+    hr(u->CompareElements(row.e.Get(),parent.Get(),&same),"label owner identity");
+    need(same,"foreign property owner");
+}
+void check_hit(HWND root,DWORD pid,const Item& t,POINT pt,ComPtr<IUIAutomationElement>* label=nullptr){
     hit_scope(root,pid,pt);
     RECT r{};hr(t.e->get_CurrentBoundingRectangle(&r),"target bounds");
     need(r.left<r.right&&r.top<r.bottom&&PtInRect(&r,pt),"point outside live target bounds");
@@ -1310,19 +1340,38 @@ void check_hit(HWND root,DWORD pid,const Item& t,POINT pt){
         // Only caption/icon descendants may be skipped. Never climb past a
         // competing actionable control to make an ambiguous point match.
         int role=0;hr(hit->get_CurrentControlType(&role),"hit role");
-        need(role==50020||role==50006,"point resolves to a different actionable element");
+        if(label&&depth==0&&role==UIA_EditControlTypeId){
+            selection_label(hit.Get(),t,pt);
+            hit_scope(root,pid,pt);
+            *label=hit;
+            return;
+        }
+        if(role!=50020&&role!=50006)throw std::runtime_error(
+            "point resolves to a different actionable element (UIA role "+std::to_string(role)+
+            ", depth "+std::to_string(depth)+")");
         ComPtr<IUIAutomationElement> parent;hr(walker->GetParentElement(hit.Get(),parent.GetAddressOf()),"hit parent");hit=parent;
     }
     throw std::runtime_error("point does not identify the approved control");
 }
-extern "C" const char* od_uia_hit(uintptr_t h,uint32_t pid,const OdNode* target,int32_t x,int32_t y) noexcept{
+extern "C" const char* od_uia_hit(uintptr_t h,uint32_t pid,const OdNode* target,int32_t x,int32_t y,int32_t* label) noexcept{
     try{
         need(target->path_len>0,"hit requires discovered path");PhysicalDpiScope dpi;
         HWND root=reinterpret_cast<HWND>(h);POINT pt{x,y};
-        hit_scope(root,pid,pt);auto a=path_exact(root,pid,*target);check_hit(root,pid,a,pt);
+        ComPtr<IUIAutomationElement> first,second;
+        hit_scope(root,pid,pt);auto a=path_exact(root,pid,*target);check_hit(root,pid,a,pt,label?std::addressof(first):nullptr);
         auto b=path_exact(root,pid,*target);BOOL same=FALSE;
         hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"fresh hit comparison");need(same,"hit target replaced");
-        check_hit(root,pid,b,pt);return nullptr;
+        check_hit(root,pid,b,pt,label?std::addressof(second):nullptr);
+        if(label){
+            need(bool(first)==bool(second),"hit relationship changed");
+            if(first){
+                BOOL stable=FALSE;
+                hr(session().uia->CompareElements(first.Get(),second.Get(),&stable),"fresh property identity");
+                need(stable,"property replaced");
+            }
+            *label=first?1:0;
+        }
+        return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA hit verification: %.190s",e.what());return msg;}
     catch(...){return "UIA hit verification failed";}
 }

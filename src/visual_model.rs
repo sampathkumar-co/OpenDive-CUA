@@ -188,3 +188,13 @@ mod tests{
     let uncertain=Proposal{status:Status::Uncertain,bounds:None};
     assert!(compile_client_click(&req,source,region,"a".repeat(64),&uncertain,"Complete".into()).is_err());
 }
+
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameSource{pub x:i32,pub y:i32,pub width:u32,pub height:u32}
+impl FrameSource{
+    pub fn full_region(&self)->Result<RegionInput>{
+        ensure!(u64::from(self.width)*u64::from(self.height)<=MAX_PIXELS as u64,"visual frame exceeds pixel budget");
+        let r=RegionInput{x:0,y:0,width:self.width,height:self.height};r.validate(4096,4096)?;Ok(r)
+    }
+}

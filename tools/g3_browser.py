@@ -131,6 +131,7 @@ class Browser:
         self.blocked=[]
         self.bad=False
         self.steps=0
+        self.control_pins={}
     def allowed_url(self,url):
         try:return origin(url)==self.allowed
         except (ValueError,TypeError):return False
@@ -401,27 +402,56 @@ class Browser:
             result["nodes"].pop();result["omitted"]+=1;result["truncated"]=True
         return result
 
-    def execute(self,action,approve):
+    def control_pin(self,a,pin,*nodes):
+        if pin=="exact":return
+        key=json.dumps(a,sort_keys=True)
+        for node in nodes:
+            if not node.evaluate("""el => el.isConnected && el.ownerDocument===document &&
+                !el.closest('form,a,[form],[contenteditable],[autocomplete],[aria-disabled="true"]') &&
+                !el.form && !el.disabled && !el.readOnly &&
+                !['password','hidden','file','submit','image'].includes(el.type)"""):
+                raise ValueError("control ineligible for session input")
+        if a["type"]=="fill" and not nodes[0].evaluate("el=>el.tagName==='INPUT' && el.type==='text'"):
+            raise ValueError("session fill requires plain text input")
+        if pin=="bind":
+            self.control_pins[key]=(self.page.url,[n.evaluate_handle("el=>el") for n in nodes])
+        elif pin=="reuse":
+            url,original=self.control_pins[key]
+            if self.page.url!=url or len(nodes)!=len(original) or not all(
+                n.evaluate("(el,old)=>el===old && el.isConnected && el.ownerDocument===document",old)
+                for n,old in zip(nodes,original)):
+                raise ValueError("stale session control")
+        else:raise ValueError("invalid pin")
+
+    def execute(self,action,approve,pin="exact"):
         if self.bad:raise RuntimeError("poisoned session, no replay")
         try:
-            return self._execute(action,approve)
+            return self._execute(action,approve,pin)
         except Exception:
             self.bad=True
             raise
-    def _execute(self,a,approve):
+    def _execute(self,a,approve,pin):
         if self.steps>=MAX_STEPS:raise ValueError("step budget exceeded")
         if not isinstance(a,dict):raise ValueError("invalid action")
         kind=a.get("type")
-        schemas={"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+        if pin!="exact" and (pin not in ("bind","reuse") or kind not in ("check","uncheck","fill","drag_transition")):
+            raise ValueError("invalid session input contract")
+        schemas={"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
                  "activate":{"type","id","verify_id","expected"},
+                 "probe_text":{"type","id","expected"},
+                 "drag_transition":{"type","id","destination","verify_id","before","expected"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
-            if k=="expected" and kind=="api_get":
+            if k=="ids" and kind=="inspect_selectors":
+                if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
+                    raise ValueError("invalid selector inspection")
+                for s in v:self.selector(s)
+            elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
         if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
@@ -436,31 +466,80 @@ class Browser:
         route_start=len(self.route_us)
         proxy_start=self.proxy.counts() if self.proxy else None
         details={}
-        if kind=="observe":
-            details=self.observe_page();dispatch=perf_counter_ns()-start
+        if kind=="inspect_controls":
+            # Fixed semantic inspection; never execute model-generated JS.
+            # Refuse incomplete oversized inventories. No current input values.
+            controls=self.page.evaluate(r"""() => {
+              const all=Array.from(document.querySelectorAll('[id],[name],[data-testid]'));
+              if(all.length>256)throw Error('control discovery budget');
+              const result=[];
+              const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible'&&!e.closest('[hidden],[inert],[aria-hidden="true"]');
+              const safe=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(s);
+              const clean=s=>String(s||'').replace(/[\x00-\x1f\x7f]/g,' ').trim();
+              for(const e of all){
+                if(!visible(e)||e.disabled||e.closest('[contenteditable="false"]'))continue;
+                const tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase();
+                if(['password','hidden','file'].includes(typ)||['script','style','meta','link','iframe','object','embed'].includes(tag))continue;
+                let selector=null;
+                for(const [attr,prefix] of [['id','dom_id:'],['name','name:'],['data-testid','']]){
+                  const v=e.getAttribute(attr);
+                  if(safe(v)&&all.filter(n=>n.getAttribute(attr)===v).length===1){selector=prefix+v;break;}
+                }
+                if(selector===null)continue;
+                let kind=null,options=[],text='',checked=null;
+                if(tag==='input'&&typ==='checkbox'){kind='checkbox';checked=e.checked;}
+                else if(tag==='select'&&!e.multiple){
+                  kind='select';options=Array.from(e.options).filter(o=>!o.disabled).map(o=>o.value);
+                  if(options.length>32||options.some(v=>v.length>256))throw Error('option budget');
+                }
+                else if((tag==='textarea'||tag==='input'&&['','text','search','number','email','tel','url'].includes(typ))&&!e.readOnly){kind='edit';}
+                else if(['p','span','div','h1','h2','h3','h4','td','th','output'].includes(tag)&&e.children.length===0&&!e.isContentEditable){
+                  kind='text';text=e.innerText;if(text.length>512)continue;
+                }
+                if(!kind)continue;
+                const label=clean(e.getAttribute('aria-label')||Array.from(e.labels||[]).map(l=>l.innerText).join(' ')||e.getAttribute('placeholder')||e.getAttribute('title')||'').slice(0,256);
+                result.push({selector,kind,label,text,options,checked});
+                if(result.length>64)throw Error('control inventory budget');
+              }
+              return result;
+            }""")
+            details["controls"]=controls
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+        elif kind=="inspect_selectors":
+            counts=[]
+            for s in a["ids"]:
+                if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+                attr,value=self.selector(s)
+                counts.append(min(2,self.page.locator('['+attr+'="'+value+'"]').count()))
+            details["counts"]=counts
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+        elif kind=="observe":
+            details=self.observe_page();dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="finish":
-            dispatch=perf_counter_ns()-start
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             details={"authorization":"observation_only","task_outcome_verified":False}
         elif kind in ("navigate","open"):
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
             if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
-            dispatch=perf_counter_ns()-start
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
             if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
             if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
-        elif kind=="read":
+        elif kind in ("read","probe_text"):
             loc=self.locator(a["id"]);start=perf_counter_ns()
-            if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
+            if (loc.get_attribute("type") or "").lower() in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")
             self.revalidate(loc,a["id"])
-            start=perf_counter_ns();actual=loc.inner_text();dispatch=perf_counter_ns()-start
+            start=perf_counter_ns();actual=loc.inner_text();dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
-            if actual!=a["expected"]:raise RuntimeError("text postcondition failed")
+            if kind=="probe_text":details={"matched":actual==a["expected"],"task_outcome_verified":False}
+            elif actual!=a["expected"]:raise RuntimeError("text postcondition failed")
         elif kind=="fill":
             loc=self.locator(a["id"])
             # Refuse password, hidden, disabled or non-editable elements.
-            if loc.get_attribute("type") in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
+            if (loc.get_attribute("type") or "").lower() in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
             self.revalidate(loc,a["id"])
-            start=perf_counter_ns();loc.fill(a["value"]);dispatch=perf_counter_ns()-start
+            self.control_pin(a,pin,loc)
+            start=perf_counter_ns();loc.fill(a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
         elif kind in ("check","uncheck","check_key","uncheck_key"):
@@ -469,20 +548,21 @@ class Browser:
             target=kind in ("check","check_key")
             if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
             self.revalidate(loc,a["id"])
+            self.control_pin(a,pin,loc)
             start=perf_counter_ns()
             if kind.endswith("_key"):loc.press("Space")
             else:loc.set_checked(target)
-            dispatch=perf_counter_ns()-start
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")
         elif kind=="select":
             loc=self.locator(a["id"])
             if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe select control")
             self.revalidate(loc,a["id"])
-            start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch=perf_counter_ns()-start
+            start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
-        elif kind=="click_transition":
+        elif kind in ("click_transition","drag_transition"):
             # Explicit outcome contract. Resolve exact original target and
             # witness before the only mutation. The witness may be replaced
             # after dispatch, but must remain unique in the same document.
@@ -502,7 +582,34 @@ class Browser:
                 self.revalidate(loc,a["id"])
                 if not loc.is_enabled():raise ValueError("disabled transition target")
                 scope();witness(verify,a["before"]);self.revalidate(loc,a["id"])
-                start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
+                start=perf_counter_ns()
+                if kind=="click_transition":loc.click()
+                else:
+                    # HTML5 only. No global mouse or automatic replay.
+                    dst=self.locator(a["destination"])
+                    try:
+                        self.control_pin(a,pin,loc,dst,verify)
+                        transfer=self.page.evaluate_handle("new DataTransfer()")
+                        try:
+                            for node,event in ((loc,"dragstart"),(dst,"dragenter"),(dst,"dragover"),(dst,"drop"),(loc,"dragend")):
+                                scope()
+                                if event in ("dragstart","drop"):witness(verify,a["before"])
+                                for item,key in ((loc,"id"),(dst,"destination"),(verify,"verify_id")):
+                                    self.revalidate(item,a[key])
+                                accepted=node.evaluate("""(el,p) => {
+                                    const [source,dest,witness,type,transfer]=p;
+                                    if(new Set([source,dest,witness]).size!==3 || !source.draggable ||
+                                       source.contains(dest) || dest.contains(source) ||
+                                       [source,dest,witness].some(n=>!n.isConnected || n.ownerDocument!==document ||
+                                         n.closest('a,form,input,textarea,[contenteditable]')))
+                                        throw Error('unsafe drag endpoints');
+                                    return !el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:transfer}));
+                                }""",[loc,dst,verify,event,transfer])
+                                if (event=="dragstart" and accepted) or (event=="dragover" and not accepted):
+                                    raise RuntimeError("drag refused, no replay")
+                        finally:transfer.dispose()
+                    finally:dst.dispose()
+                dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
                 scope()
                 after=self.locator(a["verify_id"])
                 try:
@@ -527,9 +634,9 @@ class Browser:
             if verify.inner_text()==a["expected"]:raise ValueError("postcondition already true")
             if kind=="activate":
                 if loc.get_attribute("type")!="button" or not loc.is_visible() or not loc.is_enabled():raise ValueError("keyboard activation requires an explicit visible enabled button")
-                start=perf_counter_ns();loc.press("Enter");dispatch=perf_counter_ns()-start
+                start=perf_counter_ns();loc.press("Enter");dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             else:
-                start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
+                start=perf_counter_ns();loc.click();dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])
             if verify.inner_text()!=a["expected"]:raise RuntimeError("click postcondition failed")
         else:
@@ -539,11 +646,11 @@ class Browser:
             if self.transport in ("proxy_http","proxy_direct"):
                 if self.connection is None:self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
                 media,raw=strict_get(self.connection,a["url"],self.allowed)
-                dispatch=perf_counter_ns()-start
+                dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
                 if media!="application/json" or json.loads(raw)!=a["expected"]:raise RuntimeError("API postcondition failed")
             else:
                 r=self.context.request.get(a["url"],max_redirects=0,timeout=1500)
-                dispatch=perf_counter_ns()-start
+                dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
                 try:
                     if not r.ok or not self.allowed_url(r.url):raise RuntimeError("API failed or redirected")
                     raw=r.body()
@@ -551,4 +658,5 @@ class Browser:
                 finally:r.dispose()
         if self.proxy and self.proxy.counts()[1]!=proxy_start[1]:raise RuntimeError("origin proxy denied traffic during action")
         if self.bad or (kind not in ("api_get","finish") and not self.allowed_url(self.page.url)):raise RuntimeError("unexpected page or origin")
-        return {"verified":True,"type":kind,"dispatch_us":dispatch//1000,"verified_us":(perf_counter_ns()-overall)//1000,"route_us":sum(self.route_us[route_start:]),**details}
+        finished=perf_counter_ns()
+        return {"verified":True,"type":kind,"prepare_us":(dispatch_end-dispatch-overall)//1000,"verify_us":(finished-dispatch_end)//1000,"dispatch_us":dispatch//1000,"verified_us":(finished-overall)//1000,"route_us":sum(self.route_us[route_start:]),**details}

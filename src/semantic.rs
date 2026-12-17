@@ -55,6 +55,82 @@ pub struct EditTarget {
     pub root:Window,pub handle:u64,pub parent:u64,pub thread:u32,
     pub control_id:i32,pub process_created:u64,pub multiline:bool,
 }
+/// Semantic selection operations on bounded Unicode text. Positions use UTF-16.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord }
+impl EditSelection {
+    pub fn from_selection(&self,text:&str,before:[u16;2])->Result<(u16,u16)> {
+        let [a,b]=before;
+        let len=text.encode_utf16().count();
+        ensure!(len<=2048 && a<=b && b as usize<=len,"invalid selection");
+        let n=len as u16;
+        let range=match self {
+            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord=>{
+                ensure!(a==b,"ambiguous selection anchor");
+                match self {
+                    Self::ExtendToStart=>Self::Range{start:0,end:a},
+                    Self::ExtendToEnd=>Self::Range{start:a,end:n},
+                    _=>{
+                        // A word is an alphanumeric/underscore run at the caret.
+                        // Never round an offset into a surrogate pair.
+                        let mut offset=0u16;
+                        let mut start=0u16;
+                        let mut end=n;
+                        for c in text.chars(){
+                            let next=offset+c.len_utf16() as u16;
+                            ensure!(!(offset<a && a<next),"invalid caret");
+                            if !(c.is_alphanumeric()||c=='_'){
+                                if offset>=a {end=offset;break;}
+                                start=next;
+                            }
+                            offset=next;
+                        }
+                        ensure!(start<=a && a<end,"no word at caret");
+                        Self::Range{start,end}
+                    }
+                }
+            }
+            _=>return self.bounds(text),
+        };
+        range.bounds(text)
+    }
+    pub fn bounds(&self,text:&str)->Result<(u16,u16)> {
+        let n=text.encode_utf16().count();
+        ensure!((1..=2048).contains(&n)&&!text.contains('\0'),"selection text budget");
+        let n=n as u16;
+        let (a,b)=match *self {
+            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord=>anyhow::bail!("caret required"),
+            Self::SelectAll=>(0,n), Self::Home=>(0,0), Self::End=>(n,n),
+            Self::Range{start,end}=>{
+                ensure!(start<end&&end<=n,"selection outside document");
+                let units:Vec<_>=text.encode_utf16().collect();
+                for i in [start as usize,end as usize] {
+                    if i>0 && i<units.len() {
+                        ensure!(!(0xdc00..=0xdfff).contains(&units[i]) && !(units[i-1]==13&&units[i]==10),"split character or line ending");
+                    }
+                }
+                (start,end)
+            }
+        };
+        Ok((a,b))
+    }
+}
+#[test]
+fn selection_boundaries(){
+    assert_eq!(EditSelection::SelectAll.bounds("a😀b").unwrap(),(0,4));
+    assert!(EditSelection::Range{start:0,end:2}.bounds("a😀b").is_err());
+    assert!(EditSelection::Range{start:0,end:2}.bounds("a\r\nb").is_err());
+    assert!(EditSelection::Range{start:0,end:3}.bounds("ab").is_err());
+}
+#[test]
+fn selection_shortcuts_require_a_real_caret(){
+    assert_eq!(EditSelection::SelectWord.from_selection("a b_2!",[3,3]).unwrap(),(2,5));
+    assert!(EditSelection::SelectWord.from_selection("a b",[1,1]).is_err());
+    assert!(EditSelection::ExtendToStart.from_selection("a b",[1,2]).is_err());
+    assert!(EditSelection::ExtendToEnd.from_selection("a\r\nb",[2,2]).is_err());
+    assert_eq!(EditSelection::ExtendToStart.from_selection("abc",[2,2]).unwrap(),(0,2));
+}
 impl EditTarget{
     pub fn validate(&self)->Result<()>{
         Snapshot{windows:vec![self.root.clone()],truncated:false}.validate()?;

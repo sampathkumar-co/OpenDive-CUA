@@ -12,7 +12,9 @@ def embedded_main():
     launch_start=time.perf_counter_ns()
     proxy=OriginProxy(sys.argv[1]) if sys.argv[2] in ("proxy_http","proxy_direct") else None
     with sync_playwright() as pw:
-        shared=pw.chromium.launch(headless=True,**({"proxy":proxy.config()} if proxy else {}))
+        if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed"):raise ValueError("invalid display mode")
+        if sys.argv[3]=="headed" and sys.argv[2]!="local_http":raise ValueError("local foreground only")
+        shared=pw.chromium.launch(headless=sys.argv[3]=="headless",**({"proxy":proxy.config()} if proxy else {}))
         launch_us=(time.perf_counter_ns()-launch_start)//1000
         try:
             for _ in range(MAX_TASKS*MAX_STEPS):
@@ -21,7 +23,7 @@ def embedded_main():
                 if len(raw)>16384 or not raw.endswith(b"\n"):raise ValueError("invalid request")
                 try:
                     frame=json.loads(raw)
-                    if set(frame)!={"task","sequence","last","action"} or type(frame["last"]) is not bool:
+                    if set(frame)!={"task","sequence","last","action","pin"} or type(frame["last"]) is not bool:
                         raise ValueError("invalid internal frame")
                     setup_us=0
                     close_us=0
@@ -37,7 +39,7 @@ def embedded_main():
                     if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=MAX_STEPS:
                         raise ValueError("invalid action sequence")
                     seq+=1
-                    result=active.execute(frame["action"],lambda _:True)
+                    result=active.execute(frame["action"],lambda _:True,pin=frame["pin"])
                     if frame["last"]:
                         started=time.perf_counter_ns()
                         active.__exit__(None,None,None)

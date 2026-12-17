@@ -18,7 +18,7 @@ struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
 struct PreviewResult{x:i32,y:i32,source_width:i32,source_height:i32,width:u32,height:u32}
 extern "C"{
     fn od_window_preview(root:usize,pid:u32,edge:u32,rgb:*mut u8,capacity:u32,out:*mut PreviewResult)->*const c_char;
-    fn od_uia_hit(root:usize,pid:u32,target:*const Node,x:i32,y:i32)->*const c_char;
+    fn od_uia_hit(root:usize,pid:u32,target:*const Node,x:i32,y:i32,label:*mut i32)->*const c_char;
     fn od_uia_grid_cell(root:usize,pid:u32,target:*const Node,row:i32,col:i32,reveal:i32,out:*mut Node)->*const c_char;
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
@@ -195,10 +195,13 @@ pub fn grid_cell(t:&UiaTarget,row:u32,column:u32,reveal:bool)->Result<Value>{
 }
 
 pub fn hit(t:&UiaTarget,x:i32,y:i32)->Result<Value>{
+    checked_hit(t,x,y,None)
+}
+fn checked_hit(t:&UiaTarget,x:i32,y:i32,label:Option<&mut i32>)->Result<Value>{
     crate::semantic::validate_hit(t,x,y)?;
     scope_check(&t.root,None)?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale hit process");
     let n=target_node(t)?;let start=std::time::Instant::now();
-    check(unsafe{od_uia_hit(hwnd(t.root.handle)? as usize,t.root.pid,&n,x,y)})?;
+    check(unsafe{od_uia_hit(hwnd(t.root.handle)? as usize,t.root.pid,&n,x,y,label.map_or(std::ptr::null_mut(),|v|v))})?;
     scope_check(&t.root,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"hit process exited");
     Ok(json!({"verified":true,"adapter":"native_uia_hit","authorization":"observation_only","point":{"x":x,"y":y},"physical_pixels":true,"input_dispatched":false,"observation_us":start.elapsed().as_micros()}))
 }
@@ -276,7 +279,7 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     #[repr(C)]
     #[derive(Default)]
     struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,text_angle:f64}
-    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize)->*const std::ffi::c_char;}
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize,extra:*mut RawWord,extra_count:*mut u32,extra_angle:*mut f64)->*const std::ffi::c_char;}
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
     let start=std::time::Instant::now();
@@ -285,22 +288,37 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     let crop=req.region.unwrap_or(RegionInput{x:0,y:0,width:0,height:0});
     let mut frame_pixels=if bind_frame{vec![0u8;crate::visual_delta::MAX_PIXELS*4]}else{Vec::new()};
     let frame_ptr=if bind_frame{frame_pixels.as_mut_ptr()}else{std::ptr::null_mut()};
-    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len())})?;
+    let mut extra=if req.native_target.is_some() && req.region.is_none(){raw.clone()}else{Vec::new()};
+    let extra_ptr=if extra.is_empty(){std::ptr::null_mut()}else{extra.as_mut_ptr()};
+    let mut extra_count=0u32;
+    let mut extra_angle=0.0;
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len(),extra_ptr,&mut extra_count,&mut extra_angle)})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     ensure!(info.count as usize<=raw.len(),"visual word count invalid");
     let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
     let whole_frame=info.crop_x==0&&info.crop_y==0&&info.crop_w==info.w&&info.crop_h==info.h;
     ensure!(req.region.is_none_or(|r|r==observed_region),"visual crop mismatch");
-    let mut lines:Vec<Line>=Vec::new();
-    let mut prior=None;
-    for w in &raw[..info.count as usize]{
-        ensure!(w.line<128&&prior.is_none_or(|v|v<=w.line),"invalid OCR line ordering");
-        while lines.len()<=w.line as usize{lines.push(Line{words:Vec::new()});}
-        lines[w.line as usize].words.push(Word{text:text(&w.text)?,bounds:RegionInput{x:w.x,y:w.y,width:w.w,height:w.h}});
-        prior=Some(w.line);
-    }
     let begin=std::time::Instant::now();
-    let mut grounding=crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)?;
+    let decode=|words:&[RawWord]|->Result<crate::visual_grounding::Grounding>{
+        let mut lines:Vec<Line>=Vec::new();
+        let mut prior=None;
+        for w in words{
+            ensure!(w.line<128&&prior.is_none_or(|v|v<=w.line),"invalid OCR line ordering");
+            while lines.len()<=w.line as usize{lines.push(Line{words:Vec::new()});}
+            lines[w.line as usize].words.push(Word{text:text(&w.text)?,bounds:RegionInput{x:w.x,y:w.y,width:w.w,height:w.h}});
+            prior=Some(w.line);
+        }
+        crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)
+    };
+    let mut grounding=decode(&raw[..info.count as usize])?;
+    let mut scale=1;
+    // Never resolve an ambiguous primary observation by discarding candidates.
+    if grounding.candidates.is_empty() && extra_count>0 {
+        ensure!(extra_count as usize<=extra.len(),"scaled word budget");
+        grounding=decode(&extra[..extra_count as usize])?;
+        info.text_angle=extra_angle;
+        scale=2;
+    }
     // Match phrases in the OCR coordinate system, then map the final boxes
     // into the original screenshot before exposing any executable proposal.
     for candidate in &mut grounding.candidates{
@@ -318,20 +336,24 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     // Never emit full recognized text. All visual-only boxes remain proposals.
     let mut point=None;
     let mut fused=false;
+    let mut property=0;
     if grounding.candidates.len()==1{
         let r=grounding.candidates[0];
         let x=info.x.checked_add((r.x+r.width/2) as i32).context("visual x overflow")?;
         let y=info.y.checked_add((r.y+r.height/2) as i32).context("visual y overflow")?;
         ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual coordinate budget");
         if let Some(t)=&req.native_target{
-            hit(t,x,y)?;fused=true;
+            let label=if whole_frame && t.name==req.query && matches!(t.role,50007|50029) {Some(&mut property)}else{None};
+            checked_hit(t,x,y,label)?;
+            fused=property==0;
+            if !fused {point=None;}
         }
-        point=Some(json!({"x":x,"y":y}));
+        if property==0{point=Some(json!({"x":x,"y":y}));}
     }
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
-        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"frame_sha256_base64":frame_digest,
-        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":info.text_angle,
+        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"selection_label_verified":property==1,"frame_sha256_base64":frame_digest,
+        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":info.text_angle,"ocr_scale":scale,
         "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
         "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
         "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,

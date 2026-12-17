@@ -11,7 +11,7 @@ Install stable Rust. Use an existing test directory, never a sensitive folder.
     cargo run -- ./sandbox --execute --intent "mkdir notes"
     cargo run -- ./sandbox --execute --trusted-workspace --desktop --intent "inspect desktop"
 
-Dry run is default. Every action needs interactive confirmation. Execution requires either --isolated (Linux Landlock ABI 4+ with seccomp, no cloud/desktop/cache or nested mutations) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
+Dry run is default. Interactive confirmation is the default. See [optional session permissions](docs/session-permissions.md) for reviewed exceptions. Execution requires either --isolated (Linux Landlock ABI 4+ with seccomp, no cloud/desktop/cache or nested mutations) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
 
 ## Implemented in source
 - Typed action schema, strict preflight, deterministic routing, per-step verification and fail-stop execution.
