@@ -221,6 +221,25 @@ impl Workspace {
         }
         out.entries.sort();Ok(out)
     }
+    #[cfg(target_os="linux")]
+    fn verify_linux_read(&self,s:&str,file:&fs::File,before:&fs::Metadata)->Result<()>{
+        use std::os::unix::fs::MetadataExt;
+        let after=file.metadata()?;
+        // Refuse observed modifications, link-count changes or replacement
+        // before releasing bytes. This is not an atomic snapshot against an
+        // adversarial same-user writer; the pinned root remains authoritative.
+        ensure!(ordinary(&after)&&after.is_file()
+            && (before.dev(),before.ino(),before.len(),before.mode(),before.nlink())
+                ==(after.dev(),after.ino(),after.len(),after.mode(),after.nlink())
+            && (before.mtime(),before.mtime_nsec(),before.ctime(),before.ctime_nsec())
+                ==(after.mtime(),after.mtime_nsec(),after.ctime(),after.ctime_nsec()),
+            "file changed during read");
+        let target=self.linux_open(s,rustix::fs::OFlags::PATH)?;
+        ensure!(checked_linux_metadata(&target)?==rustix::fs::FileType::RegularFile,"read target changed");
+        let named=rustix::fs::fstat(&target)?;
+        ensure!((named.st_dev,named.st_ino)==(after.dev(),after.ino()),"read path changed before verification");
+        Ok(())
+    }
     #[cfg(target_os = "linux")]
     pub fn read(&self, s: &str) -> Result<String> {
         use rustix::fs::{fstat, open, FileType, Mode, OFlags};
@@ -235,16 +254,24 @@ impl Workspace {
         let after = fstat(&data)?;
         ensure!((before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
             && checked_linux_metadata(&data)? == FileType::RegularFile, "file changed while opening");
+        let mut file=fs::File::from(data);
+        let snapshot=file.metadata()?;
+        ensure!(ordinary(&snapshot)&&snapshot.is_file(),"unsafe read snapshot");
         let mut b = Vec::new();
-        fs::File::from(data).take(MAX_READ+1).read_to_end(&mut b)?;
+        (&mut file).take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
+        self.verify_linux_read(s,&file,&snapshot)?;
         Ok(String::from_utf8(b)?)
     }
     #[cfg(windows)]
     pub fn read(&self,s:&str)->Result<String>{
-        let (_pins,file)=self.windows_target(s,Some(false))?;
-        let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b).context("read pinned file")?;
-        ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");Ok(String::from_utf8(b)?)
+        let (_pins,mut file)=self.windows_target(s,Some(false))?;
+        let mut b=Vec::new();(&mut file).take(MAX_READ+1).read_to_end(&mut b).context("read pinned file")?;
+        ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
+        // The no-write/no-delete share reservation remains held. Recheck
+        // file type, reparse state and hardlink count before releasing bytes.
+        crate::windows_fs::check(&file,Some(false))?;
+        Ok(String::from_utf8(b)?)
     }
     #[cfg(not(any(target_os = "linux",windows)))]
     pub fn read(&self,s:&str)->Result<String>{
@@ -369,5 +396,40 @@ mod listing_tests{
         assert_eq!(r.unsupported,2);
         for _ in 3..1024{r.push(".",None).unwrap();}
         assert!(r.push(".",Some("safe".into())).is_err());
+    }
+}
+
+
+#[cfg(all(test,target_os="linux"))]
+mod read_boundary_tests{
+    use super::*;
+    #[test]
+    fn read_postcondition_rejects_changed_content_and_link_count(){
+        let d=tempfile::tempdir().unwrap();
+        let path=d.path().join("note");
+        fs::write(&path,"original").unwrap();
+        let w=Workspace::open(d.path()).unwrap();
+        let file=fs::File::open(&path).unwrap();
+        let before=file.metadata().unwrap();
+        assert!(w.verify_linux_read("note",&file,&before).is_ok());
+        fs::write(&path,"different length").unwrap();
+        assert!(w.verify_linux_read("note",&file,&before).is_err());
+        let before=file.metadata().unwrap();
+        fs::hard_link(&path,d.path().join("alias")).unwrap();
+        assert!(w.verify_linux_read("note",&file,&before).is_err());
+    }
+    #[test]
+    fn read_postcondition_rejects_replaced_name(){
+        let d=tempfile::tempdir().unwrap();
+        let path=d.path().join("note");
+        fs::write(&path,"original").unwrap();
+        let w=Workspace::open(d.path()).unwrap();
+        let file=fs::File::open(&path).unwrap();
+        fs::rename(&path,d.path().join("old")).unwrap();
+        fs::write(&path,"replacement").unwrap();
+        // Take the snapshot after rename to isolate the name identity check.
+        let before=file.metadata().unwrap();
+        assert!(w.verify_linux_read("note",&file,&before).is_err());
+        assert_eq!(w.read("note").unwrap(),"replacement");
     }
 }
