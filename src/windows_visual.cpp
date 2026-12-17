@@ -385,12 +385,14 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
 // Explicit client-surface input. No global cursor, SendInput, focus takeover,
 // non-client actions, keyboard, child windows or arbitrary window messages.
 // This is intentionally a bounded pilot, not generic physical input.
-extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,uint64_t* dispatch) noexcept{
+extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,const uint8_t* text,uint32_t text_len,uint64_t* dispatch) noexcept{
     const char* phase="scope";
     try{
         need(dispatch,"missing pointer output");
         need(wheel_delta>=-360&&wheel_delta<=360&&wheel_delta%120==0,"invalid wheel delta");
         need(drag<=1&&(!drag||wheel_delta==0),"invalid pointer operation");
+        need(text_len<=64&&(!text_len||(text&&!drag&&wheel_delta==0)),"invalid text operation");
+        for(uint32_t i=0;i<text_len;++i)need(text[i]>=32&&text[i]<=126,"nonprintable visual text");
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
         Geometry approved{sx,sy,int32_t(w),int32_t(h)};
         POINT client{},logical_screen{};
@@ -433,7 +435,25 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
         phase="dispatch";auto start=Clock::now();
         // Targeted messages are not equivalent to trusted hardware clicks.
         // If dispatch becomes uncertain, do not send a second click.
-        if(drag){
+        if(text_len){
+            // Never establish focus or redirect keyboard input to another HWND.
+            // This is an explicit, already-focused custom Unicode client only.
+            auto focused=[&]{
+                GUITHREADINFO info{};info.cbSize=sizeof(info);
+                DWORD owner=0;auto thread=GetWindowThreadProcessId(hwnd,&owner);
+                need(thread&&owner==pid&&IsWindowUnicode(hwnd)&&GetForegroundWindow()==hwnd
+                    &&GetGUIThreadInfo(thread,&info)&&info.hwndFocus==hwnd&&info.hwndActive==hwnd
+                    &&!(info.flags&(GUI_INMENUMODE|GUI_INMOVESIZE|GUI_POPUPMENUMODE|GUI_SYSTEMMENUMODE)),
+                    "visual type requires already-focused approved client");
+            };
+            focused();
+            for(uint32_t i=0;i<text_len;++i){
+                validate(x,y);focused();
+                need(SendMessageTimeoutW(hwnd,WM_CHAR,WPARAM(text[i]),1,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&reply)!=0,
+                    "visual text dispatch failed; outcome uncertain");
+            }
+            focused();
+        }else if(drag){
             auto send=[&](UINT message,WPARAM flags,LPARAM point){
                 need(SendMessageTimeoutW(hwnd,message,flags,point,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&reply)!=0,"visual drag dispatch failed; outcome uncertain");
             };

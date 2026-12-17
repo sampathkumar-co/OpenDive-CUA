@@ -255,3 +255,28 @@ impl VisualDragRequest{
     r.destination=r.surface.target;assert!(r.validate().is_err());
     r.destination.x=640;assert!(r.validate().is_err());
 }
+
+/// Exact printable text on an already-focused custom client surface.
+/// No focus transfer, shortcuts, clipboard access, submission, or session grants.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualTypeRequest{
+    pub surface:VisualClickRequest,
+    pub text:String,
+}
+impl VisualTypeRequest{
+    pub fn validate(&self)->Result<()>{
+        self.surface.validate()?;
+        ensure!((1..=64).contains(&self.text.len())&&!self.text.trim().is_empty()
+            &&self.text.bytes().all(|c|(32..=126).contains(&c)),"visual text requires bounded printable ASCII");
+        Ok(())
+    }
+}
+#[test]
+fn visual_type_contract_excludes_control_input(){
+    let mut r=VisualTypeRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:0,y:0,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},text:"draft 42".into()};
+    assert!(r.validate().is_ok());
+    for bad in [""," ","draft\n","a\t","\u{1b}","é",&"x".repeat(65)]{
+        r.text=bad.into();assert!(r.validate().is_err());
+    }
+}

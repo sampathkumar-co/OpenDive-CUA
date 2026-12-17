@@ -88,7 +88,7 @@ impl Batch {
                     }
                 }
                 Step::Visual{action,..}=>{
-                    ensure!(matches!(action,engine::Action::DesktopVisualClick{..}|engine::Action::DesktopVisualScroll{..}|engine::Action::DesktopVisualDrag{..}),"unsupported independent visual batch action");
+                    ensure!(matches!(action,engine::Action::DesktopVisualClick{..}|engine::Action::DesktopVisualScroll{..}|engine::Action::DesktopVisualDrag{..}|engine::Action::DesktopVisualType{..}),"unsupported independent visual batch action");
                     engine::Plan{version:1,steps:vec![action.clone()]}.validate()?;
                 }
                 Step::Browser{action,when,..}=>{

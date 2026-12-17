@@ -20,11 +20,12 @@ static int canvas_x=80,canvas_clicks=0,canvas_last_x=-1,canvas_last_y=-1;
 static HFONT canvas_font=nullptr;
 static int canvas_scroll_expected=0,canvas_scroll_received=0;
 static bool canvas_drag=false,canvas_drag_started=false;static int canvas_drag_moves=0;
+static bool canvas_type=false;static std::wstring canvas_typed;
 void paint_canvas(HWND w,HDC dc){
  RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
  auto old=SelectObject(dc,canvas_font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(0,0,0));
  RECT button{canvas_x-12,55,canvas_x+200,125};Rectangle(dc,button.left,button.top,button.right,button.bottom);
- if(canvas_drag){TextOutW(dc,canvas_x,65,L"Move",4);Rectangle(dc,490,55,690,125);TextOutW(dc,500,65,L"Drop",4);}else if(canvas_scroll_expected)TextOutW(dc,canvas_x,65,L"Browse",6);else TextOutW(dc,canvas_x,65,L"Apply",5);
+ if(canvas_drag){TextOutW(dc,canvas_x,65,L"Move",4);Rectangle(dc,490,55,690,125);TextOutW(dc,500,65,L"Drop",4);}else if(canvas_type)TextOutW(dc,canvas_x,65,L"Draft",5);else if(canvas_scroll_expected)TextOutW(dc,canvas_x,65,L"Browse",6);else TextOutW(dc,canvas_x,65,L"Apply",5);
  if(canvas_done&&!canvas_wrong){
     TextOutW(dc,80,200,L"Completed",9);
     if(canvas_duplicate)TextOutW(dc,80,300,L"Completed",9);
@@ -93,6 +94,14 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(canvas_mode&&m==WM_APP+98)return canvas_x;
  if(canvas_mode&&m==WM_APP+99)return GetDpiForWindow(w);
  if(canvas_mode&&m==WM_APP+100)return canvas_scroll_received+1000;
+ if(canvas_mode&&canvas_type&&m==WM_ACTIVATE&&LOWORD(p)!=WA_INACTIVE){SetFocus(w);return 0;}
+ if(canvas_mode&&canvas_type&&m==WM_APP+102)return canvas_typed==L"draft 42"?2:1;
+ if(canvas_mode&&canvas_type&&m==WM_APP+103)return canvas_typed.size()+1;
+ if(canvas_mode&&canvas_type&&m==WM_CHAR){
+    canvas_typed.push_back(wchar_t(p));
+    if(canvas_typed.size()==8){++canvas_clicks;canvas_done=canvas_typed==L"draft 42";}
+    InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
+ }
  if(canvas_mode&&canvas_scroll_expected&&m==WM_MOUSEWHEEL){
     POINT pnt{int(short(LOWORD(l))),int(short(HIWORD(l)))};ScreenToClient(w,&pnt);
     canvas_scroll_received=int(short(HIWORD(p)));++canvas_clicks;
@@ -175,6 +184,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  if(canvas_mode){
     auto args=std::wstring(cmd);canvas_x=80+(seed%5)*37;
     canvas_drag=args.find(L"dragmode")!=std::wstring::npos;
+    canvas_type=args.find(L"typemode")!=std::wstring::npos;
     if(args.find(L"scrollup")!=std::wstring::npos)canvas_scroll_expected=120;
     if(args.find(L"scrolldown")!=std::wstring::npos)canvas_scroll_expected=-240;
     canvas_wrong=args.find(L"wrongwitness")!=std::wstring::npos;
