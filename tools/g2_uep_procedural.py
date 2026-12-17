@@ -1669,8 +1669,57 @@ def visual_client_test(scroll=False,drag=False,typing=False):
     print("G4_VISUAL_TYPE_RESULT" if typing else "G4_VISUAL_DRAG_RESULT" if drag else "G4_VISUAL_SCROLL_RESULT" if scroll else "G4_VISUAL_CLIENT_RESULT",json.dumps(dict(planned=len(rows),verified_mutations=sum(r.get("mutation",False) and r["verified"] for r in rows),verified_refusals=sum(r.get("refused",False) and r["verified"] for r in rows),qualification=False,live_model=False)),flush=True)
     assert all(r["verified"] for r in rows)
 
+def auto_invoke_route_test():
+    # Separate integration case; original visual trial set stays unchanged.
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in [(49800,"valid"),(49801,"alreadydone")]:
+        child=subprocess.Popen([fixture,str(seed),"visualcanvas",case,"click"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row={"seed":seed,"case":case,"verified":False}
+        try:
+            await_fixture_ready(child)
+            with Session(goals=True,visual_input=True) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                h=root["handle"]
+                if u.GetForegroundWindow()!=h:u.SetForegroundWindow(h);time.sleep(.2)
+                assert u.GetForegroundWindow()==h
+                scope={"window":root,"process_created":created(child.pid),"path":[],"parent_runtime":[],"offset":0,"limit":16}
+                goal={"scope":scope,"query":{"capability":"invoke","name":"Apply"},"desired":{"kind":"invoke_appear","witness_id":"status","expected_name":"Completed"}}
+                def search(a):
+                    assert a["type"]=="desktop_uia_search" and a["request"]["root"]==scope and a["request"]["query"]==goal["query"],a
+                def ground(a):
+                    assert a["type"]=="desktop_visual_ground" and a["request"]["window"]==root and a["request"]["query"]=="Apply",a
+                def click(a):
+                    assert a["type"]=="desktop_visual_click" and a["request"]["window"]==root and a["request"]["witness"]=="Completed",a
+                def oracle(code):
+                    out=C.c_size_t();assert u.SendMessageTimeoutW(h,0x8000+code,0,0,3,1000,C.byref(out))
+                    return out.value
+                if case=="valid":
+                    reply,trace=s.goal({"request":"auto_invoke","goal":goal,"phrase":"Apply"},[search,ground,click])
+                    assert reply["observation"]["auto_route"]=="G4" and len(trace)==3
+                    assert trace[0]["candidate_count"]==0 and trace[0]["visible_traversal_exhausted"]
+                    assert oracle(93)==2 and oracle(95)==2
+                else:
+                    # Negative check uses an exact reviewed visual action to
+                    # independently establish zero effects on a preexisting witness.
+                    v=s.act({"type":"desktop_visual_ground","request":{"window":root,"process_created":scope["process_created"],"query":"Apply"}})
+                    assert len(v["candidates"])==1
+                    req={"window":root,"process_created":scope["process_created"],"source":v["source"],"target":v["candidates"][0],"frame_sha256_base64":v["frame_sha256_base64"],"witness":"Completed"}
+                    err=s.act({"type":"desktop_visual_click","request":req},deny=True)
+                    assert "witness already visible" in err and oracle(93)==1
+                row["verified"]=True
+        except Exception as e:row["error"]=repr(e)[:1600]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G7_AUTO_INVOKE_TRIAL",json.dumps(row),flush=True)
+    print("G7_AUTO_INVOKE_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
+    assert all(r["verified"] for r in rows)
+
 if a.visual_client_test:
-    visual_client_test();visual_client_test(scroll=True);visual_client_test(drag=True);visual_client_test(typing=True);raise SystemExit(0)
+    visual_client_test();visual_client_test(scroll=True);visual_client_test(drag=True);visual_client_test(typing=True);auto_invoke_route_test();raise SystemExit(0)
 if a.visual_goal_test:
     visual_goal_test();raise SystemExit(0)
 if a.visual_ground_test:
