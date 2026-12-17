@@ -29,6 +29,16 @@ class PackageTest(unittest.TestCase):
             module.package(exe, a, "a"*40)
             module.package(exe, c, "a"*40)
             self.assertEqual(a.read_bytes(), c.read_bytes())
+            self.assertEqual(module.verify_package(a, "a"*40)["architecture"], "x64")
+            with self.assertRaises(ValueError):
+                module.verify_package(a, "b"*40)
+            corrupt = root / "corrupt.zip"
+            with zipfile.ZipFile(a) as good, zipfile.ZipFile(corrupt, "w") as bad:
+                for name in good.namelist():
+                    data = good.read(name)
+                    bad.writestr(name, data+b"changed" if name=="README.md" else data)
+            with self.assertRaises(ValueError):
+                module.verify_package(corrupt, "a"*40)
             with zipfile.ZipFile(a) as z:
                 m = json.loads(z.read("manifest.json"))
                 self.assertFalse(m["signed"])

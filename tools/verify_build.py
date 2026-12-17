@@ -63,6 +63,11 @@ def main():
         ("no_model", ["cargo", "test", "--all-targets", "--no-default-features", "--locked", "--offline", "--", "--nocapture"]),
         ("gatechecker", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_gatecheck.py", "-v"]),
     ]
+    # Development packaging evidence uses the same locked release executable.
+    # It is unsigned and is not G8 qualification or installation evidence.
+    steps.append(("package_unit", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_release_package.py", "-v"]))
+    if sys.platform == "win32":
+        steps.append(("package_windows", [sys.executable, "tools/package_windows.py", "--exe", "target/release/opendive.exe", "--output", str(out / "OpenDive-development.zip"), "--revision", info["revision"]]))
     steps += [(f"bench_{i:02}", ["cargo", "run", "--release", "--example", "bench", "--locked", "--offline"])
               for i in range(1, args.benchmark_runs + 1)]
     for label, command in steps:

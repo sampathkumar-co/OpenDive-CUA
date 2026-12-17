@@ -68,6 +68,31 @@ def package(exe, output, revision, *, source=ROOT):
             z.writestr(info, content, compresslevel=9)
     return manifest
 
+def verify_package(path, revision):
+    """Verify contents without extraction or execution; hashes are not signatures."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("exact revision required")
+    expected = set(FILES) | {"opendive.exe", "START-HERE.txt"}
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if len(infos) != len(expected) + 1 or {i.filename for i in infos} != expected | {"manifest.json"}:
+            raise ValueError("unexpected or duplicate package members")
+        for info in infos:
+            if info.is_dir() or info.flag_bits & 1 or info.file_size > (256 * 1024 * 1024 if info.filename == "opendive.exe" else 1024 * 1024):
+                raise ValueError("invalid package member")
+        manifest = json.loads(z.read("manifest.json"))
+        if (manifest.get("build_revision_reported_by_caller") != revision or manifest.get("architecture") != "x64"
+                or manifest.get("signed") is not False or manifest.get("qualification") is not False
+                or set(manifest.get("files", {})) != expected):
+            raise ValueError("package metadata mismatch")
+        for name in sorted(expected):
+            data = z.read(name)
+            if manifest["files"][name] != {"sha256": digest(data), "size": len(data)}:
+                raise ValueError("package member digest mismatch: " + name)
+            if name == "opendive.exe":
+                pe_x64(data)
+    return manifest
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--exe", required=True, type=Path)
@@ -75,6 +100,8 @@ def main():
     p.add_argument("--revision", required=True)
     args = p.parse_args()
     manifest = package(args.exe, args.output, args.revision)
+    if verify_package(args.output, args.revision) != manifest:
+        raise ValueError("package verification mismatch")
     print(json.dumps({"archive_sha256": digest(args.output.read_bytes()), **manifest}, sort_keys=True))
 
 if __name__ == "__main__":
