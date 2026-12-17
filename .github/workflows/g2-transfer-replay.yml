@@ -1,7 +1,7 @@
 name: G2 transfer replay 50 x 3
 on:
   push:
-    branches: [research/g2-qualification-20261216, research/g2-registered-20261216]
+    branches: [research/g2-replay-diagnosis-20261217]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,8 @@ jobs:
         shell: pwsh
         run: |
           git diff --exit-code df91210886f3e9ed2227be73a8bc2f3bb98c1348 -- research/g2-holdout-v1/manifest.json gates
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code c55d79d7b9a05bc5756f9952e673f72c5791e5d8 -- src Cargo.toml Cargo.lock build.rs research/g2-holdout-v1/oracle.py research/g2-holdout-v1/aggregate.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git rev-parse HEAD
           Get-FileHash research/g2-holdout-v1/manifest.json -Algorithm SHA256
