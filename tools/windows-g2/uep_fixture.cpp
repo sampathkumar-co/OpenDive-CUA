@@ -67,7 +67,9 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){
     ++grounding_clicks;
     if(grounding_reorder&&LOWORD(p)==4203){
-        SetWindowPos(GetDlgItem(w,4203),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+        HWND item=GetDlgItem(w,4203);
+        HWND where=GetWindow(item,GW_HWNDPREV)?HWND_TOP:HWND_BOTTOM;
+        SetWindowPos(item,where,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     }
     return 0;
  }

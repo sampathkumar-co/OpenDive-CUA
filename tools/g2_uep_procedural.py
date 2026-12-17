@@ -1389,6 +1389,9 @@ def visual_goal_test():
                     post=event["observation"]["post_target"]
                     if reorder:
                         assert post["tree_path"]!=target["tree_path"] and post["runtime"]==target["runtime"]
+                        # The raw goal frames consumed two worker actions.
+                        # Preserve the client's persistent-worker sequence check.
+                        s.seq+=2
                         page=s.act({"type":"desktop_uia_page","request":scope})
                         live=next(n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h)
                         assert live["tree_path"]==post["tree_path"]
