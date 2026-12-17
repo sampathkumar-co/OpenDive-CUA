@@ -23,6 +23,8 @@ struct State {
     foreground: String,
     /// Accessibility actions report success but change nothing (broken provider).
     ax_noop: bool,
+    /// Simulate the provider failing after it has accepted a mutation.
+    read_fails_after_action: bool,
     /// The app reacts to nothing at all (press has no visible effect).
     inert: bool,
     log: Vec<String>,
@@ -258,6 +260,9 @@ impl Platform for Fake {
     }
     fn element(&self, id: &ElementRef) -> Result<ElementInfo> {
         self.with(|s| {
+            if s.read_fails_after_action && s.log.iter().any(|l| l.starts_with("ax:Select")) {
+                return Err(Error::Platform("provider read failed".into()));
+            }
             let focused = s.focused.as_deref() == Some(id.0.as_str());
             s.find(&id.0)
                 .map(|e| ElementInfo {
@@ -552,7 +557,7 @@ fn press_without_observable_change_does_not_repeat_by_default() {
         ActOptions::default(),
     )
     .unwrap();
-    assert!(r.success && !r.verified);
+    assert!(!r.success && !r.verified);
     assert_eq!(
         outcomes(&r),
         [(Strategy::Accessibility, AttemptOutcome::NoObservableChange)]
@@ -593,7 +598,7 @@ fn elevated_targets_and_denied_processes_are_refused_before_any_input() {
 
     let fake = Fake::dialog(vec![ActionKind::Select]);
     let policy = Policy {
-        deny_processes: vec!["RUNDLL32.exe".into()],
+        deny_processes: vec!["RUNDLL32.EXE".into()],
         ..Default::default()
     };
     let err = act(
@@ -633,4 +638,34 @@ fn dry_run_plans_without_acting() {
         "{r:?}"
     );
     assert!(fake.log().is_empty());
+}
+
+#[test]
+fn failed_observation_is_not_success_and_is_not_retried() {
+    let fake = Fake::dialog(vec![ActionKind::Select]);
+    fake.with(|s| s.read_fails_after_action = true);
+    let r = act(&fake, &Policy::default(), "playback", Intent::Select, ActOptions::default()).unwrap();
+    assert!(!r.success && !r.verified);
+    assert_eq!(outcomes(&r), [(Strategy::Accessibility, AttemptOutcome::Failed)]);
+    assert_eq!(fake.log().len(), 1);
+}
+
+#[test]
+fn stale_identity_is_rejected_before_input() {
+    let fake = Fake::dialog(vec![ActionKind::Select]);
+    let target = fake.get("playback");
+    fake.with(|s| s.find("playback").unwrap().pid = 99);
+    let err = Engine::new(&fake, &Policy::default())
+        .act(&target, &Intent::Select, None, &ActOptions::default()).unwrap_err();
+    assert_eq!(err.kind(), "not_found");
+    assert!(fake.log().is_empty());
+}
+
+#[test]
+fn exact_text_is_required_for_already_satisfied() {
+    let fake = Fake::dialog(vec![]);
+    let mut target = fake.get("playback");
+    target.value = Some("  hello  ".into());
+    assert!(!already_satisfied(&fake, &target, &Intent::SetValue, Some("hello")));
+    assert!(already_satisfied(&fake, &target, &Intent::SetValue, Some("  hello  ")));
 }

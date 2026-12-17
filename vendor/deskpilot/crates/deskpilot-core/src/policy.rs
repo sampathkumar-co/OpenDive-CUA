@@ -120,10 +120,14 @@ impl Policy {
 
     pub fn check_window(&self, window: &WindowInfo) -> Result<()> {
         for denied in &self.deny_processes {
-            let denied = denied.trim_end_matches(".exe");
+            let normalized = denied.trim().to_ascii_lowercase();
+            let denied = normalized.strip_suffix(".exe").unwrap_or(&normalized);
             if window
                 .process_names()
-                .any(|p| p.eq_ignore_ascii_case(denied))
+                .any(|p| {
+                    let normalized = p.trim().to_ascii_lowercase();
+                    normalized.strip_suffix(".exe").unwrap_or(&normalized) == denied
+                })
             {
                 return Err(Error::PolicyDenied(format!(
                     "process '{denied}' is in the deny list (window {} \"{}\")",
@@ -134,7 +138,7 @@ impl Policy {
         Ok(())
     }
 
-    pub fn audit(&self, tool: &str, args: &serde_json::Value, outcome: &str) {
+    pub fn audit(&self, tool: &str, _args: &serde_json::Value, outcome: &str) {
         let Some(path) = &self.audit_path else { return };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -143,7 +147,7 @@ impl Policy {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let line = serde_json::json!({ "ts_ms": ts, "pid": std::process::id(), "tool": tool, "args": args, "outcome": outcome, "dry_run": self.dry_run });
+        let line = serde_json::json!({ "ts_ms": ts, "pid": std::process::id(), "tool": tool, "outcome": outcome, "dry_run": self.dry_run });
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(f, "{line}");
         }

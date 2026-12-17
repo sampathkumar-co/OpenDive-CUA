@@ -103,10 +103,10 @@ pub struct Attempt {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ActReport {
-    /// An attempt completed without being contradicted by the observed state.
+    /// The requested outcome was independently observed.
     pub success: bool,
-    /// The effect was observed (state reached or UI changed). `success` with
-    /// `verified: false` means "done, but nothing observable changed".
+    /// True only when the requested state was observed. A generic UI change
+    /// or a successful transport call alone is not proof of task completion.
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strategy: Option<Strategy>,
@@ -150,6 +150,26 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// Resolve a live element and reject a stale or recycled reference before input.
+    pub(super) fn fresh_target(&self, previous: &ElementInfo) -> Result<ElementInfo> {
+        let current = self.platform.element(&previous.id)?;
+        if current.id != previous.id
+            || current.window != previous.window
+            || current.pid != previous.pid
+            || current.role != previous.role
+            || (!previous.automation_id.is_empty() && current.automation_id != previous.automation_id)
+            || (!previous.class_name.is_empty() && current.class_name != previous.class_name)
+        {
+            return Err(Error::NotFound("element identity changed; observe again before acting".into()));
+        }
+        let window = self.platform.window(&current.window)?;
+        self.guard_window(&window)?;
+        if !current.enabled {
+            return Err(Error::InvalidArgument(format!("element \"{}\" is disabled", current.name)));
+        }
+        Ok(current)
+    }
+
     pub fn act(
         &self,
         target: &ElementInfo,
@@ -157,6 +177,8 @@ impl<'a> Engine<'a> {
         value: Option<&str>,
         options: &ActOptions,
     ) -> Result<ActReport> {
+        let fresh = self.fresh_target(target)?;
+        let target = &fresh;
         let window = self.platform.window(&target.window)?;
         self.guard_window(&window)?;
         if (*intent == Intent::SetValue) != value.is_some() {
@@ -231,13 +253,34 @@ impl<'a> Engine<'a> {
                 previous_foreground = self.platform.foreground_window().ok().flatten();
             }
 
-            let before = self
-                .platform
-                .element(&target.id)
-                .unwrap_or_else(|_| target.clone());
+            let before = match self.fresh_target(target) {
+                Ok(current) => current,
+                Err(e) => {
+                    report.attempts.push(Attempt {
+                        strategy,
+                        outcome: AttemptOutcome::Failed,
+                        method: String::new(),
+                        detail: format!("pre-action observation failed: {e}"),
+                    });
+                    break;
+                }
+            };
+            // A delayed result may already have reached an idempotent goal.
+            if already_satisfied(self.platform, &before, intent, value) {
+                report.success = true;
+                report.verified = true;
+                report.attempts.push(Attempt {
+                    strategy,
+                    outcome: AttemptOutcome::Verified,
+                    method: "observed_before_retry".into(),
+                    detail: String::new(),
+                });
+                break;
+            }
             // Keyboard/mouse strategies move focus themselves, so focus is not evidence there.
             let baseline = needs_fingerprint(&before, intent)
-                .then(|| Fingerprint::capture(self.platform, &window, !strategy.takes_focus()));
+                .then(|| Fingerprint::capture(self.platform, &window, !strategy.takes_focus()))
+                .flatten();
 
             let result = match strategy {
                 Strategy::Accessibility => self.run_accessibility(&before, intent, value),
@@ -248,11 +291,6 @@ impl<'a> Engine<'a> {
 
             let method = match result {
                 Ok(method) => method,
-                Err(
-                    e @ (Error::ElevationRequired(_)
-                    | Error::PermissionRequired(_)
-                    | Error::PolicyDenied(_)),
-                ) => return Err(e),
                 Err(Error::Unsupported(reason)) => {
                     report.attempts.push(Attempt {
                         strategy,
@@ -267,9 +305,11 @@ impl<'a> Engine<'a> {
                         strategy,
                         outcome: AttemptOutcome::Failed,
                         method: String::new(),
-                        detail: e.to_string(),
+                        detail: format!("action outcome uncertain; stopped: {e}"),
                     });
-                    continue;
+                    // A transport error can happen after a mutation. Do not
+                    // send the same action again through another strategy.
+                    break;
                 }
             };
 
@@ -290,14 +330,23 @@ impl<'a> Engine<'a> {
                 method,
                 detail: String::new(),
             });
-            let done = match outcome {
-                AttemptOutcome::Verified | AttemptOutcome::Changed => true,
-                AttemptOutcome::NoObservableChange => !options.escalate_unverified,
+            if outcome == AttemptOutcome::Verified {
+                report.success = true;
+                report.verified = true;
+                report.strategy = Some(strategy);
+                break;
+            }
+            let uncertain = match outcome {
+                AttemptOutcome::Failed | AttemptOutcome::Changed => true,
+                AttemptOutcome::NoObservableChange => {
+                    !options.escalate_unverified || *intent != Intent::Press
+                }
+                AttemptOutcome::NotReached => {
+                    matches!(intent, Intent::Toggle | Intent::Check | Intent::Uncheck)
+                }
                 _ => false,
             };
-            if done {
-                report.success = true;
-                report.verified = outcome != AttemptOutcome::NoObservableChange;
+            if uncertain {
                 report.strategy = Some(strategy);
                 break;
             }
@@ -328,14 +377,7 @@ impl<'a> Engine<'a> {
                 "element advertises no accessibility action for {intent:?}"
             ))
         })?;
-        let repeat = matches!(intent, Intent::Check | Intent::Uncheck);
-        for _ in 0..if repeat { 3 } else { 1 } {
-            self.platform.ax_action(&target.id, &ops)?;
-            if !repeat || toggle_reached(self.platform, &target.id, intent) {
-                break;
-            }
-            sleep(SETTLE);
-        }
+        self.platform.ax_action(&target.id, &ops)?;
         Ok(format!("accessibility:{}", ax_op_name(&ops)))
     }
 
@@ -347,17 +389,7 @@ impl<'a> Engine<'a> {
     ) -> Result<String> {
         let op = message_op(intent, value)
             .ok_or_else(|| Error::Unsupported(format!("no window message for {intent:?}")))?;
-        let repeat = matches!(intent, Intent::Check | Intent::Uncheck);
-        for _ in 0..if repeat { 3 } else { 1 } {
-            self.platform.message_action(target, &op)?;
-            if !repeat {
-                break;
-            }
-            sleep(SETTLE);
-            if toggle_reached(self.platform, &target.id, intent) {
-                break;
-            }
-        }
+        self.platform.message_action(target, &op)?;
         Ok(format!("messages:{op:?}").to_lowercase())
     }
 }
@@ -445,15 +477,6 @@ fn message_op(intent: &Intent, value: Option<&str>) -> Option<MessageOp> {
     }
 }
 
-fn toggle_reached(p: &dyn Platform, id: &ElementRef, intent: &Intent) -> bool {
-    let wanted = if *intent == Intent::Check {
-        ToggleState::On
-    } else {
-        ToggleState::Off
-    };
-    p.element(id).ok().and_then(|e| e.toggle) == Some(wanted)
-}
-
 fn already_satisfied(
     p: &dyn Platform,
     e: &ElementInfo,
@@ -470,7 +493,7 @@ fn already_satisfied(
             Some(ExpandState::Collapsed | ExpandState::LeafNode)
         ),
         Intent::SetValue => {
-            value.is_some_and(|v| e.value.as_deref().map(str::trim) == Some(v.trim()))
+            value.is_some_and(|v| e.value.as_deref() == Some(v))
         }
         Intent::Focus => {
             e.focused
@@ -501,14 +524,22 @@ fn verify(
     baseline: Option<&Fingerprint>,
     window: &WindowInfo,
 ) -> AttemptOutcome {
-    let Some(after) = p.element(&before.id).ok() else {
-        // The element disappeared: the action had an effect (dialog closed, page
-        // changed, tab switched to another window).
-        return AttemptOutcome::Changed;
+    let Ok(after) = p.element(&before.id) else {
+        // Disappearance or provider failure is not evidence of the requested outcome.
+        return AttemptOutcome::Failed;
     };
+    if after.id != before.id || after.window != before.window
+        || after.pid != before.pid || after.role != before.role
+    {
+        return AttemptOutcome::Failed;
+    }
     let by_change = || match baseline {
-        Some(b) if *b != Fingerprint::capture(p, window, b.with_focus) => AttemptOutcome::Changed,
-        _ => AttemptOutcome::NoObservableChange,
+        Some(b) => match Fingerprint::capture(p, window, b.with_focus) {
+            Some(current) if *b != current => AttemptOutcome::Changed,
+            Some(_) => AttemptOutcome::NoObservableChange,
+            None => AttemptOutcome::Failed,
+        },
+        None => AttemptOutcome::Failed,
     };
     let state = |reached: bool| {
         if reached {
@@ -549,12 +580,12 @@ fn verify(
             None => by_change(),
         },
         Intent::SetValue => {
-            let wanted = value.unwrap_or_default().trim();
+            let wanted = value.unwrap_or_default();
             let current = after
                 .value
                 .clone()
                 .or_else(|| p.element_text(&after.id).ok().flatten());
-            state(current.as_deref().map(str::trim) == Some(wanted))
+            state(current.as_deref() == Some(wanted))
         }
         Intent::Focus => state(
             after.focused
@@ -579,37 +610,36 @@ pub(crate) struct Fingerprint {
 }
 
 impl Fingerprint {
-    pub(crate) fn capture(p: &dyn Platform, window: &WindowInfo, with_focus: bool) -> Self {
+    pub(crate) fn capture(p: &dyn Platform, window: &WindowInfo, with_focus: bool) -> Option<Self> {
         let focused = if with_focus {
-            p.focused_element().ok().flatten().map(|e| e.id)
+            p.focused_element().ok()?.map(|e| e.id)
         } else {
             None
         };
         let mut h = DefaultHasher::new();
-        if let Ok(ws) = p.windows(false) {
-            for w in ws {
-                w.id.hash(&mut h);
-                w.title.hash(&mut h);
-                w.minimized.hash(&mut h);
-            }
+        let mut ws = p.windows(false).ok()?;
+        ws.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+        for w in ws {
+            w.id.hash(&mut h);
+            w.title.hash(&mut h);
+            w.minimized.hash(&mut h);
         }
         let windows = h.finish();
         let mut h = DefaultHasher::new();
-        if let Ok(tree) = p.tree(
+        let tree = p.tree(
             &TreeRoot::Window(window.id.clone()),
             TreeOptions {
                 max_depth: 12,
                 max_nodes: 600,
             },
-        ) {
-            hash_tree(&tree, &mut h);
-        }
-        Self {
+        ).ok()?;
+        hash_tree(&tree, &mut h);
+        Some(Self {
             with_focus,
             focused,
             windows,
             tree: h.finish(),
-        }
+        })
     }
 }
 

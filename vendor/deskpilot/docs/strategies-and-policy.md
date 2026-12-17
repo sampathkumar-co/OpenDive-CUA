@@ -16,7 +16,7 @@ Acting (`act` escalates by itself and stops at the first verified attempt):
 | 3 | Real keyboard: accessibility focus, Tab, arrows inside the container and the next-tab chord (Ctrl+Tab) for tabs, checking through accessibility after every key; then Space/Enter/etc. | Yes, and gives it back afterwards |
 | 4 | Real mouse at the element's centre, after checking no other window covers it | Yes; gives back focus and pointer |
 
-Every attempt is verified by reading the state afterwards (selected, checked, expanded, value, focus). When there is no state to read (`press`), a UI fingerprint is compared (focus, windows, tree). A press with no observable effect is not repeated with another strategy unless `escalate_unverified: true`, so nothing that did happen runs twice.
+The adoption build reports success only when the requested state is observed (selected, checked, expanded, exact value, focus). A generic UI change or a failed observation is not proof of task completion. Uncertain errors stop the strategy ladder; non-idempotent toggle actions are not blindly repeated. A press with no observable effect is not repeated unless the caller explicitly opts into `escalate_unverified: true`; that opt-in can repeat an effect. Callers must independently verify application-specific outcomes such as saving a file or submitting a form.
 
 `max_strategy` and `min_strategy` bound the ladder; `--max-strategy messages` forbids taking focus from the user for the whole session.
 
@@ -53,7 +53,7 @@ macOS asks the user before an app can read other apps' controls and send input (
 
 - `deny_processes`: processes that are never acted on (reading is still allowed). Useful for games with anti-cheat.
 - `--deny-process`, `--max-strategy`, `--dry-run`, `--no-audit` and `--config` apply to the session and are passed on to the elevated worker.
-- Calls that change something are logged to `%LOCALAPPDATA%\deskpilot\audit.jsonl` (macOS: `~/Library/Application Support/deskpilot/audit.jsonl`).
+- Calls that change something are logged (tool and outcome only, not input argument values) to `%LOCALAPPDATA%\deskpilot\audit.jsonl` (macOS: `~/Library/Application Support/deskpilot/audit.jsonl`).
 - `--dry-run` describes what would happen without doing it.
 
 ## Known limitations

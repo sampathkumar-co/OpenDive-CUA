@@ -23,7 +23,7 @@ pub(super) fn run(
     bring_to_front(p, target)?;
     let how = focus(p, target, options.keyboard_max_steps)?;
 
-    let current = p.element(&target.id).unwrap_or_else(|_| target.clone());
+    let current = engine.fresh_target(target)?;
     let keys: Vec<KeyStroke> = match intent {
         Intent::Focus | Intent::ScrollIntoView => vec![],
         Intent::Select => {
@@ -47,14 +47,11 @@ pub(super) fn run(
             } else {
                 ToggleState::Off
             };
-            for _ in 0..3 {
-                if p.element(&target.id).ok().and_then(|e| e.toggle) == Some(wanted) {
-                    break;
-                }
-                p.send_keys(&[chord(Key::Space)])?;
-                sleep(SETTLE);
+            if current.toggle == Some(wanted) {
+                vec![]
+            } else {
+                vec![chord(Key::Space)]
             }
-            return Ok(format!("keyboard:{how}+space"));
         }
         Intent::Expand => match current.role {
             Role::TreeItem => vec![chord(Key::Right)],
@@ -86,6 +83,15 @@ pub(super) fn run(
         ],
     };
     if !keys.is_empty() {
+        if p.focused_element()?.as_ref().map(|e| &e.id) != Some(&target.id) {
+            return Err(Error::Platform("keyboard focus changed before input".into()));
+        }
+        let fg = p.foreground_window()?;
+        if fg.as_ref() != Some(&target.window)
+            && !fg.as_ref().is_some_and(|w| p.window(w).is_ok_and(|w| w.pid == target.pid))
+        {
+            return Err(Error::Platform("foreground changed before input".into()));
+        }
         p.send_keys(&keys)?;
     }
     let names: Vec<String> = keys.iter().map(describe).collect();
@@ -220,7 +226,7 @@ fn focus(p: &dyn Platform, target: &ElementInfo, max_steps: usize) -> Result<Str
             }
         }
     }
-    Err(Error::NotFound(format!(
+    Err(Error::Unsupported(format!(
         "keyboard navigation did not reach \"{}\" within {max_steps} steps",
         target.name
     )))
