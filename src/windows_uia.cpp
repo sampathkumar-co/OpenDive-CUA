@@ -55,32 +55,37 @@ bool value_string(OdNode& n,BSTR v,bool generic){
 }
 struct Array{SAFEARRAY* p=nullptr;~Array(){if(p)SafeArrayDestroy(p);}};
 struct IdentityUnavailable:std::runtime_error{using std::runtime_error::runtime_error;};
-void runtime_id(IUIAutomationElement* e,OdNode& n){
-    Array a;hr(e->GetRuntimeId(&a.p),"UIA runtime ID");if(!a.p||SafeArrayGetDim(a.p)!=1)throw IdentityUnavailable("bad UIA runtime ID");
-    LONG lo=0,hi=-1;hr(SafeArrayGetLBound(a.p,1,&lo),"runtime lower bound");hr(SafeArrayGetUBound(a.p,1,&hi),"runtime upper bound");
-    if(hi<lo){
-        // Some proxies return an empty array on the direct accessor. Only
-        // accept a provider-issued integer array, never a label or list index.
-        struct Property { VARIANT v{}; ~Property(){VariantClear(&v);} } prop;
-        if(FAILED(e->GetCurrentPropertyValue(UIA_RuntimeIdPropertyId,&prop.v)) ||
-           prop.v.vt!=(VT_ARRAY|VT_I4) || !prop.v.parray ||
-           SafeArrayGetDim(prop.v.parray)!=1)throw IdentityUnavailable("empty UIA runtime ID");
-        SAFEARRAY* ids=prop.v.parray;
-        hr(SafeArrayGetLBound(ids,1,&lo),"property runtime lower bound");
-        hr(SafeArrayGetUBound(ids,1,&hi),"property runtime upper bound");
-        auto size=int64_t(hi)-lo+1;
-        if(size<1||size>32)throw IdentityUnavailable("empty or oversized UIA runtime property");
-        n.n=static_cast<int32_t>(size);
-        for(int j=0;j<n.n;++j){
-            LONG index=lo+j;
-            hr(SafeArrayGetElement(ids,&index,&n.runtime[j]),"property runtime ID item");
-        }
-        return;
+// Only accept a nonempty provider-issued integer array. A missing direct
+// accessor is not itself proof that the runtime property is unavailable.
+bool copy_runtime_id(SAFEARRAY* a,OdNode& n){
+    if(!a||SafeArrayGetDim(a)!=1)return false;
+    LONG lo=0,hi=-1;
+    if(FAILED(SafeArrayGetLBound(a,1,&lo))||FAILED(SafeArrayGetUBound(a,1,&hi))||hi<lo)return false;
+    auto count=int64_t(hi)-lo+1;
+    if(count>32)throw IdentityUnavailable("UIA runtime ID exceeds 32");
+    VARTYPE type=VT_EMPTY;
+    if(FAILED(SafeArrayGetVartype(a,&type))||type!=VT_I4)return false;
+    int32_t ids[32]{};
+    for(int j=0;j<count;++j){
+        LONG index=lo+j;
+        hr(SafeArrayGetElement(a,&index,&ids[j]),"runtime ID item");
     }
-    if(int64_t(hi)-lo>=32)throw IdentityUnavailable("UIA runtime ID length "+std::to_string(int64_t(hi)-lo+1)+" exceeds 32");
-    n.n=hi-lo+1;
-    for(LONG j=lo;j<=hi;++j)hr(SafeArrayGetElement(a.p,&j,&n.runtime[j-lo]),"runtime ID item");
+    n.n=static_cast<int32_t>(count);
+    std::copy(ids,ids+n.n,n.runtime);
+    return true;
 }
+void runtime_id(IUIAutomationElement* e,OdNode& n){
+    Array a;
+    const auto direct=e->GetRuntimeId(&a.p);
+    if(SUCCEEDED(direct)&&copy_runtime_id(a.p,n))return;
+    struct Property { VARIANT v{}; ~Property(){VariantClear(&v);} } prop;
+    if(SUCCEEDED(e->GetCurrentPropertyValueEx(UIA_RuntimeIdPropertyId,TRUE,&prop.v))&&
+       prop.v.vt==(VT_ARRAY|VT_I4)&&copy_runtime_id(prop.v.parray,n))return;
+    // Never substitute a label, index, MSAA child ID, or generated hash.
+    // The independent negotiated-provider path handles unavailable identity.
+    throw IdentityUnavailable("empty or unavailable UIA runtime ID");
+}
+
 uint64_t physical_handle(HWND root,DWORD pid,IUIAutomationElement* e);
 bool child_hwnd(HWND root,DWORD pid,HWND h);
 // A native fallback is not an inferred capability from a class substring.
