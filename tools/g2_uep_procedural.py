@@ -4,7 +4,7 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
-p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-goal-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-goal-test",action="store_true");p.add_argument("--visual-client-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 u=C.WinDLL("user32",use_last_error=True);k=C.WinDLL("kernel32",use_last_error=True)
@@ -15,9 +15,9 @@ k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];k.OpenProcess.restype=W.HANDLE
 k.GetProcessTimes.argtypes=[W.HANDLE,*([C.POINTER(W.FILETIME)]*4)];k.CloseHandle.argtypes=[W.HANDLE]
 CB=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM);u.EnumChildWindows.argtypes=[W.HWND,CB,W.LPARAM]
 class Session:
- def __init__(self,goals=False,visual_model=False,env=None):self.goals=goals;self.visual_model=visual_model;self.env=env
+ def __init__(self,goals=False,visual_model=False,env=None,visual_input=False):self.goals=goals;self.visual_model=visual_model;self.env=env;self.visual_input=visual_input
  def __enter__(self):
-  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else [])+(["--visual-model"] if self.visual_model else []),env=self.env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
+  self.p=subprocess.Popen([binary,"desktop-session","--execute","--trusted-desktop-session"]+(["--goals"] if self.goals else [])+(["--visual-model"] if self.visual_model else [])+(["--visual-input"] if self.visual_input else []),env=self.env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8")
   self.q=queue.Queue()
   def pump():
    for l in self.p.stdout:self.q.put(l)
@@ -1584,6 +1584,57 @@ def visual_goal_test():
     print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=11,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
     assert len(rows)==11 and mutations==8 and refusals==3
 
+def visual_client_test():
+    import os
+    assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_HIT_TEST_DISPOSABLE")=="1"
+    u.GetForegroundWindow.restype=W.HWND
+    u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
+    rows=[]
+    for seed,case in enumerate(("valid","valid","stale","wrongwitness","duplicatewitness","alreadydone"),49400):
+        child=subprocess.Popen([fixture,str(seed),"visualcanvas",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        row=dict(seed=seed,case=case,verified=False)
+        try:
+            await_fixture_ready(child)
+            with Session(goals=True,visual_input=True) as s:
+                root=next(w for w in s.act({"type":"desktop_inspect"})["windows"] if w["pid"]==child.pid)
+                h=root["handle"]
+                if u.GetForegroundWindow()!=h:u.SetForegroundWindow(h);time.sleep(.2)
+                assert u.GetForegroundWindow()==h,"fixture not foreground"
+                def msg(m):
+                    n=C.c_size_t();assert u.SendMessageTimeoutW(h,m,0,0,3,1000,C.byref(n))
+                    return n.value
+                assert msg(0x8000+93)==1
+                scope={"window":root,"process_created":created(child.pid)}
+                page=s.act({"type":"desktop_uia_page","request":dict(scope,path=[],parent_runtime=[],offset=0,limit=16)})
+                assert not any(n.get("target",{}).get("name")=="Apply" for n in page["nodes"] if n.get("target"))
+                ground=s.act({"type":"desktop_visual_ground","request":dict(scope,query="Apply")})
+                assert len(ground["candidates"])==1 and not ground["native_hit_verified"],ground
+                box=ground["candidates"][0]
+                frame=s.act({"type":"desktop_visual_frame","request":scope})
+                assert "image" not in frame and frame["source"]==ground["source"]
+                action=dict(type="desktop_visual_click",request=dict(scope,source=frame["source"],frame_sha256_base64=frame["frame_sha256_base64"],target=box,witness="Completed"))
+                if case=="stale":
+                    assert msg(0x8000+94)==1;time.sleep(.15)
+                if case=="valid":
+                    v=s.act(action)
+                    assert v["visible_witness_verified"] and v["input_dispatched"] and not v["native_identity_required"] and not v["task_outcome_verified"]
+                    assert msg(0x8000+93)==2
+                    row.update(verified=True,mutation=True,dispatch_us=v["dispatch_us"])
+                else:
+                    err=s.act(action,deny=True)
+                    want={"stale":"approved visual frame changed","wrongwitness":"outcome uncertain","duplicatewitness":"visual witness ambiguous","alreadydone":"witness already visible"}[case]
+                    assert want in err,err
+                    assert msg(0x8000+93)==(1 if case in ("stale","alreadydone") else 2),err
+                    row.update(verified=True,refused=True,error=err)
+        except Exception as err:row["error"]=repr(err)[:1000]
+        finally:
+            if child.poll() is None:child.terminate();child.wait(timeout=5)
+        rows.append(row);print("G4_VISUAL_CLIENT_TRIAL",json.dumps(row),flush=True)
+    print("G4_VISUAL_CLIENT_RESULT",json.dumps(dict(planned=len(rows),verified_mutations=sum(r.get("mutation",False) and r["verified"] for r in rows),verified_refusals=sum(r.get("refused",False) and r["verified"] for r in rows),qualification=False,live_model=False)),flush=True)
+    assert all(r["verified"] for r in rows)
+
+if a.visual_client_test:
+    visual_client_test();raise SystemExit(0)
 if a.visual_goal_test:
     visual_goal_test();raise SystemExit(0)
 if a.visual_ground_test:

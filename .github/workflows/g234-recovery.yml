@@ -5,6 +5,8 @@ on:
     paths:
       - 'src/**'
       - 'tools/g2_uep_procedural.py'
+      - 'tools/g3_browser.py'
+      - 'tools/g3_live_session_test.py'
       - 'tools/windows-g2/uep_fixture.cpp'
       - '.github/workflows/g234-recovery.yml'
   workflow_dispatch:
@@ -55,6 +57,12 @@ jobs:
         run: |
           python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-ground-test 2>&1 | Tee-Object combined-evidence/g4.txt
           exit $LASTEXITCODE
+      - name: G4 visual-only client-surface regression
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --visual-client-test 2>&1 | Tee-Object combined-evidence/g4-client.txt
+          exit $LASTEXITCODE
       - name: Prepare pinned browser runtime
         if: success() || failure()
         run: |
@@ -65,6 +73,12 @@ jobs:
         shell: pwsh
         run: |
           python tools/g3_workflows.py --binary target/release/opendive.exe --reuse --selectors dom 2>&1 | Tee-Object combined-evidence/g3.txt
+          exit $LASTEXITCODE
+      - name: G3 explicit DOM transition regression on same binary
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          python tools/g3_live_session_test.py --binary target/release/opendive.exe 2>&1 | Tee-Object combined-evidence/g3-live.txt
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()

@@ -15,6 +15,21 @@ static bool appearance_mode=false,appearance_disappear=false;
 static int appearance_clicks=0;
 static UINT appearance_delay=25;
 static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=false;
+static bool canvas_mode=false,canvas_wrong=false,canvas_duplicate=false,canvas_done=false,canvas_changed=false;
+static int canvas_x=80,canvas_clicks=0;
+static HFONT canvas_font=nullptr;
+void paint_canvas(HWND w,HDC dc){
+ RECT r{};GetClientRect(w,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
+ auto old=SelectObject(dc,canvas_font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(0,0,0));
+ RECT button{canvas_x-12,55,canvas_x+200,125};Rectangle(dc,button.left,button.top,button.right,button.bottom);
+ TextOutW(dc,canvas_x,65,L"Apply",5);
+ if(canvas_done&&!canvas_wrong){
+    TextOutW(dc,80,200,L"Completed",9);
+    if(canvas_duplicate)TextOutW(dc,80,300,L"Completed",9);
+ }
+ if(canvas_changed){RECT mark{10,10,40,40};FillRect(dc,&mark,(HBRUSH)GetStockObject(BLACK_BRUSH));}
+ SelectObject(dc,old);
+}
 static int state_case=0,state_clicks=0;
 static HWND state_target=nullptr;
 static std::wstring state_label;
@@ -67,6 +82,15 @@ void paint_watch(HWND w,HDC dc){
  FillRect(dc,&tile,brush);DeleteObject(brush);
 }
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(canvas_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_canvas(w,dc);EndPaint(w,&ps);return 0;}
+ if(canvas_mode&&m==WM_APP+93)return canvas_clicks+1;
+ if(canvas_mode&&m==WM_APP+94){canvas_changed=true;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
+ if(canvas_mode&&m==WM_LBUTTONUP){
+    int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
+    ++canvas_clicks;
+    if(x>=canvas_x-12&&x<canvas_x+200&&y>=55&&y<125)canvas_done=true;
+    InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
+ }
  if(reference_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_reference(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_watch(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_APP+85){watch_changed=!watch_changed;++watch_updates;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return watch_updates;}
@@ -122,8 +146,20 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  grounding_mode=std::wstring(cmd).find(L"grounding")!=std::wstring::npos;
  watch_mode=std::wstring(cmd).find(L"visualwatch")!=std::wstring::npos;
  reference_mode=std::wstring(cmd).find(L"visualreference")!=std::wstring::npos;
- HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
+ canvas_mode=std::wstring(cmd).find(L"visualcanvas")!=std::wstring::npos;
+ HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode||canvas_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode||canvas_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(canvas_mode){
+    auto args=std::wstring(cmd);canvas_x=80+(seed%5)*37;
+    canvas_wrong=args.find(L"wrongwitness")!=std::wstring::npos;
+    canvas_duplicate=args.find(L"duplicatewitness")!=std::wstring::npos;
+    canvas_done=args.find(L"alreadydone")!=std::wstring::npos;
+    canvas_font=CreateFontW(-38,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Arial");
+    if(!canvas_font)return 19;
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    DeleteObject(canvas_font);return 0;
+ }
  if(std::wstring(cmd).find(L"expandcontract")!=std::wstring::npos){
     // A genuine associated label provides the accessibility contract
     // required by observed transitions. No executor-specific test hook.
