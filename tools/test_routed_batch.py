@@ -109,6 +109,36 @@ def run(origin,steps,deny_stale=False,change_after_probe=None,route_refusal=None
             assert rc==0 and events[-1]["batch_done"],err
         return events
 
+def check_single_goal(origin,controls):
+    hwnd,check,edit,slider=controls
+    times=[ctypes.c_uint64() for _ in range(4)]
+    assert ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(-1),*[ctypes.byref(v) for v in times])
+    scope=dict(window=dict(handle=hwnd,pid=os.getpid(),name=gui.GetWindowText(hwnd),
+                           **{"class":gui.GetClassName(hwnd)}),process_created=times[0].value,
+               path=[],parent_runtime=[],offset=0,limit=16)
+    def web(t,**kw):return dict(kind="browser",action=dict(type=t,**kw))
+    start=web("navigate",url=origin+"/",expected_title="Local test")
+    finish=web("finish")
+    # The same logical checkbox goal, without a caller-authored native or
+    # browser action. Confirm independent state on each offered surface.
+    def route_page(path):return dict(start,action=dict(start["action"],url=origin+path))
+    resolved=dict(kind="resolve",target=dict(label="Enable preview",
+        desired=dict(kind="toggle",value=True),desktop=scope,browser=True))
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    events=run(origin,[route_page("/route-browser"),resolved,
+        web("probe_text",id="dom_id:state",expected="checked"),finish])
+    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="G3" for e in events)
+    assert any(e.get("batch_step")==3 and e.get("matched") is True for e in events)
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    events=run(origin,[start,resolved,finish])
+    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="native_first" for e in events)
+    assert any(e.get("route")=="G2" for e in events) and gui.SendMessage(check,wc.BM_GETCHECK)==1
+    gui.SendMessage(check,wc.BM_SETCHECK,0)
+    run(origin,[route_page("/route-ambiguous"),resolved,finish],
+        route_refusal="ambiguous browser route target or witness")
+    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
+    print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":3,"planned":3,"qualification":False}),flush=True)
+
 def check_all(origin,controls):
     hwnd,check,edit,slider=controls
     times=[ctypes.c_uint64() for _ in range(4)]
@@ -162,25 +192,7 @@ def check_all(origin,controls):
     events=run(origin,[start,fill,change,fill,finish])
     assert any(e.get("permission_used",{}).get("permission")=="browser_control" for e in events)
     run(origin,[start,fill,change,web("check",id="dom_id:swap"),fill,finish],deny_stale=True)
-    # The same logical checkbox goal, without a caller-authored native or
-    # browser action. Confirm independent state on each offered surface.
-    def route_page(path):return dict(start,action=dict(start["action"],url=origin+path))
-    resolved=dict(kind="resolve",target=dict(label="Enable preview",
-        desired=dict(kind="toggle",value=True),desktop=scope,browser=True))
-    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
-    events=run(origin,[route_page("/route-browser"),resolved,
-        web("probe_text",id="dom_id:state",expected="checked"),finish])
-    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="G3" for e in events)
-    assert any(e.get("batch_step")==3 and e.get("matched") is True for e in events)
-    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
-    events=run(origin,[start,resolved,finish])
-    assert any(e.get("compiled_from_single_goal") and e.get("auto_route")=="native_first" for e in events)
-    assert any(e.get("route")=="G2" for e in events) and gui.SendMessage(check,wc.BM_GETCHECK)==1
-    gui.SendMessage(check,wc.BM_SETCHECK,0)
-    run(origin,[route_page("/route-ambiguous"),resolved,finish],
-        route_refusal="ambiguous browser route target or witness")
-    assert gui.SendMessage(check,wc.BM_GETCHECK)==0
-    print("G7_SINGLE_GOAL_PHYSICAL_RESULT",json.dumps({"verified":3,"planned":3,"qualification":False}),flush=True)
+    check_single_goal(origin,controls)
     # A true G2 probe and a false G3 probe permit only the desktop route.
     parent=gui.GetWindow(hwnd,wc.GW_OWNER)
     owner=dict(handle=parent,pid=os.getpid(),name=gui.GetWindowText(parent),
@@ -248,7 +260,9 @@ if __name__=="__main__":
         web=threading.Thread(target=server.serve_forever)
         web.start()
         t.start()
-        try:check_all(f"http://127.0.0.1:{server.server_port}",ready.get(timeout=5))
+        try:
+            check=check_single_goal if "--single-goal" in sys.argv[2:] else check_all
+            check(f"http://127.0.0.1:{server.server_port}",ready.get(timeout=5))
         finally:
             stop.set()
             t.join()
