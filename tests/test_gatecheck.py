@@ -57,4 +57,50 @@ class GateTests(unittest.TestCase):
         self.e['gates']['G1']['metrics']['latency']=True
         self.assertEqual(self.run_gate()['G1']['status'],'FAIL')
 
+
+class G0ManifestTests(unittest.TestCase):
+    """Synthetic evidence-parser tests only; never used as runtime evidence."""
+    def setUp(self):
+        from tools.qualify_g0 import inspect
+        self.inspect = inspect
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        commands = {
+            "rustc": ["rustc", "-Vv"],
+            "cargo": ["cargo", "-V"],
+            "release": ["cargo", "build", "--release", "--all-features", "--locked", "--offline"],
+            "all_features": ["cargo", "test", "--all-targets", "--all-features", "--locked", "--offline", "--", "--nocapture"],
+            "no_model": ["cargo", "test", "--all-targets", "--no-default-features", "--locked", "--offline", "--", "--nocapture"],
+            "gatechecker": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_gatecheck.py", "-v"],
+        }
+        self.m = dict(revision=REV, tracked_worktree_dirty=False, os="Linux-test",
+                      contract_sha256="contract", cargo_lock_tracked=True,
+                      cargo_lock_sha256="lock", cargo_lock_committed_sha256="lock",
+                      cargo_lock_final_sha256="lock", tracked_worktree_dirty_final=False, commands=[])
+        for label, argv in commands.items():
+            log = self.root / (label + ".txt")
+            log.write_text("Ran 12 tests\nOK\n" if label=="gatechecker" else "test fixture ... ok\n", encoding="utf-8")
+            self.m["commands"].append(dict(label=label, argv=argv, exit_code=0,
+                path=log.name, sha256=hashlib.sha256(log.read_bytes()).hexdigest()))
+    def inspect_manifest(self):
+        (self.root/"manifest.json").write_text(json.dumps(self.m), encoding="utf-8")
+        return self.inspect(self.root, REV, "linux", "contract", "lock")
+    def test_valid_manifest_shape(self):
+        self.assertEqual(self.inspect_manifest()[:2], (1, 12))
+    def test_filtered_or_incomplete_cargo_command_rejected(self):
+        self.m["commands"][3]["argv"].remove("--all-targets")
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
+    def test_reused_log_rejected(self):
+        c, d = self.m["commands"][3:5]
+        d["path"], d["sha256"] = c["path"], c["sha256"]
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
+    def test_gatechecker_command_rejected(self):
+        self.m["commands"][-1]["argv"][-1] = "other"
+        with self.assertRaises(AssertionError):
+            self.inspect_manifest()
+
+
 if __name__=='__main__': unittest.main()
