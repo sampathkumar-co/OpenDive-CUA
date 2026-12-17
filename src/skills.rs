@@ -767,6 +767,38 @@ pub(crate) enum SkillProposal{
     // variants can silently discard unknown fields.
     Abstain{},
 }
+// An explicit sequence is accepted only when every clause is grounded
+// independently and the complete structure has a learned recipe. Never split
+// a filename containing the sequence delimiter or execute a partial sequence.
+fn grounded_local_sequence(intent:&str,names:&[String])->Result<Option<Plan>>{
+    if !intent.contains(';'){return crate::planner::grounded_voice_literal(intent,names);}
+    if intent.len()>480||!intent.is_ascii()||intent.chars().any(char::is_control)
+        ||names.iter().any(|n|n.contains(';'))||intent.contains(['"','\'']){
+        return Ok(None);
+    }
+    let clauses=intent.split(';').map(str::trim).collect::<Vec<_>>();
+    if !(2..=4).contains(&clauses.len()){return Ok(None);}
+    let mut steps=Vec::new();
+    for clause in clauses{
+        let Some(plan)=crate::planner::grounded_voice_literal(clause,names)? else{return Ok(None)};
+        if plan.steps.len()!=1||validate_agent_plan(&plan,names).is_err(){return Ok(None);}
+        steps.extend(plan.steps);
+    }
+    let plan=Plan{version:1,steps};
+    validate_agent_plan(&plan,names)?;
+    Ok(Some(plan))
+}
+#[test]
+fn grounded_sequence_is_atomic(){
+    let names=vec!["archives".to_owned(),"reports".to_owned()];
+    let p=grounded_local_sequence("list archives; check if reports exists",&names).unwrap().unwrap();
+    assert_eq!(p.steps,vec![Action::List{path:"archives".into()},Action::Exists{path:"reports".into()}]);
+    for input in ["list archives; delete reports","list archives; read reports","list archives; list missing","list archives;","list archives; list archives; list archives; list archives; list archives"]{
+        assert!(grounded_local_sequence(input,&names).unwrap().is_none(),"{input}");
+    }
+    let names=vec!["archives".to_owned(),"reports; list archives".to_owned()];
+    assert!(grounded_local_sequence("list reports; list archives",&names).unwrap().is_none());
+}
 fn validate_agent_plan(plan:&Plan,names:&[String])->Result<()>{
     crate::planner::validate_voice_context_plan(plan,Some(names))?;
     ensure!(plan.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"G6 model path supports list and exists only");
@@ -836,7 +868,7 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
             // Explicit opt-in to an exact grounded literal plan that matches
             // a learned recipe. No fuzzy matching or cached user text.
             let local=if local_first&&use_skills{
-                if let Some(p)=crate::planner::grounded_voice_literal(&intent,&names)?{
+                if let Some(p)=grounded_local_sequence(&intent,&names)?{
                     if validate_agent_plan(&p,&names).is_ok(){
                         let (candidate,bindings)=Skill::induce_filesystem(&p,scope.clone())?;
                         if let Some(stored)=st.load_handle(&candidate.handle()?,&scope)?{

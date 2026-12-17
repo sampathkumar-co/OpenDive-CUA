@@ -40,6 +40,10 @@ jobs:
         env:
           OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
         run: python tools/g6/local_first.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-evidence/local-first
+      - name: Verified multi-step local learned workflow reuse
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
+        run: python tools/g6/local_sequence.py target/debug/opendive${{ runner.os == 'Windows' && '.exe' || '' }} g6-evidence/local-sequence
       - name: Verify network consent before any model attempt
         env:
           OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
