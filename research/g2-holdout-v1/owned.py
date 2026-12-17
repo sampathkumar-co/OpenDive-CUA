@@ -73,6 +73,7 @@ def resolve(tree,eligible,session,goal,row):
             previous=[]
             continue
         row["window_count"]=len(roots)
+        row["descendant_roots"]=sum(w["pid"]!=tree.pid for w in roots)
         if roots and len(roots)<=4 and roots==previous:
             matches=[]
             for root in roots:

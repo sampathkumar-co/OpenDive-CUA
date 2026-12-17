@@ -123,6 +123,9 @@ def task(goal,fixture):
             return row
     except Exception as e:
         row["phase"]="discovery" if phase=="window" and row.get("window_count") else phase
+        if getattr(e,"winerror",None) is not None:
+            row["winerror"]=e.winerror
+            row["api"]=getattr(e,"funcname",None)
         row["error"]=repr(e)[:240] if isinstance(e,(RuntimeError,AssertionError,OSError)) else type(e).__name__
         return row
     finally:
