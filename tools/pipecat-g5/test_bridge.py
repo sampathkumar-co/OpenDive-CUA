@@ -37,6 +37,29 @@ class Tests(unittest.TestCase):
         self.b.transcript('list files', finalized=True)
         self.assertEqual(self.events, ['STOP'])
 
+    def test_concurrent_stop_never_allows_late_transcript(self):
+        import threading
+        for _ in range(32):
+            events = []
+            bridge = Bridge(events.append)
+            gate = threading.Barrier(3)
+            def talk():
+                gate.wait()
+                bridge.transcript('list files', finalized=True)
+            def stop():
+                gate.wait()
+                bridge.stop()
+            a, b = threading.Thread(target=talk), threading.Thread(target=stop)
+            a.start()
+            b.start()
+            gate.wait()
+            a.join(2)
+            b.join(2)
+            self.assertFalse(a.is_alive() or b.is_alive())
+            self.assertIn(events, [['STOP'], ['TEXT list files', 'STOP']])
+            self.assertEqual(bridge.transcript('list files', finalized=True), 'ignored')
+            self.assertEqual(events[-1], 'STOP')
+
     def test_preserve_path_punctuation(self):
         self.assertEqual(normalize(' Read  FILE notes.txt. '), 'read file notes.txt')
         self.assertEqual(normalize('list files in a/b'), 'list files in a/b')

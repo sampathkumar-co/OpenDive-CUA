@@ -58,13 +58,34 @@ pub struct EditTarget {
 /// Semantic selection operations on bounded Unicode text. Positions use UTF-16.
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord }
+pub enum EditSelection { SelectAll, Home, End, Range{start:u16,end:u16}, ExtendToStart, ExtendToEnd, SelectWord, MoveLeft, MoveRight, ExtendLeft, ExtendRight }
 impl EditSelection {
     pub fn from_selection(&self,text:&str,before:[u16;2])->Result<(u16,u16)> {
         let [a,b]=before;
         let len=text.encode_utf16().count();
         ensure!(len<=2048 && a<=b && b as usize<=len,"invalid selection");
         let n=len as u16;
+        let units:Vec<_>=text.encode_utf16().collect();
+        let boundary=|i:u16| {
+            let i=i as usize;
+            i==0||i==units.len()||(!(0xdc00..=0xdfff).contains(&units[i])&&!(units[i-1]==13&&units[i]==10))
+        };
+        ensure!(boundary(a)&&boundary(b),"selection splits character or line ending");
+        ensure!((1..=2048).contains(&len)&&!text.contains('\0'),"selection text budget");
+        // Logical UTF-16 movement, not simulated physical shortcuts.
+        // A visual caret's direction in bidi text cannot be inferred here.
+        if matches!(self,Self::MoveLeft|Self::MoveRight|Self::ExtendLeft|Self::ExtendRight){
+            let left=matches!(self,Self::MoveLeft|Self::ExtendLeft);
+            let extend=matches!(self,Self::ExtendLeft|Self::ExtendRight);
+            if a!=b{
+                ensure!(!extend,"ambiguous selection anchor");
+                let caret=if left{a}else{b};
+                return Ok((caret,caret));
+            }
+            let next=if left{(0..a).rev().find(|&i|boundary(i))}
+                else{(a+1..=n).find(|&i|boundary(i))}.ok_or_else(||anyhow::anyhow!("caret already at document boundary"))?;
+            return Ok(if extend{(a.min(next),a.max(next))}else{(next,next)});
+        }
         let range=match self {
             Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord=>{
                 ensure!(a==b,"ambiguous selection anchor");
@@ -100,7 +121,7 @@ impl EditSelection {
         ensure!((1..=2048).contains(&n)&&!text.contains('\0'),"selection text budget");
         let n=n as u16;
         let (a,b)=match *self {
-            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord=>anyhow::bail!("caret required"),
+            Self::ExtendToStart|Self::ExtendToEnd|Self::SelectWord|Self::MoveLeft|Self::MoveRight|Self::ExtendLeft|Self::ExtendRight=>anyhow::bail!("caret required"),
             Self::SelectAll=>(0,n), Self::Home=>(0,0), Self::End=>(n,n),
             Self::Range{start,end}=>{
                 ensure!(start<end&&end<=n,"selection outside document");
@@ -130,6 +151,20 @@ fn selection_shortcuts_require_a_real_caret(){
     assert!(EditSelection::ExtendToStart.from_selection("a b",[1,2]).is_err());
     assert!(EditSelection::ExtendToEnd.from_selection("a\r\nb",[2,2]).is_err());
     assert_eq!(EditSelection::ExtendToStart.from_selection("abc",[2,2]).unwrap(),(0,2));
+}
+#[test]
+fn logical_keyboard_selection_preserves_utf16_and_crlf(){
+    let t="a😀\r\nb";
+    assert_eq!(EditSelection::MoveRight.from_selection(t,[1,1]).unwrap(),(3,3));
+    assert_eq!(EditSelection::MoveRight.from_selection(t,[3,3]).unwrap(),(5,5));
+    assert_eq!(EditSelection::MoveLeft.from_selection(t,[5,5]).unwrap(),(3,3));
+    assert_eq!(EditSelection::ExtendLeft.from_selection(t,[3,3]).unwrap(),(1,3));
+    assert_eq!(EditSelection::ExtendRight.from_selection(t,[3,3]).unwrap(),(3,5));
+    assert_eq!(EditSelection::MoveLeft.from_selection(t,[1,3]).unwrap(),(1,1));
+    assert!(EditSelection::MoveLeft.from_selection(t,[2,2]).is_err());
+    assert!(EditSelection::Home.from_selection(t,[4,4]).is_err());
+    assert!(EditSelection::ExtendRight.from_selection(t,[1,3]).is_err());
+    assert!(EditSelection::MoveLeft.from_selection(t,[0,0]).is_err());
 }
 impl EditTarget{
     pub fn validate(&self)->Result<()>{

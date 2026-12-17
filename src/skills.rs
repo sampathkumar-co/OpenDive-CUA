@@ -1238,6 +1238,15 @@ mod tests{
         let r=st.resolve(&sc,&goal).unwrap();assert_eq!(r["status"],"unique");assert_eq!(r["total"],1);
         let handle=r["handle"].as_str().unwrap();assert_eq!(st.load_handle(handle,&sc).unwrap(),Some(s.clone()));
         assert!(st.load_handle(handle,&"b".repeat(64)).unwrap().is_none());
+        assert_eq!(st.handles.get(&(sc.clone(),handle.to_owned())).unwrap().len(),2);
+        // The index is a proposal only: tampering with the selected record fails closed.
+        let key=st.handles.get(&(sc.clone(),handle.to_owned())).unwrap().iter().next().unwrap().clone();
+        let record=c.join(format!("{key}.skill"));
+        let saved=fs::read(&record).unwrap();
+        fs::write(&record,b"{}").unwrap();
+        assert!(st.load_handle(handle,&sc).is_err());
+        fs::write(&record,saved).unwrap();
+        assert_eq!(st.load_handle(handle,&sc).unwrap(),Some(s.clone()));
         let serialized=st.catalog(&sc,0).unwrap().to_string();assert!(!serialized.contains("private-training"));
         let mut different=s.clone();different.steps.reverse();different.steps[0].kind=Kind::List;different.steps[1].kind=Kind::Exists;
         st.insert_verified("ambiguous",different).unwrap();
