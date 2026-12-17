@@ -34,9 +34,9 @@ pub(crate) enum Action{
 }
 #[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum RouteCapability{Fill,Check,Activate,Drag}
+pub(crate) enum RouteCapability{Fill,Check,Activate,Drag,Select}
 impl RouteCapability{
-    fn count(self)->usize{match self{Self::Fill|Self::Check=>1,Self::Activate=>2,Self::Drag=>3}}
+    fn count(self)->usize{match self{Self::Fill|Self::Check|Self::Select=>1,Self::Activate=>2,Self::Drag=>3}}
 }
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]

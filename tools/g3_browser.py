@@ -466,8 +466,8 @@ class Browser:
             elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
-        if kind=="inspect_route" and (a["capability"] not in ("fill","check","activate","drag") or
-                len(a["ids"])!={"fill":1,"check":1,"activate":2,"drag":3}[a["capability"]]):
+        if kind=="inspect_route" and (a["capability"] not in ("fill","check","activate","drag","select") or
+                len(a["ids"])!={"fill":1,"check":1,"activate":2,"drag":3,"select":1}[a["capability"]]):
             raise ValueError("invalid route capability inspection")
         if "url" in a and not self.allowed_url(a["url"]):raise ValueError("origin denied")
         if kind not in ("navigate","open","api_get","finish") and not self.allowed_url(self.page.url):raise ValueError("page origin denied")
@@ -541,11 +541,13 @@ class Browser:
                         node=nodes[0];cap=a["capability"]
                         distinct=all(not n.evaluate("(el, other) => el === other",m)
                                      for i,n in enumerate(nodes) for m in nodes[:i])
-                        if not distinct or not node.is_enabled():status="blocked"
+                        if not distinct or not node.is_enabled() or not node.is_visible():status="blocked"
                         elif cap=="check":
                             status="ready" if node.evaluate("(el)=>el.tagName==='INPUT' && el.type==='checkbox'") else "unsupported"
                         elif cap=="fill":
-                            status="ready" if node.is_editable() else "blocked"
+                            status="ready" if node.is_editable() and (node.get_attribute("type") or "").lower() not in ("password","hidden","file") else "blocked"
+                        elif cap=="select":
+                            status="ready" if node.evaluate("(el)=>el.tagName==='SELECT' && !el.multiple") else "unsupported"
                         elif cap=="activate":
                             status="ready" if node.get_attribute("type")=="button" else "blocked"
                         else:
@@ -618,6 +620,10 @@ class Browser:
             loc=self.locator(a["id"])
             if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe select control")
             self.revalidate(loc,a["id"])
+            if not loc.evaluate("""(el,value)=>el.tagName==='SELECT'&&!el.multiple&&
+                Array.from(el.options).filter(o=>o.value===value&&!o.disabled&&!o.closest('optgroup[disabled]')).length===1&&
+                Array.from(el.options).filter(o=>o.value===value).length===1""",a["value"]):
+                raise ValueError("select option absent, disabled or ambiguous")
             start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")

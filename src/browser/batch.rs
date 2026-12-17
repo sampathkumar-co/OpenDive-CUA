@@ -50,6 +50,7 @@ struct ResolveGoal{
 enum ResolveDesired{
     Text{value:String},
     Toggle{value:bool},
+    Select{native_role:Option<i32>,browser_binding:Option<SelectBinding>},
     Invoke{witness_id:String,expected_name:String},
     Scroll{detents:i32,expected_name:String},
     Type{text:String,expected_name:String},
@@ -58,6 +59,9 @@ enum ResolveDesired{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DragBinding{source:String,destination:String,witness:String,before:String}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectBinding{control:String,value:String}
 impl ResolveGoal{
     fn compile(&self)->Result<(Option<Goal>,Option<Action>,Option<crate::visual_grounding::LabelGoal>)>{
         use crate::uep_resolver::{Capability,Query};
@@ -93,6 +97,19 @@ impl ResolveGoal{
             ensure!(local.is_some()||web.is_some(),"no compatible offered execution route");
             return Ok((None,web,local));
         }
+        if let ResolveDesired::Select{native_role,browser_binding}=&self.desired{
+            ensure!(!self.allow_visual,"selection requires verified provider identity, not coordinates");
+            ensure!(self.browser==browser_binding.is_some(),"browser selection requires explicit equivalent option binding");
+            ensure!(self.desktop.is_some()==native_role.is_some(),"native selection requires exact item role");
+            let native=if let (Some(scope),Some(role))=(&self.desktop,native_role){
+                ensure!(matches!(role,50007|50013|50019|50024|50029),"unsupported selection item role");
+                let g=Goal{scope:scope.clone(),query:Query{capability:Capability::Select,name:Some(self.label.clone()),
+                    automation_id:None,role_hint:Some(*role),parent_name:None},desired:Desired::Select,batch_discovery:None};
+                g.validate()?;Some(g)
+            }else{None};
+            let web=browser_binding.as_ref().map(|b|Action::Select{id:b.control.clone(),value:b.value.clone()});
+            return Ok((native,web,None));
+        }
         let (capability,role,desired,web)=match &self.desired{
             ResolveDesired::Text{value}=>(Capability::SetValue,Some(50004),Desired::Text{value:value.clone()},Action::Fill{id:format!("role:textbox:{}",self.label),value:value.clone()}),
             ResolveDesired::Toggle{value}=>(Capability::Toggle,Some(50002),Desired::Toggle{value:*value},if *value{Action::Check{id:format!("role:checkbox:{}",self.label)}}else{Action::Uncheck{id:format!("role:checkbox:{}",self.label)}}),
@@ -120,6 +137,7 @@ impl ResolveGoal{
             Action::Activate{id,verify_id,..}=>(vec![id.clone(),verify_id.clone()],RouteCapability::Activate),
             Action::DragTransition{id,destination,verify_id,..}=>(vec![id.clone(),destination.clone(),verify_id.clone()],RouteCapability::Drag),
             Action::Fill{id,..}=>(vec![id.clone()],RouteCapability::Fill),
+            Action::Select{id,..}=>(vec![id.clone()],RouteCapability::Select),
             Action::Check{id}|Action::Uncheck{id}=>(vec![id.clone()],RouteCapability::Check),
             _=>anyhow::bail!("missing resolved browser capability")
         };
@@ -699,6 +717,29 @@ mod tests {
         b.final_checks[0].probe=1;
         b.final_checks.push(FinalCheck{probe:1,equals:true});
         assert!(b.validate("http://127.0.0.1:8100").is_err());
+    }
+
+    #[test]
+    fn select_goal_retains_provider_role_and_explicit_browser_binding(){
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let request=json!({"label":"Second","desired":{"kind":"select","native_role":50019,
+            "browser_binding":{"control":"dom_id:options","value":"second"}},"desktop":scope,"browser":true});
+        let g:ResolveGoal=serde_json::from_value(request.clone()).unwrap();
+        let (native,web,visual)=g.compile().unwrap();
+        let n=native.unwrap();
+        assert!(matches!(n.desired,desktop_goal::Desired::Select));
+        assert_eq!(n.query.role_hint,Some(50019));
+        assert_eq!(n.query.name.as_deref(),Some("Second"));
+        assert_eq!(web,Some(Action::Select{id:"dom_id:options".into(),value:"second".into()}));
+        assert!(visual.is_none());
+        for (field,value) in [("native_role",json!(50004)),("browser_binding",Value::Null)]{
+            let mut invalid=request.clone();invalid["desired"][field]=value;
+            let g:ResolveGoal=serde_json::from_value(invalid).unwrap();
+            assert!(g.compile().is_err());
+        }
+        let mut invalid=request;invalid["allow_visual"]=json!(true);
+        assert!(serde_json::from_value::<ResolveGoal>(invalid).unwrap().compile().is_err());
     }
 
 }
