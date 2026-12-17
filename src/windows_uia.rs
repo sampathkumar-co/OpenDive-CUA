@@ -157,7 +157,7 @@ pub fn observed_transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     let(mut dispatch,mut prepare,mut verify)=(0,0,0);
     check(unsafe{od_uia_observed_transition(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,expected,value,&mut dispatch,&mut prepare,&mut verify)})?;
     scope_check(&t.root,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"observed transition process exited; outcome uncertain");
-    Ok(json!({"verified":true,"adapter":"native_uia_observed_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"scope_state_verified":true,"same_element_after_dispatch_proven":false,"post_target_returned":false,"additional_action_authorized":false}))
+    Ok(json!({"verified":true,"adapter":"native_uia_observed_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"scope_state_verified":true,"predicate_policy":"unique_fresh_or_unique_retained_identity","same_element_after_dispatch_proven":false,"post_target_returned":false,"additional_action_authorized":false}))
 }
 pub fn watch(req:&UiaWatchRequest)->Result<Value>{
     req.validate()?;scope_check(&req.window,req.hosted.as_ref())?;

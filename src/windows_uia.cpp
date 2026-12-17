@@ -895,7 +895,7 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
 // Fresh exact state predicate for an explicitly approved whole-window
 // transition. Raw FindAll includes duplicates hidden from ControlView;
 // ambiguity or unavailable identity is terminal, not a fuzzy fallback.
-Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* approved_root){
+Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* approved_root,IUIAutomationElement* retained=nullptr,bool* retained_match=nullptr){
     auto top=path_element(root,pid,nullptr,0);
     auto& u=session().uia;BOOL same=FALSE;
     hr(u->CompareElements(top.Get(),approved_root,&same),"predicate root identity");
@@ -914,13 +914,39 @@ Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement*
     ComPtr<IUIAutomationElementArray> items;
     hr(top->FindAll(TreeScope_Descendants,all.Get(),items.GetAddressOf()),"predicate fresh search");
     int count=0;need(bool(items),"predicate inventory absent");
-    hr(items->get_Length(&count),"predicate count");need(count>=0&&count<=1,"predicate target ambiguous");
+    hr(items->get_Length(&count),"predicate count");need(count>=0&&count<=64,"predicate target inventory budget");
+    if(retained_match)*retained_match=false;
     if(count==0)return {};
-    Item item{};hr(items->GetElement(0,item.e.GetAddressOf()),"predicate item");
-    need(item.e&&within_root(root,pid,item.e.Get()),"predicate item outside approved root");
-    need(node(item.e.Get(),pid,item.n,false,true),"predicate target not observable");
-    need(item.n.role==key.role&&text_eq(item.n.name,key.name)&&text_eq(item.n.id,key.id),"predicate metadata changed");
-    return item;
+    auto read_item=[&](int index){
+        Item item{};hr(items->GetElement(index,item.e.GetAddressOf()),"predicate item");
+        need(item.e&&within_root(root,pid,item.e.Get()),"predicate item outside approved root");
+        need(node(item.e.Get(),pid,item.n,false,true),"predicate target not observable");
+        need(item.n.role==key.role&&text_eq(item.n.name,key.name)&&text_eq(item.n.id,key.id),"predicate metadata changed");
+        return item;
+    };
+    // Before dispatch, uniqueness of the logical predicate is mandatory.
+    // After dispatch, an exact retained identity may remain uniquely
+    // verifiable even when the provider exposes additional representations.
+    if(count==1)return read_item(0);
+    need(retained&&retained_match,"predicate target ambiguous");
+    Item match{};int matches=0;
+    for(int i=0;i<count;++i){
+        ComPtr<IUIAutomationElement> candidate;
+        hr(items->GetElement(i,candidate.GetAddressOf()),"predicate candidate");
+        need(bool(candidate),"predicate candidate missing");
+        BOOL same=FALSE;hr(u->CompareElements(retained,candidate.Get(),&same),"predicate retained comparison");
+        if(!same)continue;
+        auto item=read_item(i);
+        need(identity(item.n,key),"predicate retained identity changed");
+        if(key.hwnd)need(physical_handle(root,pid,item.e.Get())==key.hwnd,"predicate retained native mapping changed");
+        // Even duplicate entries for the same identity are not silently
+        // treated as one candidate.
+        need(++matches==1,"predicate retained identity ambiguous");
+        match=item;
+    }
+    need(matches==1,"predicate target ambiguous");
+    *retained_match=true;
+    return match;
 }
 extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const OdNode* target,int op,double expected,double value,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify) noexcept{
     const char* phase="resolve";
@@ -961,16 +987,18 @@ extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const
         // stable fresh element. Never send a second mutation.
         phase="verify window state";auto deadline=done+std::chrono::milliseconds(1000);
         do{
-            auto a=state_predicate(root,pid,*target,top.Get());
+            bool retained_a=false;
+            auto a=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_a);
             if(a.e){
                 extended_patterns(a.e.Get(),a.n,mask);
                 if(close_number(extended_value(a.n,op),value)){
                     Sleep(25);
-                    auto b=state_predicate(root,pid,*target,top.Get());
+                    bool retained_b=false;
+                    auto b=state_predicate(root,pid,*target,top.Get(),before.e.Get(),&retained_b);
                     if(b.e){
                         extended_patterns(b.e.Get(),b.n,mask);
                         same=FALSE;hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"predicate post stability");
-                        if(same&&identity(a.n,b.n)&&close_number(extended_value(b.n,op),value)){
+                        if(same&&identity(a.n,b.n)&&retained_a==retained_b&&close_number(extended_value(b.n,op),value)){
                             *verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
                         }
                     }
