@@ -222,7 +222,7 @@ pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Res
     }
     Ok(Some(steps.clone()))
 }
-// An optional local fast path for explicitly quoted, single-control requests.
+// An optional local fast path for explicitly quoted, bounded control requests.
 // Exact labels or observed selectors only; unknown or ambiguous input never
 // supplies permission, bypasses a capability check, or triggers a mutation.
 fn quoted_literal(input:&str)->Option<(String,&str)>{
@@ -240,6 +240,24 @@ fn quoted_literal(input:&str)->Option<(String,&str)>{
     }
     None
 }
+// Split at literal semicolons outside JSON strings. No partial execution:
+// every command must be grounded and validated before the batch is proposed.
+fn literal_commands(intent:&str)->Option<Vec<&str>>{
+    let mut parts=Vec::new();let mut quoted=false;let mut escaped=false;let mut start=0;
+    for (i,c) in intent.char_indices(){
+        if quoted&&escaped{escaped=false;continue;}
+        if quoted&&c=='\\'{escaped=true;continue;}
+        if c=='"'{quoted=!quoted;continue;}
+        if c==';'&&!quoted{
+            let part=intent[start..i].trim();
+            if part.is_empty()||parts.len()>=7{return None;}
+            parts.push(part);start=i+1;
+        }
+    }
+    let tail=intent[start..].trim();
+    if quoted||escaped||tail.is_empty(){return None;}
+    parts.push(tail);Some(parts)
+}
 fn literal_parts(intent:&str)->Option<(&str,String,Option<String>)>{
     let (verb,rest)=intent.trim().split_once(' ')?;
     if !matches!(verb,"fill"|"check"|"uncheck"|"select"|"read"){return None;}
@@ -256,22 +274,29 @@ fn literal_parts(intent:&str)->Option<(&str,String,Option<String>)>{
 fn local_browser_proposal(q:&BrowserQuery)->Result<Option<Vec<crate::browser::Action>>>{
     use crate::browser::Action as A;
     q.validate()?;
-    let Some((verb,label,value))=literal_parts(&q.intent) else{return Ok(None)};
-    let mut hits=q.controls.iter().filter(|c|c.selector==label||c.label==label);
-    let Some(c)=hits.next() else{return Ok(None)};
-    if hits.next().is_some(){return Ok(None);}
-    let id=c.selector.clone();
-    let a=match(verb,&c.kind){
-        ("fill",ControlKind::Edit)=>A::Fill{id,value:value.unwrap()},
-        ("select",ControlKind::Select)=>A::Select{id,value:value.unwrap()},
-        ("check",ControlKind::Checkbox)=>A::Check{id},
-        ("uncheck",ControlKind::Checkbox)=>A::Uncheck{id},
-        ("read",ControlKind::Text)=>A::Read{id,expected:c.text.clone()},
-        _=>return Ok(None),
-    };
-    // Same validator used for model proposals; local syntax grants no authority.
-    Ok(validate_browser_proposal(q,&BrowserProposal::Actions{steps:vec![a]}).ok().flatten())
+    let Some(parts)=literal_commands(&q.intent) else{return Ok(None)};
+    let mut steps=Vec::new();
+    for part in parts{
+        let Some((verb,label,value))=literal_parts(part) else{return Ok(None)};
+        let mut hits=q.controls.iter().filter(|c|c.selector==label||c.label==label);
+        let Some(c)=hits.next() else{return Ok(None)};
+        if hits.next().is_some(){return Ok(None);}
+        let id=c.selector.clone();
+        let a=match(verb,&c.kind){
+            ("fill",ControlKind::Edit)=>A::Fill{id,value:value.unwrap()},
+            ("select",ControlKind::Select)=>A::Select{id,value:value.unwrap()},
+            ("check",ControlKind::Checkbox)=>A::Check{id},
+            ("uncheck",ControlKind::Checkbox)=>A::Uncheck{id},
+            ("read",ControlKind::Text)=>A::Read{id,expected:c.text.clone()},
+            _=>return Ok(None),
+        };
+        steps.push(a);
+    }
+    // The shared validator rejects repeated controls, ambiguous targets and
+    // unsupported state changes. Local syntax never supplies authorization.
+    Ok(validate_browser_proposal(q,&BrowserProposal::Actions{steps}).ok().flatten())
 }
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserNaturalRequest{
@@ -451,19 +476,25 @@ fn desktop_inventory(intent:String,observation:&Value)->Result<(DesktopQuery,Vec
 }
 fn local_desktop_proposal(q:&DesktopQuery)->Result<Option<DesktopProposal>>{
     q.validate()?;
-    let Some((verb,label,value))=literal_parts(&q.intent) else{return Ok(None)};
-    let mut hits=q.controls.iter().filter(|c|c.selector.name==label||c.selector.automation_id==label);
-    let Some(c)=hits.next() else{return Ok(None)};
-    if hits.next().is_some(){return Ok(None);}
-    let action=match(verb,&c.capability){
-        ("fill",DesktopCapability::Edit)=>DesktopModelAction::SetValue{id:c.id,value:value.unwrap()},
-        ("check",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:true},
-        ("uncheck",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:false},
-        _=>return Ok(None),
-    };
-    let p=DesktopProposal::Actions{steps:vec![action]};
+    let Some(parts)=literal_commands(&q.intent) else{return Ok(None)};
+    let mut steps=Vec::new();
+    for part in parts{
+        let Some((verb,label,value))=literal_parts(part) else{return Ok(None)};
+        let mut hits=q.controls.iter().filter(|c|c.selector.name==label||c.selector.automation_id==label);
+        let Some(c)=hits.next() else{return Ok(None)};
+        if hits.next().is_some(){return Ok(None);}
+        let action=match(verb,&c.capability){
+            ("fill",DesktopCapability::Edit)=>DesktopModelAction::SetValue{id:c.id,value:value.unwrap()},
+            ("check",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:true},
+            ("uncheck",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:false},
+            _=>return Ok(None),
+        };
+        steps.push(action);
+    }
+    let p=DesktopProposal::Actions{steps};
     Ok(validate_desktop_proposal(q,&p).is_ok().then_some(p))
 }
+
 fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Result<Vec<crate::skills::DesktopRequest>>{
     use crate::skills::DesktopRequest as R;
     validate_desktop_proposal(q,p)?;
@@ -1209,6 +1240,16 @@ mod tests{
         for intent in [r#"fill "Missing" with "New""#,r#"fill "Title" with "New" then click"#,r#"select "Color" option "green""#,r#"fill "Color" with "blue""#]{
             q.intent=intent.into();assert!(local_browser_proposal(&q).unwrap().is_none());
         }
+        q.intent=r#"fill "Title" with "one; two"; select "Color" option "blue""#.into();
+        let result=local_browser_proposal(&q).unwrap().unwrap();
+        assert_eq!(result.len(),2);
+        assert_eq!(result[0],A::Fill{id:"dom_id:title".into(),value:"one; two".into()});
+        for intent in [r#"fill "Title" with "New"; select "Color" option "green""#,
+            r#"fill "Title" with "New"; fill "Title" with "Another""#,
+            r#"fill "Title" with "New";"#,r#"fill "Title" with "New"; unknown"#]{
+            q.intent=intent.into();assert!(local_browser_proposal(&q).unwrap().is_none());
+        }
+        assert!(literal_commands(&vec!["read \"X\"";9].join("; ")).is_none());
         q.intent=r#"fill "Title" with "New""#.into();
         q.controls[1].label="Title".into();
         assert!(local_browser_proposal(&q).unwrap().is_none());

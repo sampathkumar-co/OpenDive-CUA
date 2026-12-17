@@ -383,10 +383,26 @@ mod fixture_tests{
         let get_read=sym!("atspi_accessible_get_text_iface",GetIface);
         let set=sym!("atspi_editable_text_set_text_contents",SetText);
         let read=sym!("atspi_text_get_text",GetText);
-        let edit=unsafe{get_edit(target.p)};ensure!(!edit.is_null(),"EditableText missing");
-        let edit=Owned{api,p:edit};
-        let text=unsafe{get_read(target.p)};ensure!(!text.is_null(),"Text missing");
-        let text=Owned{api,p:text};
+        // A missing interface is a read-side failure. Re-observe only the
+        // exact same live accessible before dispatch; never replay a write.
+        let mut attempt=0;
+        let (edit,text)=loop{
+            let fresh=resolve()?;
+            ensure!(fresh.p==target.p,"text target replaced before interface acquisition");
+            let e=unsafe{get_edit(fresh.p)};
+            let t=unsafe{get_read(fresh.p)};
+            let e=(!e.is_null()).then(||Owned{api,p:e});
+            let t=(!t.is_null()).then(||Owned{api,p:t});
+            match (e,t){
+                (Some(e),Some(t))=>break (e,t),
+                _=>{
+                    ensure!(attempt<2,"EditableText or Text missing after bounded observation");
+                    attempt+=1;
+                    eprintln!("G2_ATSPI_INTERFACE_RESTART attempt={attempt} phase=before_dispatch");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        };
         let interface_us=phase.elapsed().as_micros();let phase=Instant::now();
         let fresh=resolve()?;ensure!(fresh.p==target.p,"text target replaced");let revalidate_us=phase.elapsed().as_micros();
         let value_c=std::ffi::CString::new(value)?;
