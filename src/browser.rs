@@ -5,6 +5,12 @@ use serde::{Deserialize,Serialize};
 use serde_json::Value;
 use std::{path::PathBuf,io::Read};
 use crate::engine::Cancel;
+
+// Browser execution is not a model-inference task. Remove the configured
+// model secret before starting its trusted interpreter or descendants.
+fn configure_browser_env(command:&mut std::process::Command){
+    command.env_remove("OPENDIVE_API_KEY");
+}
 const MAX_PLAN:usize=65536;
 const MAX_STEPS:usize=32;
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -172,7 +178,7 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             &owned
         }else{
             let Some(a)=plan.steps.get(index) else{break};
-            ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",serde_json::to_string(a)?),cancel)?,"browser action declined");
+            ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",crate::approval::display_json(a)?),cancel)?,"browser action declined");
             a
         };
         cancel.check()?;
@@ -180,6 +186,7 @@ fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&
             // Embedded audited source, not a script resolved from the workspace.
             let source=concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"));
             let mut command=Command::new(python);
+            configure_browser_env(&mut command);
             // Fixed short bootstrap; only the compiled-in source is sent over
             // the private pipe. This avoids the Windows 32767 UTF-16
             // command-line limit without creating a writable script file.
@@ -291,6 +298,12 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn browser_does_not_inherit_model_api_key(){
+        let mut cmd=std::process::Command::new("unused-fixture");
+        cmd.env("OPENDIVE_API_KEY","synthetic-not-a-real-key");
+        configure_browser_env(&mut cmd);
+        assert!(cmd.get_envs().any(|(name,value)|name==std::ffi::OsStr::new("OPENDIVE_API_KEY")&&value.is_none()));
+    }
     #[test] fn exact_attribute_selectors(){
         for good in ["editor","dom_id:editor","name:field_1"]{assert!(id(good));}
         for bad in ["dom_id:","name:x\\\"","css:input","name:foo bar","dom_id:a:b","[id=x]"]{assert!(!id(bad));}
