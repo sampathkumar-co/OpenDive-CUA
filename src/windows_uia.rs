@@ -23,6 +23,7 @@ extern "C"{
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
     fn od_uia_watch(root:usize,pid:u32,duration:u32,out:*mut WatchResult)->*const c_char;
     fn od_uia_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node)->*const c_char;
+    fn od_uia_observed_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut Node,cap:u32,count:*mut u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,disappear:i32,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
@@ -149,6 +150,15 @@ pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
 }
 
+pub fn observed_transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
+    change.validate_observed(t)?;scope_check(&t.root,None)?;
+    let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale observed transition process");
+    let n=target_node(t)?;let(op,expected,value)=change.native();
+    let(mut dispatch,mut prepare,mut verify)=(0,0,0);
+    check(unsafe{od_uia_observed_transition(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,expected,value,&mut dispatch,&mut prepare,&mut verify)})?;
+    scope_check(&t.root,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"observed transition process exited; outcome uncertain");
+    Ok(json!({"verified":true,"adapter":"native_uia_observed_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"scope_state_verified":true,"same_element_after_dispatch_proven":false,"post_target_returned":false,"additional_action_authorized":false}))
+}
 pub fn watch(req:&UiaWatchRequest)->Result<Value>{
     req.validate()?;scope_check(&req.window,req.hosted.as_ref())?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale watch process");

@@ -892,6 +892,97 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
     catch(...){return "generic transition failed; outcome uncertain";}
 }
 
+// Fresh exact state predicate for an explicitly approved whole-window
+// transition. Raw FindAll includes duplicates hidden from ControlView;
+// ambiguity or unavailable identity is terminal, not a fuzzy fallback.
+Item state_predicate(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* approved_root){
+    auto top=path_element(root,pid,nullptr,0);
+    auto& u=session().uia;BOOL same=FALSE;
+    hr(u->CompareElements(top.Get(),approved_root,&same),"predicate root identity");
+    need(same,"predicate root replaced");
+    VARIANT role{};role.vt=VT_I4;role.lVal=key.role;
+    Bstr name,id;name.p=SysAllocString(reinterpret_cast<const wchar_t*>(key.name));
+    id.p=SysAllocString(reinterpret_cast<const wchar_t*>(key.id));
+    need(name.p&&id.p,"predicate labels allocation");
+    VARIANT nv{},iv{};nv.vt=VT_BSTR;nv.bstrVal=name.p;iv.vt=VT_BSTR;iv.bstrVal=id.p;
+    ComPtr<IUIAutomationCondition> rc,nc,ic,rn,all;
+    hr(u->CreatePropertyCondition(UIA_ControlTypePropertyId,role,rc.GetAddressOf()),"predicate role");
+    hr(u->CreatePropertyCondition(UIA_NamePropertyId,nv,nc.GetAddressOf()),"predicate name");
+    hr(u->CreatePropertyCondition(UIA_AutomationIdPropertyId,iv,ic.GetAddressOf()),"predicate ID");
+    hr(u->CreateAndCondition(rc.Get(),nc.Get(),rn.GetAddressOf()),"predicate role and name");
+    hr(u->CreateAndCondition(rn.Get(),ic.Get(),all.GetAddressOf()),"predicate identity filter");
+    ComPtr<IUIAutomationElementArray> items;
+    hr(top->FindAll(TreeScope_Descendants,all.Get(),items.GetAddressOf()),"predicate fresh search");
+    int count=0;need(bool(items),"predicate inventory absent");
+    hr(items->get_Length(&count),"predicate count");need(count>=0&&count<=1,"predicate target ambiguous");
+    if(count==0)return {};
+    Item item{};hr(items->GetElement(0,item.e.GetAddressOf()),"predicate item");
+    need(item.e&&within_root(root,pid,item.e.Get()),"predicate item outside approved root");
+    need(node(item.e.Get(),pid,item.n,false,true),"predicate target not observable");
+    need(item.n.role==key.role&&text_eq(item.n.name,key.name)&&text_eq(item.n.id,key.id),"predicate metadata changed");
+    return item;
+}
+extern "C" const char* od_uia_observed_transition(uintptr_t h,uint32_t pid,const OdNode* target,int op,double expected,double value,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify) noexcept{
+    const char* phase="resolve";
+    try{
+        auto overall=Clock::now();HWND root=reinterpret_cast<HWND>(h);
+        need(target->path_len&&target->name[0]&&(op==4||op==5)&&(expected==0||expected==1)&&(value==0||value==1)&&expected!=value,"invalid observed transition");
+        const uint32_t mask=1u<<(op-1);
+        auto top=path_element(root,pid,nullptr,0);
+        auto before=path_exact(root,pid,*target);
+        auto check_before=[&]{
+            auto p=state_predicate(root,pid,*target,top.Get());
+            need(bool(p.e),"predicate target absent before dispatch");
+            BOOL same=FALSE;hr(session().uia->CompareElements(before.e.Get(),p.e.Get(),&same),"predicate pre-action identity");
+            need(same&&identity(p.n,*target),"predicate pre-action target changed");
+            extended_patterns(p.e.Get(),p.n,mask);
+            need(close_number(extended_value(p.n,op),expected),"predicate precondition mismatch");
+        };
+        check_before();phase="pre-dispatch revalidation";
+        auto live=path_exact(root,pid,*target);BOOL same=FALSE;
+        hr(session().uia->CompareElements(before.e.Get(),live.e.Get(),&same),"observed target comparison");
+        need(same,"observed target replaced");
+        check_before();
+        extended_patterns(live.e.Get(),live.n,mask);
+        need(close_number(extended_value(live.n,op),expected),"observed precondition changed");
+        phase="dispatch";auto start=Clock::now();
+        if(op==4){
+            auto p=pattern<IUIAutomationExpandCollapsePattern>(live.e.Get(),UIA_ExpandCollapsePatternId);
+            need(bool(p),"observed expand unavailable");
+            start=Clock::now();if(value==1)hr(p->Expand(),"observed expand failed");else hr(p->Collapse(),"observed collapse failed");
+        }else{
+            auto p=pattern<IUIAutomationTogglePattern>(live.e.Get(),UIA_TogglePatternId);
+            need(bool(p),"observed toggle unavailable");
+            start=Clock::now();hr(p->Toggle(),"observed toggle failed");
+        }
+        auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        // No reference to the pre-action element is used as a success
+        // predicate. Verify the explicitly approved state twice on a
+        // stable fresh element. Never send a second mutation.
+        phase="verify window state";auto deadline=done+std::chrono::milliseconds(1000);
+        do{
+            auto a=state_predicate(root,pid,*target,top.Get());
+            if(a.e){
+                extended_patterns(a.e.Get(),a.n,mask);
+                if(close_number(extended_value(a.n,op),value)){
+                    Sleep(25);
+                    auto b=state_predicate(root,pid,*target,top.Get());
+                    if(b.e){
+                        extended_patterns(b.e.Get(),b.n,mask);
+                        same=FALSE;hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"predicate post stability");
+                        if(same&&identity(a.n,b.n)&&close_number(extended_value(b.n,op),value)){
+                            *verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;
+                        }
+                    }
+                }
+            }
+            Sleep(10);
+        }while(Clock::now()<deadline);
+        return "observed window state not established; outcome uncertain";
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA observed transition (%s): %.160s",phase,e.what());return msg;}
+    catch(...){return "observed transition failed; outcome uncertain";}
+}
+
 // Short-lived, read-only WinEvent invalidation subscription. No global hook,
 // text, keystroke or screen capture. Events are hints, never target identity.
 extern "C" struct OdWatch {uint32_t seen,root_events,other_events,structure,state,overflow;};

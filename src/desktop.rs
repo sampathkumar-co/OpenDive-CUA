@@ -36,6 +36,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopHostedDiscover{host}=>crate::windows_hosted::discover(host),
                 Action::DesktopHostedObserve{scope}=>crate::windows_uia::observe_hosted(scope),
                 Action::DesktopUiaTransition{target,change}=>crate::windows_uia::transition(target,change),
+                Action::DesktopUiaObservedTransition{target,change}=>crate::windows_uia::observed_transition(target,change),
                 Action::DesktopUiaRevealGridCell{target,row,column}=>crate::windows_uia::grid_cell(target,*row,*column,true),
                 Action::DesktopUiaGridCell{target,row,column}=>crate::windows_uia::grid_cell(target,*row,*column,false),
                 Action::DesktopUiaReadPattern{target,pattern}=>crate::windows_uia::read_pattern(target,*pattern),

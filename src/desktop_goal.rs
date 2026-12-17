@@ -12,6 +12,8 @@ pub enum Desired{
     Toggle{value:bool},
     Select,
     Expand{value:bool},
+    ExpandObserved{value:bool},
+    ToggleObserved{value:bool},
     Range{value:UiaNumber},
     HorizontalScroll{value:UiaNumber},
     VerticalScroll{value:UiaNumber},
@@ -25,7 +27,7 @@ pub enum Desired{
 }
 impl Desired{
     fn capability(&self)->Capability{match self{
-        Self::Text{..}=>Capability::SetValue,Self::Toggle{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
+        Self::Text{..}=>Capability::SetValue,Self::Toggle{..}|Self::ToggleObserved{..}=>Capability::Toggle,Self::Select=>Capability::Select,Self::Expand{..}|Self::ExpandObserved{..}=>Capability::ExpandCollapse,Self::Range{..}=>Capability::RangeValue,Self::HorizontalScroll{..}=>Capability::HorizontalScroll,Self::VerticalScroll{..}=>Capability::VerticalScroll,
         Self::Invoke{..}|Self::InvokeAppear{..}|Self::InvokeDisappear{..}=>Capability::Invoke,
         Self::ReadText=>Capability::ReadText,Self::ReadGrid|Self::ReadGridCell{..}=>Capability::ReadGrid,Self::ReadTable=>Capability::ReadTable,
     }}
@@ -50,6 +52,9 @@ impl Goal{
             ensure!(self.scope.path.is_empty(),"appearance goal requires approved window scope");
             ensure!(!witness_id.is_empty()&&witness_id.len()<=64&&witness_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'),"invalid appearance witness ID");
             ensure!(!expected_name.is_empty()&&expected_name.encode_utf16().count()<=256&&!expected_name.contains('\0'),"invalid appearance witness label");
+        }
+        if matches!(&self.desired,Desired::ExpandObserved{..}|Desired::ToggleObserved{..}){
+            ensure!(self.scope.path.is_empty()&&self.scope.parent_runtime.is_empty()&&self.scope.hosted.is_none()&&self.query.parent_name.is_none()&&self.query.name.is_some()&&self.query.role_hint.is_some(),"observed state goal requires explicit exact role/name and whole unhosted window scope");
         }
         if self.batch_discovery.unwrap_or(false){ensure!(matches!(&self.desired,Desired::Invoke{witness,..} if self.query.automation_id.is_some()&&witness.automation_id.is_some()),"batch goal requires exact-ID invoke and witness");}
         Ok(())
@@ -191,6 +196,8 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
         Desired::Toggle{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::Toggle{expected:bool_state("toggle")?,value:*value}},
         Desired::Select=>Action::DesktopUiaTransition{target:t,change:UiaTransition::SelectItem{expected:bool_state("select_item")?,value:true}},
         Desired::Expand{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::ExpandCollapse{expected:bool_state("expand_collapse")?,value:*value}},
+        Desired::ExpandObserved{value}=>Action::DesktopUiaObservedTransition{target:t,change:UiaTransition::ExpandCollapse{expected:bool_state("expand_collapse")?,value:*value}},
+        Desired::ToggleObserved{value}=>Action::DesktopUiaObservedTransition{target:t,change:UiaTransition::Toggle{expected:bool_state("toggle")?,value:*value}},
         Desired::Range{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::RangeValue{expected:UiaNumber::try_from(n["observed_patterns"]["range_value"]["value"].as_f64().context("missing range precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
         Desired::HorizontalScroll{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::HorizontalScroll{expected:UiaNumber::try_from(n["observed_patterns"]["horizontal_scroll"].as_f64().context("missing horizontal scroll precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
         Desired::VerticalScroll{value}=>Action::DesktopUiaTransition{target:t,change:UiaTransition::VerticalScroll{expected:UiaNumber::try_from(n["observed_patterns"]["vertical_scroll"].as_f64().context("missing vertical scroll precondition")?).map_err(anyhow::Error::msg)?,value:*value}},
@@ -465,6 +472,18 @@ mod tests{
             }});
             assert_eq!(result.is_ok(),native);assert_eq!(calls,if native{2}else{1});
         }
+    }
+    #[test]fn observed_state_goal_has_explicit_scope_and_distinct_action(){
+        let mut g=goal();g.query.capability=Capability::Toggle;g.query.role_hint=Some(50002);g.query.name=Some("Field".into());g.desired=Desired::ToggleObserved{value:true};
+        let mut c=candidate();c["role"]=json!(50002);c["target"]["role"]=json!(50002);c["name"]=json!("Field");c["target"]["name"]=json!("Field");c["observed_patterns"]["toggle"]=json!(false);
+        let mut calls=0;
+        let r=run(&g,|a|{calls+=1;match a{
+            Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+            Action::DesktopUiaObservedTransition{change,..}=>{assert_eq!(change,&UiaTransition::Toggle{expected:false,value:true});Ok(json!({"verified":true,"scope_state_verified":true,"same_element_after_dispatch_proven":false}))},
+            _=>panic!("unexpected route")
+        }});assert!(r.is_ok());assert_eq!(calls,2);
+        g.query.parent_name=Some("Narrow".into());calls=0;
+        assert!(run(&g,|_|{calls+=1;anyhow::bail!("must reject before observation")}).is_err());assert_eq!(calls,0);
     }
     fn selection_goal()->Goal{
         let mut g=goal();g.query.capability=Capability::Select;g.query.automation_id=None;g.query.name=Some("Second".into());g.query.role_hint=Some(50007);g.desired=Desired::Select;g

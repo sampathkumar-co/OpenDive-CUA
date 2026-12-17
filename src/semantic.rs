@@ -172,6 +172,15 @@ impl UiaTransition{
             Self::SelectItem{expected,value}=>ensure!(!expected&&*value,"only explicit single-item selection supported"),
         }Ok(())
     }
+    /// An explicit window-state predicate contract, not an identity waiver.
+    /// Restrict to boolean state changes which do not replace a selection
+    /// set, move unrelated scroll axes, or write document contents.
+    pub fn validate_observed(&self,target:&UiaTarget)->Result<()>{
+        self.validate(target)?;
+        ensure!(target.hosted.is_none()&&!target.name.trim().is_empty()&&!target.name.chars().any(char::is_control),"observed transition requires unhosted exact named target");
+        ensure!(matches!(self,Self::ExpandCollapse{..}|Self::Toggle{..}),"unsupported observed state predicate");
+        Ok(())
+    }
     pub fn native(&self)->(i32,f64,f64){match *self{
         Self::RangeValue{expected,value}=>(1,expected.0,value.0),
         Self::HorizontalScroll{expected,value}=>(2,expected.0,value.0),
