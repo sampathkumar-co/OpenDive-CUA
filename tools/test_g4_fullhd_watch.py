@@ -71,7 +71,7 @@ def fixture(stop,ready):
         gui.DeleteObject(dark);gui.DeleteObject(light)
         u.SetThreadDpiAwarenessContext(previous)
 
-def run(exe):
+def run(exe,continuous=False):
     stop=threading.Event();ready=queue.Queue()
     thread=threading.Thread(target=fixture,args=(stop,ready));thread.start()
     producer=None;errors=[];samples=[]
@@ -86,13 +86,13 @@ def run(exe):
         def produce():
             try:
                 # Initial stable frame, then persistent independently known tiles.
-                time.sleep(.30)
+                time.sleep(.12 if continuous else .30)
                 start=time.perf_counter()
                 critical=0
-                while time.perf_counter()-start<1.45 and len(samples)<240:
+                while time.perf_counter()-start<(2.25 if continuous else 1.45) and len(samples)<400:
                     elapsed=time.perf_counter()-start
                     index=0
-                    if critical<len(CRITICAL) and elapsed>=critical*.14:
+                    if critical<len(CRITICAL) and elapsed>=critical*.14+(.22 if continuous else 0):
                         critical+=1;index=critical
                     count=gui.SendMessage(hwnd,UPDATE,index,0)
                     assert count==len(samples)+1
@@ -128,7 +128,7 @@ def run(exe):
         expected={CRITICAL[i] for i in state["critical"]}
         missed=sorted(expected-observed)
         producer_fps=(len(samples)-1)/(samples[-1]-samples[0]) if len(samples)>1 else 0
-        result={"qualification":False,"capture_window":"synthetic self-owned 1920x1080",
+        result={"qualification":False,"capture_window":"synthetic self-owned 1920x1080","producer_mode":"continuous" if continuous else "burst",
             "producer_updates":len(samples),"producer_fps":producer_fps,
             "frames":v["frames"],"capture_fps":v["consumed_fps"],"delta_p95_us":v["delta_p95_us"],
             "readback_p95_us":v["readback_p95_us"],"critical_tiles_planned":len(CRITICAL),
@@ -145,4 +145,4 @@ def run(exe):
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("explicit physical validation required")
-    run(pathlib.Path(sys.argv[1]).resolve())
+    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:])
