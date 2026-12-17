@@ -42,7 +42,7 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -72,7 +72,7 @@ pub fn cli()->Result<()>{
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{VisualModel{ground:crate::visual_model::GroundRequest},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+    enum Frame{VisualModel{ground:crate::visual_model::GroundRequest},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
@@ -110,6 +110,11 @@ pub fn cli()->Result<()>{
                 Ok(response)
             })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
+            Frame::AssistedGoal{goal,phrase}=>(||->Result<serde_json::Value>{
+                ensure!(cfg!(feature="visual-ocr"),"assisted goal requires local OCR feature");
+                ensure!(steps.get()+3<=MAX_STEPS,"insufficient assisted goal action budget");
+                crate::desktop_goal::run_assisted(&goal,&phrase,&mut execute)
+            })(),
             Frame::VisualGoal{goal,phrase}=>(||->Result<serde_json::Value>{
                 ensure!(cfg!(feature="visual-ocr"),"visual goal requires local OCR feature");
                 ensure!(steps.get()+3<=MAX_STEPS,"insufficient visual goal action budget");

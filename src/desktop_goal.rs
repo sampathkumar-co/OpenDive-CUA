@@ -88,7 +88,7 @@ fn verify_scope(t:&UiaTarget,scope:&UiaPageRequest)->Result<()>{
     Ok(())
 }
 pub fn run(g:&Goal,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
-    run_inner(g,None,execute)
+    run_inner(g,None,false,execute)
 }
 // Explicit cross-gate route: semantic discovery -> fresh local visual
 // confirmation -> separately approved native action. Never coordinates-only.
@@ -97,14 +97,23 @@ pub fn run_visual(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>
     ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"visual goal requires unhosted scope and single discovery");
     ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}),"unsupported visual goal operation");
     crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
-    run_inner(g,Some(phrase),execute)
+    run_inner(g,Some(phrase),true,execute)
 }
-fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+/// Native-first, caller-authorized visual assistance for ambiguous exact
+/// native candidates only. Never call vision after an uncertain write.
+pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    g.validate()?;
+    ensure!(g.scope.hosted.is_none()&&!g.batch_discovery.unwrap_or(false),"assisted goal requires unhosted scope and single discovery");
+    ensure!(matches!(&g.desired,Desired::Text{..}|Desired::Toggle{..}|Desired::Select|Desired::Expand{..}|Desired::InvokeAppear{..}),"unsupported assisted goal operation");
+    crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:None,region:None}.validate()?;
+    run_inner(g,Some(phrase),false,execute)
+}
+fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
     // Negotiate only when the exact role and label fully express the query
     // and the approved scope is the ordinary unhosted window. Never discard
     // a parent, automation ID, hosted scope or pinned subtree constraint.
-    if visual.is_none()&&matches!(&g.desired,Desired::Select)&&g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()&&g.scope.hosted.is_none()&&g.query.automation_id.is_none()&&g.query.parent_name.is_none(){
+    if !mandatory_visual&&matches!(&g.desired,Desired::Select)&&g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()&&g.scope.hosted.is_none()&&g.query.automation_id.is_none()&&g.query.parent_name.is_none(){
         if let (Some(role),Some(name))=(g.query.role_hint,g.query.name.as_ref()){
             if matches!(role,50007|50013|50019|50024|50029){
                 let v=checked(Action::DesktopScopedSelectionObserve{scope:g.scope.clone(),role,name:name.clone()},&mut execute)?;
@@ -122,7 +131,7 @@ fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result
                     _=>anyhow::bail!("invalid selection proposal action"),
                 }
                 let result=checked(action,&mut execute).context("structured selection operation")?;
-                return Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":"window","selection_negotiated":true,"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":false}));
+                return Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":"window","selection_negotiated":true,"visual_confirmed":false,"visually_disambiguated":false,"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":false}));
             }
         }
     }
@@ -161,7 +170,7 @@ fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result
     // The phrase is independently supplied by the caller, not guessed from
     // a provider's name. A unique OCR proposal must physically hit the exact
     // scoped native target. Failure stops before action approval.
-    if let Some(phrase)=visual.filter(|_|!visually_resolved){
+    if let Some(phrase)=visual.filter(|_|mandatory_visual&&!visually_resolved){
         let v=checked(Action::DesktopVisualGround{request:crate::visual_grounding::VisualGroundRequest{
             window:g.scope.window.clone(),process_created:g.scope.process_created,query:phrase.into(),native_target:Some(t.clone()),region:None}},&mut execute)?;
         ensure!(v["authorization"]=="proposal_only"&&v["input_dispatched"]==false&&v["native_hit_verified"]==true&&v["whole_frame_examined"]==true&&v["executable_target"]==false&&v["candidates"].as_array().is_some_and(|a|a.len()==1),"visual/native goal confirmation failed");
@@ -210,7 +219,7 @@ fn run_inner(g:&Goal,visual:Option<&str>,mut execute:impl FnMut(&Action)->Result
     if let Desired::ReadGridCell{row,column}=&g.desired {
         validate_cell_result(&result,*row,*column)?;
     }
-    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false),"visual_confirmed":visual.is_some(),"visually_disambiguated":visually_resolved}))
+    Ok(json!({"verified":true,"goal_kind":"structured","discovery_scope":if g.scope.path.is_empty(){"window"}else{"pinned_container_descendants"},"discovery_pages":discovery["pages"],"discovery_us":discovery["observation_us"],"result":result,"model_calls":0,"automatic_approval":false,"shared_traversal":g.batch_discovery.unwrap_or(false),"visual_confirmed":mandatory_visual||visually_resolved,"visually_disambiguated":visually_resolved}))
 }
 
 // A bounded ordered workflow, not an autonomous natural-language planner.
@@ -406,6 +415,29 @@ mod tests{
             }});
             assert_eq!(result.is_ok(),valid);assert_eq!(calls,if valid{3}else{2});
         }
+    }
+    #[test]fn assisted_goal_uses_native_when_unique_and_vision_only_for_ambiguity(){
+        let mut g=goal();g.query.automation_id=None;g.query.role_hint=Some(50004);
+        let a=candidate();let mut b=a.clone();b["target"]["runtime"]=json!([42,5]);b["target"]["tree_path"]=json!([1]);
+        for ambiguous in [false,true]{
+            let mut calls=0;
+            let result=run_assisted(&g,"Field",|action|{calls+=1;match action{
+                Action::DesktopUiaSearch{..}=>Ok(obs(if ambiguous{vec![a.clone(),b.clone()]}else{vec![a.clone()]},true)),
+                Action::DesktopVisualResolve{request}=>{assert!(ambiguous);
+                    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,"native_hit_verified":true,"whole_frame_examined":true,"executable_target":false,"candidate_count":2,"target":request.targets[1]}))
+                },
+                Action::DesktopUiaSetValue{target,..}=>{assert_eq!(target.runtime,if ambiguous{vec![42,5]}else{vec![42,4]});Ok(json!({"verified":true}))},
+                _=>panic!("unexpected action"),
+            }}).unwrap();
+            assert_eq!(calls,if ambiguous{3}else{2});assert_eq!(result["visual_confirmed"],ambiguous);
+        }
+        // No visual rescue after an incomplete search or a failed mutation.
+        let mut calls=0;assert!(run_assisted(&g,"Field",|_|{calls+=1;Ok(obs(vec![a.clone()],false))}).is_err());assert_eq!(calls,1);
+        calls=0;assert!(run_assisted(&g,"Field",|action|{calls+=1;match action{
+            Action::DesktopUiaSearch{..}=>Ok(obs(vec![a.clone()],true)),
+            Action::DesktopUiaSetValue{..}=>anyhow::bail!("outcome uncertain"),
+            _=>panic!("must not retry")
+        }}).is_err());assert_eq!(calls,2);
     }
     fn selection_goal()->Goal{
         let mut g=goal();g.query.capability=Capability::Select;g.query.automation_id=None;g.query.name=Some("Second".into());g.query.role_hint=Some(50007);g.desired=Desired::Select;g

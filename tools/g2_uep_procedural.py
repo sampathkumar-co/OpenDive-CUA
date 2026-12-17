@@ -1349,9 +1349,11 @@ def visual_goal_test():
     u.SetForegroundWindow.argtypes=[W.HWND];u.SetForegroundWindow.restype=W.BOOL
     u.GetDlgItem.argtypes=[W.HWND,C.c_int];u.GetDlgItem.restype=W.HWND
     rows=[]
-    for seed,phrase in [(48100,"Enable"),(48101,"Enable"),(48102,"Enable"),(48103,"Absent"),(48104,"Apply"),(48105,"Enable"),(48106,"Disable"),(48107,"Absent")]:
-        ambiguous=seed>=48105
-        child=subprocess.Popen([fixture,str(seed),"grounding","visualgoal"]+(["ambiguity"] if ambiguous else []),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for seed,phrase in [(48100,"Enable"),(48101,"Enable"),(48102,"Enable"),(48103,"Absent"),(48104,"Apply"),(48105,"Enable"),(48106,"Disable"),(48107,"Absent"),(48108,"Absent"),(48109,"Disable"),(48110,"Enable")]:
+        assisted=seed>=48108
+        reorder=seed==48110
+        ambiguous=48105<=seed<=48107 or seed==48109
+        child=subprocess.Popen([fixture,str(seed),"grounding","visualgoal"]+(["ambiguity"] if ambiguous else [])+(["reorder"] if reorder else []),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row={"seed":seed,"phrase":phrase,"verified":False}
         try:
             time.sleep(.5)
@@ -1374,11 +1376,26 @@ def visual_goal_test():
                     n=C.c_size_t();assert u.SendMessageTimeoutW(other,0xF0,0,0,3,1000,C.byref(n))
                     return n.value
                 goal=dict(scope=scope,query=query,desired=dict(kind="toggle",value=True))
-                frame=dict(request="visual_goal",goal=goal,phrase=phrase)
+                frame=dict(request="assisted_goal" if assisted else "visual_goal",goal=goal,phrase=phrase)
                 s.p.stdin.write(json.dumps(frame)+"\n");s.p.stdin.flush()
                 first=s.read();assert first["approval_required"] and first["action"]["type"]=="desktop_uia_search"
                 s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"]
-                second=s.read();assert second["approval_required"] and second["action"]["type"]==("desktop_visual_resolve" if ambiguous else "desktop_visual_ground")
+                second=s.read()
+                if assisted and not ambiguous:
+                    assert second["approval_required"] and second["action"]["type"]=="desktop_uia_transition"
+                    target=second["action"]["target"];assert target["native_handle"]==h and state()==0
+                    s.p.stdin.write("y\n");s.p.stdin.flush();event=s.read();assert event["ok"],event
+                    done=s.read();assert done["goal_done"] and done["ok"] and not done["observation"]["visual_confirmed"] and state()==1
+                    post=event["observation"]["post_target"]
+                    if reorder:
+                        assert post["tree_path"]!=target["tree_path"] and post["runtime"]==target["runtime"]
+                        page=s.act({"type":"desktop_uia_page","request":scope})
+                        live=next(n["target"] for n in page["nodes"] if n.get("target") and n["target"].get("native_handle")==h)
+                        assert live["tree_path"]==post["tree_path"]
+                    row.update(verified=True,mutation=True,selective_native=True,relocated=reorder,dispatch_us=event["observation"]["dispatch_us"])
+                    rows.append(row);print("G2_G4_VISUAL_GOAL_TRIAL",json.dumps(row),flush=True)
+                    continue
+                assert second["approval_required"] and second["action"]["type"]==("desktop_visual_resolve" if ambiguous else "desktop_visual_ground")
                 req=second["action"]["request"];assert req["query"]==phrase
                 if ambiguous:assert {t["native_handle"] for t in req["targets"]}=={h,other}
                 else:assert req["native_target"]["native_handle"]==h
@@ -1407,8 +1424,8 @@ def visual_goal_test():
         rows.append(row);print("G2_G4_VISUAL_GOAL_TRIAL",json.dumps(row),flush=True)
     mutations=sum(r.get("mutation",False) and r["verified"] for r in rows)
     refusals=sum(r.get("refused",False) and r["verified"] for r in rows)
-    print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=8,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
-    assert mutations==5 and refusals==3
+    print("G2_G4_VISUAL_GOAL_RESULT",json.dumps(dict(planned=11,verified_mutations=mutations,verified_refusals=refusals,qualification=False)),flush=True)
+    assert len(rows)==11 and mutations==8 and refusals==3
 
 if a.visual_goal_test:
     visual_goal_test();raise SystemExit(0)

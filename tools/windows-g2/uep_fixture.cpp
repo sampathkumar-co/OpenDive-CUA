@@ -13,7 +13,7 @@
 static bool preview_mode=false;
 static bool appearance_mode=false;
 static int appearance_clicks=0;
-static bool grounding_mode=false,grounding_duplicate=false;
+static bool grounding_mode=false,grounding_duplicate=false,grounding_reorder=false;
 static bool reference_mode=false,reference_duplicate=false,reference_missing=false;
 static unsigned reference_seed=0;
 static bool watch_mode=false,watch_changed=false;
@@ -64,7 +64,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(watch_mode&&m==WM_APP+86)return watch_updates+1;
  if(watch_mode&&m==WM_APP+87)return SetWindowDisplayAffinity(w,0x11)?1:0;
  if(grounding_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_grounding(w,dc);EndPaint(w,&ps);return 0;}
- if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){++grounding_clicks;return 0;}
+ if(grounding_mode&&m==WM_COMMAND&&HIWORD(p)==BN_CLICKED){
+    ++grounding_clicks;
+    if(grounding_reorder&&LOWORD(p)==4203){
+        SetWindowPos(GetDlgItem(w,4203),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    }
+    return 0;
+ }
  if(grounding_mode&&m==WM_APP+83)return grounding_clicks+1;
  if(grounding_mode&&m==WM_APP+84)return grounding_x+1;
  if(preview_mode&&m==WM_PRINTCLIENT){paint_preview(w,reinterpret_cast<HDC>(p));return 0;}
@@ -104,6 +110,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  }
  if(grounding_mode){
     grounding_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;
+    grounding_reorder=std::wstring(cmd).find(L"reorder")!=std::wstring::npos;
     grounding_x=80+(seed%5)*37;
     grounding_font=CreateFontW(-36,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     if(!grounding_font)return 11;

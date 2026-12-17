@@ -77,7 +77,10 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
     if op==1{result["dispatch_route"]=json!(if edit_route==1{"win32_edit"}else{"uia_value"});}
-    if op==5||op==6||(op==1&&t.tree_path.is_some()){let mut next=t.clone();next.name=text(&post_target.name)?;next.validate()?;result["post_target"]=serde_json::to_value(next)?;}
+    if op==5||op==6||(op!=3&&t.tree_path.is_some()){
+        let next=post_selector(t,&post_target)?;
+        result["post_target"]=serde_json::to_value(next)?;
+    }
     Ok(result)
 }
 
@@ -119,6 +122,15 @@ fn page_mode(req:&UiaPageRequest,cached:bool,children:bool,exact_ids:&[&str],exa
     Ok(json!({"verified":true,"adapter":"native_uia_page","discovery_mode":if cached{"bounded_capability_cache"}else{"live"},"observation_us":start.elapsed().as_micros(),"nodes":out,"parent_runtime":&parent.runtime[..parent.n as usize],"parent_name":text(&parent.name)?,"parent_name_omitted":parent.flags&256!=0,"next_offset":if next<crate::semantic::UIA_MAX_SIBLINGS{Some(next)}else{None},"siblings_complete":next==u32::MAX,"budget_exhausted":next==crate::semantic::UIA_MAX_SIBLINGS,"skipped":skipped,"identity_skipped":identity_skipped,"whole_tree_complete":false}))
 }
 
+fn post_selector(t:&UiaTarget,post:&Node)->Result<UiaTarget>{
+    let mut next=t.clone();next.name=text(&post.name)?;
+    if let Some(old)=&t.tree_path{
+        let len=post.path_len as usize;
+        ensure!(len>0&&len==old.len()&&len<=post.path.len()&&post.path[..len-1]==old[..len-1],"post selector left approved parent");
+        next.tree_path=Some(post.path[..len].to_vec());
+    }
+    next.validate()?;Ok(next)
+}
 pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     change.validate(t)?;scope_check(&t.root,t.hosted.as_ref())?;
     let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale generic target process");
@@ -126,7 +138,7 @@ pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     let(mut dispatch,mut prepare,mut verify)=(0,0,0);let mut post=empty();
     check(unsafe{od_uia_transition(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,expected,value,&mut dispatch,&mut prepare,&mut verify,&mut post)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"generic target exited; outcome uncertain");
-    let mut next=t.clone();next.name=text(&post.name)?;next.validate()?;
+    let next=post_selector(t,&post)?;
     Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
 }
 
