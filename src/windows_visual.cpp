@@ -428,23 +428,30 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             need(ClientToScreen(hwnd,&origin)!=0,"physical client origin unavailable");
             logical_screen=screen;
             POINT logical_origin=origin;
-            need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_screen)!=0&&
-                PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_origin)!=0,"physical to target logical mapping failed");
-            const auto cx=int64_t(logical_screen.x)-logical_origin.x;
-            const auto cy=int64_t(logical_screen.y)-logical_origin.y;
-            need(cx>=0&&cy>=0&&cx<=32767&&cy<=32767,"visual click outside message coordinate range");
-            client={LONG(cx),LONG(cy)};
             {
+                // Windows' inverse mapping of the logical window origin
+                // can fail from a differently aware thread. Both conversions
+                // must occur in the receiver's DPI context.
                 Dpi target_dpi(target_context);
+                need(PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_screen)!=0&&
+                    PhysicalToLogicalPointForPerMonitorDPI(hwnd,&logical_origin)!=0,"physical to target logical mapping failed");
+                const auto cx=int64_t(logical_screen.x)-logical_origin.x;
+                const auto cy=int64_t(logical_screen.y)-logical_origin.y;
+                need(cx>=0&&cy>=0&&cx<=32767&&cy<=32767,"visual click outside message coordinate range");
+                client={LONG(cx),LONG(cy)};
                 RECT r{};need(GetClientRect(hwnd,&r)!=0&&PtInRect(&r,client),"visual click outside client");
+                POINT reported_origin{},reported_screen=client;
+                need(ClientToScreen(hwnd,&reported_origin)!=0&&ClientToScreen(hwnd,&reported_screen)!=0&&
+                    reported_origin.x==logical_origin.x&&reported_origin.y==logical_origin.y&&
+                    reported_screen.x==logical_screen.x&&reported_screen.y==logical_screen.y,
+                    "recipient client mapping mismatch");
+                POINT roundtrip=logical_screen,origin_roundtrip=logical_origin;
+                need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&roundtrip)!=0&&
+                    LogicalToPhysicalPointForPerMonitorDPI(hwnd,&origin_roundtrip)!=0,"target logical to physical mapping failed");
+                need(std::abs(int64_t(origin_roundtrip.x)-origin.x)<=2&&std::abs(int64_t(origin_roundtrip.y)-origin.y)<=2,
+                    "visual client origin roundtrip mismatch");
+                need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             }
-            POINT roundtrip{LONG(logical_origin.x+cx),LONG(logical_origin.y+cy)};
-            need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&roundtrip)!=0,"target logical to physical mapping failed");
-            POINT origin_roundtrip=logical_origin;
-            need(LogicalToPhysicalPointForPerMonitorDPI(hwnd,&origin_roundtrip)!=0&&
-                std::abs(int64_t(origin_roundtrip.x)-origin.x)<=2&&std::abs(int64_t(origin_roundtrip.y)-origin.y)<=2,
-                "visual client origin roundtrip mismatch");
-            need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
         validate(x,y);auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
@@ -507,7 +514,7 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
         }else{
             need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
             validate(x,y);need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
-            need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button up failed");
+            need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,750,&reply)!=0,"visual button up failed; outcome uncertain");
         }
         *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
         phase="post-scope";need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");
