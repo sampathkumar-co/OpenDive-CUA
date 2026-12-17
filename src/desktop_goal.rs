@@ -132,6 +132,75 @@ pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Valu
     validate_assisted(g,phrase)?;
     run_inner(g,Some(phrase),false,execute)
 }
+// Only the compiler can produce this typed absence, and only from a
+// completed observation, before any mutation has been proposed.
+#[derive(Debug)]
+struct NativeTargetAbsent;
+impl std::fmt::Display for NativeTargetAbsent{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        f.write_str("goal has no unique exact candidate")
+    }
+}
+impl std::error::Error for NativeTargetAbsent{}
+pub(crate) fn validate_auto_invoke(g:&Goal,phrase:&str)->Result<()>{
+    validate_assisted(g,phrase)?;
+    let Desired::InvokeAppear{expected_name,..}=&g.desired else{
+        anyhow::bail!("independent visual fallback supports explicit appearance-witness invocation only");
+    };
+    // Do not silently discard semantic constraints that OCR cannot establish.
+    ensure!(g.scope.path.is_empty()&&g.scope.parent_runtime.is_empty()
+        &&g.query.automation_id.is_none()&&g.query.parent_name.is_none()
+        &&g.query.role_hint.is_none()&&g.query.name.as_deref()==Some(phrase),
+        "visual fallback requires a whole-window exact-name goal");
+    ensure!(phrase!=expected_name,"visual target and appearance witness must differ");
+    crate::visual_grounding::VisualGroundRequest{window:g.scope.window.clone(),
+        process_created:g.scope.process_created,query:expected_name.clone(),native_target:None,region:None}.validate()
+}
+/// An opt-in native-first invocation with a single independent local OCR fallback.
+/// No mutation is repeated, even if the first executor returns an error.
+pub(crate) fn run_auto_invoke(g:&Goal,phrase:&str,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
+    use crate::visual_grounding::{VisualGroundRequest,VisualClickRequest};
+    validate_auto_invoke(g,phrase)?;
+    let mut mutation_attempted=false;
+    let native=run_assisted(g,phrase,|a|{
+        if a.writes(){mutation_attempted=true;}
+        execute(a)
+    });
+    match native{
+        Ok(mut v)=>{
+            v["independent_visual"]=json!(false);
+            v["auto_route"]=json!(if v["visual_confirmed"]==true{"G2+G4"}else{"G2"});
+            return Ok(v);
+        },
+        Err(e) if !mutation_attempted&&e.downcast_ref::<NativeTargetAbsent>().is_some()=>{},
+        Err(e)=>return Err(e),
+    }
+    let Desired::InvokeAppear{expected_name,..}=&g.desired else{unreachable!()};
+    let observed=checked(Action::DesktopVisualGround{request:VisualGroundRequest{
+        window:g.scope.window.clone(),process_created:g.scope.process_created,
+        query:phrase.to_owned(),native_target:None,region:None}},&mut execute)?;
+    ensure!(observed["authorization"]=="proposal_only"&&observed["input_dispatched"]==false
+        &&observed["executable_target"]==false&&observed["whole_frame_examined"]==true
+        &&observed["status"]=="unique_proposal_requires_review","no unique fresh visual proposal");
+    let candidates=observed["candidates"].as_array().context("missing visual candidate array")?;
+    ensure!(candidates.len()==1,"ambiguous visual proposal");
+    let request=VisualClickRequest{
+        window:g.scope.window.clone(),process_created:g.scope.process_created,
+        source:serde_json::from_value(observed["source"].clone())?,
+        frame_sha256_base64:observed["frame_sha256_base64"].as_str().context("missing frame binding")?.to_owned(),
+        target:serde_json::from_value(candidates[0].clone())?,
+        witness:expected_name.clone(),
+    };
+    request.validate()?;
+    // Broker displays exact coordinates and the witness for separate approval.
+    // Worker recaptures frame and verifies the previously absent visible witness.
+    let result=checked(Action::DesktopVisualClick{request},&mut execute)?;
+    ensure!(result["visible_witness_verified"]==true&&result["input_dispatched"]==true,
+        "visual outcome uncertain; no replay");
+    Ok(json!({"verified":true,"goal_kind":"auto_invoke","auto_route":"G4","independent_visual":true,
+        "visual_confirmed":false,"native_identity_verified":false,"task_outcome_verified":false,
+        "model_calls":0,"automatic_approval":false,"result":result}))
+}
 fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
     g.validate()?;
     // Negotiate only when the exact role and label fully express the query
@@ -172,6 +241,11 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
         let r=v["results"].as_array().context("missing batch results")?;ensure!(r.len()==2,"batch result count");(r[0].clone(),Some(r[1].clone()))
     }else{(checked(search(&g.query),&mut execute)?,None)};
     let hits=exact_candidates(&discovery,g).context("structured target discovery")?;
+    if hits.is_empty()&&discovery["candidate_count"]==0&&discovery["identity_skipped"]==0
+        &&discovery["pending_pages"]==0&&discovery["depth_limited"]==false
+        &&discovery["sibling_limited"]==false&&discovery["status"]=="no_candidate_in_observed_scope"{
+        return Err(NativeTargetAbsent.into());
+    }
     let mut visually_resolved=false;
     let n=if hits.len()==1{hits[0].clone()}else if let Some(phrase)=visual{
         ensure!((2..=8).contains(&hits.len()),"visual disambiguation candidate count");
@@ -507,6 +581,54 @@ mod tests{
             Action::DesktopUiaSetValue{..}=>anyhow::bail!("outcome uncertain"),
             _=>panic!("must not retry")
         }}).is_err());assert_eq!(calls,2);
+    }
+    #[test]fn auto_invoke_routes_only_after_complete_absence_and_never_replays(){
+        let mut g=goal();g.query.capability=Capability::Invoke;g.query.automation_id=None;
+        g.query.name=Some("Apply".into());
+        g.desired=Desired::InvokeAppear{witness_id:"status".into(),expected_name:"Completed".into()};
+        let mut empty=obs(vec![],true);
+        empty["identity_skipped"]=json!(0);empty["pending_pages"]=json!(0);
+        empty["depth_limited"]=json!(false);empty["sibling_limited"]=json!(false);
+        empty["status"]=json!("no_candidate_in_observed_scope");
+        let visual=json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
+            "executable_target":false,"whole_frame_examined":true,"status":"unique_proposal_requires_review",
+            "source":{"x":0,"y":0,"width":640,"height":480},"frame_sha256_base64":"a".repeat(64),
+            "candidates":[{"x":20,"y":40,"width":100,"height":50}]});
+        for scenario in 0..6{
+            let mut calls=vec![];
+            let mut native=empty.clone();let mut pixels=visual.clone();
+            if scenario==1{native["visible_traversal_exhausted"]=json!(false);}
+            if scenario==2{native["identity_skipped"]=json!(1);}
+            if scenario==3{pixels["status"]=json!("ambiguous");}
+            if scenario==4{pixels["frame_sha256_base64"]=Value::Null;}
+            let result=run_auto_invoke(&g,"Apply",|a|{
+                calls.push(a.writes());
+                match a{
+                    Action::DesktopUiaSearch{..}=>Ok(native.clone()),
+                    Action::DesktopVisualGround{..}=>Ok(pixels.clone()),
+                    Action::DesktopVisualClick{request}=>{
+                        assert_eq!(request.witness,"Completed");assert_eq!(request.window,g.scope.window);
+                        if scenario==5{anyhow::bail!("uncertain");}
+                        Ok(json!({"verified":true,"visible_witness_verified":true,"input_dispatched":true}))
+                    },
+                    _=>panic!("unexpected route"),
+                }
+            });
+            assert_eq!(result.is_ok(),scenario==0);
+            assert_eq!(calls,match scenario{0|5=>vec![false,false,true],1|2=>vec![false],_=>vec![false,false]});
+            if scenario==0{assert_eq!(result.unwrap()["auto_route"],"G4");}
+        }
+        // A real native mutation failure is terminal, not visual eligibility.
+        let mut c=candidate();c["name"]=json!("Apply");c["target"]["name"]=json!("Apply");
+        c["role"]=json!(50000);c["target"]["role"]=json!(50000);c["target"]["native_handle"]=json!(9);
+        let mut calls=0;
+        assert!(run_auto_invoke(&g,"Apply",|a|{calls+=1;match a{
+            Action::DesktopUiaSearch{..}=>Ok(obs(vec![c.clone()],true)),
+            Action::DesktopUiaInvokeAppear{..}=>anyhow::bail!("uncertain"),
+            _=>panic!("must not escalate after native mutation"),
+        }}).is_err());assert_eq!(calls,2);
+        g.query.automation_id=Some("42".into());
+        assert!(validate_auto_invoke(&g,"Apply").is_err());
     }
     #[test]fn disappearance_goal_requires_native_identity_and_explicit_witness(){
         let mut g=goal();g.query.capability=Capability::Invoke;g.query.role_hint=Some(50000);

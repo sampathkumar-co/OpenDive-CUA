@@ -33,7 +33,7 @@ enum Step {
     Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, #[serde(default)] refresh_routes:bool, when:Option<When> },
     Browser { action: Action, when: Option<When>, until: Option<Until> },
     Visual { action: engine::Action, when: Option<When> },
-    Desktop { goal: Goal, owner:Option<crate::semantic::Window>, phrase: Option<String>, #[serde(default)] require_visual: bool, when: Option<When>, until: Option<Until> },
+    Desktop { goal: Goal, owner:Option<crate::semantic::Window>, phrase: Option<String>, #[serde(default)] require_visual: bool, #[serde(default)] allow_visual_fallback:bool, when: Option<When>, until: Option<Until> },
 }
 impl Step {
     fn probe(&self)->bool {
@@ -95,8 +95,12 @@ impl Batch {
                     ensure!(when.is_none() || !matches!(action,Action::Finish|Action::ProbeText{..}),"conditional control step");
                     Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
                 }
-                Step::Desktop{goal,phrase,require_visual,owner,..}=>{
+                Step::Desktop{goal,phrase,require_visual,owner,allow_visual_fallback,..}=>{
                     goal.validate()?;
+                    if *allow_visual_fallback{
+                        ensure!(!require_visual&&owner.is_none()&&cfg!(feature="visual-ocr"),"auto fallback requires whole-window visual opt-in");
+                        desktop_goal::validate_auto_invoke(goal,phrase.as_deref().context("auto fallback needs exact phrase")?)?;
+                    }
                     if let Some(o)=owner {
                         crate::semantic::Snapshot{windows:vec![o.clone()],truncated:false}.validate()?;
                         ensure!(goal.scope.hosted.is_none()&&o.pid==goal.scope.window.pid&&o.handle!=goal.scope.window.handle,"invalid popup scope");
@@ -180,7 +184,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 else {Step::Desktop{goal:goal.clone(),owner:match &batch.steps[desktop_ready-1] {
                     Step::Desktop{owner,..}=>owner.clone(),
                     _=>anyhow::bail!("missing desktop readiness scope"),
-                },phrase:phrase.clone(),require_visual:false,when:None,until:None}};
+                },phrase:phrase.clone(),require_visual:false,allow_visual_fallback:false,when:None,until:None}};
             &chosen
         }else{s};
         let start=std::time::Instant::now();
@@ -227,11 +231,14 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             Step::Desktop{require_visual,..}=>{
                 let visual=result["visual_confirmed"]==true;
                 ensure!(!require_visual||visual,"missing required visual evidence");
-                if visual {"G2+G4"} else {"G2"}
+                if result["independent_visual"]==true{
+                    ensure!(result["result"]["visible_witness_verified"]==true&&result["result"]["input_dispatched"]==true,"missing fallback witness");
+                    "G4"
+                }else if visual {"G2+G4"} else {"G2"}
             }
         };
         executed+=1;
-        let timing=if matches!(route,"G3"|"G4") {&result} else {&result["result"]};
+        let timing=if route=="G3"||matches!(s,Step::Visual{..}) {&result} else {&result["result"]};
         emit(json!({"batch_step":i+1,"step_total_us":step_clock.elapsed().as_micros(),
             "last_sample":{"dispatch_us":timing["dispatch_us"],"verify_us":timing["verify_us"],
             "perception_us":if route=="G3"{&result["prepare_us"]}else{&result["discovery_us"]}},
@@ -247,7 +254,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
     emit(json!({"ready":true,"batch":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
     let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
     batch.validate(origin)?;
-    ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
+    ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}|Step::Desktop{allow_visual_fallback:true,..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=None;
     let mut grants=Session::default();
@@ -278,7 +285,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 sequence+=1;
                 dispatch(action,0,sequence-1,matches!(action,Action::Finish),pin)
             }
-            Step::Desktop{goal,phrase,require_visual,owner,..}=>{
+            Step::Desktop{goal,phrase,require_visual,owner,allow_visual_fallback,..}=>{
                 let validate_popup=||->Result<()>{
                     if let Some(o)=owner {
                         crate::windows_discovery::validate_popup(o,&goal.scope.window,goal.scope.process_created)?;
@@ -301,6 +308,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                     Ok(observation)
                 };
                 let result=match phrase {
+                    Some(p) if *allow_visual_fallback=>desktop_goal::run_auto_invoke(goal,p,&mut native),
                     None=>desktop_goal::run(goal,&mut native),
                     Some(p) if *require_visual=>desktop_goal::run_visual(goal,p,&mut native),
                     Some(p)=>desktop_goal::run_assisted(goal,p,&mut native),
