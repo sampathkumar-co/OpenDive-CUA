@@ -27,9 +27,57 @@ impl Until {
     }
 }
 
+// A single logical goal, not separately authored executor actions. The
+// caller explicitly offers equivalent surfaces; labels never grant access.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResolveGoal{
+    label:String,
+    desired:ResolveDesired,
+    desktop:Option<crate::semantic::UiaPageRequest>,
+    #[serde(default)] browser:bool,
+    #[serde(default)] allow_visual:bool,
+}
+#[derive(Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum ResolveDesired{
+    Text{value:String},
+    Toggle{value:bool},
+    Invoke{witness_id:String,expected_name:String},
+}
+impl ResolveGoal{
+    fn compile(&self)->Result<(Option<Goal>,Option<Action>)>{
+        use crate::uep_resolver::{Capability,Query};
+        use desktop_goal::Desired;
+        ensure!(self.desktop.is_some()||self.browser,"no offered execution scope");
+        ensure!(crate::browser::id(&format!("label:{}",self.label)),"invalid exact target label");
+        ensure!(!self.allow_visual||self.desktop.is_some()&&matches!(self.desired,ResolveDesired::Invoke{..}),"visual fallback requires explicit desktop invocation witness");
+        let (capability,role,desired,web)=match &self.desired{
+            ResolveDesired::Text{value}=>(Capability::SetValue,Some(50004),Desired::Text{value:value.clone()},Action::Fill{id:format!("role:textbox:{}",self.label),value:value.clone()}),
+            ResolveDesired::Toggle{value}=>(Capability::Toggle,Some(50002),Desired::Toggle{value:*value},if *value{Action::Check{id:format!("role:checkbox:{}",self.label)}}else{Action::Uncheck{id:format!("role:checkbox:{}",self.label)}}),
+            ResolveDesired::Invoke{witness_id,expected_name}=>{
+                ensure!(crate::browser::id(witness_id)&&!witness_id.contains(':')&&self.label!=*expected_name,"invalid independent witness");
+                (Capability::Invoke,None,Desired::InvokeAppear{witness_id:witness_id.clone(),expected_name:expected_name.clone()},Action::Activate{id:format!("role:button:{}",self.label),verify_id:format!("dom_id:{witness_id}"),expected:expected_name.clone()})
+            }
+        };
+        let native=self.desktop.as_ref().map(|scope|Goal{scope:scope.clone(),query:Query{capability,name:Some(self.label.clone()),automation_id:None,role_hint:role,parent_name:None},desired,batch_discovery:None});
+        if let Some(g)=&native{
+            g.validate()?;
+            if self.allow_visual{desktop_goal::validate_auto_invoke(g,&self.label)?;}
+        }
+        Ok((native,self.browser.then_some(web)))
+    }
+    fn selectors(action:&Action)->Result<Vec<String>>{
+        Ok(match action{
+            Action::Activate{id,verify_id,..}=>vec![id.clone(),verify_id.clone()],
+            a=>vec![a.adaptive_selector().context("missing resolved browser target")?.to_owned()]
+        })
+    }
+}
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 enum Step {
+    Resolve { target:ResolveGoal, when:Option<When> },
     Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, #[serde(default)] refresh_routes:bool, when:Option<When> },
     Browser { action: Action, when: Option<When>, until: Option<Until> },
     Visual { action: engine::Action, when: Option<When> },
@@ -41,10 +89,10 @@ impl Step {
             matches!(self,Self::Desktop{goal,..} if goal.desired.is_probe())
     }
     fn wait(&self)->Option<&Until> {
-        match self {Self::Auto{..}|Self::Visual{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}
+        match self {Self::Auto{..}|Self::Resolve{..}|Self::Visual{..}=>None,Self::Browser{until,..}|Self::Desktop{until,..}=>until.as_ref()}
     }
     fn condition(&self) -> Option<&When> {
-        match self { Self::Auto{when,..}|Self::Visual{when,..}|Self::Browser{when,..}|Self::Desktop{when,..}=>when.as_ref() }
+        match self { Self::Auto{when,..}|Self::Resolve{when,..}|Self::Visual{when,..}|Self::Browser{when,..}|Self::Desktop{when,..}=>when.as_ref() }
     }
 }
 
@@ -65,6 +113,15 @@ impl Batch {
             let finish=matches!(s,Step::Browser{action:Action::Finish,when:None,..});
             ensure!(finish==(i+1==self.steps.len()),"require one unconditional final finish");
             match s {
+                Step::Resolve{target,..}=>{
+                    let (_,web)=target.compile()?;
+                    if let Some(a)=web{
+                        Plan{version:1,steps:vec![a.clone(),Action::InspectSelectors{ids:ResolveGoal::selectors(&a)?}]}.validate(origin)?;
+                    }
+                    // At most one browser observation and three native or
+                    // visual operations, never more than one mutation.
+                    worst+=3;
+                }
                 Step::Auto{goal,action,phrase,desktop_ready,browser_ready,refresh_routes,..}=>{
                     // At most one fresh read per route; never replay a mutation.
                     if *refresh_routes{worst+=2;}
@@ -156,7 +213,37 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         }
         let routing=std::time::Instant::now();
         let chosen;
-        let s=if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,refresh_routes,..}=s {
+        let s=if let Step::Resolve{target,..}=s{
+            let (native,web)=target.compile()?;
+            let mut selected=None;
+            if let Some(a)=web{
+                let ids=ResolveGoal::selectors(&a)?;
+                let observation=Step::Browser{action:Action::InspectSelectors{ids:ids.clone()},when:None,until:None};
+                cancel.check()?;
+                let v=run(&observation,i+1).context("browser route observation failed; no mutation attempted")?;
+                cancel.check()?;
+                ensure!(v["verified"]==true,"unverified route observation");
+                let counts=v["counts"].as_array().context("missing selector counts")?;
+                ensure!(counts.len()==ids.len()&&counts.iter().all(|n|n.as_u64().is_some_and(|n|n<=2)),"invalid route counts");
+                ensure!(counts.iter().all(|n|n!=2),"ambiguous browser route target or witness");
+                if counts[0]==1{
+                    ensure!(counts.iter().all(|n|n==1),"browser target exists but witness is missing");
+                    selected=Some(Step::Browser{action:a,when:None,until:None});
+                }
+                // Only an exact zero target count can select the other
+                // caller-offered surface. A denial or error is terminal.
+            }
+            chosen=match selected{
+                Some(s)=>s,
+                None=>Step::Desktop{goal:native.context("no unique offered route")?,owner:None,
+                    phrase:target.allow_visual.then(||target.label.clone()),require_visual:false,
+                    allow_visual_fallback:target.allow_visual,when:None,until:None},
+            };
+            emit(json!({"batch_step":i+1,"routing_ns":routing.elapsed().as_nanos(),
+                "auto_route":if matches!(chosen,Step::Browser{..}){"G3"}else{"native_first"},
+                "compiled_from_single_goal":true}))?;
+            &chosen
+        }else if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,refresh_routes,..}=s {
             if *refresh_routes{
                 for probe in [*desktop_ready,*browser_ready]{
                     if evidence[probe-1].is_some_and(|(ts,..)|ts.elapsed().as_secs()<15){continue;}
@@ -222,7 +309,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             }
         }
         let route=match s {
-            Step::Auto{..}=>anyhow::bail!("unresolved route"),
+            Step::Auto{..}|Step::Resolve{..}=>anyhow::bail!("unresolved route"),
             Step::Browser{..}=>"G3",
             Step::Visual{..}=>{
                 ensure!(result["visible_witness_verified"]==true&&result["input_dispatched"]==true,"missing independent visual witness");
@@ -254,7 +341,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
     emit(json!({"ready":true,"batch":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
     let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
     batch.validate(origin)?;
-    ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}|Step::Desktop{allow_visual_fallback:true,..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
+    ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}|Step::Desktop{allow_visual_fallback:true,..}|Step::Resolve{target:ResolveGoal{allow_visual:true,..},..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=None;
     let mut grants=Session::default();
@@ -268,7 +355,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 |mut event|{event["batch_step"]=json!(index);emit(event)},||read_session_frame(128,cancel))
         };
         match step {
-            Step::Auto{..}=>anyhow::bail!("unresolved route"),
+            Step::Auto{..}|Step::Resolve{..}=>anyhow::bail!("unresolved route"),
             Step::Visual{action,..}=>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr"),"independent visual input unavailable");
                 policy.preflight(&engine::Plan{version:1,steps:vec![action.clone()]})?;
@@ -416,6 +503,44 @@ mod tests {
         assert_eq!(calls,[1,2,3,1]);
     }
 
+    #[test]
+    fn single_goal_compiles_routes_and_refuses_ambiguity_or_replay(){
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let batch:Batch=serde_json::from_value(json!({"steps":[
+            {"kind":"resolve","target":{"label":"Title","desired":{"kind":"text","value":"Report"},"desktop":scope,"browser":true}},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        for count in 0..=2{
+            let mut calls=Vec::new();
+            let result=drive(&batch,&Cancel::default(),|step,_|{
+                match step{
+                    Step::Browser{action:Action::InspectSelectors{ids},..}=>{
+                        calls.push("probe");assert_eq!(ids, &vec!["role:textbox:Title".to_owned()]);
+                        Ok(json!({"verified":true,"counts":[count]}))
+                    },
+                    Step::Browser{action:Action::Fill{id,value},..}=>{
+                        calls.push("browser");assert_eq!(id,"role:textbox:Title");assert_eq!(value,"Report");Ok(json!({"verified":true}))
+                    },
+                    Step::Desktop{goal,..}=>{
+                        calls.push("native");assert_eq!(goal.query.name.as_deref(),Some("Title"));Ok(json!({"verified":true}))
+                    },
+                    Step::Browser{action:Action::Finish,..}=>{calls.push("finish");Ok(json!({"verified":true}))},
+                    _=>panic!("uncompiled route"),
+                }
+            });
+            assert_eq!(result.is_ok(),count!=2);
+            assert_eq!(calls,match count{0=>vec!["probe","native","finish"],1=>vec!["probe","browser","finish"],_=>vec!["probe"]});
+        }
+        let mut calls=0;
+        assert!(drive(&batch,&Cancel::default(),|step,_|{
+            calls+=1;
+            if matches!(step,Step::Browser{action:Action::InspectSelectors{..},..}){
+                Ok(json!({"verified":true,"counts":[1]}))
+            }else{anyhow::bail!("uncertain browser action")}
+        }).is_err());assert_eq!(calls,2);
+    }
     #[test]
     fn independent_visual_steps_require_exact_action_and_verified_witness(){
         let surface=json!({"window":{"handle":11,"pid":7,"name":"Canvas","class":"Fixture"},

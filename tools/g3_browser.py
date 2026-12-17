@@ -461,7 +461,8 @@ class Browser:
             if k=="ids" and kind=="inspect_selectors":
                 if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
                     raise ValueError("invalid selector inspection")
-                for s in v:self.selector(s)
+                for s in v:
+                    if self.semantic_locator(s) is None:self.selector(s)
             elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
@@ -520,8 +521,11 @@ class Browser:
             counts=[]
             for s in a["ids"]:
                 if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
-                attr,value=self.selector(s)
-                counts.append(min(2,self.page.locator('['+attr+'="'+value+'"]').count()))
+                loc=self.semantic_locator(s)
+                if loc is None:
+                    attr,value=self.selector(s)
+                    loc=self.page.locator('['+attr+'="'+value+'"]')
+                counts.append(min(2,loc.count()))
             details["counts"]=counts
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="observe":
