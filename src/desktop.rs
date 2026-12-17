@@ -28,6 +28,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopLaunchRegistered{app,sha256}=>crate::windows_launch::registered(app,sha256),
                 Action::DesktopLaunchScoped{app}=>crate::windows_launch::launch(*app),
                 Action::DesktopUiaExpand{target,expected,value,native_fast}=>crate::windows_uia::change(target,if native_fast.unwrap_or(false){6}else{5},if *expected{"1"}else{"0"},if *value{"1"}else{"0"},None),
+                Action::DesktopSelectionObserve{window,role,name}=>crate::windows_uia::selection_observe(window,*role,name),
                 Action::DesktopLegacyObserve{window,role,name}=>crate::windows_uia::legacy_observe(window,*role,name),
                 Action::DesktopLegacySelect{target}=>crate::windows_uia::legacy_select(target),
                 Action::DesktopUiaSelect{target}=>crate::windows_uia::change(target,4,"0","1",None),

@@ -63,6 +63,14 @@ jobs:
         run: |
           python -u research/g2-holdout-v1/msaa_production.py 2>&1 | Tee-Object provider-evidence/msaa-production.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run provider-neutral transfer with unchanged seeds
+        if: success() || failure()
+        env:
+          OPENDIVE_PHYSICAL_VALIDATION: '1'
+        shell: pwsh
+        run: |
+          python -u research/g2-holdout-v1/provider_transfer.py --selection-resolver 2>&1 | Tee-Object provider-evidence/negotiated-trials.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run all predeclared provider transfer trials
         if: success() || failure()
         env:

@@ -1239,3 +1239,26 @@ extern "C" const char* od_legacy_select(uintptr_t h,uint32_t pid,const uint16_t*
         return "legacy postcondition failed; outcome uncertain";
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"legacy selection refused or uncertain: %.180s",e.what());return msg;}catch(...){return "legacy selection refused or uncertain";}
 }
+
+
+// Check exact global uniqueness before choosing a provider. A failed
+// observation is not permission to switch to another mutation adapter.
+extern "C" const char* od_selection_unique(uintptr_t h,uint32_t pid,int role,const uint16_t* label) noexcept{
+    try{
+        auto root=reinterpret_cast<HWND>(h);auto top=path_element(root,pid,nullptr,0);auto& u=session().uia;
+        need(role==50007||role==50013||role==50019||role==50024||role==50029,"unsupported selection role");
+        VARIANT rv{};rv.vt=VT_I4;rv.lVal=role;Bstr text;text.p=SysAllocString(reinterpret_cast<const wchar_t*>(label));need(text.p!=nullptr,"selection label allocation");
+        VARIANT nv{};nv.vt=VT_BSTR;nv.bstrVal=text.p;
+        ComPtr<IUIAutomationCondition> rc,nc,both;
+        hr(u->CreatePropertyCondition(UIA_ControlTypePropertyId,rv,rc.GetAddressOf()),"selection role filter");
+        hr(u->CreatePropertyCondition(UIA_NamePropertyId,nv,nc.GetAddressOf()),"selection name filter");
+        hr(u->CreateAndCondition(rc.Get(),nc.Get(),both.GetAddressOf()),"selection filter");
+        ComPtr<IUIAutomationElementArray> hits;hr(top->FindAll(TreeScope_Descendants,both.Get(),hits.GetAddressOf()),"selection enumeration");
+        need(bool(hits),"selection result missing");int count=0;hr(hits->get_Length(&count),"selection count");
+        need(count==1,"selection target absent or ambiguous");
+        ComPtr<IUIAutomationElement> el;hr(hits->GetElement(0,el.GetAddressOf()),"selection candidate");
+        need(el&&within_root(root,pid,el.Get()),"selection outside root");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"selection discovery refused: %.180s",e.what());return msg;}
+    catch(...){return "selection discovery refused";}
+}

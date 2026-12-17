@@ -607,3 +607,49 @@ pub fn legacy_select(t:&crate::semantic::LegacySelectionTarget)->Result<Value>{
     root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"legacy process exited; outcome uncertain");
     Ok(json!({"verified":true,"adapter":"native_msaa_selection","dispatch_us":dispatch,"verify_us":verify,"selected":true}))
 }
+
+
+extern "C"{fn od_selection_unique(root:usize,pid:u32,role:i32,label:*const u16)->*const c_char;}
+/// Read-only provider negotiation. A proposed mutation requires its own
+/// ordinary broker approval; no write is executed by this function.
+pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
+    use crate::engine::{Action,Plan};
+    use anyhow::Context;
+    let query=Action::DesktopSelectionObserve{window:root.clone(),role,name:name.into()};
+    Plan{version:1,steps:vec![query]}.validate()?;
+    root_check(root)?;let(p,created)=process(root.pid)?;let label=wide(name);
+    let unique=||check(unsafe{od_selection_unique(hwnd(root.handle)? as usize,root.pid,role,label.as_ptr())});
+    unique()?;
+    let action=match observe_named(root,role,name){
+        Ok(obs)=>{
+            let controls=obs["controls"].as_array().context("selection candidates missing")?;
+            ensure!(controls.len()==1,"selection target absent or ambiguous");
+            let candidate=&controls[0];
+            if candidate["select"]==true&&candidate["selected"]==false{
+                let target:UiaTarget=serde_json::from_value(candidate["target"].clone())?;
+                ensure!(target.root==*root&&target.role==role&&target.name==name&&target.process_created==created,"selection identity mismatch");
+                Action::DesktopUiaSelect{target}
+            }else{
+                ensure!(candidate["selected"]!=true&&matches!(role,50007|50019),"selection unsupported or already selected");
+                let obs=legacy_observe(root,role,name)?;
+                Action::DesktopLegacySelect{target:serde_json::from_value(obs["target"].clone())?}
+            }
+        },
+        Err(err)=>{
+            // Only the known missing provider identity is a negotiation
+            // outcome. Scope, budget, stale and other errors remain terminal.
+            let reason=err.to_string();
+            ensure!(matches!(role,50007|50019)&&matches!(reason.as_str(),
+                "UIA observation failed or incomplete: empty UIA runtime ID"|
+                "UIA observation failed or incomplete: empty or oversized UIA runtime property"),"{err}");
+            let obs=legacy_observe(root,role,name)?;
+            Action::DesktopLegacySelect{target:serde_json::from_value(obs["target"].clone())?}
+        }
+    };
+    if let Action::DesktopLegacySelect{target}=&action{
+        ensure!(target.root==*root&&target.role==role&&target.name==name&&target.process_created==created,"legacy selection identity mismatch");
+    }
+    Plan{version:1,steps:vec![action.clone()]}.validate()?;
+    unique()?;root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"selection process exited");
+    Ok(json!({"verified":true,"authorization":"proposal_only","task_outcome_verified":false,"input_dispatched":false,"action":action}))
+}

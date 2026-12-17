@@ -22,6 +22,7 @@ pub enum Action {
     DesktopObserve { pid:u32, samples:u8 },
     DesktopEditControls { window:crate::semantic::Window },
     DesktopSetText { target:crate::semantic::EditTarget, expected:String, value:String },
+    DesktopSelectionObserve { window:crate::semantic::Window, role:i32, name:String },
     DesktopLegacyObserve { window:crate::semantic::Window, role:i32, name:String },
     DesktopLegacySelect { target:crate::semantic::LegacySelectionTarget },
     DesktopUiaObserveNamed { window:crate::semantic::Window, role:i32, name:String },
@@ -73,7 +74,7 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
 impl Action {
     pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopSetText{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopLegacySelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchRegistered{..}|Self::DesktopLaunchScoped{..}|Self::DesktopAppActivate{..}|Self::DesktopUiaRevealGridCell{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopAppCatalog{..}|Self::DesktopClassicAppCatalog{..}|Self::DesktopWindowIdentity{..}|Self::DesktopAppActivate{..}|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopLegacyObserve{..}|Self::DesktopLegacySelect{..}|Self::DesktopUiaObserveNamed{..}|Self::DesktopUiaObserveRole{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaRevealGridCell{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchRegistered{..}|Self::DesktopLaunchScoped{..}) }
+    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopAppCatalog{..}|Self::DesktopClassicAppCatalog{..}|Self::DesktopWindowIdentity{..}|Self::DesktopAppActivate{..}|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopSetText{..}|Self::DesktopSelectionObserve{..}|Self::DesktopLegacyObserve{..}|Self::DesktopLegacySelect{..}|Self::DesktopUiaObserveNamed{..}|Self::DesktopUiaObserveRole{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaRevealGridCell{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchRegistered{..}|Self::DesktopLaunchScoped{..}) }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {
@@ -118,6 +119,10 @@ impl Plan {
                 Action::DesktopUiaRevealGridCell{target,row,column}|Action::DesktopUiaGridCell{target,row,column}=>crate::semantic::validate_grid_query(target,*row,*column)?,
                 Action::DesktopUiaReadPattern{target,..}=>{target.validate()?;ensure!(target.tree_path.is_some(),"pattern read requires discovered path");},
                 Action::DesktopUiaTransition{target,change}=>change.validate(target)?,
+                Action::DesktopSelectionObserve{window,role,name}=>{
+                    crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;
+                    ensure!(matches!(*role,50007|50013|50019|50024|50029)&&!name.trim().is_empty()&&name.encode_utf16().count()<=256&&!name.chars().any(char::is_control),"invalid exact selection query");
+                },
                 Action::DesktopLegacyObserve{window,role,name}=>crate::semantic::LegacySelectionTarget::query(window,*role,name)?,
                 Action::DesktopLegacySelect{target}=>target.validate()?,
                 Action::DesktopUiaObserveNamed{window,role,name}=>{
