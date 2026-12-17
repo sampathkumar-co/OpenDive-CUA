@@ -573,3 +573,37 @@ pub fn indexed_search(req:&SearchRequest)->Result<Value>{
 pub fn invalidate_search_hint(){
     SEARCH_HINT.with(|h|{h.borrow_mut().take();});
 }
+
+
+#[repr(C)]
+#[derive(Clone,Copy)]
+struct LegacyChildNative{id:i32,flags:u32,name:[u16;257]}
+#[repr(C)]
+struct LegacyNative{parent:u64,runtime:[i32;32],n:i32,role:i32,child:i32,count:u32,items:[LegacyChildNative;64]}
+impl LegacyNative{
+    fn empty()->Self{Self{parent:0,runtime:[0;32],n:0,role:0,child:0,count:0,items:[LegacyChildNative{id:0,flags:0,name:[0;257]};64]}}
+}
+extern "C"{
+    fn od_legacy_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut LegacyNative)->*const c_char;
+    fn od_legacy_select(root:usize,pid:u32,label:*const u16,approved:*const LegacyNative,dispatch:*mut u64,verify:*mut u64)->*const c_char;
+}
+pub fn legacy_observe(root:&Window,role:i32,name:&str)->Result<Value>{
+    use crate::semantic::{LegacyChild,LegacySelectionTarget};
+    LegacySelectionTarget::query(root,role,name)?;root_check(root)?;let(p,created)=process(root.pid)?;
+    let label=wide(name);let mut n=LegacyNative::empty();
+    check(unsafe{od_legacy_observe(hwnd(root.handle)? as usize,root.pid,role,label.as_ptr(),&mut n)})?;
+    ensure!((1..=32).contains(&n.n)&&(1..=64).contains(&n.count)&&n.role==role,"legacy observation bounds");
+    let inventory=n.items[..n.count as usize].iter().map(|x|Ok(LegacyChild{id:x.id,flags:x.flags,name:text(&x.name)?})).collect::<Result<Vec<_>>>()?;
+    let t=LegacySelectionTarget{root:root.clone(),process_created:created,parent:n.parent,parent_runtime:n.runtime[..n.n as usize].to_vec(),role,name:name.into(),child_id:n.child,inventory};
+    t.validate()?;root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"legacy target exited");
+    Ok(json!({"verified":true,"adapter":"native_msaa_selection","target":t}))
+}
+pub fn legacy_select(t:&crate::semantic::LegacySelectionTarget)->Result<Value>{
+    t.validate()?;root_check(&t.root)?;let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale legacy process");
+    let mut n=LegacyNative::empty();n.parent=t.parent;n.role=t.role;n.child=t.child_id;n.n=t.parent_runtime.len() as i32;n.runtime[..t.parent_runtime.len()].copy_from_slice(&t.parent_runtime);n.count=t.inventory.len() as u32;
+    for (item,x) in n.items.iter_mut().zip(&t.inventory){item.id=x.id;item.flags=x.flags;for (i,c) in x.name.encode_utf16().enumerate(){item.name[i]=c;}}
+    let label=wide(&t.name);let(mut dispatch,mut verify)=(0,0);
+    check(unsafe{od_legacy_select(hwnd(t.root.handle)? as usize,t.root.pid,label.as_ptr(),&n,&mut dispatch,&mut verify)})?;
+    root_check(&t.root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"legacy process exited; outcome uncertain");
+    Ok(json!({"verified":true,"adapter":"native_msaa_selection","dispatch_us":dispatch,"verify_us":verify,"selected":true}))
+}

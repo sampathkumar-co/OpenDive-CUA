@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <UIAutomation.h>
+#include <oleacc.h>
 #include <wrl/client.h>
 #include <vector>
 #include <string>
@@ -1138,4 +1139,103 @@ extern "C" const char* od_window_preview(uintptr_t raw,uint32_t pid,uint32_t edg
         *out={a.x,a.y,a.width,a.height,w,ht};return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"window preview: %.190s",e.what());return msg;}
     catch(...){return "window preview failed";}
+}
+
+
+// Separate legacy identity route. Never represent a parent-local MSAA child
+// as a UIA runtime ID. All calls run in the supervised desktop worker.
+struct LegacyChildNative{int32_t id;uint32_t flags;uint16_t name[257];};
+struct LegacyNative{uint64_t parent;int32_t runtime[32],n,role,child;uint32_t count;LegacyChildNative items[64];};
+constexpr uint32_t legacy_flags=STATE_SYSTEM_UNAVAILABLE|STATE_SYSTEM_SELECTED|STATE_SYSTEM_INVISIBLE|STATE_SYSTEM_OFFSCREEN|STATE_SYSTEM_SELECTABLE|STATE_SYSTEM_PROTECTED;
+struct LegacyVariant{VARIANT v;LegacyVariant(){VariantInit(&v);}~LegacyVariant(){VariantClear(&v);}};
+struct LegacyArray{VARIANT v[64];LegacyArray(){for(auto& a:v)VariantInit(&a);}~LegacyArray(){for(auto& a:v)VariantClear(&a);}};
+LegacyNative legacy_inventory(HWND root,DWORD pid,HWND parent,int role){
+    need(role==50007||role==50019,"legacy role");
+    need(child_hwnd(root,pid,parent)&&IsWindowVisible(parent)&&IsWindowEnabled(parent),"legacy parent scope");
+    auto& u=session().uia;ComPtr<IUIAutomationElement> pe;hr(u->ElementFromHandle(parent,pe.GetAddressOf()),"legacy parent UIA");
+    need(pe&&within_root(root,pid,pe.Get())&&physical_handle(root,pid,pe.Get())==reinterpret_cast<uintptr_t>(parent),"legacy parent mapping");
+    OdNode pn{};runtime_id(pe.Get(),pn);
+    LegacyNative out{};out.parent=reinterpret_cast<uintptr_t>(parent);out.n=pn.n;out.role=role;std::copy(pn.runtime,pn.runtime+pn.n,out.runtime);
+    ComPtr<IAccessible> acc;hr(AccessibleObjectFromWindow(parent,OBJID_CLIENT,IID_IAccessible,reinterpret_cast<void**>(acc.GetAddressOf())),"legacy native accessibility");need(bool(acc),"legacy native parent missing");
+    LegacyVariant self,pr,ps;self.v.vt=VT_I4;self.v.lVal=CHILDID_SELF;
+    hr(acc->get_accRole(self.v,&pr.v),"legacy parent role");hr(acc->get_accState(self.v,&ps.v),"legacy parent state");
+    need(pr.v.vt==VT_I4&&pr.v.lVal==(role==50007?ROLE_SYSTEM_LIST:ROLE_SYSTEM_PAGETABLIST),"legacy parent role mismatch");
+    need(ps.v.vt==VT_I4&&!(ps.v.lVal&(STATE_SYSTEM_MULTISELECTABLE|STATE_SYSTEM_EXTSELECTABLE|STATE_SYSTEM_PROTECTED|STATE_SYSTEM_UNAVAILABLE)),"legacy parent unsupported state");
+    if(role==50007)need(!(GetWindowLongPtrW(parent,GWL_STYLE)&(LBS_MULTIPLESEL|LBS_EXTENDEDSEL)),"legacy multi-select list denied");
+    long count=0,actual=0;hr(acc->get_accChildCount(&count),"legacy child count");need(count>0&&count<=64,"legacy enumeration budget");
+    LegacyArray entries;hr(AccessibleChildren(acc.Get(),0,count,entries.v,&actual),"legacy enumerate children");need(actual==count,"legacy incomplete enumeration");
+    const long desired=role==50007?ROLE_SYSTEM_LISTITEM:ROLE_SYSTEM_PAGETAB;
+    for(long i=0;i<actual;++i){
+        LegacyVariant key,kind,state;ComPtr<IAccessible> object;IAccessible* source=acc.Get();
+        key.v.vt=VT_I4;
+        if(entries.v[i].vt==VT_I4){key.v.lVal=entries.v[i].lVal;need(key.v.lVal>0,"legacy invalid child ID");}
+        else if(entries.v[i].vt==VT_DISPATCH&&entries.v[i].pdispVal){hr(entries.v[i].pdispVal->QueryInterface(IID_PPV_ARGS(object.GetAddressOf())),"legacy child object");source=object.Get();key.v.lVal=CHILDID_SELF;}
+        else throw std::runtime_error("legacy unsupported child representation");
+        hr(source->get_accRole(key.v,&kind.v),"legacy child role");need(kind.v.vt==VT_I4,"legacy role representation");
+        if(kind.v.lVal!=desired)continue;
+        need(entries.v[i].vt==VT_I4,"legacy selectable child lacks ID");
+        hr(source->get_accState(key.v,&state.v),"legacy child state");need(state.v.vt==VT_I4&&!(state.v.lVal&STATE_SYSTEM_PROTECTED),"legacy protected child");
+        Bstr label;hr(source->get_accName(key.v,&label.p),"legacy child name");
+        auto& item=out.items[out.count];item.id=key.v.lVal;item.flags=static_cast<uint32_t>(state.v.lVal)&legacy_flags;
+        for(uint32_t j=0;j<out.count;++j)need(out.items[j].id!=item.id,"legacy duplicate child ID");
+        copy_bstr(item.name,label.p);++out.count;
+    }
+    need(out.count>0,"legacy no selectable inventory");return out;
+}
+bool legacy_same(const LegacyNative& a,const LegacyNative& b,bool selection_changed=false){
+    if(a.parent!=b.parent||a.role!=b.role||a.n!=b.n||a.count!=b.count||!std::equal(a.runtime,a.runtime+a.n,b.runtime))return false;
+    for(uint32_t i=0;i<a.count;++i){
+        auto& x=a.items[i];auto& y=b.items[i];
+        uint32_t mask=selection_changed?~uint32_t(STATE_SYSTEM_SELECTED):~uint32_t(0);
+        if(x.id!=y.id||(x.flags&mask)!=(y.flags&mask)||!text_eq(x.name,y.name))return false;
+    }
+    return true;
+}
+struct LegacyResolved{LegacyNative snapshot;ComPtr<IUIAutomationLegacyIAccessiblePattern> action;};
+LegacyResolved legacy_resolve(HWND root,DWORD pid,int role,const uint16_t* label){
+    auto& u=session().uia;auto top=path_element(root,pid,nullptr,0);
+    VARIANT rv{};rv.vt=VT_I4;rv.lVal=role;Bstr name;name.p=SysAllocString(reinterpret_cast<const wchar_t*>(label));need(name.p!=nullptr,"legacy label allocation");
+    VARIANT nv{};nv.vt=VT_BSTR;nv.bstrVal=name.p;
+    ComPtr<IUIAutomationCondition> r,n,both;hr(u->CreatePropertyCondition(UIA_ControlTypePropertyId,rv,r.GetAddressOf()),"legacy role query");hr(u->CreatePropertyCondition(UIA_NamePropertyId,nv,n.GetAddressOf()),"legacy name query");hr(u->CreateAndCondition(r.Get(),n.Get(),both.GetAddressOf()),"legacy query");
+    ComPtr<IUIAutomationElementArray> hits;hr(top->FindAll(TreeScope_Descendants,both.Get(),hits.GetAddressOf()),"legacy candidates");need(bool(hits),"legacy candidates missing");int count=0;hr(hits->get_Length(&count),"legacy count");need(count==1,"legacy target absent or ambiguous");
+    ComPtr<IUIAutomationElement> el;hr(hits->GetElement(0,el.GetAddressOf()),"legacy target");need(bool(el),"legacy target missing");
+    int owner=0,actual_role=0;BOOL enabled=FALSE,off=TRUE,password=TRUE;
+    hr(el->get_CurrentProcessId(&owner),"legacy PID");hr(el->get_CurrentControlType(&actual_role),"legacy role");hr(el->get_CurrentIsEnabled(&enabled),"legacy enabled");hr(el->get_CurrentIsOffscreen(&off),"legacy visible");hr(el->get_CurrentIsPassword(&password),"legacy password");
+    Bstr observed;hr(el->get_CurrentName(&observed.p),"legacy name");
+    need(DWORD(owner)==pid&&actual_role==role&&enabled&&!off&&!password&&observed.p&&std::wcscmp(observed.p,reinterpret_cast<const wchar_t*>(label))==0,"legacy target changed");
+    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"legacy walker");ComPtr<IUIAutomationElement> pe;hr(walker->GetParentElement(el.Get(),pe.GetAddressOf()),"legacy parent");need(bool(pe),"legacy parent missing");
+    auto ph=physical_handle(root,pid,pe.Get());need(ph!=0,"legacy parent native mapping");
+    auto snap=legacy_inventory(root,pid,reinterpret_cast<HWND>(static_cast<uintptr_t>(ph)),role);
+    auto a=pattern<IUIAutomationLegacyIAccessiblePattern>(el.Get(),UIA_LegacyIAccessiblePatternId);need(bool(a),"legacy pattern missing");
+    int child=0;DWORD legacyRole=0,flags=0;Bstr legacyName;hr(a->get_CurrentChildId(&child),"legacy child ID");hr(a->get_CurrentRole(&legacyRole),"legacy role");hr(a->get_CurrentState(&flags),"legacy state");hr(a->get_CurrentName(&legacyName.p),"legacy name");
+    need(child>0&&legacyRole==DWORD(role==50007?ROLE_SYSTEM_LISTITEM:ROLE_SYSTEM_PAGETAB)&&legacyName.p&&std::wcscmp(legacyName.p,reinterpret_cast<const wchar_t*>(label))==0,"legacy identity disagreement");
+    int matches=0,selected=0;
+    for(uint32_t i=0;i<snap.count;++i){auto& item=snap.items[i];if(item.flags&STATE_SYSTEM_SELECTED)++selected;if(text_eq(item.name,label)){++matches;need(item.id==child&&item.flags==(flags&legacy_flags)&&(item.flags&STATE_SYSTEM_SELECTABLE)&&!(item.flags&(STATE_SYSTEM_SELECTED|STATE_SYSTEM_UNAVAILABLE|STATE_SYSTEM_INVISIBLE|STATE_SYSTEM_OFFSCREEN|STATE_SYSTEM_PROTECTED)),"legacy selection precondition");}}
+    need(matches==1&&selected<=1,"legacy ambiguous or multi-selected inventory");snap.child=child;
+    return {snap,a};
+}
+extern "C" const char* od_legacy_observe(uintptr_t h,uint32_t pid,int role,const uint16_t* label,LegacyNative* out) noexcept{
+    try{auto a=legacy_resolve(reinterpret_cast<HWND>(h),pid,role,label);*out=a.snapshot;return nullptr;}
+    catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"legacy observation refused: %.190s",e.what());return msg;}catch(...){return "legacy observation refused";}
+}
+extern "C" const char* od_legacy_select(uintptr_t h,uint32_t pid,const uint16_t* label,const LegacyNative* approved,uint64_t* dispatch,uint64_t* verify) noexcept{
+    try{
+        auto root=reinterpret_cast<HWND>(h);
+        need(approved->n>0&&approved->n<=32&&approved->count>0&&approved->count<=64,"legacy approval bounds");
+        auto current=legacy_resolve(root,pid,approved->role,label);
+        need(current.snapshot.child==approved->child&&legacy_same(*approved,current.snapshot),"legacy stale approval");
+        auto parent=reinterpret_cast<HWND>(static_cast<uintptr_t>(approved->parent));
+        auto fresh=legacy_inventory(root,pid,parent,approved->role);
+        need(legacy_same(*approved,fresh),"legacy inventory changed before dispatch");
+        auto start=Clock::now();hr(current.action->Select(SELFLAG_TAKESELECTION),"legacy select failed");
+        auto done=Clock::now();*dispatch=std::chrono::duration_cast<std::chrono::microseconds>(done-start).count();
+        do{
+            auto after=legacy_inventory(root,pid,parent,approved->role);
+            need(legacy_same(*approved,after,true),"legacy identity changed after dispatch");
+            int selected=0,chosen=0;for(uint32_t i=0;i<after.count;++i)if(after.items[i].flags&STATE_SYSTEM_SELECTED){++selected;chosen=after.items[i].id;}
+            if(selected==1&&chosen==approved->child){*verify=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-done).count();return nullptr;}
+            Sleep(5);
+        }while(Clock::now()-done<std::chrono::milliseconds(700));
+        return "legacy postcondition failed; outcome uncertain";
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"legacy selection refused or uncertain: %.180s",e.what());return msg;}catch(...){return "legacy selection refused or uncertain";}
 }

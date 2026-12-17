@@ -253,3 +253,54 @@ pub fn validate_native_document_replace(t:&NativeDocumentTarget,expected:&str,va
     ensure!(t.multiline||!value.contains(['\r','\n']),"single-line document cannot contain newline");
     Ok(())
 }
+
+
+// Legacy selection uses a separate identity domain. A child ID is meaningful
+// only inside the pinned native parent and complete role-specific inventory.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyChild{pub id:i32,pub flags:u32,pub name:String}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacySelectionTarget{
+    pub root:Window,pub process_created:u64,pub parent:u64,pub parent_runtime:Vec<i32>,
+    pub role:i32,pub name:String,pub child_id:i32,pub inventory:Vec<LegacyChild>,
+}
+impl LegacySelectionTarget{
+    pub fn query(root:&Window,role:i32,name:&str)->Result<()>{
+        Snapshot{windows:vec![root.clone()],truncated:false}.validate()?;
+        ensure!(matches!(role,50007|50019)&&!name.trim().is_empty()&&name.encode_utf16().count()<=256&&!name.chars().any(char::is_control),"invalid legacy selection query");Ok(())
+    }
+    pub fn validate(&self)->Result<()>{
+        Self::query(&self.root,self.role,&self.name)?;
+        ensure!(self.process_created>0&&self.parent>0&&self.parent!=self.root.handle&&self.parent<=usize::MAX as u64&&(1..=32).contains(&self.parent_runtime.len()),"invalid legacy parent identity");
+        ensure!((1..=64).contains(&self.inventory.len()),"invalid legacy inventory size");
+        let mut ids=HashSet::new();let mut matches=0;let mut selected=0;
+        for item in &self.inventory{
+            ensure!(item.id>0&&ids.insert(item.id)&&item.name.encode_utf16().count()<=256&&!item.name.contains('\0'),"invalid legacy child inventory");
+            ensure!(item.flags & !0x20218003==0,"invalid legacy state flags");
+            if item.flags&2!=0{selected+=1;}
+            if item.name==self.name{
+                matches+=1;
+                ensure!(item.id==self.child_id&&item.flags&0x200000!=0&&item.flags&(1|2|0x8000|0x10000|0x20000000)==0,"legacy item not selectable");
+            }
+        }
+        ensure!(matches==1&&selected<=1,"ambiguous or multi-selected legacy target");Ok(())
+    }
+}
+#[cfg(test)]
+mod legacy_identity_tests{
+    use super::*;
+    fn target()->LegacySelectionTarget{
+        LegacySelectionTarget{root:Window{handle:1,pid:2,class:"Window".into(),name:"Root".into()},process_created:3,parent:4,parent_runtime:vec![42,4],role:50007,name:"Second".into(),child_id:2,inventory:vec![LegacyChild{id:1,flags:0x200002,name:"First".into()},LegacyChild{id:2,flags:0x200000,name:"Second".into()}]}
+    }
+    #[test] fn legacy_identity_is_distinct_and_bounded(){
+        let t=target();assert!(t.validate().is_ok());
+        let mut x=t.clone();x.parent_runtime.clear();assert!(x.validate().is_err());
+        let mut x=t.clone();x.inventory[0].name=x.name.clone();assert!(x.validate().is_err());
+        let mut x=t.clone();x.inventory[1].flags|=2;assert!(x.validate().is_err());
+        let mut x=t.clone();x.child_id=1;assert!(x.validate().is_err());
+        let mut x=t.clone();x.inventory[1].id=1;assert!(x.validate().is_err());
+        let mut x=t.clone();x.inventory[1].flags|=0x20000000;assert!(x.validate().is_err());
+    }
+}

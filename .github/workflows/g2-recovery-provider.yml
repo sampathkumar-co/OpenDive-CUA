@@ -7,6 +7,13 @@ on:
       - 'research/g2-holdout-v1/provider_oracle.py'
       - '.github/workflows/g2-recovery-provider.yml'
       - 'src/windows_uia.cpp'
+      - 'src/windows_uia.rs'
+      - 'src/semantic.rs'
+      - 'src/engine.rs'
+      - 'src/worker.rs'
+      - 'src/desktop.rs'
+      - 'build.rs'
+      - 'research/g2-holdout-v1/msaa_production.py'
       - 'research/g2-holdout-v1/inspect_provider.py'
       - 'research/g2-holdout-v1/MsaaProbe.cpp'
       - 'research/g2-holdout-v1/msaa_selection_experiment.py'
@@ -47,6 +54,14 @@ jobs:
         shell: pwsh
         run: |
           python -u research/g2-holdout-v1/msaa_selection_experiment.py 2>&1 | Tee-Object provider-evidence/msaa-experiment.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate typed legacy actions through actual broker
+        if: success() || failure()
+        env:
+          OPENDIVE_PHYSICAL_VALIDATION: '1'
+        shell: pwsh
+        run: |
+          python -u research/g2-holdout-v1/msaa_production.py 2>&1 | Tee-Object provider-evidence/msaa-production.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run all predeclared provider transfer trials
         if: success() || failure()
