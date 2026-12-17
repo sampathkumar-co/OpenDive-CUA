@@ -279,7 +279,29 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     #[repr(C)]
     #[derive(Default)]
     struct Info{x:i32,y:i32,w:u32,h:u32,count:u32,capture_us:u64,ocr_us:u64,graphics_reused:u32,ocr_reused:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,text_angle:f64}
-    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize,extra:*mut RawWord,extra_count:*mut u32,extra_angle:*mut f64)->*const std::ffi::c_char;}
+    type NeedScaled=extern "C" fn(*const std::ffi::c_void,u32,u32,*const RawWord,u32)->i32;
+    extern "C"{fn od_visual_ocr(handle:usize,pid:u32,crop_x:u32,crop_y:u32,crop_w:u32,crop_h:u32,words:*mut RawWord,cap:u32,info:*mut Info,frame_out:*mut u8,frame_capacity:usize,extra:*mut RawWord,extra_count:*mut u32,extra_angle:*mut f64,need_scaled:NeedScaled,query_context:*const std::ffi::c_void)->*const std::ffi::c_char;}
+    fn decode(w:u32,h:u32,words:&[RawWord],query:&str)->Result<crate::visual_grounding::Grounding>{
+        let mut lines:Vec<Line>=Vec::new();
+        let mut prior=None;
+        for word in words{
+            ensure!(word.line<128&&prior.is_none_or(|v|v<=word.line),"invalid OCR line ordering");
+            while lines.len()<=word.line as usize{lines.push(Line{words:Vec::new()});}
+            lines[word.line as usize].words.push(Word{text:text(&word.text)?,bounds:RegionInput{x:word.x,y:word.y,width:word.w,height:word.h}});
+            prior=Some(word.line);
+        }
+        crate::visual_grounding::ground_text(w,h,&lines,query)
+    }
+    // Synchronous callback over the primary recognition result only.
+    // Reuse the same matcher; never suppress ambiguity or broaden matching.
+    extern "C" fn needs_scaled(context:*const std::ffi::c_void,w:u32,h:u32,words:*const RawWord,count:u32)->i32{
+        if context.is_null()||words.is_null()||count>512{return -1;}
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+            let query=unsafe{&*context.cast::<String>()};
+            let words=unsafe{std::slice::from_raw_parts(words,count as usize)};
+            decode(w,h,words,query).map(|g|i32::from(g.candidates.is_empty())).unwrap_or(-1)
+        })).unwrap_or(-1)
+    }
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual process");
     let start=std::time::Instant::now();
@@ -292,30 +314,19 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     let extra_ptr=if extra.is_empty(){std::ptr::null_mut()}else{extra.as_mut_ptr()};
     let mut extra_count=0u32;
     let mut extra_angle=0.0;
-    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len(),extra_ptr,&mut extra_count,&mut extra_angle)})?;
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len(),extra_ptr,&mut extra_count,&mut extra_angle,needs_scaled,(&req.query as *const String).cast())})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     ensure!(info.count as usize<=raw.len(),"visual word count invalid");
     let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
     let whole_frame=info.crop_x==0&&info.crop_y==0&&info.crop_w==info.w&&info.crop_h==info.h;
     ensure!(req.region.is_none_or(|r|r==observed_region),"visual crop mismatch");
     let begin=std::time::Instant::now();
-    let decode=|words:&[RawWord]|->Result<crate::visual_grounding::Grounding>{
-        let mut lines:Vec<Line>=Vec::new();
-        let mut prior=None;
-        for w in words{
-            ensure!(w.line<128&&prior.is_none_or(|v|v<=w.line),"invalid OCR line ordering");
-            while lines.len()<=w.line as usize{lines.push(Line{words:Vec::new()});}
-            lines[w.line as usize].words.push(Word{text:text(&w.text)?,bounds:RegionInput{x:w.x,y:w.y,width:w.w,height:w.h}});
-            prior=Some(w.line);
-        }
-        crate::visual_grounding::ground_text(info.w,info.h,&lines,&req.query)
-    };
-    let mut grounding=decode(&raw[..info.count as usize])?;
+    let mut grounding=decode(info.w,info.h,&raw[..info.count as usize],&req.query)?;
     let mut scale=1;
     // Never resolve an ambiguous primary observation by discarding candidates.
     if grounding.candidates.is_empty() && extra_count>0 {
         ensure!(extra_count as usize<=extra.len(),"scaled word budget");
-        grounding=decode(&extra[..extra_count as usize])?;
+        grounding=decode(info.w,info.h,&extra[..extra_count as usize],&req.query)?;
         info.text_angle=extra_angle;
         scale=2;
     }

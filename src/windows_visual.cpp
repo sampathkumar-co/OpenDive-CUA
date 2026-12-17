@@ -178,7 +178,8 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
 }
 }
 static_assert(sizeof(wchar_t)==2,"Windows UTF16 ABI");
-extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info,uint8_t* frame_out,size_t frame_capacity,OdVisualWord* extra,uint32_t* extra_count,double* extra_angle) noexcept{
+using OdNeedScaledOcr=int32_t(*)(const void*,uint32_t,uint32_t,const OdVisualWord*,uint32_t);
+extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,OdVisualWord* words,uint32_t cap,OdVisualInfo* info,uint8_t* frame_out,size_t frame_capacity,OdVisualWord* extra,uint32_t* extra_count,double* extra_angle,OdNeedScaledOcr need_scaled,const void* query_context) noexcept{
     const char* phase="initialization";
     try{
         need(words&&info&&cap>0&&cap<=512,"visual word output budget");
@@ -233,10 +234,16 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
         // Reuse this exact frame; the scaled temporary has its own bounded 1440p pixel budget.
         if(extra && extra_count && extra_angle && uint64_t(crop_w)*crop_h*4<=uint64_t(2560)*1440 &&
             2*crop_w<=OcrEngine::MaxImageDimension() && 2*crop_h<=OcrEngine::MaxImageDimension()){
+            need(need_scaled&&query_context,"missing scaled OCR decision");
+            const auto decision=need_scaled(query_context,uint32_t(g.w),uint32_t(g.h),words,count);
+            need(decision==0||decision==1,"primary OCR metadata refused");
+            *extra_count=0;*extra_angle=0;
+            if(decision==1){
             std::vector<uint8_t> enlarged(pixels.size()*4);
             for(uint32_t y=0;y<2*crop_h;++y)for(uint32_t x=0;x<2*crop_w;++x)
                 std::memcpy(&enlarged[(size_t(y)*2*crop_w+x)*4],&pixels[(size_t(y/2)*crop_w+x/2)*4],4);
             recognize(enlarged,2,extra,*extra_count,*extra_angle);
+            }
         }
         need(same(g,geometry(hwnd,pid)),"visual scope or geometry changed during perception");
         auto finished=Clock::now();
