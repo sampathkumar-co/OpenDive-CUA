@@ -30,7 +30,7 @@ impl Until {
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 enum Step {
-    Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, when:Option<When> },
+    Auto { goal:Goal, action:Action, phrase:Option<String>, desktop_ready:usize, browser_ready:usize, #[serde(default)] refresh_routes:bool, when:Option<When> },
     Browser { action: Action, when: Option<When>, until: Option<Until> },
     Desktop { goal: Goal, owner:Option<crate::semantic::Window>, phrase: Option<String>, #[serde(default)] require_visual: bool, when: Option<When>, until: Option<Until> },
 }
@@ -64,7 +64,9 @@ impl Batch {
             let finish=matches!(s,Step::Browser{action:Action::Finish,when:None,..});
             ensure!(finish==(i+1==self.steps.len()),"require one unconditional final finish");
             match s {
-                Step::Auto{goal,action,phrase,desktop_ready,browser_ready,..}=>{
+                Step::Auto{goal,action,phrase,desktop_ready,browser_ready,refresh_routes,..}=>{
+                    // At most one fresh read per route; never replay a mutation.
+                    if *refresh_routes{worst+=2;}
                     use desktop_goal::Desired;
                     goal.validate()?;
                     Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
@@ -118,7 +120,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
     let mut probes=[None;8];
     // Readiness evidence is short lived. Track only match results and timing.
     // The actual operation always resolves and revalidates its own target.
-    let mut evidence:[Option<(std::time::Instant,u128,usize)>;8]=[None;8];
+    let mut evidence:[Option<(std::time::Instant,u128,usize,bool)>;8]=[None;8];
     let total=std::time::Instant::now();
     let mut executed=0;
     for (i,s) in batch.steps.iter().enumerate() {
@@ -133,7 +135,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 let value=obs["matched"].as_bool().context("missing refreshed predicate")?;
                 emit(json!({"refreshed_probe":w.probe,"changed":probes[w.probe-1]!=Some(value),"matched":value}))?;
                 // Preserve historical conditions, but never route on contradicted evidence.
-                evidence[w.probe-1]=value.then(||(std::time::Instant::now(),refresh.elapsed().as_micros(),1));
+                evidence[w.probe-1]=Some((std::time::Instant::now(),refresh.elapsed().as_micros(),1,value));
                 if value!=w.equals {
                     emit(json!({"batch_step":i+1,"skipped":true,"probe":w.probe}))?;
                     continue;
@@ -145,10 +147,23 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         }
         let routing=std::time::Instant::now();
         let chosen;
-        let s=if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,..}=s {
+        let s=if let Step::Auto{goal,action,desktop_ready,browser_ready,phrase,refresh_routes,..}=s {
+            if *refresh_routes{
+                for probe in [*desktop_ready,*browser_ready]{
+                    if evidence[probe-1].is_some_and(|(ts,..)|ts.elapsed().as_secs()<15){continue;}
+                    cancel.check()?;
+                    let start=std::time::Instant::now();
+                    let v=run(&batch.steps[probe-1],probe).context("route readiness refresh failed; no mutation attempted")?;
+                    cancel.check()?;
+                    ensure!(v["verified"]==true,"unverified route readiness refresh");
+                    let matched=v["matched"].as_bool().context("missing refreshed readiness")?;
+                    evidence[probe-1]=Some((std::time::Instant::now(),start.elapsed().as_micros(),1,matched));
+                    emit(json!({"batch_step":i+1,"route_refreshed_probe":probe,"matched":matched}))?;
+                }
+            }
             let rank=|i:usize,strong:bool| {
-                let (ts,micros,samples)=evidence[i-1]?;
-                if ts.elapsed().as_secs()>=15{return None;}
+                let (ts,micros,samples,matched)=evidence[i-1]?;
+                if !matched||ts.elapsed().as_secs()>=15{return None;}
                 Some((strong,std::cmp::Reverse(samples),std::cmp::Reverse(micros)))
             };
             let native=rank(*desktop_ready,goal.query.automation_id.is_some() || goal.query.name.is_some()&&goal.query.role_hint.is_some());
@@ -185,7 +200,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         if s.probe() {
             let matched=result["matched"].as_bool().context("missing predicate result")?;
             probes[i]=Some(matched);
-            evidence[i]=matched.then(||(std::time::Instant::now(),start.elapsed().as_micros()/samples as u128,samples));
+            evidence[i]=Some((std::time::Instant::now(),start.elapsed().as_micros()/samples as u128,samples,matched));
         }
         if !s.probe() {
             for (prior,slot) in batch.steps[..i].iter().zip(evidence.iter_mut()) {
@@ -341,4 +356,34 @@ mod tests {
         b.steps.pop();
         assert!(b.validate("http://127.0.0.1:8100").is_err());
     }
+    #[test]
+    fn auto_refreshes_invalidated_route_once_before_mutation(){
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let goal=|kind:&str,cap:&str,value:Value|json!({"scope":scope,"query":{"capability":cap,"automation_id":"21"},"desired":{"kind":kind,"value":value}});
+        let mut probe=goal("probe_text","read",json!("ready"));
+        probe["desired"]=json!({"kind":"probe_text","expected":"ready"});
+        let batch:Batch=serde_json::from_value(json!({"steps":[
+            {"kind":"desktop","goal":probe},
+            {"kind":"browser","action":{"type":"probe_text","id":"dom_id:state","expected":"ready"}},
+            {"kind":"desktop","goal":goal("text","set_value",json!("changed"))},
+            {"kind":"auto","goal":goal("text","set_value",json!("final")),"action":{"type":"fill","id":"dom_id:edit","value":"final"},"desktop_ready":1,"browser_ready":2,"refresh_routes":true},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        let mut calls=Vec::new();
+        drive(&batch,&Cancel::default(),|step,n|{
+            calls.push(n);
+            if n==4{assert!(matches!(step,Step::Desktop{..}));}
+            Ok(json!({"verified":true,"matched":n==1}))
+        }).unwrap();
+        assert_eq!(calls,[1,2,3,1,4,5]);
+        let mut calls=Vec::new();
+        assert!(drive(&batch,&Cancel::default(),|_,n|{
+            let first=calls.is_empty();calls.push(n);
+            Ok(json!({"verified":true,"matched":first}))
+        }).is_err());
+        assert_eq!(calls,[1,2,3,1]);
+    }
+
 }
