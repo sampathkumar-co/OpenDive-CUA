@@ -108,6 +108,15 @@ impl Proposal{
         }))
     }
 }
+/// Compile an untrusted model proposal into an exact reviewable action.
+/// This does not grant approval or assert a semantic identity or outcome.
+pub fn compile_client_click(req:&ImageRequest,source:crate::visual_grounding::VisualSource,region:RegionInput,digest:String,proposal:&Proposal,witness:String)->Result<crate::visual_grounding::VisualClickRequest>{
+    req.validate()?;
+    ensure!(req.region.is_none()&&region.x==0&&region.y==0&&region.width==source.width&&region.height==source.height,"visual action requires the complete approved window frame");
+    let b=proposal.map(region)?.ok_or_else(||anyhow::anyhow!("model did not identify one target"))?;
+    let action=crate::visual_grounding::VisualClickRequest{window:req.window.clone(),process_created:req.process_created,source,frame_sha256_base64:digest,target:RegionInput{x:b.x,y:b.y,width:b.width,height:b.height},witness};
+    action.validate()?;Ok(action)
+}
 pub fn parse_response(v:&Value)->Result<Proposal>{
     ensure!(v["status"]=="completed","model response incomplete");
     let output=v["output"].as_array().ok_or_else(||anyhow::anyhow!("missing model output"))?;
@@ -161,4 +170,21 @@ mod tests{
         assert!(payload("unapproved","find",&image).is_err());
         println!("G4_MODEL_CONTRACT verified=true live_inference=false qualification=false");
     }
+}
+
+#[cfg(test)]
+#[test]fn model_click_compiler_requires_complete_frame_and_explicit_witness(){
+    use crate::visual_grounding::VisualSource;
+    let req=ImageRequest{window:Window{handle:1,pid:2,name:"Canvas".into(),class:"Test".into()},process_created:3,region:None};
+    let source=VisualSource{x:-100,y:30,width:800,height:600};
+    let region=RegionInput{x:0,y:0,width:800,height:600};
+    let p=Proposal{status:Status::Target,bounds:Some([100,200,300,400])};
+    let action=compile_client_click(&req,source,region,"a".repeat(64),&p,"Complete".into()).unwrap();
+    assert_eq!(action.target,RegionInput{x:80,y:120,width:160,height:120});
+    assert_eq!(action.point(),(60,210));
+    let cropped=RegionInput{x:10,y:0,width:790,height:600};
+    assert!(compile_client_click(&req,source,cropped,"a".repeat(64),&p,"Complete".into()).is_err());
+    assert!(compile_client_click(&req,source,region,"a".repeat(64),&p,"".into()).is_err());
+    let uncertain=Proposal{status:Status::Uncertain,bounds:None};
+    assert!(compile_client_click(&req,source,region,"a".repeat(64),&uncertain,"Complete".into()).is_err());
 }
