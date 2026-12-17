@@ -1593,6 +1593,7 @@ def visual_client_test():
     for seed,case in enumerate(("valid","valid","stale","wrongwitness","duplicatewitness","alreadydone"),49400):
         child=subprocess.Popen([fixture,str(seed),"visualcanvas",case],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         row=dict(seed=seed,case=case,verified=False)
+        scope=None;msg=None;action=None
         try:
             await_fixture_ready(child)
             with Session(goals=True,visual_input=True) as s:
@@ -1604,6 +1605,7 @@ def visual_client_test():
                     n=C.c_size_t();assert u.SendMessageTimeoutW(h,m,0,0,3,1000,C.byref(n))
                     return n.value
                 assert msg(0x8000+93)==1
+                assert msg(0x8000+95)==(2 if case=="alreadydone" else 1)
                 scope={"window":root,"process_created":created(child.pid)}
                 page=s.act({"type":"desktop_uia_page","request":dict(scope,path=[],parent_runtime=[],offset=0,limit=16)})
                 assert not any(n.get("target",{}).get("name")=="Apply" for n in page["nodes"] if n.get("target"))
@@ -1618,15 +1620,30 @@ def visual_client_test():
                 if case=="valid":
                     v=s.act(action)
                     assert v["visible_witness_verified"] and v["input_dispatched"] and not v["native_identity_required"] and not v["task_outcome_verified"]
-                    assert msg(0x8000+93)==2
+                    assert msg(0x8000+93)==2 and msg(0x8000+95)==2
                     row.update(verified=True,mutation=True,dispatch_us=v["dispatch_us"])
                 else:
                     err=s.act(action,deny=True)
                     want={"stale":"approved visual frame changed","wrongwitness":"outcome uncertain","duplicatewitness":"visual witness ambiguous","alreadydone":"witness already visible"}[case]
                     assert want in err,err
                     assert msg(0x8000+93)==(1 if case in ("stale","alreadydone") else 2),err
-                    row.update(verified=True,refused=True,error=err)
-        except Exception as err:row["error"]=repr(err)[:1000]
+                    assert msg(0x8000+95)==(1 if case=="stale" else 2),err
+                    row.update(verified=True,refused=True,error=err,mutation_observed=case in ("wrongwitness","duplicatewitness"))
+        except Exception as err:
+            row["error"]=repr(err)[:1000]
+            # Failure diagnostics only; never replay input or convert a failed action to success.
+            if msg is not None:
+                try:
+                    row["oracle_clicks"]=msg(0x8000+93)-1
+                    row["oracle_target_completed"]=msg(0x8000+95)==2
+                except Exception as diagnostic:row["oracle_error"]=repr(diagnostic)[:300]
+            if action is not None and scope is not None:
+                try:
+                    row["approved_target"]=action["request"]["target"]
+                    with Session(goals=True) as probe:
+                        observed=probe.act({"type":"desktop_visual_ground","request":dict(scope,query=action["request"]["witness"])})
+                        row["post_failure_witness"]={k:observed.get(k) for k in ("status","candidates","whole_frame_examined","source","capture_us","ocr_us")}
+                except Exception as diagnostic:row["probe_error"]=repr(diagnostic)[:300]
         finally:
             if child.poll() is None:child.terminate();child.wait(timeout=5)
         rows.append(row);print("G4_VISUAL_CLIENT_TRIAL",json.dumps(row),flush=True)

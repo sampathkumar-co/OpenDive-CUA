@@ -84,6 +84,8 @@ void paint_watch(HWND w,HDC dc){
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(canvas_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_canvas(w,dc);EndPaint(w,&ps);return 0;}
  if(canvas_mode&&m==WM_APP+93)return canvas_clicks+1;
+ // Test-only independent state oracle: receiving a mouse message is not a successful hit.
+ if(canvas_mode&&m==WM_APP+95)return canvas_done?2:1;
  if(canvas_mode&&m==WM_APP+94){canvas_changed=true;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 1;}
  if(canvas_mode&&m==WM_LBUTTONUP){
     int x=int(short(LOWORD(l))),y=int(short(HIWORD(l)));
