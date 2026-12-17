@@ -89,9 +89,10 @@ def trial(app, k, kind, j):
         expected[slot] = goal.get("value", 1)
     row = dict(app=app, kind=kind, seed=seed, duplicate=duplicate, passed=False)
     args = [title, str(k), *labels, str(rng.randint(5,45)), str(rng.randint(100,9000)), app]
-    tree = OwnedTree(str(Path("ProviderProbe.exe").resolve()), args)
+    tree = None
     root = None
     try:
+        tree = OwnedTree(str(Path("ProviderProbe.exe").resolve()), args)
         with Session(str(Path("target/release/opendive.exe").resolve())) as session:
             row["stage"] = "resolve"
             try:
@@ -136,7 +137,12 @@ def trial(app, k, kind, j):
             except Exception as err:
                 row["read_error"] = repr(err)[:100]
     finally:
-        assert tree.close()
+        try:
+            row["cleanup"] = tree is not None and tree.close()
+        except Exception as err:
+            row.update(cleanup=False, cleanup_error=repr(err)[:160])
+        if not row["cleanup"]:
+            row["passed"] = False
     return row
 
 
@@ -150,4 +156,19 @@ if __name__ == "__main__":
                 row = trial(app,k,kind,j)
                 print("PROBE",json.dumps(row), flush=True)
                 results.append(row)
-    raise SystemExit(int(not all(r["passed"] for r in results)))
+    # Refusals are separate safety outcomes, not successful mutations.
+    expected = {(kind,app,41700+10*k+j)
+                for k,kind in enumerate(roles)
+                for app in (("forms",) if k<2 else ("forms","ansi","wide"))
+                for j in range(5 if k==2 else 4)}
+    received = {(r["kind"],r["app"],r["seed"]) for r in results}
+    assert len(expected)==35 and len(results)==len(received) and received==expected
+    mutations = [r for r in results if not (r["duplicate"] or (r["kind"]==list(roles)[2] and r["app"]=="ansi" and r["seed"]==41724))]
+    refusals = [r for r in results if r not in mutations]
+    verified = sum(r["passed"] and r.get("cleanup") and r.get("verified") is True and not r.get("refused",False) for r in mutations)
+    denied = sum(r["passed"] and r.get("cleanup") and r.get("refused") is True for r in refusals)
+    summary = dict(planned=35, received=len(results), mutation_trials=len(mutations),
+                   verified_mutations=verified, refusal_trials=len(refusals), verified_refusals=denied,
+                   failed=35-verified-denied, qualification=False)
+    print("G2_PROVIDER_TRANSFER_RESULT",json.dumps(summary),flush=True)
+    raise SystemExit(int(summary["failed"]!=0))

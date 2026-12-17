@@ -68,7 +68,8 @@ jobs:
           path: g3-workflow-evidence
 
   kernel-origin-fixture:
-    runs-on: ubuntu-latest
+    # Keep dependency installation on an explicit LTS runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
