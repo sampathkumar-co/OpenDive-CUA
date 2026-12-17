@@ -23,16 +23,14 @@ struct OdNode { uint64_t hwnd,container; int32_t runtime[32],n,role,flags; uint1
 static_assert(sizeof(wchar_t)==2,"UTF16 Windows ABI");
 void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
 void hr(HRESULT h,const char* m){need(SUCCEEDED(h),m);}
+// Preserve the provider-compatible COM class. The supervised worker still
+// enforces its existing action deadline; per-call UIA8 timeouts remain an
+// experimental recovery candidate until provider compatibility is proven.
 struct Session {
     ComPtr<IUIAutomation> uia;
     Session(){hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"UIA COM init failed");
-        try{
-            hr(CoCreateInstance(__uuidof(CUIAutomation8),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");
-            ComPtr<IUIAutomation2> bounded;hr(uia.As(&bounded),"UIA timeout interface unavailable");
-            hr(bounded->put_ConnectionTimeout(1000),"UIA connection timeout");
-            hr(bounded->put_TransactionTimeout(1500),"UIA transaction timeout");
-        }
-        catch(...){uia.Reset();CoUninitialize();throw;}}
+        try{hr(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(uia.GetAddressOf())),"UIA unavailable");}
+        catch(...){CoUninitialize();throw;}}
     ~Session(){uia.Reset();CoUninitialize();}
 };
 Session& session(){static thread_local Session s;return s;}
