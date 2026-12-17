@@ -61,6 +61,32 @@ fn spawn_contained(mut command:Command)->Result<Running>{
     }
     Ok(running)
 }
+// Observe exit without reaping the Linux process-group leader. Its PID
+// remains reserved until wait, so the group signal cannot target a recycled
+// leader PID. This only covers descendants that remain in the owned group.
+#[cfg(target_os="linux")]
+fn poll_worker_exit(child:&mut Child)->Result<Option<std::process::ExitStatus>>{
+    let pid=child.id() as libc::pid_t;
+    let mut info:libc::siginfo_t=unsafe{std::mem::zeroed()};
+    let rc=unsafe{libc::waitid(libc::P_PID,pid as libc::id_t,&mut info,libc::WEXITED|libc::WNOHANG|libc::WNOWAIT)};
+    if rc!=0{
+        let e=std::io::Error::last_os_error();
+        if e.kind()==std::io::ErrorKind::Interrupted{return Ok(None);}
+        return Err(e).context("observe worker exit");
+    }
+    let exited=unsafe{info.si_pid()};
+    if exited==0{return Ok(None);}
+    ensure!(exited==pid,"unexpected worker exit identity");
+    // A successful worker can still leave descendants holding IPC pipes.
+    // End the owned group on every exit, not only cancellation or timeout.
+    if unsafe{libc::kill(-pid,libc::SIGKILL)}!=0{
+        let e=std::io::Error::last_os_error();
+        if e.raw_os_error()!=Some(libc::ESRCH){return Err(e).context("clean up worker process group");}
+    }
+    Ok(Some(child.wait()?))
+}
+#[cfg(not(target_os="linux"))]
+fn poll_worker_exit(child:&mut Child)->Result<Option<std::process::ExitStatus>>{Ok(child.try_wait()?)}
 fn receive<T>(rx:mpsc::Receiver<T>,start:Instant,deadline:Duration,cancel:&Cancel)->Result<T>{
     loop{
         cancel.check()?;
@@ -106,7 +132,7 @@ fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)
     loop{
         cancel.check().context("active worker cancelled; outcome uncertain")?;
         ensure!(start.elapsed()<deadline,"worker deadline exceeded; outcome uncertain");
-        if let Some(status)=running.child.as_mut().unwrap().try_wait()?{
+        if let Some(status)=poll_worker_exit(running.child.as_mut().unwrap())?{
             running.child.take();
             #[cfg(windows)] {running.job.take();}
             ensure!(status.success(),"worker exited unsuccessfully; outcome uncertain");
@@ -298,6 +324,19 @@ mod tests{
 mod linux_io_tests{
     use super::*;
     use std::{fs::{self,OpenOptions},path::Path,os::unix::ffi::OsStrExt};
+    #[test]
+    fn normal_worker_exit_cleans_up_inherited_pipe_descendants(){
+        let d=tempfile::tempdir().unwrap();
+        let late=d.path().join("late");
+        // Test-owned child remains in the supervisor's process group and
+        // inherits stdout. No actual applications or external data involved.
+        let mut command=Command::new("/bin/sh");
+        command.args(["-c",r#"(sleep 1; printf late > "$1") & printf ok"#,"fixture"]).arg(&late);
+        let b=supervise(command,b"",&Cancel::default(),Duration::from_secs(3)).unwrap();
+        assert_eq!(b,b"ok");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!late.exists(),"descendant executed after worker exit");
+    }
     #[test]
     fn blocked_io_child(){
         let Ok(root)=std::env::var("OPENDIVE_BLOCKED_IO_TEST_ROOT") else{return;};
