@@ -64,7 +64,10 @@ class Console:
         self.start = ttk.Button(bar, text="Start review", state="disabled", command=self.launch)
         self.start.pack(side="left", padx=12)
         tk.Button(bar, text="Stop and revoke  (Esc)", bg="#912535", fg="white", command=self.stop).pack(side="right")
-        ttk.Label(panel, text="Review exact scope and effects. Page and window text may be untrusted.").pack(anchor="w", pady=(18,4))
+        self.visual_enabled = tk.BooleanVar(value=False)
+        self.visual_option = ttk.Checkbutton(panel, text="Enable exact frame-bound visual actions for this batch", variable=self.visual_enabled)
+        self.visual_option.pack(anchor="w", pady=(8,0))
+        ttk.Label(panel, text="Review exact scope and effects. Page and window text may be untrusted.").pack(anchor="w", pady=(10,4))
         ttk.Label(panel, textvariable=self.scope_label, wraplength=730).pack(anchor="w", pady=(0,6))
         review = ttk.Frame(panel)
         review.pack(fill="both", expand=True)
@@ -112,6 +115,7 @@ class Console:
         args=[self.binary,"browser","--execute","--session","--trusted-local-browser",
               "--trusted-desktop-batch","--session-permissions","--python",sys.executable,
               "--origin",f"http://127.0.0.1:{int(port)}"]
+        if self.visual_enabled.get():args.append("--trusted-visual-batch")
         env={k:v for k,v in os.environ.items() if k.upper() not in ("OPENAI_API_KEY","OPENDIVE_API_KEY")}
         try:
             proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
@@ -122,7 +126,7 @@ class Console:
         self.proc=proc
         self.stopping=self.done=False
         self.log.delete(0,"end")
-        for widget in (self.start,self.load,self.port):widget.configure(state="disabled")
+        for widget in (self.start,self.load,self.port,self.visual_option):widget.configure(state="disabled")
         self.state.set("Starting local broker")
         def pump():
             try:
@@ -186,7 +190,8 @@ class Console:
                 self.show({})
                 self.state.set("Batch ended. Check task outcome." if e==0 and self.done and not self.stopping
                                else "Stopped. Check effects before starting another batch.")
-                for w in (self.load,self.port):w.configure(state="normal")
+                for w in (self.load,self.port,self.visual_option):w.configure(state="normal")
+                self.visual_enabled.set(False)
                 if self.closing:self.root.destroy();return
             elif kind=="error":self.log.insert("end",e)
             elif kind=="invalid":self.stop()
@@ -201,6 +206,8 @@ class Console:
                 if "session_option" in e:self.grant.configure(state="normal")
             elif e.get("auto_route"):
                 self.log.insert("end",f"Step {e['batch_step']}   Selected {e['auto_route']}   /   native ready {e['native_ready']}   browser ready {e['browser_ready']}")
+            elif e.get("route_refreshed_probe"):
+                self.log.insert("end",f"Route readiness refreshed: step {e['route_refreshed_probe']}   matched {e['matched']}")
             elif e.get("refreshed_probe"):
                 self.log.insert("end",f"Rechecked step {e['refreshed_probe']}   matched {e['matched']}   changed {e['changed']}")
             elif e.get("permission_used"):
