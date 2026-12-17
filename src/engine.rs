@@ -86,7 +86,7 @@ impl Plan {
         ensure!((1..=MAX_STEPS).contains(&self.steps.len()), "invalid action count");
         for a in &self.steps {
             if let Some(path) = a.path() { crate::workspace::validate_path(path)?; }
-            if let Action::Create{text,..} = a { ensure!(text.len() <= 65536, "payload exceeds limit"); }
+            if let Action::Create{text,..} = a { ensure!(text.len() <= crate::workspace::MAX_FILE_BYTES, "payload exceeds limit"); }
             if let Action::DesktopObserve{pid,samples}=a {ensure!(*pid>0&&(1..=crate::controls::MAX_SAMPLES).contains(samples),"invalid desktop observation scope");}
             if let Action::DesktopEditControls{window}=a {crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;}
             if let Action::DesktopSetText{target,expected,value}=a {target.validate()?;ensure!(expected!=value && [expected,value].iter().all(|s|s.encode_utf16().count()<=2048&&!s.contains('\0')),"invalid or unchanged text");}
@@ -264,7 +264,7 @@ impl<D: Desktop> Engine<D> {
         Ok(match a {
             Action::List{path} => json!({"entries":self.workspace.list(path)?}),
             Action::Read{path} => json!({"text":self.workspace.read(path)?}),
-            Action::Exists{path} => {self.workspace.exists(path)?;json!({"exists":true})},
+            Action::Exists{path} => json!({"exists":self.workspace.probe(path)?}),
             Action::Mkdir{path} => {self.workspace.mkdir(path)?;json!({"created":path})},
             Action::Create{path,text} => {self.workspace.create(path,text)?;json!({"created":path,"bytes":text.len()})},
             _ => {

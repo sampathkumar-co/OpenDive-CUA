@@ -85,7 +85,7 @@ fn windows_isolated_cli_campaign(){
           ("deny-write",serde_json::json!([create]),"n\n",vec![]),
           ("deny-mkdir",serde_json::json!([mkdir]),"n\n",vec![]),
           ("incomplete-approval",serde_json::json!([mkdir]),"y",vec![]),
-          ("fail-stop",serde_json::json!([action("exists","absent"),mkdir]),"y\ny\n",vec![]),
+          ("fail-stop",serde_json::json!([action("read","absent"),mkdir]),"y\ny\n",vec![]),
         ];
         for (class,steps,answer,extra) in cases{
             let before=(snapshot(&root),snapshot(&outside));let o=invoke(&exe,&root,&plan,steps,answer,&extra);

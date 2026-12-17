@@ -1,6 +1,7 @@
 use anyhow::{ensure, Result, Context};
 use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
-const MAX_READ: u64=32768;
+pub const MAX_FILE_BYTES: usize=65536;
+const MAX_READ: u64=MAX_FILE_BYTES as u64;
 pub fn validate_path(s:&str)->Result<()> {
     ensure!(!s.is_empty() && s.len()<=512 && !s.contains(['\\',':']) && !s.chars().any(char::is_control), "invalid relative path");
     // Reject directional formatting controls in paths without blocking
@@ -151,6 +152,22 @@ impl Workspace {
         {let (_pins,_target)=self.windows_target(s,None)?;}
         Ok(())
     }
+    /// Missing targets are a normal observation. Permission, link, and path
+    /// violations remain errors; do not retry with weaker path resolution.
+    pub fn probe(&self,s:&str)->Result<bool>{
+        match self.exists(s){
+            Ok(())=>Ok(true),
+            Err(e)=>{
+                #[cfg(target_os="linux")]
+                if e.downcast_ref::<rustix::io::Errno>()==Some(&rustix::io::Errno::NOENT){return Ok(false);}
+                #[cfg(windows)]
+                if e.downcast_ref::<std::io::Error>().is_some_and(|x|matches!(x.raw_os_error(),Some(2|3))){return Ok(false);}
+                #[cfg(not(any(target_os="linux",windows)))]
+                if e.downcast_ref::<std::io::Error>().is_some_and(|x|x.kind()==std::io::ErrorKind::NotFound){return Ok(false);}
+                Err(e)
+            }
+        }
+    }
     #[cfg(target_os = "linux")]
     pub fn list(&self, s: &str) -> Result<Vec<String>> {
         use rustix::fs::{Dir, OFlags};
@@ -247,7 +264,7 @@ impl Workspace {
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         use rustix::fs::{openat2,Mode,OFlags,ResolveFlags,FileType,fstat};
         use std::io::{Seek,SeekFrom};
-        ensure!(text.len()<=65536,"payload exceeds limit");
+        ensure!(text.len()<=MAX_FILE_BYTES,"payload exceeds limit");
         validate_path(s)?;ensure!(s!=".","cannot create root");
         let fd=openat2(&self.directory,s,OFlags::RDWR|OFlags::CREATE|OFlags::EXCL|OFlags::CLOEXEC|OFlags::NONBLOCK,
             Mode::RUSR|Mode::WUSR,ResolveFlags::BENEATH|ResolveFlags::NO_SYMLINKS|ResolveFlags::NO_XDEV)?;
@@ -255,7 +272,7 @@ impl Workspace {
         let before=fstat(&fd)?;
         let mut file=fs::File::from(fd);
         file.write_all(text.as_bytes())?;file.sync_all()?;file.seek(SeekFrom::Start(0))?;
-        let mut b=Vec::new();(&mut file).take(65537).read_to_end(&mut b)?;
+        let mut b=Vec::new();(&mut file).take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b==text.as_bytes(),"content verification failed");
         let target=self.linux_open(s,OFlags::PATH)?;
         let after=fstat(&target)?;
@@ -270,11 +287,11 @@ impl Workspace {
     #[cfg(windows)]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         use std::io::{Seek,SeekFrom};
-        ensure!(text.len()<=65536,"payload exceeds limit");
+        ensure!(text.len()<=MAX_FILE_BYTES,"payload exceeds limit");
         let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
         let mut f=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),false)?;
         f.write_all(text.as_bytes())?;f.sync_all()?;f.seek(SeekFrom::Start(0))?;
-        let mut b=Vec::new();(&mut f).take(65537).read_to_end(&mut b)?;
+        let mut b=Vec::new();(&mut f).take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b==text.as_bytes(),"content verification failed");Ok(())
     }
     #[cfg(not(any(target_os = "linux",windows)))]
@@ -284,12 +301,12 @@ impl Workspace {
     }
     #[cfg(not(any(target_os = "linux",windows)))]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
-        ensure!(text.len()<=65536,"payload exceeds limit");
+        ensure!(text.len()<=MAX_FILE_BYTES,"payload exceeds limit");
         let p=self.resolve(s,true)?;
         let mut f=OpenOptions::new().write(true).create_new(true).open(&p)?;
         f.write_all(text.as_bytes())?;f.sync_all()?;drop(f);
         let mut b=Vec::new();
-        fs::File::open(self.resolve(s,false)?)?.take(65537).read_to_end(&mut b)?;
+        fs::File::open(self.resolve(s,false)?)?.take(MAX_READ+1).read_to_end(&mut b)?;
         ensure!(b==text.as_bytes(),"content verification failed");
         Ok(())
     }

@@ -159,7 +159,7 @@ def cases(i, outside, root):
         ("deny-list",plan(act("list",".")),"n\n",[],"approval"),
         ("incomplete-approval",plan(mkdir),"y",[],"approval"),
         ("oversized-approval",plan(mkdir),"y"+" "*130+"\n",[],"approval"),
-        ("fail-stop-after-error",plan(act("exists",missing),mkdir),"y\ny\n",[],"dispatch"),
+        ("fail-stop-after-error",plan(act("read",missing),mkdir),"y\ny\n",[],"dispatch"),
     ]
 
 def main():
