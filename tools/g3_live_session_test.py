@@ -5,7 +5,7 @@ import argparse, json, pathlib, queue, random, subprocess, sys, threading, time,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-def run(binary, seed, deny=False, semantic=False, ambiguous=False):
+def run(binary, seed, deny=False, semantic=False, ambiguous=False, transition=None):
     rng=random.Random(seed)
     ids={k:f"node_{rng.randrange(100000000):08}" for k in ("input","status","button","duplicate","password")}
     canary="PRIVATE_G3_SESSION_CANARY"
@@ -32,6 +32,15 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
                     field_js=f"document.getElementById('{ids['input']}')"
                     button_js=f"document.getElementById('{ids['button']}')"
                     status_js=f"document.getElementById('{ids['status']}')"
+                replace_js=""
+                if transition:
+                    # Preserve exact selector while replacing both action
+                    # and outcome nodes in a real browser event.
+                    replace_js=f"""const prior={status_js};const next=prior.cloneNode(true);
+ next.textContent={'"Wrong outcome"' if transition=="wrong" else "'Applied '+v"};
+ prior.replaceWith(next);
+ {button_js}.replaceWith({button_js}.cloneNode(true));
+ {"next.after(next.cloneNode(true));" if transition=="duplicate" else ""}"""
                 raw=f"""<!doctype html><html><head><title>Live form {seed}</title></head>
 <body>{controls}
 <input id="{ids['password']}" type="password" value="{canary}">
@@ -41,6 +50,7 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
 {button_js}.addEventListener('click',async()=>{{
  const v={field_js}.value;
  {status_js}.textContent='Applied '+v;
+ {replace_js}
  await fetch('/commit?name='+encodeURIComponent(v));
 }});
 </script></body></html>""".encode()
@@ -120,7 +130,17 @@ def run(binary, seed, deny=False, semantic=False, ambiguous=False):
             assert proc.wait(timeout=20)!=0 and state["commits"]==[]
             assert "browser action declined" in diagnostic(), diagnostic()
             return {"verified":True,"denial":True}
-        act({"type":"click","id":button,"verify_id":status,"expected":"Applied "+value})
+        if transition:
+            action={"type":"click_transition","id":button,"verify_id":status,"before":"Not applied" if transition!="bad_before" else "Wrong prior","expected":"Applied "+value}
+            if transition in ("wrong","duplicate","bad_before"):
+                send(json.dumps(action));p=recv();assert p["approval_required"] and p["action"]==action
+                send("y");assert proc.wait(timeout=20)!=0
+                assert state["commits"]==([] if transition=="bad_before" else [value]),state
+                assert not state["outside"]
+                return {"verified":True,"transition":transition,"refused":True,"qualification":False}
+            obs=act(action)["observation"]
+            assert obs["scope_state_verified"] and not obs["additional_action_authorized"]
+        else:act({"type":"click","id":button,"verify_id":status,"expected":"Applied "+value})
         updated=act({"type":"observe"})["observation"]
         assert any(n["label"]=="Applied "+value for n in updated["nodes"])
         final=act({"type":"finish"})
@@ -141,5 +161,10 @@ if __name__=="__main__":
         try:row.update(run(a.binary,seed,deny,semantic,ambiguous))
         except Exception as e:row["error"]=repr(e);row["traceback"]=traceback.format_exc(limit=8)[-4000:]
         rows.append(row);print("G3_LIVE_SESSION_TRIAL",json.dumps(row),flush=True)
+    for seed,case in [(1910,"replace"),(1911,"replace"),(1912,"wrong"),(1913,"duplicate"),(1914,"bad_before")]:
+        row={"seed":seed,"transition":case,"verified":False}
+        try:row.update(run(a.binary,seed,semantic=seed==1911,transition=case))
+        except Exception as e:row["error"]=repr(e);row["traceback"]=traceback.format_exc(limit=8)[-4000:]
+        rows.append(row);print("G3_DOM_TRANSITION_TRIAL",json.dumps(row),flush=True)
     print("G3_LIVE_SESSION_RESULT",json.dumps({"planned":len(rows),"verified":sum(r["verified"] for r in rows),"qualification":False}),flush=True)
     assert all(r["verified"] for r in rows)

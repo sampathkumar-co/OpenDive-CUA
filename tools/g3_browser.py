@@ -417,7 +417,8 @@ class Browser:
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
-                 "activate":{"type","id","verify_id","expected"}}
+                 "activate":{"type","id","verify_id","expected"},
+                 "click_transition":{"type","id","verify_id","before","expected"}}
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
             if k=="expected" and kind=="api_get":
@@ -481,6 +482,44 @@ class Browser:
             start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch=perf_counter_ns()-start
             self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
+        elif kind=="click_transition":
+            # Explicit outcome contract. Resolve exact original target and
+            # witness before the only mutation. The witness may be replaced
+            # after dispatch, but must remain unique in the same document.
+            if a["before"]==a["expected"]:raise ValueError("unchanged transition")
+            loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
+            doc=self.page.evaluate_handle("document")
+            before_url=self.page.url
+            def scope():
+                if self.page.url!=before_url or not self.allowed_url(self.page.url) or not self.page.evaluate("(d) => d === document",doc):
+                    raise RuntimeError("transition document changed")
+            def witness(node,expected):
+                scope();self.revalidate(node,a["verify_id"])
+                if node.inner_text()!=expected:raise ValueError("transition witness precondition mismatch")
+                self.revalidate(node,a["verify_id"])
+            try:
+                witness(verify,a["before"])
+                self.revalidate(loc,a["id"])
+                if not loc.is_enabled():raise ValueError("disabled transition target")
+                scope();witness(verify,a["before"]);self.revalidate(loc,a["id"])
+                start=perf_counter_ns();loc.click();dispatch=perf_counter_ns()-start
+                scope()
+                after=self.locator(a["verify_id"])
+                try:
+                    self.revalidate(after,a["verify_id"])
+                    if after.inner_text()!=a["expected"]:raise RuntimeError("transition outcome uncertain")
+                    self.revalidate(after,a["verify_id"]);scope()
+                    again=self.locator(a["verify_id"])
+                    try:
+                        if not again.evaluate("(el, pinned) => el === pinned",after):raise RuntimeError("transition witness changed")
+                        self.revalidate(again,a["verify_id"])
+                        if again.inner_text()!=a["expected"]:raise RuntimeError("transition outcome changed")
+                        scope()
+                    finally:again.dispose()
+                finally:after.dispose()
+                details={"scope_state_verified":True,"same_action_node_after_dispatch_required":False,"additional_action_authorized":False}
+            finally:
+                doc.dispose();loc.dispose();verify.dispose()
         elif kind in ("click","activate"):
             loc=self.locator(a["id"]);verify=self.locator(a["verify_id"])
             self.revalidate(loc,a["id"]);self.revalidate(verify,a["verify_id"])

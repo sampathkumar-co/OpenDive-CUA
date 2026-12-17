@@ -22,6 +22,7 @@ enum Action{
     Fill{id:String,value:String},
     Click{id:String,verify_id:String,expected:String},
     Activate{id:String,verify_id:String,expected:String},
+    ClickTransition{id:String,verify_id:String,before:String,expected:String},
     Check{id:String},Uncheck{id:String},CheckKey{id:String},UncheckKey{id:String},
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
 }
@@ -65,6 +66,7 @@ impl Plan{
                 Action::Read{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},
+                Action::ClickTransition{id:s,verify_id,before,expected}=>{ensure!(id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"transition field budget or unchanged state");},
                 Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid checkbox ID");},
             }
             ensure!(serde_json::to_vec(a)?.len()<=8192,"action byte budget");
