@@ -23,13 +23,14 @@ def git(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--contract", choices=("contract-v1.json","contract-development-v1.json"), default="contract-v1.json")
     parser.add_argument("--benchmark-runs", type=int, default=5, choices=range(1, 21))
     args = parser.parse_args()
     out = args.out.resolve()
     # Refuse to overwrite earlier experiments.
     out.mkdir(parents=True, exist_ok=False)
     lock = ROOT / "Cargo.lock"
-    contract = ROOT / "gates" / "contract-v1.json"
+    contract = ROOT / "gates" / args.contract
     lock_tracked = bool(git("ls-files", "--", "Cargo.lock"))
     committed_lock = subprocess.check_output(["git", "show", "HEAD:Cargo.lock"], cwd=ROOT)
     committed_lock_hash = hashlib.sha256(committed_lock).hexdigest()

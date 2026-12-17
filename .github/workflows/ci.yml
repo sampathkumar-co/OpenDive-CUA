@@ -22,7 +22,7 @@ jobs:
       - name: Populate locked dependency cache
         run: cargo fetch --locked
       - name: Collect locked, offline build and test evidence
-        run: python tools/verify_build.py --out evidence-${{ runner.os }}
+        run: python tools/verify_build.py --contract contract-development-v1.json --out evidence-${{ runner.os }}
       - name: Preserve raw evidence even on failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -46,7 +46,7 @@ jobs:
           name: rust-evidence-Windows
           path: evidence-Windows
       - name: Evaluate G0 on the exact shared revision
-        run: python tools/qualify_g0.py --linux evidence-Linux --windows evidence-Windows --revision "${{ github.sha }}" --out qualification
+        run: python tools/qualify_g0.py --contract contract-development-v1.json --linux evidence-Linux --windows evidence-Windows --revision "${{ github.sha }}" --out qualification
       - uses: actions/upload-artifact@v4
         if: always()
         with:

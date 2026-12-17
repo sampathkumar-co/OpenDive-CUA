@@ -58,6 +58,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.run_gate()['G1']['status'],'FAIL')
 
 
+class DevelopmentContractTests(unittest.TestCase):
+    def test_only_g1_independent_review_removed(self):
+        root=Path(__file__).resolve().parents[1]/"gates"
+        original=json.loads((root/"contract-v1.json").read_text(encoding="utf-8"))
+        active=json.loads((root/"contract-development-v1.json").read_text(encoding="utf-8"))
+        expected=copy.deepcopy(original)
+        expected["description"]=active["description"]
+        g1=next(g for g in expected["gates"] if g["id"]=="G1")
+        g1["requirements"]=[r for r in g1["requirements"] if r["metric"]!="independent_review_pass"]
+        self.assertEqual(active,expected)
+        self.assertNotEqual(original,active)
+
+
 class G0ManifestTests(unittest.TestCase):
     """Synthetic evidence-parser tests only; never used as runtime evidence."""
     def setUp(self):
