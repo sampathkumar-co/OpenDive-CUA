@@ -143,7 +143,7 @@ def run_case(exe,origin,mode,case,hwnd,state):
     geometry=[]
     cmd=[str(exe),"browser","--execute","--trusted-local-browser","--session","--trusted-desktop-batch",
          "--trusted-visual-batch","--origin",origin,"--python",sys.executable]
-    with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as p:
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8") as p:
         def send(s):p.stdin.write(s+"\n");p.stdin.flush()
         try:
             for line in p.stdout:
@@ -195,6 +195,8 @@ def run_case(exe,origin,mode,case,hwnd,state):
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("requires explicit physical validation opt-in")
+    if "--unicode" in sys.argv:TEXT="café 中文"
+    if "--aware" in sys.argv:assert C.windll.user32.SetProcessDpiAwarenessContext(C.c_void_p(-4))
     exe=pathlib.Path(sys.argv[1]).resolve()
     cases=[("invoke","visual"),("invoke","already"),("invoke","browser")]
     if "--invoke-only" not in sys.argv[2:]:cases += [(m,"visual") for m in ("drag","scroll","type")]
@@ -206,6 +208,11 @@ if __name__=="__main__":
         thread=threading.Thread(target=custom_window,args=(stop,ready));thread.start()
         try:
             hwnd,state=ready.get(timeout=10)
+            if "--move-resize" in sys.argv:
+                gui.MoveWindow(hwnd,-12,72,1000,640,True)
+                time.sleep(.25)
+            print("DISPLAY",json.dumps({"dpi":C.windll.user32.GetDpiForWindow(hwnd),
+                  "rect":gui.GetWindowRect(hwnd),"monitors":gui.GetSystemMetrics(80) if hasattr(gui,"GetSystemMetrics") else C.windll.user32.GetSystemMetrics(80)}))
             for mode,case in cases:
                 try:row=run_case(exe,f"http://127.0.0.1:{server.server_port}",mode,case,hwnd,state)
                 except Exception as e:row={"mode":mode,"case":case,"verified":False,"error":repr(e)}

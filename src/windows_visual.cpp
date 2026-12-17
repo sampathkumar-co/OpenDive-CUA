@@ -399,14 +399,21 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
 // Explicit client-surface input. No global cursor, SendInput, focus takeover,
 // non-client actions, keyboard, child windows or arbitrary window messages.
 // This is intentionally a bounded pilot, not generic physical input.
-extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,const uint8_t* text,uint32_t text_len,uint64_t* dispatch) noexcept{
+extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y,int32_t wheel_delta,uint32_t drag,int32_t ex,int32_t ey,const uint16_t* text,uint32_t text_len,uint64_t* dispatch) noexcept{
     const char* phase="scope";
     try{
         need(dispatch,"missing pointer output");
         need(wheel_delta>=-360&&wheel_delta<=360&&wheel_delta%120==0,"invalid wheel delta");
         need(drag<=1&&(!drag||wheel_delta==0),"invalid pointer operation");
         need(text_len<=64&&(!text_len||(text&&!drag&&wheel_delta==0)),"invalid text operation");
-        for(uint32_t i=0;i<text_len;++i)need(text[i]>=32&&text[i]<=126,"nonprintable visual text");
+        for(uint32_t i=0;i<text_len;++i){
+            auto u=text[i];
+            need(u>=32 && (u<127 || u>159),"control character in visual text");
+            if(IS_HIGH_SURROGATE(u)){
+                ++i;
+                need(i<text_len && IS_LOW_SURROGATE(text[i]),"unpaired visual surrogate");
+            }else need(!IS_LOW_SURROGATE(u),"unpaired visual surrogate");
+        }
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
         Geometry approved{sx,sy,int32_t(w),int32_t(h)};
         POINT client{},logical_screen{};

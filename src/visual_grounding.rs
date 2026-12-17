@@ -264,19 +264,29 @@ pub struct VisualTypeRequest{
     pub surface:VisualClickRequest,
     pub text:String,
 }
+// WM_CHAR delivers UTF-16 units. Bound the actual number of messages and
+// reject controls and invisible direction overrides before showing approval.
+fn validate_client_text(text:&str)->Result<()>{
+    ensure!((1..=64).contains(&text.encode_utf16().count())&&!text.trim().is_empty()
+        &&text.chars().all(|c| !c.is_control() && !matches!(c,
+            '\u{ad}'|'\u{61c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|
+            '\u{2060}'..='\u{206f}'|'\u{feff}')),"invalid focused Unicode text");
+    Ok(())
+}
 impl VisualTypeRequest{
     pub fn validate(&self)->Result<()>{
         self.surface.validate()?;
-        ensure!((1..=64).contains(&self.text.len())&&!self.text.trim().is_empty()
-            &&self.text.bytes().all(|c|(32..=126).contains(&c)),"visual text requires bounded printable ASCII");
-        Ok(())
+        validate_client_text(&self.text)
     }
 }
 #[test]
 fn visual_type_contract_excludes_control_input(){
     let mut r=VisualTypeRequest{surface:VisualClickRequest{window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:0,y:0,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()},text:"draft 42".into()};
     assert!(r.validate().is_ok());
-    for bad in [""," ","draft\n","a\t","\u{1b}","é",&"x".repeat(65)]{
+    for good in ["café 中文","नमस्ते",&"🚀".repeat(32)]{
+        r.text=good.into();assert!(r.validate().is_ok());
+    }
+    for bad in [""," ","draft\n","a\t","\u{1b}","a\u{202e}","a\u{85}",&"🚀".repeat(33),&"x".repeat(65)]{
         r.text=bad.into();assert!(r.validate().is_err());
     }
 }
@@ -306,8 +316,7 @@ impl LabelGoal{
         match &self.operation{
             LabelOperation::Click=>{},
             LabelOperation::Scroll{detents}=>ensure!((-3..=3).contains(detents)&&*detents!=0,"invalid wheel detents"),
-            LabelOperation::Type{text}=>ensure!((1..=64).contains(&text.len())&&!text.trim().is_empty()
-                &&text.bytes().all(|c|(32..=126).contains(&c)),"invalid focused text"),
+            LabelOperation::Type{text}=>validate_client_text(text)?,
             LabelOperation::Drag{destination}=>{
                 self.request(destination).validate()?;
                 ensure!(destination!=&self.label&&destination!=&self.witness,"drag labels must be distinct");
