@@ -298,7 +298,9 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                 virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(Span)=0;
             };
             auto control=session.as<IntervalSession>();
-            check_hresult(control->put_MinUpdateInterval(Span{80000}));
+             // An 8 ms minimum skips alternate refreshes on a 144 Hz display.
+            // Request a 5 ms floor, within the watch budget of 256 frames/s.
+            check_hresult(control->put_MinUpdateInterval(Span{50000}));
             Span value{};check_hresult(control->get_MinUpdateInterval(&value));
             auto actual=value.duration;need(actual>0,"invalid capture interval");interval_100ns=uint64_t(actual);
         }
@@ -490,6 +492,12 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
         validate(x,y);auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
+        // Win32 translates mouse LPARAMs between the sender and recipient.
+        // Send recipient-logical points from a matching thread context.
+        auto mouse=[&](UINT msg,WPARAM flags,LPARAM point,UINT timeout){
+            Dpi receiver(GetWindowDpiAwarenessContext(hwnd));
+            return SendMessageTimeoutW(hwnd,msg,flags,point,SMTO_ABORTIFHUNG|SMTO_BLOCK,timeout,&reply);
+        };
         // Four bounded intermediate positions; validate the entire sampled path before mutation.
         POINT path[5]{};
         if(drag){
@@ -546,7 +554,7 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             focused();
         }else if(drag){
             auto send=[&](UINT message,WPARAM flags,LPARAM point){
-                need(SendMessageTimeoutW(hwnd,message,flags,point,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&reply)!=0,"visual drag dispatch failed; outcome uncertain");
+                need(mouse(message,flags,point,25)!=0,"visual drag dispatch failed; outcome uncertain");
             };
             try{
                 send(WM_LBUTTONDOWN,MK_LBUTTON,lparam);
@@ -566,11 +574,11 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
         }else if(wheel_delta!=0){
             // WM_MOUSEWHEEL uses signed screen coordinates, unlike clicks.
             need(logical_screen.x>=-32768&&logical_screen.x<=32767&&logical_screen.y>=-32768&&logical_screen.y<=32767,"wheel screen point outside message range");
-            need(SendMessageTimeoutW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(0,short(wheel_delta)),MAKELPARAM(logical_screen.x,logical_screen.y),SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual wheel dispatch failed");
+            need(mouse(WM_MOUSEWHEEL,MAKEWPARAM(0,short(wheel_delta)),MAKELPARAM(logical_screen.x,logical_screen.y),250)!=0,"visual wheel dispatch failed");
         }else{
-            need(SendMessageTimeoutW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&reply)!=0,"visual button down failed");
+            need(mouse(WM_LBUTTONDOWN,MK_LBUTTON,lparam,250)!=0,"visual button down failed");
             validate(x,y);need(MAKELPARAM(client.x,client.y)==lparam,"visual click client mapping changed");
-            need(SendMessageTimeoutW(hwnd,WM_LBUTTONUP,0,lparam,SMTO_ABORTIFHUNG|SMTO_BLOCK,750,&reply)!=0,"visual button up failed; outcome uncertain");
+            need(mouse(WM_LBUTTONUP,0,lparam,750)!=0,"visual button up failed; outcome uncertain");
         }
         *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
         phase="post-scope";need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");

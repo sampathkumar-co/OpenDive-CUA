@@ -165,7 +165,7 @@ def run(exe,continuous=False,sustained=False):
         if "first_sample_100ns" in v:
             result["critical_start_from_baseline_us"]=[
                 (start-v["first_sample_100ns"]*100)//1000 for start in critical_start]
-        result["setup_us"]=v["setup_us"]
+        result["setup_us"]=v["setup_us"];result["capture_interval_100ns"]=v.get("capture_interval_100ns")
         if sustained:
             result.update({k:v[k] for k in (
                 "sample_gap_p95_us","sample_gap_max_us","sample_gaps_over_60hz_period",
