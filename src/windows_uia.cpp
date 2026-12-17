@@ -253,38 +253,62 @@ Item path_exact(HWND root,DWORD pid,const OdNode& target){
 // identity. After a successful action only, locate the same live element
 // within that same parent at its original prefix. A recreated element,
 // changed parent, runtime, name/ID or native mapping is still refused.
-ComPtr<IUIAutomationElement> pin_action_parent(HWND root,DWORD pid,const OdNode& target,IUIAutomationElement* element){
-    if(!target.path_len)return {};
-    auto parent=path_element(root,pid,target.path,target.path_len-1);
+// Freeze every ancestor before the mutation. Indices may change, but
+// no ancestor substitution or cross-container relocation is permitted.
+using ActionAncestry=std::vector<ComPtr<IUIAutomationElement>>;
+ActionAncestry pin_action_ancestry(HWND root,DWORD pid,const OdNode& target,IUIAutomationElement* element){
+    ActionAncestry chain;
+    if(!target.path_len)return chain;
     auto& u=session().uia;ComPtr<IUIAutomationTreeWalker> walker;
-    hr(u->get_ControlViewWalker(walker.GetAddressOf()),"action parent walker");
-    ComPtr<IUIAutomationElement> actual;hr(walker->GetParentElement(element,actual.GetAddressOf()),"action parent");
-    BOOL same=FALSE;need(bool(actual),"action parent absent");
-    hr(u->CompareElements(parent.Get(),actual.Get(),&same),"action parent comparison");
-    need(same,"action parent changed");return parent;
-}
-Item post_same_parent(HWND root,DWORD pid,OdNode& key,IUIAutomationElement* retained,IUIAutomationElement* approved_parent){
-    need(key.path_len>0&&approved_parent,"missing approved post parent");
-    auto parent=path_element(root,pid,key.path,key.path_len-1);
-    auto& u=session().uia;BOOL same=FALSE;
-    hr(u->CompareElements(parent.Get(),approved_parent,&same),"post parent comparison");
-    need(same,"post parent replaced");
-    ComPtr<IUIAutomationTreeWalker> walker;hr(u->get_ControlViewWalker(walker.GetAddressOf()),"post sibling walker");
-    ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"post first sibling");
-    uint32_t found=0,count=0;auto deadline=Clock::now()+std::chrono::milliseconds(500);
-    for(uint32_t i=0;child;++i){
-        need(i<512&&Clock::now()<deadline,"post sibling inventory incomplete");
-        same=FALSE;hr(u->CompareElements(retained,child.Get(),&same),"post sibling identity");
-        if(same){found=i;++count;need(count==1,"post sibling identity ambiguous");}
-        ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"post next sibling");child=next;
+    hr(u->get_ControlViewWalker(walker.GetAddressOf()),"action ancestry walker");
+    ComPtr<IUIAutomationElement> current(element);
+    for(uint32_t depth=target.path_len;;--depth){
+        auto at=path_element(root,pid,target.path,depth);
+        BOOL same=FALSE;
+        hr(u->CompareElements(at.Get(),current.Get(),&same),"action ancestry comparison");
+        need(same,"action ancestry changed");
+        chain.push_back(current);
+        if(depth==0)break;
+        ComPtr<IUIAutomationElement> parent;
+        hr(walker->GetParentElement(current.Get(),parent.GetAddressOf()),"action ancestry parent");
+        need(bool(parent),"action ancestor absent");current=parent;
     }
-    need(count==1,"retained element absent from approved parent");
-    key.path[key.path_len-1]=found;
+    std::reverse(chain.begin(),chain.end());return chain;
+}
+Item post_same_ancestry(HWND root,DWORD pid,OdNode& key,IUIAutomationElement* retained,const ActionAncestry& approved){
+    need(key.path_len>0&&approved.size()==key.path_len+1,"missing approved post ancestry");
+    auto parent=path_element(root,pid,nullptr,0);
+    auto& u=session().uia;BOOL same=FALSE;
+    hr(u->CompareElements(parent.Get(),approved.front().Get(),&same),"post root comparison");
+    need(same,"post root replaced");
+    ComPtr<IUIAutomationTreeWalker> walker;
+    hr(u->get_ControlViewWalker(walker.GetAddressOf()),"post ancestry walker");
+    auto deadline=Clock::now()+std::chrono::milliseconds(700);
+    uint32_t examined=0;
+    for(uint32_t depth=0;depth<key.path_len;++depth){
+        ComPtr<IUIAutomationElement> child,match;
+        hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"post first sibling");
+        uint32_t found=0,count=0;
+        for(uint32_t i=0;child;++i){
+            need(i<512&&++examined<=768&&Clock::now()<deadline,"post ancestry inventory incomplete");
+            same=FALSE;
+            hr(u->CompareElements(approved[depth+1].Get(),child.Get(),&same),"post sibling identity");
+            if(same){found=i;match=child;++count;need(count==1,"post sibling identity ambiguous");}
+            ComPtr<IUIAutomationElement> next;
+            hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"post next sibling");child=next;
+        }
+        need(count==1,"retained element or ancestor absent");
+        key.path[depth]=found;parent=match;
+    }
     auto after=path_exact(root,pid,key);
     same=FALSE;hr(u->CompareElements(retained,after.e.Get(),&same),"post retained identity");
     need(same,"post target replaced");
-    auto reparent=pin_action_parent(root,pid,key,after.e.Get());same=FALSE;
-    hr(u->CompareElements(approved_parent,reparent.Get(),&same),"post final parent identity");need(same,"post parent changed");
+    auto recheck=pin_action_ancestry(root,pid,key,after.e.Get());
+    need(recheck.size()==approved.size(),"post ancestry depth changed");
+    for(size_t i=0;i<approved.size();++i){
+        same=FALSE;hr(u->CompareElements(approved[i].Get(),recheck[i].Get(),&same),"post final ancestry identity");
+        need(same,"post ancestor changed");
+    }
     return after;
 }
 Item exact(HWND root,DWORD pid,const OdNode& target){
@@ -403,7 +427,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         if(!fast_target||!fast_witness){auto current=scan(root,pid,false);if(!fast_target)fresh_from(current,pid,t,*target);if(!fast_witness)fresh_from(current,pid,w,*witness); }
         // Re-read the precondition on the retained element immediately before dispatch.
         OdNode now{};need(node((op==3?w.e:t.e).Get(),pid,now,true,(op==3?witness:target)->path_len!=0)&&valid_transition_state(now,op)&&text_eq(now.value,expected),"UIA precondition changed");
-        auto approved_parent=pin_action_parent(root,pid,op==3?*witness:*target,(op==3?w.e:t.e).Get());
+        auto approved_parent=pin_action_ancestry(root,pid,op==3?*witness:*target,(op==3?w.e:t.e).Get());
         phase="native dispatch";
         ComPtr<IUIAutomationSelectionPattern> initially_empty;
         auto start=Clock::now();
@@ -506,7 +530,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 if((op==5||op==6)&&key.role==50003&&key.hwnd)
                     std::memcpy(key.name,after.name,sizeof(key.name));
                 if(key.path_len){
-                    auto current=post_same_parent(root,pid,key,verify.e.Get(),approved_parent.Get());
+                    auto current=post_same_ancestry(root,pid,key,verify.e.Get(),approved_parent);
                     need(valid_transition_state(current.n,op)&&text_eq(current.n.value,postcondition),"post relocated state mismatch");
                 }else fresh(root,pid,verify,key);
                 if((op==5||op==6)&&key.role==50003&&key.hwnd){
@@ -819,7 +843,7 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
         need(close_number(extended_value(first.n,op),expected),"generic precondition mismatch");
         auto live=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(first.e.Get(),live.e.Get(),&same),"generic identity comparison");need(same,"generic target replaced");
         extended_patterns(live.e.Get(),live.n,mask);need(close_number(extended_value(live.n,op),expected),"generic precondition changed");
-        auto approved_parent=pin_action_parent(root,pid,*target,live.e.Get());
+        auto approved_parent=pin_action_ancestry(root,pid,*target,live.e.Get());
         ComPtr<IUIAutomationElement> approved_container;
         phase="dispatch";auto start=Clock::now();
         if(op==1){
@@ -853,7 +877,7 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
                 extended_patterns(live.e.Get(),state,mask);
                 if(close_number(extended_value(state,op),value)){
                     OdNode key=*target;if(op==4)std::memcpy(key.name,state.name,sizeof(key.name));
-                    auto after=post_same_parent(root,pid,key,live.e.Get(),approved_parent.Get());
+                    auto after=post_same_ancestry(root,pid,key,live.e.Get(),approved_parent);
                     extended_patterns(after.e.Get(),after.n,mask);need(close_number(extended_value(after.n,op),value),"generic state changed");
                     if(op==2&&(live.n.capabilities&4))need((after.n.capabilities&4)&&close_number(after.n.scroll_v,live.n.scroll_v),"vertical scroll side effect");
                     if(op==3&&(live.n.capabilities&2))need((after.n.capabilities&2)&&close_number(after.n.scroll_h,live.n.scroll_h),"horizontal scroll side effect");

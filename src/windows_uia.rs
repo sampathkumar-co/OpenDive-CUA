@@ -129,7 +129,11 @@ fn post_selector(t:&UiaTarget,post:&Node)->Result<UiaTarget>{
     let mut next=t.clone();next.name=text(&post.name)?;
     if let Some(old)=&t.tree_path{
         let len=post.path_len as usize;
-        ensure!(len>0&&len==old.len()&&len<=post.path.len()&&post.path[..len-1]==old[..len-1],"post selector left approved parent");
+        // Native verification pins the entire COM ancestry; only its
+        // sibling indices may move. A returned path is evidence, never
+        // an approval to act again. Depth and original identity stay fixed.
+        ensure!(len>0&&len==old.len()&&len<=post.path.len(),"post selector ancestry depth changed");
+        ensure!(post.n as usize==t.runtime.len()&&post.n>0&&post.n as usize<=post.runtime.len()&&post.runtime[..post.n as usize]==t.runtime[..]&&post.role==t.role&&text(&post.id)?==t.automation_id,"post selector identity changed");
         next.tree_path=Some(post.path[..len].to_vec());
     }
     next.validate()?;Ok(next)
