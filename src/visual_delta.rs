@@ -44,6 +44,8 @@ fn changed_packed(w:usize,h:usize,channels:usize,before:&[u8],after:&[u8])->Resu
 #[serde(deny_unknown_fields)]
 pub struct VisualWatchRequest{
     pub window:crate::semantic::Window,pub process_created:u64,pub duration_ms:u32,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub state_events:bool,
 }
 impl VisualWatchRequest{
     pub fn validate(&self)->Result<()>{
@@ -75,10 +77,11 @@ pub fn perception_region(w:u32,h:u32,regions:&[Region])->Result<Option<crate::vi
 pub struct WatchAccumulator{
     width:usize,height:usize,previous:Vec<u8>,
     union:std::collections::BTreeMap<(u32,u32),u32>,
+    pub sample_stamps:Vec<u64>,
     pub frames:u32,pub transitions:u32,pub delta_us:Vec<u128>,
 }
 impl WatchAccumulator{
-    pub fn new()->Self{Self{width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
+    pub fn new()->Self{Self{sample_stamps:Vec::new(),width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
     pub fn push(&mut self,w:usize,h:usize,pixels:&[u8])->Result<()>{
         ensure!(self.frames<2560&&pixels.len()==frame_len(w,h,4)?,"visual frame budget");
         if self.frames==0{
@@ -89,8 +92,20 @@ impl WatchAccumulator{
             let changed=changed_bgra(w,h,&self.previous,pixels)?;
             if !changed.is_empty(){
                 self.transitions+=1;
-                for region in changed{*self.union.entry((region.y,region.x)).or_default()+=1;}
-                self.previous.copy_from_slice(pixels);
+                // For sparse updates retain all unchanged bytes in place. Bypass
+                // many strided copies when a large fraction of tiles changed.
+                let dense=changed.len()*TILE*TILE*8>=w*h;
+                for region in changed{
+                    *self.union.entry((region.y,region.x)).or_default()+=1;
+                    if !dense{
+                        for row in region.y..region.y+region.height{
+                            let start=4*(row as usize*w+region.x as usize);
+                            let end=start+4*region.width as usize;
+                            self.previous[start..end].copy_from_slice(&pixels[start..end]);
+                        }
+                    }
+                }
+                if dense{self.previous.copy_from_slice(pixels);}
             }
             // Measure the complete delta consumer, including union and copy.
             self.delta_us.push(start.elapsed().as_micros());
@@ -106,6 +121,21 @@ impl WatchAccumulator{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn sparse_updates_preserve_exact_history(){
+        let (w,h)=(643,355);
+        let mut image=vec![0;w*h*4];
+        let mut watch=WatchAccumulator::new();
+        for n in 0..50{
+            image[(n*2293)%(w*h)*4+n%4]^=255;
+            image[w*h*4-1]^=1;
+            watch.push(w,h,&image).unwrap();
+            assert_eq!(watch.previous,image);
+        }
+        image.fill(17);
+        watch.push(w,h,&image).unwrap();
+        assert_eq!(watch.previous,image);
+    }
     #[test]
     fn selective_region_conservative_bounds(){
         assert!(perception_region(1920,1080,&[]).unwrap().is_none());

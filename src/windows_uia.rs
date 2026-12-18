@@ -100,6 +100,7 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target,&mut edit_route)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
+    if edit_route==2{result["dispatch_route"]=json!("win32_auto_button");}
     if op==1{result["dispatch_route"]=json!(if edit_route==1{"win32_edit"}else{"uia_value"});}
     if op==5||op==6||(op!=3&&t.tree_path.is_some()){
         let next=post_selector(t,&post_target)?;
@@ -170,7 +171,8 @@ pub fn transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
     check(unsafe{od_uia_transition(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,expected,value,&mut dispatch,&mut prepare,&mut verify,&mut post)})?;
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"generic target exited; outcome uncertain");
     let next=post_selector(t,&post)?;
-    Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
+    let route=if post.flags&0x20000000!=0{"win32_auto_button"}else if post.flags&0x10000000!=0{"win32_combo"}else{"uia_pattern"};
+    Ok(json!({"verified":true,"adapter":"native_uia_transition","dispatch_route":route,"dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":value,"post_target":next}))
 }
 
 pub fn observed_transition(t:&UiaTarget,change:&UiaTransition)->Result<Value>{
@@ -416,15 +418,23 @@ pub fn visual_reference(req:&crate::visual_reference::ReferenceRequest)->Result<
     ensure!(req.region.is_none_or(|r|r==observed),"reference crop mismatch");
     let len=u64::from(info.cw)*u64::from(info.ch)*4;ensure!(len<=pixels.len() as u64,"reference frame overflow");
     let begin=std::time::Instant::now();
-    let mut matches=crate::visual_reference::match_reference(info.cw,info.ch,&pixels[..len as usize],req.width,req.height,&reference)?;
+    let bytes=&pixels[..len as usize];
+    let (mut matches,uncertain)=if req.scaled_glyph{
+        crate::visual_reference::icon::detect(info.cw,info.ch,bytes,req.width,req.height,&reference)?
+    }else{(crate::visual_reference::match_reference(info.cw,info.ch,bytes,req.width,req.height,&reference)?,0)};
+    let digest=if req.region.is_none()&&matches.len()==1&&uncertain==0{
+        use sha2::{Digest,Sha256};
+        crate::visual_model::encode(info.cw,info.ch,bytes).ok().map(|i|format!("{:x}",Sha256::digest(i.png_base64.as_bytes())))
+    }else{None};
     for m in &mut matches{m.x+=info.cx;m.y+=info.cy;}
     let perception_us=begin.elapsed().as_micros();
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"reference process exited");
-    Ok(json!({"verified":true,"adapter":"wgc_exact_reference","authorization":"proposal_only",
-        "status":match matches.len(){0=>"reference_not_found",1=>"unique_reference_requires_review",_=>"ambiguous"},
+    Ok(json!({"verified":true,"adapter":if req.scaled_glyph{"wgc_scaled_glyph"}else{"wgc_exact_reference"},
+        "frame_sha256_base64":digest,"uncertain_candidates":uncertain,"authorization":"proposal_only",
+        "status":if uncertain!=0{"ambiguous"}else{match matches.len(){0=>"reference_not_found",1=>"unique_reference_requires_review",_=>"ambiguous"}},
         "candidates":matches,"source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},
         "observed_region":observed,"whole_frame_examined":info.cx==0&&info.cy==0&&info.cw==info.w&&info.ch==info.h,
-        "global_uniqueness_verified":false,"semantic_identity_verified":false,"same_scale_exact_rgb":true,
+        "global_uniqueness_verified":false,"semantic_identity_verified":false,"same_scale_exact_rgb":!req.scaled_glyph,
         "capture_us":info.capture_us,"perception_us":perception_us,"observation_us":start.elapsed().as_micros(),
         "input_dispatched":false,"executable_target":false,"raw_frame_files_retained":0,"qualification":false}))
 }
@@ -541,23 +551,24 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     use std::ffi::c_void;
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64,gap_p95_us:u64,gap_max_us:u64,gaps_over_60hz:u64,cpu_us:u64,peak_working_set:u64,first_sample_100ns:u64}
-    type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize)->i32;
-    extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
+    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64,gap_p95_us:u64,gap_max_us:u64,gaps_over_60hz:u64,cpu_us:u64,peak_working_set:u64,first_sample_100ns:u64,queued_pairs:u64,callbacks:u64,events:u64,delayed_us:u64}
+    type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize,u64)->i32;
+    extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,events:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
     // C++ invokes synchronously on the same thread. The pixel slice lives
     // only for the callback; the accumulator owns a bounded previous copy.
-    extern "C" fn frame(state:*mut c_void,w:u32,h:u32,pixels:*const u8,len:usize)->i32{
+    extern "C" fn frame(state:*mut c_void,w:u32,h:u32,pixels:*const u8,len:usize,stamp:u64)->i32{
         if state.is_null()||pixels.is_null()||len>MAX_PIXELS*4{return 0;}
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
             let a=unsafe{&mut *state.cast::<WatchAccumulator>()};
             let data=unsafe{std::slice::from_raw_parts(pixels,len)};
-            i32::from(a.push(w as usize,h as usize,data).is_ok())
+            if a.push(w as usize,h as usize,data).is_err(){return 0;}
+            a.sample_stamps.push(stamp);1
         })).unwrap_or(0)
     }
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual watch process");
     let mut info=Info::default();let mut acc=WatchAccumulator::new();
-    check(unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,frame,(&mut acc as *mut WatchAccumulator).cast(),&mut info)})?;
+    check(unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,u32::from(req.state_events),frame,(&mut acc as *mut WatchAccumulator).cast(),&mut info)})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual watch process exited");
     ensure!(info.frames==acc.frames&&info.frames>0&&info.elapsed_us>0,"watch frame accounting mismatch");
     acc.delta_us.sort_unstable();
@@ -566,7 +577,11 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     let suggested_region=crate::visual_delta::perception_region(info.w,info.h,&regions)?;
     Ok(json!({"verified":true,"adapter":"wgc_bounded_visual_watch","authorization":"observation_only",
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"frames":info.frames,
-        "first_sample_100ns":info.first_sample_100ns,
+        "first_sample_100ns":info.first_sample_100ns,"sample_stamps_100ns":acc.sample_stamps,
+        "queued_pairs":info.queued_pairs,"frame_callbacks":info.callbacks,
+        "delivery_age_p95_us":info.delayed_us,
+        "state_event_hints":req.state_events.then_some(info.events),
+        "state_events_prove_presentation":false,
         "region_transition_counts":acc.counts(),
         "sample_gap_p95_us":(info.frames>1).then_some(info.gap_p95_us),
         "sample_gap_max_us":(info.frames>1).then_some(info.gap_max_us),

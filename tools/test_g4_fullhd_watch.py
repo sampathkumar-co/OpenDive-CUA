@@ -22,6 +22,19 @@ u.SetThreadDpiAwarenessContext.restype=C.c_void_p
 d.DwmGetWindowAttribute.argtypes=[W.HWND,W.DWORD,C.c_void_p,W.DWORD]
 d.DwmFlush.restype=C.c_long
 
+class Timing(C.Structure):
+    # Packed DWM_TIMING_INFO from dwmapi.h. Global compositor timing only.
+    _pack_=1
+    _fields_=[("size",W.DWORD),("refresh_rate",C.c_uint64),("period",C.c_uint64),
+              ("compose_rate",C.c_uint64),("vblank",C.c_uint64),("refresh",C.c_uint64),
+              ("dx_refresh",W.DWORD),("compose",C.c_uint64),("frame",C.c_uint64),
+              ("rest",C.c_byte*228)]
+def timing():
+    t=Timing();t.size=C.sizeof(t)
+    if d.DwmGetCompositionTimingInfo(None,C.byref(t))!=0:return None
+    return (t.refresh,t.frame)
+u.NotifyWinEvent.argtypes=[W.DWORD,W.HWND,W.LONG,W.LONG]
+
 def fixture(stop,ready):
     previous=u.SetThreadDpiAwarenessContext(C.c_void_p(-4))
     assert previous,"PMv2 DPI unavailable"
@@ -49,6 +62,7 @@ def fixture(stop,ready):
         if msg==wc.WM_PAINT:
             paint(hwnd);return 0
         if msg==UPDATE:
+            edge=l!=state["pulse"]
             state["updates"]+=1
             if l!=state["pulse"]:
                 for pulse in (state["pulse"],l):
@@ -57,6 +71,10 @@ def fixture(stop,ready):
             if 1<=w<=len(CRITICAL) and w-1 not in state["critical"]:
                 state["critical"].append(w-1)
             gui.InvalidateRect(hwnd,None,False);gui.UpdateWindow(hwnd)
+            if edge:
+                # An accessibility-aware producer can supplement WGC. This
+                # notification never proves the pixels were presented.
+                u.NotifyWinEvent(0x800a,hwnd,-4,0)
             return state["updates"]
         return gui.DefWindowProc(hwnd,msg,w,l)
     cls.lpfnWndProc=proc
@@ -85,7 +103,7 @@ def run(exe,continuous=False,sustained=False):
     duration=10000 if sustained else 2000
     stop=threading.Event();ready=queue.Queue()
     thread=threading.Thread(target=fixture,args=(stop,ready));thread.start()
-    producer=None;errors=[];samples=[];critical_start=[]
+    producer=None;errors=[];samples=[];critical_start=[];edges=[[] for _ in PULSES]
     try:
         hwnd,state=ready.get(timeout=10)
         deadline=time.monotonic()+15
@@ -96,7 +114,7 @@ def run(exe,continuous=False,sustained=False):
         assert C.windll.kernel32.GetProcessTimes(C.c_void_p(-1),*[C.byref(v) for v in times])
         action={"type":"desktop_visual_watch","request":{"window":{"handle":hwnd,"pid":os.getpid(),
             "name":"OpenDive disposable full-HD capture probe","class":"OpenDiveFullHDWatchFixture"},
-            "process_created":times[0].value,"duration_ms":duration}}
+            "process_created":times[0].value,"duration_ms":duration,**({"state_events":True} if sustained else {})}}
         def produce():
             try:
                 # Initial stable frame, then persistent independently known tiles.
@@ -105,6 +123,7 @@ def run(exe,continuous=False,sustained=False):
                 critical=0
                 next_pulse=0
                 remaining=0
+                old=0
                 while (not stop.is_set() and time.perf_counter()-start<
                        (duration/1000+.25 if continuous else 1.45) and len(samples)<duration):
                     elapsed=time.perf_counter()-start
@@ -118,6 +137,12 @@ def run(exe,continuous=False,sustained=False):
                     pulse=next_pulse if remaining else 0
                     if index:critical_start.append(time.perf_counter_ns())
                     count=gui.SendMessage(hwnd,UPDATE,index,pulse)
+                    if old!=pulse:
+                        tick=time.perf_counter_ns()//100
+                        refresh=timing()
+                        for k in (old,pulse):
+                            if k:edges[k-1].append((tick,refresh))
+                        old=pulse
                     if remaining:remaining-=1
                     assert count==len(samples)+1
                     assert d.DwmFlush()==0
@@ -180,6 +205,17 @@ def run(exe,continuous=False,sustained=False):
             result["incomplete_pulses"]=sum(
                 not (p["produced_edges"]==p["observed_edges"]==2)
                 for p in result["pulse_trials"])
+            stamps=v["sample_stamps_100ns"]
+            assert len(stamps)==v["frames"] and all(a<b for a,b in zip(stamps,stamps[1:]))
+            result.update({k:v[k] for k in ("queued_pairs","frame_callbacks","state_event_hints","delivery_age_p95_us")})
+            result["state_notifications_produced"]=sum(state["edges"])
+            result["presentation_proven"]=False
+            for event,interval in zip(result["pulse_trials"],edges,strict=True):
+                if len(interval)!=2:continue
+                (a,ta),(b,tb)=interval
+                event.update(duration_us=(b-a)//10,wgc_timestamps_in_producer_interval=sum(a<=stamp<b for stamp in stamps),
+                             global_refresh_delta=tb[0]-ta[0] if ta and tb else None,
+                             global_composition_delta=tb[1]-ta[1] if ta and tb else None)
             result["heartbeat_transitions"]=counts.get((32,32),0)
         print("G4_FULLHD_DEVELOPMENT",json.dumps(result),flush=True)
         assert len(expected)==len(CRITICAL) and not missed,"critical tile evidence incomplete"

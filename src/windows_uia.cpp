@@ -440,6 +440,40 @@ bool valid_transition_state(const OdNode& n,int op){
     int flag=op==1?2:op==2?4:op==3?10:op==4?32:(op==5||op==6)?64:0;
     return !(n.flags&128)&&(n.flags&flag)!=0;
 }
+// Some standard Win32 auto-radio providers expose SelectionItem state
+// but no SelectionContainer. Only bridge exact UIA-to-HWND mappings backed
+// by the OS auto-button styles, never owner-drawn or manual controls.
+struct AutoButton {
+    HWND hwnd=nullptr,parent=nullptr;
+    LONG_PTR style=0;
+    int id=0;
+    bool checked=false;
+};
+AutoButton auto_button(HWND root,DWORD pid,const OdNode& key,IUIAutomationElement* element){
+    if(!key.hwnd||(key.role!=UIA_CheckBoxControlTypeId&&key.role!=UIA_RadioButtonControlTypeId))return {};
+    auto h=reinterpret_cast<HWND>(static_cast<uintptr_t>(key.hwnd));
+    wchar_t cls[32]{};
+    if(!GetClassNameW(h,cls,32)||_wcsicmp(cls,L"Button"))return {};
+    auto style=GetWindowLongPtrW(h,GWL_STYLE);
+    auto wanted=key.role==UIA_RadioButtonControlTypeId?BS_AUTORADIOBUTTON:BS_AUTOCHECKBOX;
+    if((style&BS_TYPEMASK)!=wanted)return {};
+    need(physical_handle(root,pid,element)==key.hwnd,"auto-button mapping mismatch");
+    auto parent=GetParent(h);
+    need(parent&&(parent==root||child_hwnd(root,pid,parent)),"auto-button parent outside scope");
+    auto id=GetDlgCtrlID(h);
+    need(IsWindowEnabled(root)&&IsWindowEnabled(parent)&&IsWindowEnabled(h)&&IsWindowVisible(h),
+        "auto-button disabled or hidden");
+    DWORD_PTR value=0;
+    need(SendMessageTimeoutW(h,BM_GETCHECK,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&value)
+        &&(value==BST_CHECKED||value==BST_UNCHECKED),"invalid auto-button state");
+    need(child_hwnd(root,pid,h)&&GetParent(h)==parent&&GetDlgCtrlID(h)==id&&GetWindowLongPtrW(h,GWL_STYLE)==style,
+        "auto-button changed during observation");
+    return {h,parent,style,id,value==BST_CHECKED};
+}
+void confirm_button(const AutoButton& a,const AutoButton& b,bool expected){
+    need(a.hwnd&&a.hwnd==b.hwnd&&a.parent==b.parent&&a.id==b.id&&a.style==b.style&&b.checked==expected,
+        "auto-button identity or state disagreement");
+}
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target,int* edit_route) noexcept {
     const char* phase="resolve";
     try{
@@ -448,6 +482,11 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
         auto t=(target->path_len||target->hwnd||target->container)?exact(root,pid,*target):exact_from(initial,pid,*target);
         Item w{};if(op==3){need(witness&&t.n.flags&16,"invoke pattern unavailable");w=(witness->path_len||witness->hwnd||witness->container)?exact(root,pid,*witness):exact_from(initial,pid,*witness);need((w.n.flags&10)!=0&&text_eq(w.n.value,expected),"invoke witness precondition");}
         else{need((op==1&&(t.n.flags&2))||(op==2&&(t.n.flags&4))||(op==4&&(t.n.flags&32))||((op==5||op==6)&&(t.n.flags&64)),"UIA operation unsupported");need(text_eq(t.n.value,expected),"UIA precondition mismatch");}
+        AutoButton button{};
+        if((op==2&&target->role==UIA_CheckBoxControlTypeId)||(op==4&&target->role==UIA_RadioButtonControlTypeId)){
+            button=auto_button(root,pid,*target,t.e.Get());
+            if(button.hwnd)need(button.checked==(expected[0]=='1'),"auto-button precondition disagrees with UIA");
+        }
         phase="pre-dispatch revalidation";
         const bool fast_target=native_fresh(root,pid,t,*target);
         const bool fast_witness=op!=3||native_fresh(root,pid,w,*witness);
@@ -494,6 +533,14 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
             }else{
                 start=Clock::now();hr(p->SetValue(v.p),"set value failed");
             }
+        }
+        else if(button.hwnd){
+            need(op==2||(op==4&&expected[0]=='0'&&postcondition[0]=='1'),"invalid auto-button transition");
+            confirm_button(button,auto_button(root,pid,*target,t.e.Get()),expected[0]=='1');
+            DWORD_PTR result=0;*edit_route=2;
+            start=Clock::now();
+            need(SendMessageTimeoutW(button.hwnd,BM_CLICK,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,500,&result),
+                "auto-button click failed or timed out; outcome uncertain");
         }
         else if(op==2){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle missing");start=Clock::now();hr(p->Toggle(),"toggle failed");}
         else if(op==4){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"selection missing");BOOL old=TRUE;hr(p->get_CurrentIsSelected(&old),"selection precondition");need(!old,"already selected");ComPtr<IUIAutomationElement> parent;hr(p->get_CurrentSelectionContainer(parent.GetAddressOf()),"selection container");need(bool(parent),"missing selection container");int owner=0;hr(parent->get_CurrentProcessId(&owner),"container PID");need(DWORD(owner)==pid,"foreign selection container");auto container=pattern<IUIAutomationSelectionPattern>(parent.Get(),UIA_SelectionPatternId);need(bool(container),"container pattern missing");BOOL multi=TRUE;hr(container->get_CurrentCanSelectMultiple(&multi),"selection cardinality");if(multi){
@@ -565,6 +612,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                     if(op==6||!pattern<IUIAutomationExpandCollapsePattern>(verify.e.Get(),UIA_ExpandCollapsePatternId))
                         need(native_combo_state(root,pid,combo,state)&&state==(postcondition[0]=='1'),"native combo readback mismatch");
                 }
+                if(button.hwnd)confirm_button(button,auto_button(root,pid,*target,verify.e.Get()),postcondition[0]=='1');
                 *post_target=key;*verify_us=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-dispatched).count();return nullptr;
             }
             Sleep(5);
@@ -832,6 +880,23 @@ extern "C" const char* od_uia_page(uintptr_t h,uint32_t pid,const uint32_t* path
                     if(cache)hr(child->BuildUpdatedCache(cache.Get(),cached.GetAddressOf()),"bounded capability cache refresh");
                     extended_patterns(child.Get(),n,0xffffffffu,cached.Get());
                     n.hwnd=physical_handle(root,pid,child.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(root,pid,child.Get());
+                    // Expose the mapped provider for role/ID-scoped structured goals.
+                    // The normal SelectionItem contract requires a single-select
+                    // container. Standard radio buttons instead have OS group semantics.
+                    if(n.hwnd&&n.role==UIA_RadioButtonControlTypeId&&(n.flags&32)&&!(n.capabilities&32)){
+                        auto b=auto_button(root,pid,n,child.Get());
+                        if(b.hwnd){
+                            need(b.checked==(n.value[0]=='1'),"radio observation disagrees with native state");
+                            n.capabilities|=32;n.selected_state=b.checked?1:0;
+                        }
+                    }
+                    if(n.hwnd&&n.role==UIA_ComboBoxControlTypeId&&(n.flags&64)&&!(n.capabilities&8)){
+                        bool state=false;
+                        if(native_combo_state(root,pid,reinterpret_cast<HWND>(static_cast<uintptr_t>(n.hwnd)),state)){
+                            need(state==(n.value[0]=='1'),"combo observation disagrees with native state");
+                            n.capabilities|=8;n.expand_state=state?1:0;
+                        }
+                    }
                     if(n.hwnd){auto h=reinterpret_cast<HWND>(static_cast<uintptr_t>(n.hwnd));if(classic_text(root,pid,h))n.capabilities|=65536u;if(report_grid(root,pid,h))n.capabilities|=131072u;}
                 }else{
                     // Structural metadata only. No Value or Text pattern read
@@ -892,7 +957,31 @@ extern "C" const char* od_uia_transition(uintptr_t h,uint32_t pid,const OdNode* 
         auto overall=Clock::now();HWND root=reinterpret_cast<HWND>(h);
         need(target->path_len&&std::isfinite(expected)&&std::isfinite(value)&&!close_number(expected,value),"invalid generic transition");
         need(op>=1&&op<=6,"invalid transition pattern");const uint32_t mask=(op==2||op==3)?6u:(1u<<(op-1));
-        auto first=path_exact(root,pid,*target);extended_patterns(first.e.Get(),first.n,mask);
+        auto first=path_exact(root,pid,*target);
+        // Keep the same action and permission protocol for structured goals.
+        // Resolve the provider before mutation. Never replay an uncertain write.
+        if(target->hwnd&&((op==5&&target->role==UIA_CheckBoxControlTypeId)||
+                          (op==6&&target->role==UIA_RadioButtonControlTypeId)||
+                          (op==4&&target->role==UIA_ComboBoxControlTypeId))){
+            bool state=false;
+            bool mapped=op==4?native_combo_state(root,pid,reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd)),state):
+                auto_button(root,pid,*target,first.e.Get()).hwnd!=nullptr;
+            if(mapped){
+                need((expected==0||expected==1)&&(value==0||value==1)&&(op!=6||value==1),"invalid mapped transition");
+                const uint16_t zero[]={'0',0},one[]={'1',0};
+                int route=0;
+                const auto before=Clock::now();
+                auto err=od_uia_change(h,pid,target,op==4?6:op==5?2:4,expected?one:zero,value?one:zero,
+                    value?one:zero,nullptr,dispatch,prepare,verify,post_target,&route);
+                if(!err){
+                    *prepare+=std::chrono::duration_cast<std::chrono::microseconds>(before-overall).count();
+                    if(route==2)post_target->flags|=0x20000000;
+                    if(op==4)post_target->flags|=0x10000000;
+                }
+                return err;
+            }
+        }
+        extended_patterns(first.e.Get(),first.n,mask);
         need(close_number(extended_value(first.n,op),expected),"generic precondition mismatch");
         auto live=path_exact(root,pid,*target);BOOL same=FALSE;hr(session().uia->CompareElements(first.e.Get(),live.e.Get(),&same),"generic identity comparison");need(same,"generic target replaced");
         extended_patterns(live.e.Get(),live.n,mask);need(close_number(extended_value(live.n,op),expected),"generic precondition changed");

@@ -1,5 +1,7 @@
 //! Generic same-scale exact RGB reference matching. Not a semantic model.
 //! All matches are review-only. No capture or action authority here.
+#[path="icon.rs"]
+pub mod icon;
 use anyhow::{ensure,Result};
 use serde::{Serialize,Deserialize};
 use crate::visual_delta::{Region,MAX_PIXELS};
@@ -7,6 +9,8 @@ use crate::visual_grounding::RegionInput;
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReferenceRequest{
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub scaled_glyph:bool,
     pub window:crate::semantic::Window,pub process_created:u64,
     pub width:u32,pub height:u32,pub rgb_hex:String,
     #[serde(default,skip_serializing_if="Option::is_none")]

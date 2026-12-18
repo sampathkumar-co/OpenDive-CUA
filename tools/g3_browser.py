@@ -5,7 +5,7 @@ callback. The browser is disposable; no imported cookies, profiles or secrets.
 Browser interception is not a general OS-level network sandbox.
 """
 from urllib.parse import urlsplit
-import json,http.client,time,socket,threading
+import json,http.client,time,socket,threading,select
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
@@ -28,6 +28,47 @@ class LowLatencyHTTP(http.client.HTTPConnection):
     def connect(self):
         super().connect()
         self.sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+
+class StatelessLoopback:
+    """Single worker, single literal origin, serialized stateless local GETs only.
+
+    No response cache, cookies, browser state, auth or application headers.
+    The caller must explicitly select a trusted stateless local transport.
+    Never pool public traffic or APIRequestContext traffic.
+    """
+    def __init__(self,url):
+        self.allowed=origin(url)
+        if self.allowed[1]!="127.0.0.1":
+            raise ValueError("stateless pool requires loopback")
+        self.http=LowLatencyHTTP(*self.allowed[1:],timeout=1.5)
+        self.last=None
+        self.closed=False
+        self.busy=False
+
+    def close(self):
+        self.closed=True
+        self.http.close()
+
+    def acquire(self,allowed):
+        if self.closed or self.busy or self.allowed!=allowed:
+            raise RuntimeError("invalid local connection lease")
+        self.busy=True
+        # Expire idle connections before a new operation. Never retry a GET.
+        if self.last is not None and time.monotonic()-self.last>5:
+            self.http.close()
+        sock=self.http.sock
+        if sock is not None:
+            readable,_,errors=select.select([sock],[],[sock],0)
+            if readable or errors or sock.getpeername()!=allowed[1:]:
+                self.close()
+                raise RuntimeError("stale or unexpected local connection")
+        return self.http
+
+    def release(self):
+        if self.closed or not self.busy:
+            raise RuntimeError("invalid local connection release")
+        self.last=time.monotonic()
+        self.busy=False
 
 def strict_get(connection,url,allowed):
     if origin(url)!=allowed:raise ValueError("origin denied")
@@ -113,13 +154,18 @@ class OriginProxy:
         self.server.shutdown();self.server.server_close();self.thread.join(timeout=1)
 
 class Browser:
-    def __init__(self,allowed_origin,transport="playwright",shared_browser=None,shared_proxy=None):
+    def __init__(self,allowed_origin,transport="playwright",shared_browser=None,shared_proxy=None,stateless=None):
         if transport not in ("playwright","local_http","proxy_http","proxy_direct"):raise ValueError("unknown transport")
         self.allowed=origin(allowed_origin)
         if urlsplit(allowed_origin).path not in ("","/") or urlsplit(allowed_origin).query or urlsplit(allowed_origin).fragment:
             raise ValueError("origin must not contain path, query or fragment")
         self._initialize(transport,shared_browser,shared_proxy)
+        if stateless is not None:
+            if transport!="local_http" or shared_browser is None or self.allowed!=stateless.allowed:
+                raise ValueError("invalid shared stateless HTTP scope")
+            self.stateless=stateless
     def _initialize(self,transport,shared_browser,shared_proxy):
+        self.stateless=None
         self.transport=transport
         self.connection=None
         self.route_us=[]
@@ -224,7 +270,9 @@ class Browser:
             self.bad=True
             r.abort()
             return
-        if self.connection is None:
+        if self.stateless is not None:
+            self.connection=self.stateless.acquire(self.allowed)
+        elif self.connection is None:
             self.connection=LowLatencyHTTP(self.allowed[1],self.allowed[2],timeout=1.5)
         # Do not retry a failed request. No response is cached or synthesized.
         self.connection.request("GET",target,headers={"Accept-Encoding":"identity"})
@@ -252,6 +300,9 @@ class Browser:
             raise ValueError("invalid fixture response length")
         body=response.read(int(length)+1)
         if len(body)!=int(length):raise ValueError("incomplete HTTP response")
+        if self.stateless is not None:
+            self.stateless.release()
+            self.connection=None
         # Preserve real origin and page bytes. The fixture has no session state
         # or other response headers; this transport is not a general browser proxy.
         r.fulfill(status=200,headers={"content-type":content_type,"cache-control":"no-store"},body=body)
@@ -260,7 +311,9 @@ class Browser:
     def _unexpected_page(self,p):
         self.bad=True
         p.close()
-    def __exit__(self,*_):
+    def __exit__(self,*exc):
+        if self.stateless is not None and (self.bad or self.blocked or self.stateless.busy or any(exc)):
+            self.stateless.close()
         if self.connection is not None:
             self.connection.close()
             self.connection=None

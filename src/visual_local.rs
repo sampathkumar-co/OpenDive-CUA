@@ -69,11 +69,36 @@ impl PointProposal {
         }
     }
 }
+pub const SPECIALIZED:[(&str,&str);2]=[
+("osunlp/UGround-V1-2B","ea7109f9573e5d8ee5170e425bd1fd73f2020e06"),
+("showlab/ShowUI-2B","cabec4fcc48d15ffd3efe0b33ea9bc7d41509d60")];
+
+#[derive(Debug,Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuiPoint{
+    pub model:String,pub revision:String,pub png_sha256:String,pub xy:[f64;2],
+}
+impl GuiPoint{
+    pub fn map(&self,model:&str,digest:&str,r:RegionInput)->Result<[u32;2]>{
+        r.validate(4096,4096)?;
+        ensure!(model==self.model && SPECIALIZED.contains(&(model,self.revision.as_str())),"wrong specialized model");
+        ensure!(digest.len()==64 && digest.bytes().all(|b|b.is_ascii_hexdigit()) && self.png_sha256==digest,"wrong frame");
+        let scale=if model==SPECIALIZED[0].0{1000.0}else{1.0};
+        let axis=|v:f64,n:u32|->Result<u32>{
+            ensure!((0.0..=scale).contains(&v),"invalid specialized coordinate");
+            Ok(((v/scale*f64::from(n)).floor() as u32).min(n-1))
+        };
+        Ok([r.x+axis(self.xy[0],r.width)?,r.y+axis(self.xy[1],r.height)?])
+    }
+}
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(untagged)]
+enum Reply { Scored(PointProposal), Gui(GuiPoint) }
 pub struct Session {
     python: PathBuf,
     model: &'static str,
     revision: &'static str,
-    last: Option<([u8; 32], PointProposal)>,
+    last: Option<([u8; 32], Reply)>,
 }
 impl Session {
     pub fn configured() -> Result<Self> {
@@ -85,9 +110,10 @@ impl Session {
             python.is_absolute() && python.is_file(),
             "invalid local Python path"
         );
-        let name = std::env::var("OPENDIVE_LOCAL_MODEL").unwrap_or_else(|_| MODELS[0].0.into());
+        let name = std::env::var("OPENDIVE_LOCAL_MODEL").unwrap_or_else(|_| SPECIALIZED[0].0.into());
         let &(model, revision) = MODELS
             .iter()
+            .chain(SPECIALIZED.iter())
             .find(|(m, _)| *m == name)
             .context("unsupported offline model")?;
         Ok(Self {
@@ -134,9 +160,10 @@ impl Session {
         let input = json!({"model":self.model,"revision":self.revision,"probe":true});
         let result: Value = serde_json::from_slice(&self.run(input, cancel, 30)?)?;
         Ok(
-            json!({"model":self.model,"revision":self.revision,"runtime":result,"region":true,"confidence_floor":MIN_CONFIDENCE,"offline":true,"input_authorized":false}),
+            json!({"model":self.model,"revision":self.revision,"runtime":result,"region":true,"confidence_floor":(!self.review_only()).then_some(MIN_CONFIDENCE),"review_only":self.review_only(),"offline":true,"input_authorized":false}),
         )
     }
+    pub fn review_only(&self)->bool{SPECIALIZED.iter().any(|(m,_)|self.model==*m)}
     pub fn clear(&mut self) {
         self.last = None;
     }
@@ -151,6 +178,7 @@ impl Session {
     ) -> Result<(Value, Option<VisualClickRequest>)> {
         cancel.check()?;
         request.validate()?;
+        ensure!(witness.is_none() || !self.review_only(),"unscored model requires independent validation");
         image.validate()?;
         let full = RegionInput {
             x: 0,
@@ -180,9 +208,12 @@ impl Session {
             serde_json::from_slice(&reply).context("invalid offline proposal")?
         };
         cancel.check()?;
-        let point = proposal.map(self.model, &digest, region)?;
+        let point=match &proposal{
+            Reply::Gui(p)=>Some(p.map(self.model,&digest,region)?),
+            Reply::Scored(p)=>p.map(self.model,&digest,region)?,
+        };
         self.last = Some((key, proposal.clone()));
-        let observation = json!({"proposal":proposal,"candidate_frame_point":point,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,"cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false});
+        let observation = json!({"proposal":proposal,"uncalibrated_point":self.review_only(),"candidate_frame_point":point,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,"cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false});
         let click = if let Some(witness) = witness {
             ensure!(
                 request.capture.region.is_none(),
@@ -309,5 +340,18 @@ mod tests {
         assert_eq!(p.map(m, &h, r).unwrap(), None);
         p.confidence = f64::NAN;
         assert!(p.map(m, &h, r).is_err());
+    }
+}
+
+#[test]
+fn gui_projection(){
+    let h="d".repeat(64);
+    let r=RegionInput{x:50,y:20,width:100,height:200};
+    for (i,(m,rev)) in SPECIALIZED.iter().enumerate(){
+        let mut p=GuiPoint{model:m.to_string(),revision:rev.to_string(),png_sha256:h.clone(),xy:if i==0{[200.,1000.]}else{[0.2,1.]}};
+        assert_eq!(p.map(m,&h,r).unwrap(),[70,219]);
+        assert!(p.map(m,&"a".repeat(64),r).is_err());
+        p.xy[0]=f64::NAN;
+        assert!(p.map(m,&h,r).is_err());
     }
 }

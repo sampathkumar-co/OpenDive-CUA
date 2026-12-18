@@ -8,11 +8,95 @@ use serde_json::{json,Value};
 use std::io::Write;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from="Request")]
 struct Batch {
     steps: Vec<Step>,
-    #[serde(default)]
     final_checks: Vec<FinalCheck>,
+    api_checks: usize,
+}
+
+// Batch-wide surfaces describe where equivalent controls may be sought.
+// They never convey broker permissions. Validate every compiled step using
+// the same policy, origin, budget, activation and visual gates as raw steps.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    steps: Option<Vec<Step>>,
+    #[serde(default)] final_checks: Vec<FinalCheck>,
+    scope: Option<Surfaces>,
+    page: Option<Page>,
+    outcomes: Option<Vec<Outcome>>,
+    #[serde(default)] api_checks: Vec<ApiCheck>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Surfaces {
+    desktop: Option<crate::semantic::UiaPageRequest>,
+    #[serde(default)] browser: bool,
+    #[serde(default)] allow_visual: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page { url:String, expected_title:String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Outcome { label:String, desired:ResolveDesired }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApiCheck { url:String, expected:Value }
+
+impl TryFrom<Request> for Batch {
+    type Error=anyhow::Error;
+    fn try_from(request:Request)->Result<Self>{
+        let Request{steps,final_checks,scope,page,outcomes,api_checks}=request;
+        if let Some(steps)=steps {
+            ensure!(scope.is_none()&&outcomes.is_none()&&page.is_none()&&api_checks.is_empty(),
+                "do not mix steps and scoped outcomes");
+            return Ok(Self{steps,final_checks,api_checks:0});
+        }
+        ensure!(final_checks.is_empty(),"step references require explicit steps");
+        let scope=scope.context("missing outcome scope")?;
+        let outcomes=outcomes.context("missing outcomes")?;
+        ensure!((1..=7).contains(&outcomes.len())&&api_checks.len()<=4,"outcome budget");
+        ensure!(!scope.allow_visual||scope.desktop.is_some(),"visual scope requires a desktop");
+        ensure!(scope.browser||(page.is_none()&&api_checks.is_empty()),"browser scope required");
+        if let Some(d)=&scope.desktop{d.validate()?;}
+        let browser=|action|Step::Browser{action,when:None,until:None};
+        let mut steps=Vec::new();
+        if let Some(Page{url,expected_title})=page{
+            steps.push(browser(Action::Navigate{url,expected_title}));
+        }
+        for Outcome{label,desired} in outcomes{
+            // Only offer adapters with equivalent effects. In particular,
+            // focused typing is never interpreted as absolute form filling.
+            let (native,web,visual)=match &desired{
+                ResolveDesired::Select{native_role,browser_binding}=>{
+                    (native_role.is_some(),browser_binding.is_some(),false)
+                }
+                ResolveDesired::Type{..}|ResolveDesired::Scroll{..}=>(true,false,true),
+                ResolveDesired::Drag{browser_binding,..}=>(scope.allow_visual,browser_binding.is_some(),scope.allow_visual),
+                _=>(true,true,scope.allow_visual),
+            };
+            ensure!(!visual||scope.allow_visual,"visual operation outside declared scope");
+            let target=ResolveGoal{
+                label,desired,
+                desktop:if native{scope.desktop.clone()}else{None},
+                browser:web&&scope.browser,
+                allow_visual:visual,
+            };
+            ensure!(!target.browser||matches!(steps.first(),Some(Step::Browser{action:Action::Navigate{..},..})),
+                "outcome browser discovery requires an initial page");
+            steps.push(Step::Resolve{target,when:None});
+        }
+        let count=api_checks.len();
+        let mut seen=std::collections::BTreeSet::new();
+        for ApiCheck{url,expected} in api_checks{
+            ensure!(seen.insert(url.clone()),"duplicate final API check");
+            steps.push(browser(Action::ApiGet{url,expected}));
+        }
+        steps.push(browser(Action::Finish));
+        Ok(Self{steps,final_checks,api_checks:count})
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,11 +135,14 @@ enum ResolveDesired{
     Text{value:String},
     Toggle{value:bool},
     Select{native_role:Option<i32>,browser_binding:Option<SelectBinding>},
-    Invoke{witness_id:String,expected_name:String},
+    Invoke{witness_id:String,expected_name:String,icon:Option<Icon>},
     Scroll{detents:i32,expected_name:String},
     Type{text:String,expected_name:String},
     Drag{destination:String,expected_name:String,browser_binding:Option<DragBinding>},
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Icon{width:u32,height:u32,rgb_hex:String,#[serde(default)] scaled_glyph:bool}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DragBinding{source:String,destination:String,witness:String,before:String}
@@ -113,7 +200,8 @@ impl ResolveGoal{
         let (capability,role,desired,web)=match &self.desired{
             ResolveDesired::Text{value}=>(Capability::SetValue,Some(50004),Desired::Text{value:value.clone()},Action::Fill{id:format!("role:textbox:{}",self.label),value:value.clone()}),
             ResolveDesired::Toggle{value}=>(Capability::Toggle,Some(50002),Desired::Toggle{value:*value},if *value{Action::Check{id:format!("role:checkbox:{}",self.label)}}else{Action::Uncheck{id:format!("role:checkbox:{}",self.label)}}),
-            ResolveDesired::Invoke{witness_id,expected_name}=>{
+            ResolveDesired::Invoke{witness_id,expected_name,..}=>{
+                self.icon()?;
                 ensure!(crate::browser::id(witness_id)&&!witness_id.contains(':')&&self.label!=*expected_name,"invalid independent witness");
                 (Capability::Invoke,None,Desired::InvokeAppear{witness_id:witness_id.clone(),expected_name:expected_name.clone()},Action::Activate{id:format!("role:button:{}",self.label),verify_id:format!("dom_id:{witness_id}"),expected:expected_name.clone()})
             },
@@ -128,6 +216,20 @@ impl ResolveGoal{
             }
         }
         Ok((native,self.browser.then_some(web),None))
+    }
+    // Derive the icon scope from the same process lifetime and whole window.
+    // Hints cannot introduce a second subject, crop or outcome witness.
+    fn icon(&self)->Result<Option<crate::visual_reference::icon::Goal>>{
+        let ResolveDesired::Invoke{icon:Some(hint),expected_name,..}=&self.desired else{return Ok(None)};
+        let d=self.desktop.as_ref().context("icon requires approved desktop scope")?;
+        ensure!(self.allow_visual&&d.path.is_empty()&&d.parent_runtime.is_empty()&&d.hosted.is_none(),
+            "icon requires approved whole-window visual scope");
+        let reference=crate::visual_reference::ReferenceRequest{
+            window:d.window.clone(),process_created:d.process_created,width:hint.width,height:hint.height,
+            rgb_hex:hint.rgb_hex.clone(),scaled_glyph:hint.scaled_glyph,region:None,
+        };
+        reference.validate()?;
+        Ok(Some(crate::visual_reference::icon::Goal{reference,witness:expected_name.clone()}))
     }
     fn independent_fallback(&self)->bool{
         self.allow_visual&&matches!(self.desired,ResolveDesired::Invoke{..})
@@ -169,6 +271,20 @@ impl Step {
 }
 
 impl Batch {
+    // A late refusal of a required URL (including a final API observation)
+    // could leave earlier writes committed. Preflight the entire contract.
+    fn check_grant(&self,grant:&super::public::Grant,origin:&str)->Result<()>{
+        for step in &self.steps{
+            match step{
+                Step::Browser{action,..}|Step::Auto{action,..}=>{grant.action(action,origin)?;}
+                Step::Resolve{target,..}=>{
+                    if let Some(web)=target.compile()?.1 {grant.action(&web,origin)?;}
+                }
+                Step::Desktop{..}|Step::Visual{..}|Step::GroundedVisual{..}=>{}
+            }
+        }
+        Ok(())
+    }
     fn validate(&self,origin:&str)->Result<()> {
         ensure!((2..=8).contains(&self.steps.len()),"expected 2-8 steps including finish");
         let mut worst=0;
@@ -520,7 +636,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         };
         executed+=1;
         let timing=if route=="G3"||matches!(s,Step::Visual{..}|Step::GroundedVisual{..}) {&result} else {&result["result"]};
-        if matches!(s,Step::Browser{action:Action::Navigate{..}|Action::Open{..},..}){
+        if matches!(s,Step::Browser{action:Action::Navigate{..}|Action::Open{..}|Action::SpaTransition{..},..}){
             history.clear();
         }
         if let Some(sample)=Sample::verified(s,route,timing,&result){history.push(sample);}
@@ -531,15 +647,21 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             "matched":probes[i]}))?;
     }
     emit(json!({"batch_done":true,"batch_wall_us":total.elapsed().as_micros(),"executed_including_finish":executed,"skipped":batch.steps.len()-executed,
-        "declared_postconditions_verified":!batch.final_checks.is_empty(),"final_checks_verified":batch.final_checks.len(),
+        "declared_postconditions_verified":!batch.final_checks.is_empty()||batch.api_checks>0,
+        "final_checks_verified":batch.final_checks.len()+batch.api_checks,"api_checks_verified":batch.api_checks,
         "task_outcome_verified":false}))
 }
 
 pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
+    public:Option<(&super::public::Grant,&std::cell::RefCell<String>)>,
     dispatch:&mut impl FnMut(&Action,usize,usize,bool,PinMode)->Result<Value>)->Result<()> {
-    emit(json!({"ready":true,"batch":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
+    emit(json!({"ready":true,"batch":true,"scoped_outcomes":true,"origin":origin,"max_steps":8,"permissions":enabled}))?;
     let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
     batch.validate(origin)?;
+    let public_page=if let Some((grant,page))=public{
+        batch.check_grant(grant,origin)?;
+        Some(page)
+    }else{None};
     ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}|Step::Desktop{allow_visual_fallback:true,..}|Step::Resolve{target:ResolveGoal{allow_visual:true,..},..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=None;
@@ -551,7 +673,13 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
             budget+=1;
             ensure!(budget<=engine::MAX_STEPS,"action budget");
             grants.authorize(if enabled{scope}else{None},budget,&action,cancel,
-                |mut event|{event["batch_step"]=json!(index);emit(event)},||read_session_frame(128,cancel))
+                |mut event|{
+                    event["batch_step"]=json!(index);
+                    if matches!(step,Step::Browser{..}){
+                        if let Some(page)=public_page{event["source_url"]=json!(*page.borrow());}
+                    }
+                    emit(event)
+                },||read_session_frame(128,cancel))
         };
         match step {
             Step::Auto{..}|Step::Resolve{..}=>anyhow::bail!("unresolved route"),
@@ -559,7 +687,9 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 ensure!(visual_input&&cfg!(feature="visual-ocr"),"grounded visual input unavailable");
                 goal.run(|a|{
                     policy.preflight(&engine::Plan{version:1,steps:vec![a.clone()]})?;
-                    approve(None,serde_json::to_value(a)?)?;
+                    // Only read-only window observations may inherit consent.
+                    let grant=if a.writes(){None}else{permissions::desktop(a)};
+                    approve(grant,serde_json::to_value(a)?)?;
                     cancel.check()?;
                     if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
                     let v=worker.as_mut().unwrap().action(a,policy,cancel)?;
@@ -578,7 +708,13 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 Ok(observation)
             },
             Step::Browser{action,..}=>{
-                let pin=approve(browser_scope(action,origin),serde_json::to_value(action)?)?;
+                // Bind reads and reusable controls to the exact approved public
+                // page. The worker compares the same URL again before dispatch.
+                let source=public_page.map(|page|page.borrow().clone());
+                let bound=if matches!(action,Action::Open{..}|Action::Navigate{..}){
+                    origin
+                }else{source.as_deref().unwrap_or(origin)};
+                let pin=approve(browser_scope(action,bound),serde_json::to_value(action)?)?;
                 sequence+=1;
                 dispatch(action,0,sequence-1,matches!(action,Action::Finish),pin)
             }
@@ -605,7 +741,28 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                     Ok(observation)
                 };
                 let result=match phrase {
-                    Some(p) if *allow_visual_fallback=>desktop_goal::run_auto_invoke(goal,p,&mut native),
+                    Some(p) if *allow_visual_fallback=>{
+                        let icon=match &batch.steps[index-1]{
+                            Step::Resolve{target,..}=>target.icon()?,
+                            _=>None,
+                        };
+                        if let Some(icon)=icon{
+                            let mut attempted=false;
+                            let result=desktop_goal::run_assisted(goal,p,|a|{
+                                attempted|=a.writes();
+                                native(a)
+                            });
+                            match result{
+                                Err(e) if !attempted&&desktop_goal::absent_before_mutation(&e)=>{
+                                    cancel.check()?;
+                                    let mut observed=icon.run(&mut native)?;
+                                    observed["independent_visual"]=json!(true);
+                                    Ok(observed)
+                                }
+                                outcome=>outcome,
+                            }
+                        }else{desktop_goal::run_auto_invoke(goal,p,&mut native)}
+                    },
                     None=>desktop_goal::run(goal,&mut native),
                     Some(p) if *require_visual=>desktop_goal::run_visual(goal,p,&mut native),
                     Some(p)=>desktop_goal::run_assisted(goal,p,&mut native),
@@ -620,6 +777,93 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scoped_outcomes_bind_once_and_check_api_after_all_writes(){
+        let page=json!({"url":"http://127.0.0.1:8100/","expected_title":"Test"});
+        let scope=json!({"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+            "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16});
+        let request=json!({"page":page,"scope":{"desktop":scope,"browser":true},
+            "outcomes":[{"label":"Title","desired":{"kind":"text","value":"Draft"}},
+                        {"label":"Save","desired":{"kind":"toggle","value":true}}],
+            "api_checks":[{"url":"http://127.0.0.1:8100/state","expected":{"saved":true}}]});
+        let batch:Batch=serde_json::from_value(request.clone()).unwrap();
+        batch.validate("http://127.0.0.1:8100").unwrap();
+        for ok in [false,true]{
+            let mut calls=vec![];
+            let result=drive(&batch,&Cancel::default(),|step,index|{
+                match step{
+                    Step::Browser{action:Action::Navigate{..},..}=>calls.push("page"),
+                    Step::Browser{action:Action::InspectRoute{..},..}=>{
+                        calls.push("probe");
+                        let ready=index==2;
+                        return Ok(json!({"verified":true,"counts":[usize::from(ready)],
+                            "input_dispatched":false,"capability_status":if ready{"ready"}else{"missing"}}));
+                    }
+                    Step::Browser{action:Action::Fill{..},..}=>calls.push("fill"),
+                    Step::Desktop{goal,..}=>{
+                        assert_eq!(serde_json::to_value(&goal.scope).unwrap()["window"],scope["window"]);
+                        calls.push("toggle");
+                    }
+                    Step::Browser{action:Action::ApiGet{..},..}=>{
+                        calls.push("check");
+                        ensure!(ok,"state mismatch");
+                    }
+                    Step::Browser{action:Action::Finish,..}=>calls.push("finish"),
+                    _=>panic!("unexpected route"),
+                }
+                Ok(json!({"verified":true}))
+            });
+            let mut expected=vec!["page","probe","fill","probe","toggle","check"];
+            if ok{expected.push("finish");}
+            assert_eq!(calls,expected);
+            assert_eq!(result.is_ok(),ok);
+        }
+        for (field,value) in [
+            ("scope",json!({"desktop":scope})),("steps",json!([])),("page",Value::Null),
+            ("outcomes",json!([{"label":"x","browser":true,"desired":{"kind":"toggle","value":true}}])),
+            ("outcomes",json!([{"label":"x","desired":{"kind":"type","text":"a","expected_name":"Done"}}])),
+            ("api_checks",json!([{"url":"http://127.0.0.1:8200/state","expected":true}]))
+        ]{
+            let mut invalid=request.clone();invalid[field]=value;
+            if let Ok(b)=serde_json::from_value::<Batch>(invalid){
+                assert!(b.validate("http://127.0.0.1:8100").is_err(),"{field}");
+            }
+        }
+    }
+    #[test]
+    fn public_final_observation_must_be_granted_before_any_writes(){
+        let origin="https://example.org";
+        let page=format!("{origin}/");
+        let state=format!("{origin}/state");
+        let request=json!({"scope":{"browser":true},"page":{"url":page,"expected_title":"Test"},
+            "outcomes":[{"label":"Title","desired":{"kind":"text","value":"Draft"}}],
+            "api_checks":[{"url":state,"expected":{"saved":true}}]});
+        let batch:Batch=serde_json::from_value(request).unwrap();
+        batch.validate(origin).unwrap();
+        let mut grant=crate::browser::public::Grant{enabled:true,urls:vec![page],..Default::default()};
+        assert!(batch.check_grant(&grant,origin).is_err());
+        grant.urls.push(state);
+        batch.check_grant(&grant,origin).unwrap();
+    }
+    #[test]
+    fn icon_hint_is_bound_to_same_approved_window_and_witness(){
+        let mut value=json!({"label":"Search","desired":{"kind":"invoke","expected_name":"Ready","witness_id":"state",
+            "icon":{"width":8,"height":8,"rgb_hex":format!("ffffff{}","000000".repeat(63))}},
+            "desktop":{"window":{"handle":11,"pid":7,"name":"Editor","class":"Fixture"},
+                "process_created":10,"path":[],"parent_runtime":[],"offset":0,"limit":16},"allow_visual":true});
+        let goal:ResolveGoal=serde_json::from_value(value.clone()).unwrap();
+        goal.compile().unwrap();
+        let icon=goal.icon().unwrap().unwrap();
+        assert_eq!(icon.reference.window.handle,11);
+        assert_eq!(icon.reference.process_created,10);
+        assert_eq!(icon.witness,"Ready");
+        assert!(icon.reference.region.is_none());
+        value["allow_visual"]=json!(false);
+        assert!(serde_json::from_value::<ResolveGoal>(value.clone()).unwrap().compile().is_err());
+        value["allow_visual"]=json!(true);
+        value["desired"]["icon"]["window"]=json!({"handle":12});
+        assert!(serde_json::from_value::<ResolveGoal>(value).is_err());
+    }
     fn example()->Batch {
         serde_json::from_value(json!({"steps":[
             {"kind":"browser","action":{"type":"probe_text","id":"status","expected":"ready"}},

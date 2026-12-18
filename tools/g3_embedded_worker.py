@@ -15,6 +15,7 @@ def embedded_main():
         if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed"):raise ValueError("invalid display mode")
         if sys.argv[3]=="headed" and sys.argv[2]!="local_http":raise ValueError("local foreground only")
         shared=pw.chromium.launch(headless=sys.argv[3]=="headless",**({"proxy":proxy.config()} if proxy else {}))
+        stateless=StatelessLoopback(sys.argv[1]) if sys.argv[2]=="local_http" and origin(sys.argv[1])[1]=="127.0.0.1" else None
         launch_us=(time.perf_counter_ns()-launch_start)//1000
         try:
             for _ in range(MAX_TASKS*MAX_STEPS):
@@ -33,7 +34,7 @@ def embedded_main():
                         task+=1
                         seq=0
                         started=time.perf_counter_ns()
-                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy)
+                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy,stateless=stateless)
                         active.__enter__()
                         setup_us=(time.perf_counter_ns()-started)//1000
                     if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=MAX_STEPS:
@@ -58,5 +59,6 @@ def embedded_main():
             finally:
                 try:shared.close()
                 finally:
+                    if stateless:stateless.close()
                     if proxy:proxy.close()
 embedded_main()

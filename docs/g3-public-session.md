@@ -1,5 +1,38 @@
 # G3 public session development evidence
 
+## Rust public HTTPS session · 18 December
+
+The browser CLI now supervises the public adapter using the same Windows job, cancellation checks, 15-second per-operation deadline, bounded frames and explicit worker identity checks as local sessions. Public execution requires a separate flag. No model-generated plan, local browser grant or local origin may enable it.
+
+```powershell
+$env:OPENDIVE_PUBLIC_BINARY=(Resolve-Path target/release/opendive.exe).Path
+$env:OPENDIVE_PUBLIC_SMOKE='1'
+.routing-venv/Scripts/python.exe -B tools/test_public_broker.py
+```
+
+For an interactive session run the following.
+
+```powershell
+$py=(Resolve-Path .routing-venv/Scripts/python.exe).Path
+target/release/opendive.exe browser --session --execute --trusted-public-https --python $py --origin https://www.selenium.dev --allow-url https://www.selenium.dev/selenium/web/web-form.html --session-permissions
+```
+
+Review the exact grant and reply y before the worker starts. After ready, send one JSON action per line and answer approval prompts. Ordinary reads can reuse a permission for the observed URL and eligible controls require a pinned DOM identity. Exact source URL drift between replies and approval stops the session. Closing the session ends the network grant. Revoking ordinary action grants does not close the network grant. To stop all traffic, cancel the process.
+
+```json
+{"type":"navigate","url":"https://www.selenium.dev/selenium/web/web-form.html","expected_title":"Web form"}
+{"type":"read","id":"role:heading:Web form","expected":"Web form"}
+{"type":"finish"}
+```
+
+Repeat --allow-url for each exact GET address, including API endpoints. Multiple origins are permitted for explicit navigation and API requests. Windows --trusted-desktop-batch accepts a single public origin and preflights the exact grants, including final API checks. Same-origin external JavaScript additionally requires --allow-script with each exact URL and a JavaScript media type. Only permit trusted documents. Page scripts can access visible field values. Embedded assets and script behavior are not independently trusted evidence.
+
+--allow-post authorizes an endpoint for separately approved public_post actions. These actions encode a map of string fields as JSON or URL-encoded form data. They require an exact same-origin verify_url in the read grant, a matching before JSON value, one POST attempt, and a fresh GET matching a different expected JSON value. A lost reply, timeout or mismatch stops the session with an uncertain outcome. The form encoding is a direct endpoint operation. Browser-generated POST, imported credentials, cross-origin subresource access, downloads, redirects and unexpected pages remain blocked. Use explicit navigation to a separately approved final destination.
+
+Browser offline mode, proxy and DNS restrictions, script gates and pinned host fetches reduce network exposure. The Windows Job constrains process lifetime. It does not enforce packet-level egress restrictions. Do not treat the session as an OS network sandbox or use secrets. Public POST tests exercise isolated failure and approval logic only. No live server mutation was attempted.
+
+## Historical standalone pilot · 17 December
+
 Run the following in the existing Windows routing environment with Chromium installed.
 
 ```powershell

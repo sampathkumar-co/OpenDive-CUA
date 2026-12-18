@@ -1,5 +1,5 @@
-//! Opt-in loopback-only browser CLI. Separate trusted deployment mode; not
-//! available to model plans, isolated workspace actions or external origins.
+//! Local fixture and separately authorized public HTTPS sessions.
+mod public;
 use anyhow::{ensure,bail,Result,Context};
 use serde::{Deserialize,Serialize};
 use serde_json::Value;
@@ -17,6 +17,7 @@ const MAX_STEPS:usize=32;
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
+    PublicPost{url:String,form:bool,fields:std::collections::BTreeMap<String,String>,verify_url:String,before:Value,expected:Value},
     Observe,Open{url:String},Finish,ScrollIntoView{id:String},
     SpaTransition{id:String,verify_id:String,before:String,expected:String,url:String},
     Navigate{url:String,expected_title:String},
@@ -73,6 +74,10 @@ impl Plan{
         for a in &self.steps{
             match a{
                 Action::Observe|Action::Finish=>{},
+                Action::PublicPost{url,verify_url,before,expected,fields,..}=>{
+                    ensure!(origin.starts_with("https://") && !fields.is_empty() && fields.len()<=32 && before!=expected,"invalid public mutation");
+                    validate_url(url,origin)?;validate_url(verify_url,origin)?;
+                },
                 Action::Open{url}=>validate_url(url,origin)?,
                 Action::Navigate{url,expected_title}=>{validate_url(url,origin)?;ensure!(expected_title.len()<=4096,"title budget");},
                 Action::ApiGet{url,expected}=>{validate_url(url,origin)?;ensure!(serde_json::to_vec(expected)?.len()<=4096,"API expectation budget");},
@@ -148,10 +153,15 @@ fn choose_selector(ids:&[String],counts:&Value)->Result<String>{
 
 pub fn cli()->Result<()>{
     let mut args=std::env::args().skip(2);
+    let mut public=public::Grant::default();
     let mut headed=false;let mut unified=false;let mut visual_batch=false;
     let mut permissions=false;
     let mut origin=None;let mut python=None;let mut plans=Vec::new();let mut execute=false;let mut trusted=false;let mut transport="playwright".to_owned();let mut network_fixture=false;let mut interactive=false;
     while let Some(a)=args.next(){match a.as_str(){
+        "--trusted-public-https"=>{ensure!(!public.enabled,"duplicate public flag");public.enabled=true;},
+        "--allow-url"=>public.urls.push(args.next().context("missing permitted URL")?),
+        "--allow-script"=>public.scripts.push(args.next().context("missing permitted script")?),
+        "--allow-post"=>public.posts.push(args.next().context("missing POST endpoint")?),
         "--origin"=>{ensure!(origin.is_none(),"duplicate origin");origin=Some(args.next().context("missing origin")?);},
         "--python"=>{ensure!(python.is_none(),"duplicate python");python=Some(PathBuf::from(args.next().context("missing python")?));},
         "--plan"=>{ensure!(plans.len()<32,"maximum 32 workflows per browser lifetime");plans.push(PathBuf::from(args.next().context("missing plan")?));},
@@ -165,7 +175,14 @@ pub fn cli()->Result<()>{
         "--transport"=>transport=args.next().context("missing transport")?,
         _=>bail!("unknown browser option: {a}")
     }}
-    let origin=origin.context("browser requires --origin")?;validate_origin_mode(&origin,network_fixture)?;
+    let origin=origin.context("browser requires --origin")?;if public.enabled {
+        ensure!(execute&&interactive&&!trusted&&!network_fixture&&!headed&&transport=="playwright","public HTTPS requires a separate headless session");
+        public.validate(&origin,unified)?;
+        trusted=true;
+    }else{
+        ensure!(public.urls.is_empty()&&public.scripts.is_empty()&&public.posts.is_empty(),"public grant outside HTTPS session");
+        validate_origin_mode(&origin,network_fixture)?;
+    }
     if network_fixture{
         ensure!(cfg!(target_os="linux")&&!trusted&&transport=="local_http","network fixture requires Linux, local_http, and separate opt-in");
         #[cfg(target_os="linux")] {
@@ -198,7 +215,7 @@ pub fn cli()->Result<()>{
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,&cancel,interactive,permissions,unified,headed,visual_batch).map(|_|())}
+    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,&cancel,interactive,permissions,unified,headed,visual_batch,public.enabled.then_some(&public)).map(|_|())}
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
 // One bounded, cancellation-aware input frame. Only one reader at a
@@ -243,12 +260,12 @@ fn browser_scope(action:&Action,origin:&str)->Option<crate::permissions::Scope>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    run_inner(python,origin,transport,batch,None,None,cancel,false,false,false,false,false).map(|_|())
+    run_inner(python,origin,transport,batch,None,None,cancel,false,false,false,false,false,None).map(|_|())
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
     validate_adaptive(plan,alternatives,origin)?;
-    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel,false,false,false,false,false)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel,false,false,false,false,false,None)?;
     ensure!(done.len()==1,"adaptive browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -259,12 +276,14 @@ where F:FnMut(Value)->Result<Vec<Action>>{
     ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
     let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
     plan.validate(origin)?;
-    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel,false,false,false,false,false)?;
+    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel,false,false,false,false,false,None)?;
     ensure!(done.len()==1,"observed browser completion mismatch");
     Ok(done.remove(0))
 }
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool)->Result<Vec<Plan>>{
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
+    if let Some(grant)=public{grant.approve(cancel)?;}
+    let source_url=std::cell::RefCell::new(String::from("about:blank"));
     let mut grants=crate::permissions::Session::default();
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
     #[cfg(target_os="linux")]
@@ -282,9 +301,14 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
     let mut worker=None;
     let mut dispatch=|a:&Action,task_index:usize,index:usize,last:bool,pin:PinMode|->Result<Value>{
         cancel.check()?;
+        if let Some(g)=public {g.action(a,origin)?;}
         if worker.is_none(){
             // Embedded audited source, not a script resolved from the workspace.
-            let source=concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"));
+            let embedded;
+            let source=if public.is_some(){
+                embedded=public::source()?;
+                &embedded
+            }else{concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"))};
             let mut command=Command::new(python);
             configure_browser_env(&mut command);
             // Fixed short bootstrap; only the compiled-in source is sent over
@@ -327,6 +351,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
             let mut bootstrap=format!("{}\n",source.len()).into_bytes();
             bootstrap.extend_from_slice(source.as_bytes());
             bootstrap.extend_from_slice(b"OPENDIVE_BROWSER_START_V1\n");
+            if let Some(g)=public{bootstrap.extend_from_slice(&serde_json::to_vec(g)?);bootstrap.push(b'\n');}
             // At startup only, GO and the first approved action may both be queued.
             // Every subsequent action still waits for its previous reply.
             let (tx,rx)=mpsc::sync_channel::<Vec<u8>>(2);
@@ -367,7 +392,9 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
             tx.try_send(b"OPENDIVE_BROWSER_GO_V1\n".to_vec()).map_err(|_|anyhow::anyhow!("browser startup channel unavailable"))?;
             worker=Some((child,tx,reply_rx,pid));
         }
-        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let mut payload=serde_json::to_vec(&serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a,"pin":pin}))?;payload.push(b'\n');
+        let (child,tx,rx,worker_pid)=worker.as_mut().unwrap();let mut frame=serde_json::json!({"task":task_index+1,"sequence":index+1,"last":last,"action":a,"pin":pin});
+        if public.is_some(){frame["source_url"]=serde_json::json!(*source_url.borrow());}
+        let mut payload=serde_json::to_vec(&frame)?;payload.push(b'\n');
         cancel.check()?;tx.try_send(payload).map_err(|_|anyhow::anyhow!("browser worker channel unavailable"))?;
         let start=Instant::now();
         let bytes=loop{
@@ -385,12 +412,17 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(*worker_pid)?,"browser worker left supervised job");
         #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
         ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        if let Some(g)=public{
+            let current=reply["observation"]["current_url"].as_str().context("missing public URL")?;
+            ensure!(current=="about:blank"||g.urls.iter().any(|u|u==current),"unapproved public URL");
+            *source_url.borrow_mut()=current.into();
+        }
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
         std::io::stdout().flush()?;
         Ok(reply["observation"].clone())
     };
     #[cfg(windows)]
-    if unified{return batch::execute(origin,cancel,permissions,visual_batch,&mut dispatch).map(|_|vec![]);}
+    if unified{return batch::execute(origin,cancel,permissions,visual_batch,public.map(|g|(g,&source_url)),&mut dispatch).map(|_|vec![]);}
     if !interactive {
     let mut completed=Vec::new();
     for (task_index,plan) in batch.iter().enumerate(){
@@ -465,10 +497,15 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
                 raw=read_session_frame(8192,cancel)?;
             }
             owned=serde_json::from_slice::<Action>(&raw)?;
-            Plan{version:1,steps:vec![owned.clone()]}.validate(origin)?;
+            let action_origin=if let Some(g)=public {g.action(&owned,origin)?}else{origin};
+            Plan{version:1,steps:vec![owned.clone()]}.validate(action_origin)?;
             ensure!(index+1<MAX_STEPS||matches!(owned,Action::Finish),"session action budget requires finish");
-            let scope=if permissions{browser_scope(&owned,origin)}else{None};
-            pin=grants.authorize(scope,index+1,&owned,cancel,|v|{
+            let scope=if permissions{
+                let bound=if public.is_some() && !matches!(owned,Action::Open{..}|Action::Navigate{..}){source_url.borrow().clone()}else{action_origin.to_owned()};
+                browser_scope(&owned,&bound)
+            }else{None};
+            pin=grants.authorize(scope,index+1,&owned,cancel,|mut v|{
+                if public.is_some(){v["source_url"]=serde_json::json!(*source_url.borrow());}
                 println!("{}",v);std::io::stdout().flush()?;Ok(())
             },||read_session_frame(128,cancel)).context("browser action declined or approval unavailable")?;
             &owned

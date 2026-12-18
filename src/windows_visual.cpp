@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <psapi.h>
+#include <atomic>
+#include <thread>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <windows.graphics.capture.interop.h>
@@ -256,14 +258,51 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
 }
 
 
+namespace {
+// Optional provider hints. Confine hook delivery to this process/thread pair
+// and exact HWND, retaining no accessible values or object identifiers.
+struct StateHints{
+    HWND target;
+    Event stop,ready;
+    std::thread worker;
+    std::atomic<uint64_t> count{0};
+    std::atomic<bool> installed{false};
+    inline static thread_local StateHints* active=nullptr;
+    static void CALLBACK changed(HWINEVENTHOOK,DWORD,HWND hwnd,LONG object,LONG,DWORD,DWORD){
+        if(active&&hwnd==active->target&&object==OBJID_CLIENT)++active->count;
+    }
+    explicit StateHints(HWND h):target(h){}
+    void start(DWORD pid){
+        DWORD owner=0;auto tid=GetWindowThreadProcessId(target,&owner);
+        need(tid&&owner==pid&&stop.h&&ready.h,"state hint scope unavailable");
+        worker=std::thread([this,pid,tid]{
+            active=this;
+            auto hook=SetWinEventHook(EVENT_OBJECT_STATECHANGE,EVENT_OBJECT_STATECHANGE,nullptr,
+                changed,pid,tid,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            installed=hook!=nullptr;
+            SetEvent(ready.h);
+            if(hook){
+                while(MsgWaitForMultipleObjects(1,&stop.h,FALSE,INFINITE,QS_ALLINPUT)==WAIT_OBJECT_0+1){
+                    MSG msg{};
+                    for(int i=0;i<64&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++i)DispatchMessageW(&msg);
+                }
+                UnhookWinEvent(hook);
+            }
+            active=nullptr;
+        });
+        need(WaitForSingleObject(ready.h,500)==WAIT_OBJECT_0&&installed,"state hint setup failed");
+    }
+    ~StateHints(){if(worker.joinable()){SetEvent(stop.h);worker.join();}}
+};
+}
 // A separately approved bounded continuous observation. The callback is
 // synchronous and sees only packed pixels for the duration of the call.
 // No WGC session, frame, or pixel buffer survives the request.
 extern "C" {
-struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns,gap_p95_us,gap_max_us,gaps_over_60hz,cpu_us,peak_working_set,first_sample_100ns;};
-typedef int (*OdFrameConsumer)(void*,uint32_t,uint32_t,const uint8_t*,size_t);
+struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns,gap_p95_us,gap_max_us,gaps_over_60hz,cpu_us,peak_working_set,first_sample_100ns,queued_pairs,callbacks,events,delayed_us;};
+typedef int (*OdFrameConsumer)(void*,uint32_t,uint32_t,const uint8_t*,size_t,uint64_t);
 }
-extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,OdFrameConsumer consume,void* state,OdWatchInfo* out) noexcept{
+extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,uint32_t observe_events,OdFrameConsumer consume,void* state,OdWatchInfo* out) noexcept{
     const char* phase="scope";
     try{
         need(out&&consume&&state&&duration>=250&&duration<=10000,"invalid watch budget");
@@ -285,7 +324,10 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(r.graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
         Close<Direct3D11CaptureFramePool> pool_close{pool};
         auto wake=std::make_shared<Event>();need(wake->h!=nullptr,"watch event unavailable");
-        auto arrived=pool.FrameArrived(auto_revoke,[wake](auto const&,auto const&){SetEvent(wake->h);});
+        auto callbacks=std::make_shared<std::atomic<uint64_t>>(0);
+        auto arrived=pool.FrameArrived(auto_revoke,[wake,callbacks](auto const&,auto const&){
+            ++*callbacks;SetEvent(wake->h);
+        });
         auto session=pool.CreateCaptureSession(item);Close<GraphicsCaptureSession> session_close{session};session.IsCursorCaptureEnabled(false);
         uint64_t interval_100ns=0;
         // Runtime capability check: old Windows keeps its original delivery cadence.
@@ -305,7 +347,14 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             auto actual=value.duration;need(actual>0,"invalid capture interval");interval_100ns=uint64_t(actual);
         }
         D3D11_TEXTURE2D_DESC desc{};desc.Width=g.w;desc.Height=g.h;desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-        com_ptr<ID3D11Texture2D> staging;check_hresult(r.device->CreateTexture2D(&desc,nullptr,staging.put()));
+        struct Pending{com_ptr<ID3D11Texture2D> staging;Clock::time_point start;uint64_t stamp;};
+        Pending pending[2]{};
+        for(auto& p:pending)check_hresult(r.device->CreateTexture2D(&desc,nullptr,p.staging.put()));
+        uint64_t queued_pairs=0;
+        LARGE_INTEGER frequency{};need(QueryPerformanceFrequency(&frequency)&&frequency.QuadPart>0,"QPC unavailable");
+        std::vector<uint64_t> ages;ages.reserve(2560);
+        StateHints hints(hwnd);
+        if(observe_events)hints.start(pid);
         std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
         std::vector<uint64_t> times,gaps;times.reserve(2560);gaps.reserve(2560);
         auto cpu=[]()->uint64_t{
@@ -326,19 +375,26 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(left,1,25)));
             need(wait==WAIT_OBJECT_0||wait==WAIT_TIMEOUT,"watch event wait failed");
             need(stable(),"watch scope or geometry changed");
-            if(wait!=WAIT_OBJECT_0)continue;
+            // Always drain available frames, even after a coalesced wakeup.
+            // Submit queued GPU copies before mapping either slot. Never wait
+            // for a second frame and never hold a WGC frame during CPU work.
+            unsigned used=0;
             for(int i=0;i<2&&Clock::now()<deadline;i++){
                 phase="frame";
                 auto frame=pool.TryGetNextFrame();if(!frame)break;
                 Close<Direct3D11CaptureFrame> close{frame};
                 auto stamp=frame.SystemRelativeTime().count();
                 need(stamp>=0&&stamp>=previous,"watch timestamp regressed");
-                if(!frames)first_stamp=stamp;
+                if(previous<0)first_stamp=stamp;
                 if(stamp==previous){++duplicates;continue;}
                 if(previous>=0)gaps.push_back(uint64_t(stamp-previous));
                 previous=stamp;
                 auto content=frame.ContentSize();need(content.Width==source.w&&content.Height==source.h,"watch frame geometry changed");
-                need(frames<2560,"watch frame budget exceeded");
+                need(frames+used<2560,"watch frame budget exceeded");
+                LARGE_INTEGER now{};need(QueryPerformanceCounter(&now)!=0,"QPC unavailable");
+                auto qpc=now.QuadPart/frequency.QuadPart*10000000+
+                    now.QuadPart%frequency.QuadPart*10000000/frequency.QuadPart;
+                ages.push_back(uint64_t(std::max<long long>(0,qpc-stamp))/10);
                 auto copy_start=Clock::now();
                 auto access=frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
                 com_ptr<ID3D11Texture2D> tex;check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),tex.put_void()));
@@ -346,16 +402,28 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                 need(actual.Width==uint32_t(source.w)&&actual.Height==uint32_t(source.h)&&actual.Format==desc.Format&&actual.MipLevels==1&&actual.ArraySize==1&&actual.SampleDesc.Count==1,"watch texture mismatch");
                 phase="readback";
                 // Copy only the exact approved visible rectangle.
-                r.context->CopySubresourceRegion(staging.get(),0,0,0,0,tex.get(),0,&box);
+                auto& slot=pending[used++];slot.stamp=uint64_t(stamp);slot.start=copy_start;
+                r.context->CopySubresourceRegion(slot.staging.get(),0,0,0,0,tex.get(),0,&box);
+            }
+            if(used==2)++queued_pairs;
+            for(unsigned i=0;i<used;++i){
+                auto& staging=pending[i].staging;
+                auto copy_start=pending[i].start;
                 D3D11_MAPPED_SUBRESOURCE mapped{};check_hresult(r.context->Map(staging.get(),0,D3D11_MAP_READ,0,&mapped));
+                // A tightly packed read-only mapping can be compared directly.
+                // The synchronous consumer owns only its previous frame.
                 {
                     Mapped guard{r.context.get(),staging.get()};need(mapped.RowPitch>=uint32_t(g.w*4),"watch row pitch");
-                    for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);
+                    auto bytes=static_cast<const uint8_t*>(mapped.pData);
+                    if(mapped.RowPitch!=uint32_t(g.w*4)){
+                        for(int y=0;y<g.h;y++)std::memcpy(pixels.data()+size_t(y)*g.w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(g.w)*4);
+                        bytes=pixels.data();
+                    }
+                    times.push_back(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-copy_start).count()));
+                    need(stable(),"watch scope changed during readback");
+                    phase="delta consumer";
+                    need(consume(state,g.w,g.h,bytes,pixels.size(),pending[i].stamp)==1,"watch delta consumer refused frame");
                 }
-                times.push_back(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-copy_start).count()));
-                need(stable(),"watch scope changed during readback");
-                phase="delta consumer";
-                need(consume(state,g.w,g.h,pixels.data(),pixels.size())==1,"watch delta consumer refused frame");
                 ++frames;
             }
         }
@@ -363,7 +431,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         phase="close";arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
         need(stable(),"watch scope changed before completion");
         need(frames>=1,"no observed frame");
-        std::sort(times.begin(),times.end());
+        std::sort(times.begin(),times.end());std::sort(ages.begin(),ages.end());
         std::sort(gaps.begin(),gaps.end());
         // A gap can reflect static content or compositor scheduling, not necessarily loss.
         auto late=gaps.end()-std::upper_bound(gaps.begin(),gaps.end(),10000000ULL/60);
@@ -374,7 +442,8 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(end-begin).count()),
             uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(begin-started).count()),times[(times.size()*95+99)/100-1],interval_100ns,
             gaps.empty()?0:gaps[(gaps.size()*95+99)/100-1]/10,gaps.empty()?0:gaps.back()/10,
-            uint64_t(late),cpu_start&&cpu_end>=cpu_start?cpu_end-cpu_start:0,uint64_t(peak),uint64_t(first_stamp)};
+            uint64_t(late),cpu_start&&cpu_end>=cpu_start?cpu_end-cpu_start:0,uint64_t(peak),uint64_t(first_stamp),
+            queued_pairs,callbacks->load(),hints.count.load(),ages[(ages.size()*95+99)/100-1]};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual watch refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual watch refused at %s: %.130s",phase,e.what());return msg;}

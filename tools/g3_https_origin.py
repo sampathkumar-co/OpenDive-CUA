@@ -85,7 +85,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raw.close()
             raise
 
-def bounded_body(r):
+def bounded_body(r, *, script=False):
     if r.status!=200:raise ValueError("non-200 or redirect denied")
     headers=r.getheaders()
     values=lambda name:[v for k,v in headers if k.lower()==name]
@@ -97,7 +97,7 @@ def bounded_body(r):
         raise ValueError("ambiguous or unsupported transfer encoding")
     if len(values("content-type"))!=1:raise ValueError("missing or duplicate content type")
     media=values("content-type")[0].split(";",1)[0].strip().lower()
-    if media not in ("text/html","text/plain","application/json"):raise ValueError("unsupported media")
+    if media not in (("text/javascript","application/javascript") if script else ("text/html","text/plain","application/json")):raise ValueError("unsupported media")
     lengths=values("content-length")
     if transfer:
         # Use the standard library's chunk decoder, not a new HTTP parser.
@@ -112,7 +112,7 @@ def bounded_body(r):
     if len(raw)!=int(lengths[0]):raise ValueError("incomplete response")
     return media,raw
 
-def fetch(url,origin,approve,*,interactive=False):
+def fetch(url,origin,approve,*,interactive=False,script=False):
     host,target=scope(url,origin)
     if approve({"method":"GET","origin":origin,"url":url}) is not True:raise PermissionError("HTTPS GET declined")
     ip=resolve(host)
@@ -120,7 +120,7 @@ def fetch(url,origin,approve,*,interactive=False):
     try:
         connection.request("GET",target,headers={"Accept-Encoding":"identity","Accept":"text/html, text/plain, application/json","User-Agent":"OpenDive-HTTPS-pilot/1"})
         response=connection.getresponse()
-        media,raw=bounded_body(response)
+        media,raw=bounded_body(response,script=script)
         extra={}
         if interactive:
             security={}
@@ -137,6 +137,29 @@ def fetch(url,origin,approve,*,interactive=False):
             extra["security_headers"]=security
         return {**extra,"url":url,"status":200,"media":media,"pinned_ipv4":ip,"bytes":len(raw),"body":raw.decode("utf-8",errors="strict"),"authorization":"observation_only","task_outcome_verified":False,"untrusted_content":True}
     finally:connection.close()
+
+def post_fields(url, fields, form):
+    """Single exact mutation. Never follow redirects or retry a lost reply."""
+    from urllib.parse import urlencode
+    host,target=scope(url,"https://"+urlsplit(url).netloc)
+    if (type(form) is not bool or not isinstance(fields,dict) or not 1<=len(fields)<=32
+            or not all(isinstance(k,str) and k and isinstance(v,str) for k,v in fields.items())):
+        raise ValueError("invalid public fields")
+    body=(urlencode(fields) if form else json.dumps(fields,separators=(",",":"))).encode()
+    if len(body)>8192:
+        raise ValueError("oversized body")
+    connection=PinnedHTTPS(host,resolve(host))
+    try:
+        connection.request("POST",target,body=body,headers={
+            "Content-Type":"application/x-www-form-urlencoded" if form else "application/json",
+            "Accept-Encoding":"identity","Connection":"close"})
+        response=connection.getresponse()
+        if response.status not in (200,201,204):
+            raise RuntimeError("unexpected write response, outcome uncertain")
+        return response.status
+    finally:
+        connection.close()
+
 
 if __name__=="__main__":
     import unittest
