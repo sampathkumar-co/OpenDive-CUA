@@ -551,9 +551,12 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     use std::ffi::c_void;
     #[repr(C)]
     #[derive(Default)]
-    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64,gap_p95_us:u64,gap_max_us:u64,gaps_over_60hz:u64,cpu_us:u64,peak_working_set:u64,first_sample_100ns:u64,queued_pairs:u64,callbacks:u64,events:u64,delayed_us:u64}
+    struct Info{x:i32,y:i32,w:u32,h:u32,frames:u32,duplicates:u32,elapsed_us:u64,setup_us:u64,readback_p95_us:u64,interval_100ns:u64,gap_p95_us:u64,gap_max_us:u64,gaps_over_60hz:u64,cpu_us:u64,peak_working_set:u64,first_sample_100ns:u64,queued_pairs:u64,callbacks:u64,events:u64,delayed_us:u64,journal_count:u64}
+    #[repr(C)]
+    #[derive(Clone,Copy,Default)]
+    struct Hint{kind:u32,reserved:u32,receipt_100ns:u64}
     type Consumer=extern "C" fn(*mut c_void,u32,u32,*const u8,usize,u64)->i32;
-    extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,events:u32,consumer:Consumer,state:*mut c_void,out:*mut Info)->*const c_char;}
+    extern "C"{fn od_visual_watch(handle:usize,pid:u32,duration:u32,events:u32,consumer:Consumer,state:*mut c_void,out:*mut Info,journal:*mut Hint,capacity:u32)->*const c_char;}
     // C++ invokes synchronously on the same thread. The pixel slice lives
     // only for the callback; the accumulator owns a bounded previous copy.
     extern "C" fn frame(state:*mut c_void,w:u32,h:u32,pixels:*const u8,len:usize,stamp:u64)->i32{
@@ -567,14 +570,16 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     }
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual watch process");
-    let mut info=Info::default();let mut acc=WatchAccumulator::new();
-    check(unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,u32::from(req.state_events),frame,(&mut acc as *mut WatchAccumulator).cast(),&mut info)})?;
+    let mut info=Info::default();let mut acc=WatchAccumulator::new();let mut journal=[Hint::default();512];
+    check(unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,u32::from(req.state_events),frame,(&mut acc as *mut WatchAccumulator).cast(),&mut info,journal.as_mut_ptr(),journal.len() as u32)})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual watch process exited");
     ensure!(info.frames==acc.frames&&info.frames>0&&info.elapsed_us>0,"watch frame accounting mismatch");
     acc.delta_us.sort_unstable();
     let p95=if acc.delta_us.is_empty(){None}else{Some(acc.delta_us[(acc.delta_us.len()*95).div_ceil(100)-1])};
     let regions=acc.regions();
-    let event_refresh=req.state_events && info.events>0;
+    let event_refresh=req.state_events && info.journal_count>0;
+    let event_records:Vec<_>=journal.iter().take(info.journal_count.min(journal.len() as u64) as usize)
+        .map(|h|json!({"win_event":h.kind,"receipt_100ns":h.receipt_100ns})).collect();
     // A provider state change lacks a trusted pixel location. Never restrict
     // follow-up to a visual union that may exclude an unseen state change.
     let suggested_region=if event_refresh{
@@ -588,6 +593,8 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
         "delivery_age_p95_us":info.delayed_us,
         "state_event_hints":req.state_events.then_some(info.events),
         "state_events_prove_presentation":false,
+        "window_events":event_records,"window_event_count":info.journal_count,
+        "window_event_journal_truncated":info.journal_count>journal.len() as u64,
         "region_transition_counts":acc.counts(),"state_refresh_required":event_refresh,
         "tile_edges_sample_x_y":acc.edges(),"tile_edges_truncated":acc.edges_truncated,
         "unique_sample_times":info.frames-info.duplicates,

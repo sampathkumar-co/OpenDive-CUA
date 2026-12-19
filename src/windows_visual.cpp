@@ -259,26 +259,48 @@ extern "C" const char* od_visual_ocr(uintptr_t handle,uint32_t pid,uint32_t crop
 
 
 namespace {
-// Optional provider hints. Confine hook delivery to this process/thread pair
-// and exact HWND, retaining no accessible values or object identifiers.
+// OS notifications are independent observations. Journal only the event
+// type and local receipt time, never accessible text or object identifiers.
+struct StateHint{uint32_t kind,reserved;uint64_t receipt_100ns;};
 struct StateHints{
     HWND target;
+    DWORD pid=0;
     Event stop,ready;
     std::thread worker;
-    std::atomic<uint64_t> count{0};
+    uint64_t count=0,legacy_count=0;
+    StateHint* journal;
+    uint32_t capacity;
+    LARGE_INTEGER frequency{};
     std::atomic<bool> installed{false};
     inline static thread_local StateHints* active=nullptr;
-    static void CALLBACK changed(HWINEVENTHOOK,DWORD,HWND hwnd,LONG object,LONG,DWORD,DWORD){
-        if(active&&hwnd==active->target&&object==OBJID_CLIENT)++active->count;
+    static void CALLBACK changed(HWINEVENTHOOK,DWORD kind,HWND hwnd,LONG object,LONG,DWORD,DWORD){
+        auto h=active;
+        if(!h||!hwnd||(object!=OBJID_CLIENT&&object!=OBJID_WINDOW))return;
+        if(kind!=EVENT_OBJECT_STATECHANGE&&kind!=EVENT_OBJECT_SHOW&&kind!=EVENT_OBJECT_HIDE&&
+           kind!=EVENT_OBJECT_VALUECHANGE&&kind!=EVENT_OBJECT_NAMECHANGE&&kind!=EVENT_OBJECT_FOCUS&&
+           kind!=EVENT_OBJECT_SELECTION&&kind!=EVENT_OBJECT_SELECTIONADD&&kind!=EVENT_OBJECT_SELECTIONREMOVE)return;
+        DWORD owner=0;
+        if(!GetWindowThreadProcessId(hwnd,&owner)||owner!=h->pid||
+           (hwnd!=h->target&&!IsChild(h->target,hwnd)))return;
+        if(kind==EVENT_OBJECT_STATECHANGE&&hwnd==h->target&&object==OBJID_CLIENT)++h->legacy_count;
+        const auto index=h->count++;
+        if(index>=h->capacity)return;
+        LARGE_INTEGER now{};
+        if(QueryPerformanceCounter(&now)){
+            auto f=h->frequency.QuadPart;
+            h->journal[index]={kind,0,uint64_t(now.QuadPart/f*10000000+now.QuadPart%f*10000000/f)};
+        }
     }
-    explicit StateHints(HWND h):target(h){}
-    void start(DWORD pid){
-        DWORD owner=0;auto tid=GetWindowThreadProcessId(target,&owner);
-        need(tid&&owner==pid&&stop.h&&ready.h,"state hint scope unavailable");
-        worker=std::thread([this,pid,tid]{
+    StateHints(HWND h,StateHint* out,uint32_t cap):target(h),journal(out),capacity(cap){}
+    void start(DWORD process){
+        DWORD owner=0;
+        need(GetWindowThreadProcessId(target,&owner)&&owner==process&&stop.h&&ready.h&&
+             QueryPerformanceFrequency(&frequency)&&frequency.QuadPart>0,"state hint scope unavailable");
+        pid=process;
+        worker=std::thread([this]{
             active=this;
-            auto hook=SetWinEventHook(EVENT_OBJECT_STATECHANGE,EVENT_OBJECT_STATECHANGE,nullptr,
-                changed,pid,tid,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
+            auto hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_VALUECHANGE,nullptr,
+                changed,pid,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             installed=hook!=nullptr;
             SetEvent(ready.h);
             if(hook){
@@ -292,17 +314,18 @@ struct StateHints{
         });
         need(WaitForSingleObject(ready.h,500)==WAIT_OBJECT_0&&installed,"state hint setup failed");
     }
-    ~StateHints(){if(worker.joinable()){SetEvent(stop.h);worker.join();}}
+    void finish(){if(worker.joinable()){SetEvent(stop.h);worker.join();}}
+    ~StateHints(){finish();}
 };
 }
 // A separately approved bounded continuous observation. The callback is
 // synchronous and sees only packed pixels for the duration of the call.
 // No WGC session, frame, or pixel buffer survives the request.
 extern "C" {
-struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns,gap_p95_us,gap_max_us,gaps_over_60hz,cpu_us,peak_working_set,first_sample_100ns,queued_pairs,callbacks,events,delayed_us;};
+struct OdWatchInfo{int32_t x,y;uint32_t w,h,frames,duplicates;uint64_t elapsed_us,setup_us,readback_p95_us,interval_100ns,gap_p95_us,gap_max_us,gaps_over_60hz,cpu_us,peak_working_set,first_sample_100ns,queued_pairs,callbacks,events,delayed_us,journal_count;};
 typedef int (*OdFrameConsumer)(void*,uint32_t,uint32_t,const uint8_t*,size_t,uint64_t);
 }
-extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,uint32_t observe_events,OdFrameConsumer consume,void* state,OdWatchInfo* out) noexcept{
+extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t duration,uint32_t observe_events,OdFrameConsumer consume,void* state,OdWatchInfo* out,StateHint* journal,uint32_t journal_capacity) noexcept{
     const char* phase="scope";
     try{
         need(out&&consume&&state&&duration>=250&&duration<=10000,"invalid watch budget");
@@ -353,7 +376,8 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         uint64_t queued_pairs=0;
         LARGE_INTEGER frequency{};need(QueryPerformanceFrequency(&frequency)&&frequency.QuadPart>0,"QPC unavailable");
         std::vector<uint64_t> ages;ages.reserve(2560);
-        StateHints hints(hwnd);
+        need(journal&&journal_capacity<=512,"invalid event journal");
+        StateHints hints(hwnd,journal,journal_capacity);
         if(observe_events)hints.start(pid);
         std::vector<uint8_t> pixels(size_t(g.w)*g.h*4);
         std::vector<uint64_t> times,gaps;times.reserve(2560);gaps.reserve(2560);
@@ -430,6 +454,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             }
         }
         auto end=Clock::now();
+        hints.finish();
         phase="close";arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
         need(stable(),"watch scope changed before completion");
         need(frames>=1,"no observed frame");
@@ -445,7 +470,7 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
             uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(begin-started).count()),times[(times.size()*95+99)/100-1],interval_100ns,
             gaps.empty()?0:gaps[(gaps.size()*95+99)/100-1]/10,gaps.empty()?0:gaps.back()/10,
             uint64_t(late),cpu_start&&cpu_end>=cpu_start?cpu_end-cpu_start:0,uint64_t(peak),uint64_t(first_stamp),
-            queued_pairs,callbacks->load(),hints.count.load(),ages[(ages.size()*95+99)/100-1]};
+            queued_pairs,callbacks->load(),hints.legacy_count,ages[(ages.size()*95+99)/100-1],hints.count};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"visual watch refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual watch refused at %s: %.130s",phase,e.what());return msg;}

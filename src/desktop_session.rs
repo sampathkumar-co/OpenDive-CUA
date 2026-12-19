@@ -84,7 +84,7 @@ pub fn cli()->Result<()>{
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{IconGoal{goal:crate::visual_reference::icon::Goal},
+    enum Frame{VisualControlGoal{goal:crate::visual_controls::Goal},IconGoal{goal:crate::visual_reference::icon::Goal},
         CrossWindowDrag{drag:cross_window::Drag},
         KeyboardFocus{scope:foreground_keys::Scope},
         KeyboardStroke{stroke:foreground_keys::Stroke},
@@ -123,6 +123,11 @@ pub fn cli()->Result<()>{
                 foreground_keys::run(stroke.scope(),Some(&stroke),&cancel)
             },
             Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},
+            Frame::VisualControlGoal{goal}=>{
+                ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+4<=MAX_STEPS,
+                    "approved visual input session and four actions required");
+                goal.run(&mut execute)
+            },
             Frame::IconGoal{goal}=>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+if goal.right_label.is_some(){3}else{2}<=MAX_STEPS,"approved visual input session and sufficient actions required");
                 goal.run(&mut execute)

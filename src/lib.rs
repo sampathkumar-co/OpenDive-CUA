@@ -46,6 +46,7 @@ pub mod visual_reference;
 
 pub mod visual_model;
 pub mod visual_local;
+mod visual_controls;
 
 pub mod app_identity;
 #[cfg(windows)] mod windows_apps;

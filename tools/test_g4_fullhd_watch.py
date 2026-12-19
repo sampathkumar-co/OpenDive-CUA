@@ -35,7 +35,7 @@ def timing():
     return (t.refresh,t.frame)
 u.NotifyWinEvent.argtypes=[W.DWORD,W.HWND,W.LONG,W.LONG]
 
-def fixture(stop,ready,flush_gdi=False):
+def fixture(stop,ready,flush_gdi=False,check_events=False):
     gdi=C.WinDLL("gdi32")
     previous=u.SetThreadDpiAwarenessContext(C.c_void_p(-4))
     assert previous,"PMv2 DPI unavailable"
@@ -74,6 +74,11 @@ def fixture(stop,ready,flush_gdi=False):
             gui.InvalidateRect(hwnd,None,False);gui.UpdateWindow(hwnd)
             if flush_gdi and not gdi.GdiFlush():
                 return 0
+            if check_events and edge and l==1:
+                # Child value change should arrive. A process-matched but
+                # unrelated top-level window must never contribute a record.
+                u.NotifyWinEvent(0x800e,state["child"],-4,0)
+                u.NotifyWinEvent(0x800c,state["other"],-4,0)
             if edge:
                 # An accessibility-aware producer can supplement WGC. This
                 # notification never proves the pixels were presented.
@@ -85,6 +90,9 @@ def fixture(stop,ready,flush_gdi=False):
     hwnd=gui.CreateWindowEx(wc.WS_EX_APPWINDOW,cls.lpszClassName,"OpenDive disposable full-HD capture probe",
         wc.WS_POPUP|wc.WS_CLIPCHILDREN,0,0,WIDTH,HEIGHT,0,0,cls.hInstance,None)
     try:
+        if check_events:
+            state["child"]=gui.CreateWindow("Static","",wc.WS_CHILD,0,0,1,1,hwnd,0,cls.hInstance,None)
+            state["other"]=gui.CreateWindow("Static","",wc.WS_POPUP,0,0,1,1,0,0,cls.hInstance,None)
         gui.ShowWindow(hwnd,wc.SW_SHOW);gui.UpdateWindow(hwnd)
         if gui.GetForegroundWindow()!=hwnd:
             try:gui.SetForegroundWindow(hwnd)
@@ -97,15 +105,17 @@ def fixture(stop,ready,flush_gdi=False):
             win32event.MsgWaitForMultipleObjects((),False,20,wc.QS_ALLINPUT)
             gui.PumpWaitingMessages()
     finally:
+        if "other" in state:
+            gui.DestroyWindow(state["other"])
         gui.DestroyWindow(hwnd);gui.UnregisterClass(cls.lpszClassName,cls.hInstance)
         gui.DeleteObject(dark);gui.DeleteObject(light)
         u.SetThreadDpiAwarenessContext(previous)
 
-def run(exe,continuous=False,sustained=False,flush_gdi=False):
+def run(exe,continuous=False,sustained=False,flush_gdi=False,check_events=False):
     continuous=continuous or sustained
     duration=10000 if sustained else 2000
     stop=threading.Event();ready=queue.Queue()
-    thread=threading.Thread(target=fixture,args=(stop,ready,flush_gdi));thread.start()
+    thread=threading.Thread(target=fixture,args=(stop,ready,flush_gdi,check_events));thread.start()
     producer=None;errors=[];samples=[];critical_start=[];edges=[[] for _ in PULSES]
     try:
         hwnd,state=ready.get(timeout=10)
@@ -233,6 +243,16 @@ def run(exe,continuous=False,sustained=False,flush_gdi=False):
                         if len(interval)==2:
                             event["edge_offsets_from_start_us"]=[(stamps[i]-interval[0][0])//10 for i,x,y in trace if [x,y]==event["tile"]]
             result["heartbeat_transitions"]=counts.get((32,32),0)
+            if check_events:
+                from collections import Counter
+                observed_events=Counter(row["win_event"] for row in v["window_events"])
+                receipts=[row["receipt_100ns"] for row in v["window_events"]]
+                result["event_oracle"]={"kinds":dict(observed_events),"journal_count":v["window_event_count"],
+                    "truncated":v["window_event_journal_truncated"],"visual_proof":v["state_events_prove_presentation"]}
+                assert not v["window_event_journal_truncated"] and receipts==sorted(receipts) and all(receipts)
+                assert observed_events[0x800e]==1 and observed_events[0x800c]==0,result["event_oracle"]
+                assert observed_events[0x800a]==sum(state["edges"]),result["event_oracle"]
+                assert v["state_refresh_required"] and not v["state_events_prove_presentation"]
         print("G4_FULLHD_DEVELOPMENT",json.dumps(result),flush=True)
         assert len(expected)==len(CRITICAL) and not missed,"critical tile evidence incomplete"
         if sustained:
@@ -247,4 +267,4 @@ def run(exe,continuous=False,sustained=False,flush_gdi=False):
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("explicit physical validation required")
-    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:],sustained="--sustained" in sys.argv[2:],flush_gdi="--flush-gdi" in sys.argv[2:])
+    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:],sustained="--sustained" in sys.argv[2:],flush_gdi="--flush-gdi" in sys.argv[2:],check_events="--check-events" in sys.argv[2:])
