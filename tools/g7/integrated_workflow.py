@@ -135,7 +135,7 @@ def main():
                 if name == "workspace_read":
                     stages[0]["intent"] = f"read {filename}"
                 if name in {"transfer", "changed_source", "invalid_graph"}:
-                    stages[1] = {"kind": "transfer", "source": filename if name == "transfer" else "../river.txt", "selector": "dom_id:editor"}
+                    stages[1] = {"kind": "transfer", "source": "../river.txt" if name == "invalid_graph" else filename, "selector": "dom_id:editor"}
                 if error:
                     stages.append({"kind": "intent", "route": "filesystem", "intent": "list files"})
                 data = {
