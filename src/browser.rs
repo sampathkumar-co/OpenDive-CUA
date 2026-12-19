@@ -25,6 +25,7 @@ pub(crate) enum Action{
     Read{id:String,expected:String},
     ProbeText{id:String,expected:String},
     ReadFrameText{page_url:String,frames:Vec<FrameScope>,id:String,expected:String},
+    ClickFrameButton{page_url:String,frames:Vec<FrameScope>,id:String,verify_id:String,before:String,expected:String},
     DragTransition{id:String,destination:String,verify_id:String,before:String,expected:String},
     Fill{id:String,value:String},
     Click{id:String,verify_id:String,expected:String},
@@ -77,6 +78,16 @@ fn validate_url(s:&str,origin:&str)->Result<()>{
     ensure!(rest.starts_with('/')&&!rest.starts_with("//")&&!rest.contains('\\')&&!rest.contains('#')&&s.len()<=2048&&s.bytes().all(|b|(33..=126).contains(&b)),"invalid local URL");
     Ok(())
 }
+fn validate_frame_scope(origin:&str,page_url:&str,frames:&[FrameScope],target:&str)->Result<()>{
+    validate_origin(origin)?;
+    validate_url(page_url,origin)?;
+    ensure!((1..=3).contains(&frames.len())&&id(target)&&!target.contains(':'),"invalid nested frame scope");
+    for frame in frames{
+        ensure!(id(&frame.id)&&!frame.id.contains(':'),"invalid iframe ID");
+        validate_url(&frame.url,origin)?;
+    }
+    Ok(())
+}
 impl Plan{
     pub(crate) fn validate(&self,origin:&str)->Result<()>{
         ensure!(self.version==1&&(1..=MAX_STEPS).contains(&self.steps.len()),"invalid browser plan version or size");
@@ -100,14 +111,14 @@ impl Plan{
                 },
                 Action::Read{id:s,expected}|Action::ProbeText{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
                 Action::ReadFrameText{page_url,frames,id:target,expected}=>{
-                    validate_origin(origin)?;
-                    validate_url(page_url,origin)?;
-                    ensure!((1..=3).contains(&frames.len())&&id(target)&&!target.contains(':')
-                        &&expected.len()<=4096,"invalid nested frame read");
-                    for frame in frames{
-                        ensure!(id(&frame.id)&&!frame.id.contains(':'),"invalid iframe ID");
-                        validate_url(&frame.url,origin)?;
-                    }
+                    validate_frame_scope(origin,page_url,frames,target)?;
+                    ensure!(expected.len()<=4096,"invalid nested frame read");
+                },
+                Action::ClickFrameButton{page_url,frames,id:target,verify_id,before,expected}=>{
+                    validate_frame_scope(origin,page_url,frames,target)?;
+                    ensure!(id(verify_id)&&!verify_id.contains(':')&&target!=verify_id
+                        &&before!=expected&&before.len()<=4096&&expected.len()<=4096,
+                        "invalid nested frame button witness");
                 },
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},

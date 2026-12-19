@@ -1,10 +1,14 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <dwmapi.h>
 #include <wrl/client.h>
 #include <wrl/wrappers/corewrappers.h>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
+#include <optional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -58,7 +62,160 @@ struct Scope {
     }
 };
 
-ComPtr<IDXGIOutputDuplication> duplicate(const Scope& scope) {
+constexpr UINT pulse_count = 32;
+constexpr UINT sentinel_count = 3;
+constexpr UINT point_count = pulse_count * 2 + sentinel_count;
+using Points = std::array<POINT, point_count>;
+
+Points expected_points() {
+    Points points{};
+    for (UINT i = 0; i < pulse_count; ++i) {
+        const LONG x = 64 + (i % 8) * 64;
+        const LONG y = 224 + (i / 8) * 64;
+        points[i * 2] = {x + 8, y + 16};
+        points[i * 2 + 1] = {x + 24, y + 16};
+    }
+    points[64] = {16, 96};
+    points[65] = {584, 264};
+    points[66] = {592, 440};
+    return points;
+}
+
+bool sample_points_clear(const Scope& scope, const Points& points) {
+    // Enumerate the desktop z-order above the fixture. A transparent window may
+    // be omitted by WindowFromPoint, so use conservative window bounds here.
+    size_t visited = 0;
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+        if (++visited > 1024) return false;
+        if (window == scope.window) return scope.valid();
+        if (!IsWindowVisible(window) || IsIconic(window)) continue;
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+            cloaked) continue;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds)) return false;
+        for (auto point : points) {
+            point.x += scope.bounds.left;
+            point.y += scope.bounds.top;
+            if (PtInRect(&bounds, point)) return false;
+        }
+    }
+    return false;
+}
+
+bool near_value(const std::uint8_t* sample, std::uint8_t low, std::uint8_t high) {
+    return sample[0] >= low && sample[0] <= high && sample[1] >= low &&
+           sample[1] <= high && sample[2] >= low && sample[2] <= high;
+}
+
+std::optional<std::uint32_t> pulse_mask(const std::uint8_t* packed) {
+    for (UINT i = pulse_count * 2; i < point_count; ++i) {
+        if (!near_value(packed + i * 4, 243, 255)) return std::nullopt;
+    }
+    std::uint32_t mask = 0;
+    for (UINT i = 0; i < pulse_count; ++i) {
+        const auto* left = packed + i * 8;
+        const auto* right = left + 4;
+        if (near_value(left, 243, 255) && near_value(right, 243, 255)) continue;
+        if (!near_value(left, 0, 12) || !near_value(right, 0, 12) || mask) return std::nullopt;
+        mask = std::uint32_t{1} << i;
+    }
+    return mask;
+}
+
+class PulsePixels {
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<ID3D11Texture2D> staging;
+
+public:
+    explicit PulsePixels(ID3D11Device& device) {
+        device.GetImmediateContext(&context);
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = point_count;
+        desc.Height = 1;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        check(device.CreateTexture2D(&desc, nullptr, &staging), "CreateTexture2D");
+    }
+
+    std::optional<std::uint32_t> read(ID3D11Texture2D& source, const Points& points,
+                                      LONG x, LONG y) {
+        D3D11_TEXTURE2D_DESC desc{};
+        source.GetDesc(&desc);
+        if (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.SampleDesc.Count != 1)
+            throw std::runtime_error("unexpected desktop texture format");
+        std::array<D3D11_BOX, point_count> boxes{};
+        for (UINT i = 0; i < point_count; ++i) {
+            const auto px = x + points[i].x;
+            const auto py = y + points[i].y;
+            if (px < 0 || py < 0 || UINT(px) >= desc.Width || UINT(py) >= desc.Height)
+                throw std::runtime_error("fixture pixel is outside desktop texture");
+            boxes[i] = {UINT(px), UINT(py), 0, UINT(px + 1), UINT(py + 1), 1};
+        }
+        for (UINT i = 0; i < point_count; ++i)
+            context->CopySubresourceRegion(staging.Get(), 0, i, 0, 0, &source, 0, &boxes[i]);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Map pulse samples");
+        auto mask = mapped.RowPitch >= point_count * 4
+            ? pulse_mask(static_cast<const std::uint8_t*>(mapped.pData)) : std::nullopt;
+        context->Unmap(staging.Get(), 0);
+        return mask;
+    }
+};
+
+void verify_pixel_reader() {
+    ComPtr<ID3D11Device> device;
+    check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr,
+                            0, D3D11_SDK_VERSION, &device, nullptr, nullptr),
+          "D3D11 WARP device");
+    PulsePixels reader(*device.Get());
+    const auto points = expected_points();
+    constexpr UINT width = 640, height = 480;
+    std::vector<std::uint32_t> image(width * height, 0xffffffff);
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    auto read = [&]{
+        D3D11_SUBRESOURCE_DATA data{image.data(), width * 4, 0};
+        ComPtr<ID3D11Texture2D> texture;
+        check(device->CreateTexture2D(&desc, &data, &texture), "self-test source surface");
+        return reader.read(*texture.Get(), points, 0, 0);
+    };
+    auto paint = [&](UINT index, std::uint32_t value){
+        POINT p = points[index];
+        image[p.y * width + p.x] = value;
+    };
+    if (read() != std::optional<std::uint32_t>(0))
+        throw std::runtime_error("white fixture baseline rejected");
+    paint(62, 0xff000000);
+    paint(63, 0xff000000);
+    if (read() != std::optional<std::uint32_t>(std::uint32_t{1} << 31))
+        throw std::runtime_error("pulse not recovered from packed readback");
+    paint(0, 0xff000000);
+    if (read()) throw std::runtime_error("mixed pulse samples accepted");
+    paint(0, 0xffffffff);
+    paint(64, 0xff000000);
+    if (read()) throw std::runtime_error("invalid reference white accepted");
+    std::cout << "{\"warp_texture_readback_verified\":true,\"physical_capture\":false}\n";
+}
+
+struct Duplication {
+    ComPtr<IDXGIOutputDuplication> stream;
+    ComPtr<ID3D11Device> device;
+    RECT bounds;
+};
+
+Duplication duplicate(const Scope& scope, bool pixels) {
     ComPtr<IDXGIFactory1> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
     for (UINT i = 0;; ++i) {
@@ -74,6 +231,8 @@ ComPtr<IDXGIOutputDuplication> duplicate(const Scope& scope) {
             DXGI_OUTPUT_DESC desc{};
             check(output->GetDesc(&desc), "GetDesc");
             if (desc.Monitor != scope.monitor || !desc.AttachedToDesktop) continue;
+            if (pixels && desc.Rotation != DXGI_MODE_ROTATION_IDENTITY)
+                throw std::runtime_error("pixel oracle requires a non-rotated output");
             RECT visible{};
             if (!IntersectRect(&visible, &desc.DesktopCoordinates, &scope.bounds) ||
                 !EqualRect(&scope.bounds, &visible)) {
@@ -88,7 +247,7 @@ ComPtr<IDXGIOutputDuplication> duplicate(const Scope& scope) {
             if (!scope.valid()) throw std::runtime_error("fixture scope changed before duplication");
             ComPtr<IDXGIOutputDuplication> duplication;
             check(output1->DuplicateOutput(device.Get(), &duplication), "DuplicateOutput");
-            return duplication;
+            return {duplication, device, desc.DesktopCoordinates};
         }
     }
     throw std::runtime_error("fixture monitor missing");
@@ -99,12 +258,19 @@ struct Sample {
     LONGLONG last_present_qpc;
     UINT accumulated_frames;
     bool rectangles_coalesced;
+    std::optional<std::uint32_t> mask;
 };
 }
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        if (argc != 2) throw std::runtime_error("usage: dxgi_timing.exe <owned-fixture-pid>");
+        if (argc == 2 && std::wstring_view(argv[1]) == L"--self-test") {
+            verify_pixel_reader();
+            return 0;
+        }
+        bool pixels = argc == 3 && std::wstring_view(argv[2]) == L"--pulse-pixels";
+        if (argc != 2 && !pixels)
+            throw std::runtime_error("usage: dxgi_timing.exe <owned-fixture-pid> [--pulse-pixels]");
         size_t parsed = 0;
         auto pid = std::stoul(argv[1], &parsed);
         if (!pid || parsed != std::wstring_view(argv[1]).size())
@@ -119,7 +285,13 @@ int wmain(int argc, wchar_t** argv) {
         if (!GetWindowRect(hwnd, &scope.bounds) || !scope.monitor || !scope.valid())
             throw std::runtime_error("invalid fixture geometry");
 
-        auto duplication = duplicate(scope);
+        if (pixels && (scope.bounds.right - scope.bounds.left != 1920 ||
+                       scope.bounds.bottom - scope.bounds.top != 1080 || !scope.valid()))
+            throw std::runtime_error("pixel oracle requires the 1920x1080 owned fixture");
+        const auto points = expected_points();
+        auto duplication = duplicate(scope, pixels);
+        std::optional<PulsePixels> oracle;
+        if (pixels) oracle.emplace(*duplication.device.Get());
         LARGE_INTEGER frequency{};
         if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
             throw std::runtime_error("QPC unavailable");
@@ -134,31 +306,52 @@ int wmain(int argc, wchar_t** argv) {
             }
             DXGI_OUTDUPL_FRAME_INFO info{};
             ComPtr<IDXGIResource> surface;
-            HRESULT result = duplication->AcquireNextFrame(20, &info, &surface);
+            HRESULT result = duplication.stream->AcquireNextFrame(20, &info, &surface);
             if (result == DXGI_ERROR_WAIT_TIMEOUT) continue;
             check(result, "AcquireNextFrame");
             LARGE_INTEGER now{};
             const bool stamped = QueryPerformanceCounter(&now) != 0;
-            // Release every successful acquisition without accessing its pixels.
-            surface.Reset();
-            check(duplication->ReleaseFrame(), "ReleaseFrame");
+            std::optional<std::uint32_t> mask;
+            HRESULT released = S_OK;
+            {
+                struct FrameLease {
+                    IDXGIOutputDuplication& stream;
+                    HRESULT& released;
+                    ~FrameLease() { released = stream.ReleaseFrame(); }
+                } lease{*duplication.stream.Get(), released};
+                if (oracle && info.LastPresentTime.QuadPart && !info.ProtectedContentMaskedOut &&
+                    sample_points_clear(scope, points)) {
+                    ComPtr<ID3D11Texture2D> source;
+                    check(surface.As(&source), "desktop texture");
+                    mask = oracle->read(*source.Get(), points,
+                        scope.bounds.left - duplication.bounds.left,
+                        scope.bounds.top - duplication.bounds.top);
+                    if (!sample_points_clear(scope, points)) mask.reset();
+                }
+                surface.Reset();
+            }
+            check(released, "ReleaseFrame");
             if (!stamped) throw std::runtime_error("QPC unavailable");
             if (!scope.valid()) {
                 scope_ended = true;
                 break;
             }
             samples.push_back({now.QuadPart, info.LastPresentTime.QuadPart,
-                               info.AccumulatedFrames, info.RectsCoalesced != FALSE});
+                               info.AccumulatedFrames, info.RectsCoalesced != FALSE, mask});
         }
         std::cout << "{\"qpc_hz\":" << frequency.QuadPart
-                  << ",\"pixel_evidence\":false,\"qualification\":false,\"scope_ended\":"
+                  << ",\"pixel_oracle_enabled\":" << (pixels ? "true" : "false")
+                  << ",\"qualification\":false,\"scope_ended\":"
                   << (scope_ended ? "true" : "false") << ",\"samples\":" << samples.size() << "}\n";
         for (const auto& sample : samples) {
             std::cout << "{\"acquired_qpc\":" << sample.acquired_qpc
                       << ",\"last_present_qpc\":" << sample.last_present_qpc
                       << ",\"accumulated_frames\":" << sample.accumulated_frames
                       << ",\"rectangles_coalesced\":" << (sample.rectangles_coalesced ? "true" : "false")
-                      << "}\n";
+                      << ",\"mask\":";
+            if (sample.mask) std::cout << *sample.mask;
+            else std::cout << "null";
+            std::cout << "}\n";
         }
         return samples.empty() ? 2 : 0;
     } catch (const std::exception& error) {

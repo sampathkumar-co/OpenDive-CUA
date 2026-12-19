@@ -36,12 +36,17 @@ pub fn encode(w:u32,h:u32,bgra:&[u8])->Result<Image>{
     use std::io::Write;
     ensure!(w>0&&h>0&&w<=4096&&h<=4096&&u64::from(w)*u64::from(h)<=MAX_PIXELS as u64,"image dimensions");
     ensure!(bgra.len()==w as usize*h as usize*4,"image byte length");
-    let mut raw=Vec::with_capacity((w as usize*3+1)*h as usize);
-    for row in bgra.chunks_exact(w as usize*4){
-        raw.push(1);let mut previous=[0u8;3];
-        for p in row.chunks_exact(4){
-            let rgb=[p[2],p[1],p[0]];
-            for i in 0..3{raw.push(rgb[i].wrapping_sub(previous[i]));}previous=rgb;
+    let row_bytes=w as usize*3+1;
+    let mut raw=vec![0;row_bytes*h as usize];
+    for (row,filtered) in bgra.chunks_exact(w as usize*4).zip(raw.chunks_exact_mut(row_bytes)){
+        filtered[0]=1; // PNG Sub filter
+        let mut previous=[0u8;3];
+        for (pixel,output) in row.chunks_exact(4).zip(filtered[1..].chunks_exact_mut(3)){
+            let rgb=[pixel[2],pixel[1],pixel[0]];
+            for i in 0..3{
+                output[i]=rgb[i].wrapping_sub(previous[i]);
+            }
+            previous=rgb;
         }
     }
     let mut z=flate2::write::ZlibEncoder::new(Vec::new(),flate2::Compression::fast());

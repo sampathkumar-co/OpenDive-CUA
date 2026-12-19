@@ -4,6 +4,7 @@ A trusted caller supplies a fixed loopback origin and an explicit approval
 callback. The browser is disposable; no imported cookies, profiles or secrets.
 Browser interception is not a general OS-level network sandbox.
 """
+from contextlib import ExitStack, contextmanager
 from urllib.parse import urlsplit
 import json,http.client,re,time,socket,threading,select
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -497,60 +498,109 @@ class Browser:
                 raise ValueError("stale session control")
         else:raise ValueError("invalid pin")
 
-    def read_frame_text(self, action):
-        """Verify visible text through a bounded chain of concrete, owned iframe elements."""
-        def validate_chain():
+    @contextmanager
+    def frame_scope(self, action):
+        """Bind an exact local iframe chain and document for one action."""
+        def check_parent():
             if self.page.url != action["page_url"] or not self.allowed_url(self.page.url):
                 raise ValueError("frame read parent URL changed")
-            for parent,node,rule,child in chain:
-                if (child.is_detached() or child.parent_frame != parent or
-                    child.url != rule["url"] or not self.allowed_url(child.url) or
-                    node.content_frame()!=child or not node.is_visible() or
-                    not node.evaluate("""(el,id)=>el.isConnected && el.ownerDocument===document &&
-                      el.getRootNode()===document && el.tagName==='IFRAME' &&
-                      !el.closest('[inert],[aria-hidden="true"]') && el.id===id &&
-                      Array.from(document.querySelectorAll('iframe[id]')).filter(n=>n.id===id).length===1""",rule["id"])):
-                    raise ValueError("frame read scope changed")
-        frame=self.page.main_frame
-        chain=[]
-        handles=[]
-        started=time.perf_counter_ns()
-        try:
+
+        def check_link(parent, element, rule, child):
+            if (child.is_detached() or child.parent_frame != parent or
+                child.url != rule["url"] or not self.allowed_url(child.url) or
+                element.content_frame() != child or not element.is_visible() or
+                not element.evaluate("""(el,id)=>el.isConnected && el.ownerDocument===document &&
+                    el.getRootNode()===document && el.tagName==='IFRAME' &&
+                    !el.closest('[inert],[aria-hidden="true"]') && el.id===id &&
+                    document.querySelectorAll('iframe[id="'+id+'"]').length===1""",rule["id"])):
+                raise ValueError("frame read scope changed")
+
+        chain = []
+        frame = self.page.main_frame
+        with ExitStack() as cleanup:
+            def unique(parent, selector, error):
+                nodes = parent.query_selector_all(selector)
+                for node in nodes:
+                    cleanup.callback(node.dispose)
+                if len(nodes) != 1:
+                    raise ValueError(error)
+                return nodes[0]
+
+            check_parent()
             for rule in action["frames"]:
-                nodes=frame.query_selector_all('iframe[id="'+rule["id"]+'"]')
-                handles.extend(nodes)
-                if len(nodes)!=1:
-                    raise ValueError("iframe missing or ambiguous")
-                node=nodes[0]
-                child=node.content_frame()
+                node = unique(frame, 'iframe[id="'+rule["id"]+'"]', "iframe missing or ambiguous")
+                child = node.content_frame()
                 if child is None:
                     raise ValueError("iframe detached")
-                chain.append((frame,node,rule,child))
-                validate_chain()
-                frame=child
-            nodes=frame.query_selector_all('[id="'+action["id"]+'"]')
-            handles.extend(nodes)
-            if len(nodes)!=1:
-                raise ValueError("frame read target missing or ambiguous")
-            target=nodes[0]
-            if not target.is_visible():
-                raise ValueError("frame read target hidden")
-            validate_chain()
-            matched=target.evaluate("""(el,[id,expected,url])=>{
-              if(!el.isConnected||el.ownerDocument!==document||el.getRootNode()!==document||location.href!==url ||
-                 el.id!==id || el.closest('[inert],[aria-hidden="true"],[contenteditable],input,textarea,script,style,iframe') ||
-                 Array.from(document.querySelectorAll('[id]')).filter(n=>n.id===id).length!==1)
-                 throw Error('stale or ineligible frame read target');
-              return el.innerText===expected;
-            }""",[action["id"],action["expected"],action["frames"][-1]["url"]])
-            captured=time.perf_counter_ns()
-            validate_chain()
+                link = (frame, node, rule, child)
+                check_link(*link)
+                chain.append(link)
+                frame = child
+            document = frame.evaluate_handle("document")
+            cleanup.callback(document.dispose)
+
+            def recheck():
+                check_parent()
+                for link in chain:
+                    check_link(*link)
+                if not frame.evaluate("original=>original===document", document):
+                    raise ValueError("nested frame document replaced")
+
+            def target(id):
+                return unique(frame, '[id="'+id+'"]', "frame read target missing or ambiguous")
+
+            yield target, recheck
+
+    @staticmethod
+    def verify_frame_text(target, id, url, expected):
+        if not target.is_visible():
+            raise ValueError("frame read target hidden")
+        return target.evaluate("""(el,[id,url,expected])=>{
+          if(!el.isConnected||el.ownerDocument!==document||el.getRootNode()!==document||location.href!==url ||
+             el.id!==id || el.closest('[inert],[aria-hidden="true"],[contenteditable],input,textarea,script,style,iframe') ||
+             document.querySelectorAll('[id="'+id+'"]').length!==1)
+             throw Error('stale or ineligible frame read target');
+          return el.innerText===expected;
+        }""",[id,url,expected])
+
+    def read_frame_text(self, action):
+        with self.frame_scope(action) as (target, recheck):
+            node = target(action["id"])
+            recheck()
+            start = time.perf_counter_ns()
+            matched = self.verify_frame_text(node, action["id"], action["frames"][-1]["url"], action["expected"])
+            captured = time.perf_counter_ns()
+            recheck()
             if not matched:
                 raise RuntimeError("frame text postcondition failed")
-            return captured-started
-        finally:
-            for node in reversed(handles):
-                node.dispose()
+            return start, captured
+
+    def click_frame_button(self, action):
+        """Click one pinned button and independently verify its witness."""
+        with self.frame_scope(action) as (target, recheck):
+            button = target(action["id"])
+            witness = target(action["verify_id"])
+            url = action["frames"][-1]["url"]
+            recheck()
+            if not self.verify_frame_text(witness, action["verify_id"], url, action["before"]):
+                raise ValueError("frame transition witness precondition mismatch")
+            if not button.evaluate("""(el,[id,url])=>
+                location.href===url && el.isConnected && el.ownerDocument===document &&
+                el.getRootNode()===document && el.id===id &&
+                document.querySelectorAll('[id="'+id+'"]').length===1 &&
+                el.tagName==='BUTTON' && el.getAttribute('type')==='button' && !el.form &&
+                !el.closest('a,form,[inert],[aria-hidden="true"],[aria-disabled="true"],[contenteditable]') &&
+                !el.matches(':disabled')""",[action["id"],url]):
+                raise ValueError("nested frame button is ineligible")
+            recheck()
+            start = time.perf_counter_ns()
+            button.click(timeout=1500)
+            dispatched = time.perf_counter_ns()
+            recheck()
+            if not self.verify_frame_text(target(action["verify_id"]), action["verify_id"], url, action["expected"]):
+                raise RuntimeError("frame transition witness postcondition failed")
+            recheck()
+            return start, dispatched
 
     def execute(self,action,approve,pin="exact"):
         if self.bad:raise RuntimeError("poisoned session, no replay")
@@ -573,6 +623,7 @@ class Browser:
                  "activate":{"type","id","verify_id","expected"},
                  "probe_text":{"type","id","expected"},
                  "read_frame_text":{"type","page_url","frames","id","expected"},
+                 "click_frame_button":{"type","page_url","frames","id","verify_id","before","expected"},
                  "drag_transition":{"type","id","destination","verify_id","before","expected"},
                  "spa_transition":{"type","id","verify_id","before","expected","url"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
@@ -583,7 +634,7 @@ class Browser:
                     raise ValueError("invalid selector inspection")
                 for s in v:
                     if self.semantic_locator(s) is None:self.selector(s)
-            elif k=="frames" and kind=="read_frame_text":
+            elif k=="frames" and kind in ("read_frame_text","click_frame_button"):
                 if not isinstance(v,list) or not 1<=len(v)<=3:
                     raise ValueError("invalid iframe depth")
                 for rule in v:
@@ -594,10 +645,14 @@ class Browser:
             elif k=="expected" and kind=="api_get":
                 if len(json.dumps(v))>MAX_TEXT:raise ValueError("API expectation too large")
             elif not isinstance(v,str) or len(v)>MAX_TEXT:raise ValueError("invalid field")
-        if kind=="read_frame_text" and (
+        if kind in ("read_frame_text","click_frame_button") and (
             self.allowed[:2]!=("http","127.0.0.1") or not self.allowed_url(a["page_url"]) or
             self.page.url!=a["page_url"] or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",a["id"])):
             raise ValueError("nested frame read scope denied")
+        if kind=="click_frame_button" and (
+            not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",a["verify_id"]) or
+            a["verify_id"]==a["id"] or a["before"]==a["expected"]):
+            raise ValueError("invalid nested frame button witness")
         if kind=="inspect_route" and (a["capability"] not in ("fill","check","activate","drag","select") or
                 len(a["ids"])!={"fill":1,"check":1,"activate":2,"drag":3,"select":1}[a["capability"]]):
             raise ValueError("invalid route capability inspection")
@@ -734,10 +789,12 @@ class Browser:
                     setTimeout(()=>{observer.disconnect();resolve(false)},750);
                 })"""):raise RuntimeError("target outside viewport")
             finally:node.dispose()
-        elif kind=="read_frame_text":
-            dispatch=self.read_frame_text(a)
-            dispatch_end=perf_counter_ns()
-            details={"frame_depth":len(a["frames"]),"input_dispatched":False}
+        elif kind in ("read_frame_text","click_frame_button"):
+            mutates=kind=="click_frame_button"
+            start,dispatch_end=(self.click_frame_button(a) if mutates else self.read_frame_text(a))
+            dispatch=dispatch_end-start
+            details={"frame_depth":len(a["frames"]),"input_dispatched":mutates,
+                     "additional_action_authorized":False}
         elif kind in ("read","probe_text"):
             loc=self.locator(a["id"]);start=perf_counter_ns()
             if (loc.get_attribute("type") or "").lower() in ("password","hidden","file") or not loc.is_visible():raise ValueError("unsafe read target")

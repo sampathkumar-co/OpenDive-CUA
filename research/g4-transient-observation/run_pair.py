@@ -17,6 +17,8 @@ def main():
     parser.add_argument("opendive", type=Path)
     parser.add_argument("dxgi_timing", type=Path)
     parser.add_argument("timing_output", type=Path)
+    parser.add_argument("--pulse-pixels", action="store_true",
+                        help="sample only the approved fixture's fixed pulse and white reference points")
     args = parser.parse_args()
     if os.environ.get("OPENDIVE_PHYSICAL_VALIDATION") != "1":
         parser.error("requires an attended run on the physical Windows desktop")
@@ -39,9 +41,10 @@ def main():
             pulse_fixture.u.NotifyWinEvent = notify
             # Separate raw sources. DXGI has no producer or WGC information.
             with args.timing_output.open("x", encoding="utf-8") as output:
-                with subprocess.Popen(
-                    [str(timing), str(os.getpid())], stdout=output, stderr=subprocess.STDOUT
-                ) as observer:
+                command = [str(timing), str(os.getpid())]
+                if args.pulse_pixels:
+                    command.append("--pulse-pixels")
+                with subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT) as observer:
                     try:
                         pulse_fixture.run(exe, continuous=True, sustained=True, check_events=True)
                     finally:
@@ -51,7 +54,7 @@ def main():
                             observer.terminate()
                             observer.wait(timeout=5)
                             code = observer.returncode
-                        print(f"DXGI_METADATA_EXIT {code}", flush=True)
+                        print(f"DXGI_OBSERVER_EXIT {code}", flush=True)
         finally:
             pulse_fixture.u.NotifyWinEvent = original_notify
             json.dump({
