@@ -23,7 +23,7 @@ adapter flags and device-to-output validation. An unsupported legacy
 call permits one DuplicateOutput1 attempt with BGRA8 on the same device
 and still-approved output. Other failures are terminal. Both attempts
 are recorded. The observer retains its existing foreground, coverage,
-occlusion and protected-content checks. WGC remains scoped to the owned
+occlusion and protected-content checks. It also checks the fixture's display affinity and cloaked state before acquisition and after readback. An empty capture emits an unavailable result. WGC remains scoped to the owned
 window and continues even when DXGI is unavailable. The correlation
 tool can parse the original RDC error and retain all 32 WGC observations
 as independently unverified. [WTS session protocol](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ne-wtsapi32-wts_info_class) [DuplicateOutput1](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_5/nf-dxgi1_5-idxgioutput5-duplicateoutput1)

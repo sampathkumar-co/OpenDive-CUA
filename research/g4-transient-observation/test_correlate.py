@@ -33,6 +33,16 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(report["pulse_trials"][0]["finding"],
                          "desktop_output_contained_pulse_and_wgc_observed_tile_transition")
 
+    def test_empty_approved_capture_keeps_diagnostics_without_pixel_evidence(self):
+        header, samples, observer = read_observer([
+            '{"kind":"duplication_attempt","api":"DuplicateOutput","hresult":0}',
+            "DXGI timing probe: no output samples in approved scope",
+        ])
+        result = correlate(self.wgc, self.producer, header, samples, observer)
+        self.assertEqual(result["independent_observer"]["state"], "unavailable")
+        self.assertEqual(result["independent_observer"]["diagnostics"][0]["hresult"], 0)
+        self.assertEqual(result["pulse_trials"][0]["finding"], "independent_pixel_observation_unavailable")
+
     def test_missing_or_failed_trace_does_not_become_success(self):
         with self.assertRaises(ValueError):
             read_observer(['{"kind":"duplication_attempt","api":"DuplicateOutput","hresult":0}'])

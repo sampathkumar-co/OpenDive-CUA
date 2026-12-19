@@ -80,11 +80,14 @@ struct Scope {
 
     bool valid() const {
         RECT current{};
-        DWORD owner = 0;
+        DWORD owner = 0, affinity = WDA_MONITOR, cloaked = 0;
         return WaitForSingleObject(process, 0) == WAIT_TIMEOUT &&
-               GetForegroundWindow() == window &&
+               GetForegroundWindow() == window && GetAncestor(window, GA_ROOT) == window &&
+               IsWindowVisible(window) && !IsIconic(window) &&
                GetWindowThreadProcessId(window, &owner) && owner == pid &&
-               GetWindowRect(window, &current) && EqualRect(&bounds, &current) &&
+               GetWindowDisplayAffinity(window, &affinity) && affinity == WDA_NONE &&
+               SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+               cloaked == 0 && GetWindowRect(window, &current) && EqualRect(&bounds, &current) &&
                MonitorFromWindow(window, MONITOR_DEFAULTTONULL) == monitor;
     }
 };
@@ -409,6 +412,7 @@ int wmain(int argc, wchar_t** argv) {
             samples.push_back({now.QuadPart, info.LastPresentTime.QuadPart,
                                info.AccumulatedFrames, info.RectsCoalesced != FALSE, mask});
         }
+        if (samples.empty()) throw std::runtime_error("no output samples in approved scope");
         std::cout << "{\"qpc_hz\":" << frequency.QuadPart
                   << ",\"pixel_oracle_enabled\":" << (pixels ? "true" : "false")
                   << ",\"qualification\":false,\"scope_ended\":"
@@ -423,7 +427,7 @@ int wmain(int argc, wchar_t** argv) {
             else std::cout << "null";
             std::cout << "}\n";
         }
-        return samples.empty() ? 2 : 0;
+        return 0;
     } catch (const std::exception& error) {
         std::cerr << "DXGI timing probe: " << error.what() << '\n';
         return 1;
