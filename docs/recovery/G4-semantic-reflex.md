@@ -67,3 +67,15 @@ from the broker's OCR outcome witness.
 
 The frozen pulse test remains independent. Desktop Duplication is a
 sidecar pixel observer in that test, with no execution authority.
+
+## Shared text recognition
+
+A semantic observation collects the labels that need fresh evidence before
+it asks the worker to recognize text. The batch action is separately
+approved, limited to four queries in one exact window, and returns only
+query results. It captures the window once and shares recognized words
+across the queries. Where supported, empty hits may share one enlarged
+OCR pass on the same pixels. Ambiguous primary hits stay ambiguous.
+Every returned box is tied to the same frame digest and checked against
+the broker's observed frame. The action retains individual exact UIA hits
+where applicable. The reflex action performs its own fresh target check.

@@ -174,22 +174,49 @@ impl Enrollment {
     }
 }
 
-fn label(
+fn label_request(
     scope: &ImageRequest,
     query: &str,
     native: Option<&UiaTarget>,
+) -> VisualGroundRequest {
+    VisualGroundRequest {
+        window: scope.window.clone(),
+        process_created: scope.process_created,
+        query: query.to_owned(),
+        native_target: native.cloned(),
+        region: None,
+    }
+}
+
+fn labels(
+    requests: Vec<VisualGroundRequest>,
     frame: &PerceptionFrame,
     execute: &mut impl FnMut(&Action) -> Result<Value>,
-) -> Result<Evidence> {
-    let result = execute(&Action::DesktopVisualGround {
-        request: VisualGroundRequest {
-            window: scope.window.clone(),
-            process_created: scope.process_created,
-            query: query.to_owned(),
-            native_target: native.cloned(),
-            region: None,
-        },
-    })?;
+) -> Result<Vec<Evidence>> {
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
+    let native: Vec<_> = requests.iter().map(|r| r.native_target.is_some()).collect();
+    let result = execute(&Action::DesktopVisualGroundBatch { requests })?;
+    ensure!(
+        result["verified"] == true
+            && result["authorization"] == "proposal_only"
+            && result["input_dispatched"] == false
+            && result["capture_count"] == 1,
+        "unbound batch OCR response"
+    );
+    let results = result["results"]
+        .as_array()
+        .context("missing batch OCR response")?;
+    ensure!(results.len() == native.len(), "OCR result count mismatch");
+    results
+        .iter()
+        .zip(native)
+        .map(|(r, n)| label_evidence(r, n, frame))
+        .collect()
+}
+
+fn label_evidence(result: &Value, native: bool, frame: &PerceptionFrame) -> Result<Evidence> {
     if result["verified"] != true
         || result["authorization"] != "proposal_only"
         || result["input_dispatched"] != false
@@ -207,10 +234,10 @@ fn label(
         (Some("unique_proposal_requires_review"), [candidate]) => {
             let bounds: RegionInput = serde_json::from_value(candidate.clone())?;
             bounds.validate(frame.source.width, frame.source.height)?;
-            Ok(match native {
-                Some(_) if result["native_hit_verified"] == true => Evidence::Fused(bounds),
-                Some(_) => Evidence::RefreshRequired,
-                None => Evidence::Ocr(bounds),
+            Ok(match (native, result["native_hit_verified"] == true) {
+                (true, true) => Evidence::Fused(bounds),
+                (true, false) => Evidence::RefreshRequired,
+                (false, _) => Evidence::Ocr(bounds),
             })
         }
         _ => Ok(Evidence::RefreshRequired),
@@ -428,16 +455,21 @@ impl Tracker {
         let capture_us = start.elapsed().as_micros();
         let start = Instant::now();
         let mut tracks = Vec::new();
+        let requests = enrollment
+            .controls
+            .iter()
+            .filter_map(|control| {
+                control
+                    .label
+                    .as_deref()
+                    .map(|query| label_request(&enrollment.scope, query, control.native.as_ref()))
+            })
+            .collect();
+        let mut recognized = labels(requests, &frame, &mut execute)?.into_iter();
         for control in enrollment.controls {
             cancel.check()?;
             let evidence = match (control.label.as_deref(), control.seed, &control.native) {
-                (Some(query), _, native) => label(
-                    &enrollment.scope,
-                    query,
-                    native.as_ref(),
-                    &frame,
-                    &mut execute,
-                )?,
+                (Some(_), _, _) => recognized.next().context("missing enrolled label result")?,
                 (None, Some(bounds), native) => {
                     bounds.validate(frame.source.width, frame.source.height)?;
                     match native {
@@ -553,7 +585,8 @@ impl Tracker {
             observation.and_then(|v| v["feature_review"]["wake_sample_100ns"].as_u64());
         let feature_targets = observation.and_then(|v| v["feature_review"]["targets"].as_array());
         let geometry_changed = frame.source != state.source;
-        for track in &mut state.tracks {
+        let mut pending = Vec::new();
+        for (index, track) in state.tracks.iter_mut().enumerate() {
             cancel.check()?;
             let previous = track.evidence;
             let candidate = if matched {
@@ -577,15 +610,19 @@ impl Tracker {
                     || event_refresh
                     || candidate.is_some_and(|b| episode.changes(b) > 0)
                     || previous == Evidence::LabelMissing);
-            track.evidence = if refresh_label {
-                label(
-                    &state.scope,
-                    track.control.label.as_deref().context("missing label")?,
-                    track.control.native.as_ref(),
-                    &frame,
-                    &mut execute,
-                )?
-            } else if let Some(bounds) = candidate {
+            if refresh_label {
+                pending.push((
+                    index,
+                    previous,
+                    label_request(
+                        &state.scope,
+                        track.control.label.as_deref().context("missing label")?,
+                        track.control.native.as_ref(),
+                    ),
+                ));
+                continue;
+            }
+            track.evidence = if let Some(bounds) = candidate {
                 match &track.control.native {
                     Some(native) if native_hit(native, bounds, &frame, &mut execute)? => {
                         Evidence::Native(bounds)
@@ -596,6 +633,21 @@ impl Tracker {
             } else {
                 Evidence::RefreshRequired
             };
+            if previous.bounds().is_none() && track.evidence.bounds().is_some() {
+                track.generation = track
+                    .generation
+                    .checked_add(1)
+                    .context("semantic generation overflow")?;
+            }
+        }
+        let (slots, requests): (Vec<_>, Vec<_>) = pending
+            .into_iter()
+            .map(|(index, old, request)| ((index, old), request))
+            .unzip();
+        let recognized = labels(requests, &frame, &mut execute)?;
+        for ((index, previous), evidence) in slots.into_iter().zip(recognized) {
+            let track = &mut state.tracks[index];
+            track.evidence = evidence;
             if previous.bounds().is_none() && track.evidence.bounds().is_some() {
                 track.generation = track
                     .generation
@@ -615,7 +667,7 @@ impl Tracker {
             {
                 let recheck = Instant::now();
                 let target = &state.tracks[target];
-                let evidence = label(
+                let request = label_request(
                     &state.scope,
                     target
                         .control
@@ -623,9 +675,10 @@ impl Tracker {
                         .as_deref()
                         .context("missing reflex target label")?,
                     target.control.native.as_ref(),
-                    &frame,
-                    &mut execute,
-                )?;
+                );
+                let evidence = labels(vec![request], &frame, &mut execute)?
+                    .pop()
+                    .context("missing reflex OCR result")?;
                 ensure!(
                     evidence.label_confirmed(),
                     "reflex target needs fresh visual identity"
@@ -819,6 +872,7 @@ mod tests {
         fail_dispatch: bool,
         dispatches: usize,
         watch_requests: usize,
+        ocr_batch_sizes: Vec<usize>,
     }
 
     impl Fixture {
@@ -834,6 +888,7 @@ mod tests {
                 fail_dispatch: false,
                 dispatches: 0,
                 watch_requests: 0,
+                ocr_batch_sizes: Vec::new(),
             };
             fixture.paint();
             fixture
@@ -856,18 +911,23 @@ mod tests {
         fn action(&mut self, action: &Action) -> Result<Value> {
             match action {
                 Action::DesktopVisualModelImage { .. } => Ok(self.output.clone()),
-                Action::DesktopVisualGround { request } => {
+                Action::DesktopVisualGroundBatch { requests } => {
+                    self.ocr_batch_sizes.push(requests.len());
+                    let results:Vec<Value>=requests.iter().map(|request|{
                     let bounds = match request.query.as_str() {
                         "Expand preview" => Some(PANEL),
                         "Preview ready" if self.trigger => Some(TRIGGER),
                         "Preview ready" => None,
                         _ => panic!("unexpected OCR query"),
                     };
-                    Ok(
-                        json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
+                    json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
                         "whole_frame_examined":true,"source":self.output["source"],
                         "frame_sha256_base64":self.digest,"candidates":bounds.into_iter().collect::<Vec<_>>(),
-                        "status":if bounds.is_some(){"unique_proposal_requires_review"}else{"not_found_in_observed_text"}}),
+                        "status":if bounds.is_some(){"unique_proposal_requires_review"}else{"not_found_in_observed_text"}})
+                    }).collect();
+                    Ok(
+                        json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
+                        "capture_count":1,"results":results}),
                     )
                 }
                 Action::DesktopUiaHit { target, x, y } => {
@@ -949,6 +1009,7 @@ mod tests {
                 assert_eq!(value["model_calls"], 0);
             }
             assert_eq!(fixture.dispatches, 1);
+            assert_eq!(fixture.ocr_batch_sizes, vec![2, 2, 1]);
             assert!(tracker
                 .react(rule(), &cancel, |_| panic!("one-shot replay"))
                 .is_err());

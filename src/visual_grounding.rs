@@ -47,6 +47,16 @@ impl VisualGroundRequest{
         Ok(())
     }
 }
+pub(crate) fn validate_ground_batch(requests:&[VisualGroundRequest])->Result<()>{
+    ensure!((1..=4).contains(&requests.len()),"visual ground batch size");
+    let scope=&requests[0];
+    for request in requests{
+        request.validate()?;
+        ensure!(request.window==scope.window&&request.process_created==scope.process_created
+            &&request.region.is_none(),"visual ground batch requires one complete window");
+    }
+    Ok(())
+}
 /// WinRT OCR reports bounding rectangles in a deskewed coordinate space.
 /// Rotate clockwise about the observed crop center to recover source pixels.
 /// Never clip an out-of-frame proposal into an apparently executable target.

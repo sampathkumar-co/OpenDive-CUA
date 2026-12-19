@@ -295,6 +295,26 @@ pub fn visual_ground(req:&crate::visual_grounding::VisualGroundRequest)->Result<
 }
 #[cfg(feature="visual-ocr")]
 fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_frame:bool)->Result<Value>{
+    let mut result=visual_ground_many(std::slice::from_ref(req),bind_frame)?;
+    Ok(result.pop().expect("single OCR request has one result"))
+}
+
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_ground_batch(_:&[crate::visual_grounding::VisualGroundRequest])->Result<Value>{
+    anyhow::bail!("local visual OCR feature unavailable")
+}
+
+#[cfg(feature="visual-ocr")]
+pub fn visual_ground_batch(requests:&[crate::visual_grounding::VisualGroundRequest])->Result<Value>{
+    crate::visual_grounding::validate_ground_batch(requests)?;
+    let results=visual_ground_many(requests,true)?;
+    Ok(json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
+        "capture_count":1,"results":results}))
+}
+
+#[cfg(feature="visual-ocr")]
+fn visual_ground_many(requests:&[crate::visual_grounding::VisualGroundRequest],bind_frame:bool)->Result<Vec<Value>>{
+    let req=&requests[0];
     use anyhow::Context;
     use sha2::{Digest,Sha256};
     use crate::visual_grounding::{Line,Word,RegionInput};
@@ -322,9 +342,14 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     extern "C" fn needs_scaled(context:*const std::ffi::c_void,w:u32,h:u32,words:*const RawWord,count:u32)->i32{
         if context.is_null()||words.is_null()||count>512{return -1;}
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
-            let query=unsafe{&*context.cast::<String>()};
+            let requests=unsafe{*context.cast::<&[crate::visual_grounding::VisualGroundRequest]>()};
             let words=unsafe{std::slice::from_raw_parts(words,count as usize)};
-            decode(w,h,words,query).map(|g|i32::from(g.candidates.is_empty())).unwrap_or(-1)
+            let mut missing=false;
+            for request in requests{
+                let Ok(grounding)=decode(w,h,words,&request.query) else{return -1};
+                missing=missing||grounding.candidates.is_empty();
+            }
+            i32::from(missing)
         })).unwrap_or(-1)
     }
     req.validate()?;scope_check(&req.window,None)?;
@@ -339,28 +364,12 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
     let extra_ptr=if extra.is_empty(){std::ptr::null_mut()}else{extra.as_mut_ptr()};
     let mut extra_count=0u32;
     let mut extra_angle=0.0;
-    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len(),extra_ptr,&mut extra_count,&mut extra_angle,needs_scaled,(&req.query as *const String).cast())})?;
+    check(unsafe{od_visual_ocr(hwnd(req.window.handle)? as usize,req.window.pid,crop.x,crop.y,crop.width,crop.height,raw.as_mut_ptr(),raw.len() as u32,&mut info,frame_ptr,frame_pixels.len(),extra_ptr,&mut extra_count,&mut extra_angle,needs_scaled,(&requests as *const &[crate::visual_grounding::VisualGroundRequest]).cast())})?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
     ensure!(info.count as usize<=raw.len(),"visual word count invalid");
     let observed_region=RegionInput{x:info.crop_x,y:info.crop_y,width:info.crop_w,height:info.crop_h};observed_region.validate(info.w,info.h)?;
     let whole_frame=info.crop_x==0&&info.crop_y==0&&info.crop_w==info.w&&info.crop_h==info.h;
     ensure!(req.region.is_none_or(|r|r==observed_region),"visual crop mismatch");
-    let begin=std::time::Instant::now();
-    let mut grounding=decode(info.w,info.h,&raw[..info.count as usize],&req.query)?;
-    let mut scale=1;
-    // Never resolve an ambiguous primary observation by discarding candidates.
-    if grounding.candidates.is_empty() && extra_count>0 {
-        ensure!(extra_count as usize<=extra.len(),"scaled word budget");
-        grounding=decode(info.w,info.h,&extra[..extra_count as usize],&req.query)?;
-        info.text_angle=extra_angle;
-        scale=2;
-    }
-    // Match phrases in the OCR coordinate system, then map the final boxes
-    // into the original screenshot before exposing any executable proposal.
-    for candidate in &mut grounding.candidates{
-        *candidate=crate::visual_grounding::ocr_box_to_frame(*candidate,observed_region,info.text_angle)?;
-    }
-    let grounding_us=begin.elapsed().as_micros();
     // Grounding and approval must refer to the same observed image. The
     // optional digest matches visual_frame without a second capture.
     // Oversized PNGs remain observation-only; no executable digest is issued.
@@ -369,31 +378,52 @@ fn visual_ground_impl(req:&crate::visual_grounding::VisualGroundRequest,bind_fra
         ensure!(len<=frame_pixels.len() as u64,"OCR frame byte length");
         crate::visual_model::encode(info.w,info.h,&frame_pixels[..len as usize]).ok().map(|image|format!("{:x}",Sha256::digest(image.png_base64.as_bytes())))
     }else{None};
-    // Never emit full recognized text. All visual-only boxes remain proposals.
-    let mut point=None;
-    let mut fused=false;
-    let mut property=0;
-    if grounding.candidates.len()==1{
-        let r=grounding.candidates[0];
-        let x=info.x.checked_add((r.x+r.width/2) as i32).context("visual x overflow")?;
-        let y=info.y.checked_add((r.y+r.height/2) as i32).context("visual y overflow")?;
-        ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual coordinate budget");
-        if let Some(t)=&req.native_target{
-            let label=if whole_frame && t.name==req.query && matches!(t.role,50007|50029) {Some(&mut property)}else{None};
-            checked_hit(t,x,y,label)?;
-            fused=property==0;
-            if !fused {point=None;}
+    let mut results=Vec::with_capacity(requests.len());
+    for req in requests{
+        let begin=std::time::Instant::now();
+        let mut grounding=decode(info.w,info.h,&raw[..info.count as usize],&req.query)?;
+        let mut scale=1;
+        let mut angle=info.text_angle;
+        // Never resolve an ambiguous primary observation by discarding candidates.
+        if grounding.candidates.is_empty() && extra_count>0 {
+            ensure!(extra_count as usize<=extra.len(),"scaled word budget");
+            grounding=decode(info.w,info.h,&extra[..extra_count as usize],&req.query)?;
+            angle=extra_angle;
+            scale=2;
         }
-        if property==0{point=Some(json!({"x":x,"y":y}));}
+        // Match phrases in the OCR coordinate system, then map the final boxes
+        // into the original screenshot before exposing any executable proposal.
+        for candidate in &mut grounding.candidates{
+            *candidate=crate::visual_grounding::ocr_box_to_frame(*candidate,observed_region,angle)?;
+        }
+        let grounding_us=begin.elapsed().as_micros();
+        // Never emit full recognized text. All visual-only boxes remain proposals.
+        let mut point=None;
+        let mut fused=false;
+        let mut property=0;
+        if grounding.candidates.len()==1{
+            let r=grounding.candidates[0];
+            let x=info.x.checked_add((r.x+r.width/2) as i32).context("visual x overflow")?;
+            let y=info.y.checked_add((r.y+r.height/2) as i32).context("visual y overflow")?;
+            ensure!((-131072..=131072).contains(&x)&&(-131072..=131072).contains(&y),"visual coordinate budget");
+            if let Some(t)=&req.native_target{
+                let label=if whole_frame && t.name==req.query && matches!(t.role,50007|50029) {Some(&mut property)}else{None};
+                checked_hit(t,x,y,label)?;
+                fused=property==0;
+                if !fused {point=None;}
+            }
+            if property==0{point=Some(json!({"x":x,"y":y}));}
+        }
+        scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
+        results.push(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
+            "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"selection_label_verified":property==1,"frame_sha256_base64":frame_digest,
+            "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":angle,"ocr_scale":scale,
+            "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
+            "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
+            "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,
+            "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}));
     }
-    scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
-    Ok(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
-        "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"selection_label_verified":property==1,"frame_sha256_base64":frame_digest,
-        "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":info.text_angle,"ocr_scale":scale,
-        "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
-        "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
-        "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,
-        "input_dispatched":false,"executable_target":false,"transcript_returned":false,"qualification":false}))
+    Ok(results)
 }
 
 #[cfg(not(feature="visual-ocr"))]

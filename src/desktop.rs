@@ -63,6 +63,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopVisualDelta{request}=>crate::windows_uia::visual_delta(request),
                 Action::DesktopVisualResolve{request}=>crate::windows_uia::visual_resolve(request),
                 Action::DesktopVisualGround{request}=>crate::windows_uia::visual_ground(request),
+                Action::DesktopVisualGroundBatch{requests}=>crate::windows_uia::visual_ground_batch(requests),
                 Action::DesktopVisualReference{request}=>crate::windows_uia::visual_reference(request),
                 Action::DesktopVisualModelImage{request}=>crate::windows_uia::visual_model_image(request),
                 Action::DesktopVisualFrame{request}=>crate::windows_uia::visual_frame(request),

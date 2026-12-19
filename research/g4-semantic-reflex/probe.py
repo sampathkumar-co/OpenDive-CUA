@@ -139,11 +139,15 @@ def run(binary):
                 while True:
                     row = recv()
                     if row.get("approval_required"):
-                        request = row["action"]["request"]
-                        assert request.get("window", request.get("watch", {}).get("window")) == window, row
-                        kind = row["action"]["type"]
-                        assert kind in {"desktop_visual_model_image", "desktop_visual_ground",
+                        action = row["action"]
+                        kind = action["type"]
+                        assert kind in {"desktop_visual_model_image", "desktop_visual_ground_batch",
                                         "desktop_visual_feature_watch", "desktop_visual_click"}, row
+                        if kind == "desktop_visual_ground_batch":
+                            assert all(request["window"] == window for request in action["requests"]), row
+                        else:
+                            request = action["request"]
+                            assert request.get("window", request.get("watch", {}).get("window")) == window, row
                         assert gui.GetForegroundWindow() == hwnd, "fixture left foreground"
                         if kind == "desktop_visual_feature_watch":
                             assert producer is None
