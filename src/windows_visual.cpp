@@ -393,7 +393,8 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
         session.StartCapture();
         auto begin=Clock::now(),deadline=begin+std::chrono::milliseconds(duration);
         long long previous=-1,first_stamp=-1;uint32_t frames=0,duplicates=0;
-        while(Clock::now()<deadline){
+        bool stop_after_queue=false;
+        while(!stop_after_queue && Clock::now()<deadline){
             phase="wait";
             auto left=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
             auto wait=WaitForSingleObject(wake->h,DWORD(std::clamp<long long>(left,1,25)));
@@ -448,7 +449,11 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                     times.push_back(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-copy_start).count()));
                     need(stable(),"watch scope changed during readback");
                     phase="delta consumer";
-                    need(consume(state,g.w,g.h,bytes,pixels.size(),pending[i].stamp)==1,"watch delta consumer refused frame");
+                    const auto decision=consume(state,g.w,g.h,bytes,pixels.size(),pending[i].stamp);
+                    need(decision==1||decision==2,"watch delta consumer refused frame");
+                    // Finish samples already queued so their timestamp and
+                    // readback accounting remains intact.
+                    stop_after_queue=stop_after_queue||decision==2;
                 }
                 ++frames;
             }

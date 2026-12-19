@@ -48,6 +48,8 @@ pub mod visual_reference;
 pub mod visual_model;
 #[cfg(any(windows,test))]
 mod visual_tracking;
+#[cfg(any(windows,test))]
+mod visual_semantics;
 pub mod perception_provider;
 pub mod visual_local;
 mod visual_controls;

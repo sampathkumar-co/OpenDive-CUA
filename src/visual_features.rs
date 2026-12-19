@@ -9,6 +9,8 @@ pub struct WatchRequest {
     pub watch: VisualWatchRequest,
     pub initial_sha256_base64: String,
     pub targets: Vec<Seed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_region: Option<RegionInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -21,6 +23,10 @@ pub struct Seed {
 impl WatchRequest {
     pub fn validate(&self) -> Result<()> {
         self.watch.validate()?;
+        if let Some(region) = self.wake_region {
+            region.validate(4096, 4096)?;
+        }
+
         ensure!(
             self.watch.duration_ms <= 3000,
             "feature watch duration exceeds limit"
@@ -34,7 +40,7 @@ impl WatchRequest {
             "invalid feature reference digest"
         );
         ensure!(
-            (1..=4).contains(&self.targets.len()),
+            self.targets.len() <= 4 && (!self.targets.is_empty() || self.wake_region.is_some()),
             "feature target count exceeds limit"
         );
         for (index, seed) in self.targets.iter().enumerate() {
@@ -291,7 +297,9 @@ mod observation {
             let targets:Vec<_>=self.tracks.into_iter().map(|feature|{
                 let refresh=saw_event||feature.invalidated_100ns.is_some()||self.samples<2;
                 json!({"id":feature.id,"status":if refresh{"refresh_required"}else{feature.state},
-                    "review_bounds":(!refresh).then_some(feature.bounds),"last_match_100ns":feature.last_match_100ns,
+                    "review_bounds":(!refresh).then_some(feature.bounds),
+                    "local_candidate_bounds":(feature.invalidated_100ns.is_none()&&self.samples>1).then_some(feature.bounds),
+                    "last_match_100ns":feature.last_match_100ns,
                     "invalidated_100ns":feature.invalidated_100ns,"relocations":feature.moves})
             }).collect();
             json!({"targets":targets,"samples":self.samples,"feature_cpu_p95_us":p95,"enrollment_cpu_us":self.enrollment_us,
@@ -352,6 +360,7 @@ mod tests {
                 state_events: true,
             },
             initial_sha256_base64: format!("{:x}", Sha256::digest(frame.png_base64.as_bytes())),
+            wake_region: None,
             targets: vec![
                 Seed {
                     id: "first".into(),

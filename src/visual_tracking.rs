@@ -44,7 +44,7 @@ pub(crate) struct Activation {
     pub witness: String,
 }
 
-fn observe(
+pub(crate) fn observe(
     scope: &ImageRequest,
     execute: &mut impl FnMut(&Action) -> Result<Value>,
 ) -> Result<PerceptionFrame> {

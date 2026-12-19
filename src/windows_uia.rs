@@ -547,7 +547,7 @@ pub fn visual_watch(_:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
 }
 #[cfg(feature="visual-ocr")]
 pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>{
-    visual_watch_inner(req,None)
+    visual_watch_inner(req,None,None)
 }
 #[cfg(not(feature="visual-ocr"))]
 pub fn visual_feature_watch(_:&crate::visual_features::WatchRequest)->Result<Value>{
@@ -556,11 +556,11 @@ pub fn visual_feature_watch(_:&crate::visual_features::WatchRequest)->Result<Val
 #[cfg(feature="visual-ocr")]
 pub fn visual_feature_watch(req:&crate::visual_features::WatchRequest)->Result<Value>{
     let features=crate::visual_features::FeatureWatch::new(req.clone())?;
-    visual_watch_inner(&req.watch,Some(features))
+    visual_watch_inner(&req.watch,Some(features),req.wake_region)
 }
 #[cfg(feature="visual-ocr")]
 fn visual_watch_inner(req:&crate::visual_delta::VisualWatchRequest,
-    features:Option<crate::visual_features::FeatureWatch>)->Result<Value>{
+    features:Option<crate::visual_features::FeatureWatch>,wake:Option<crate::visual_grounding::RegionInput>)->Result<Value>{
     use crate::visual_delta::{WatchAccumulator,MAX_PIXELS};
     use std::ffi::c_void;
     #[repr(C)]
@@ -574,6 +574,8 @@ fn visual_watch_inner(req:&crate::visual_delta::VisualWatchRequest,
     struct WatchState {
         acc:WatchAccumulator,
         features:Option<crate::visual_features::FeatureWatch>,
+        wake:Option<crate::visual_grounding::RegionInput>,
+        wake_stamp:Option<u64>,
         error:Option<anyhow::Error>,
     }
     // C++ invokes synchronously on the same thread. The pixel slice lives
@@ -583,20 +585,30 @@ fn visual_watch_inner(req:&crate::visual_delta::VisualWatchRequest,
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
             let state=unsafe{&mut *state.cast::<WatchState>()};
             let data=unsafe{std::slice::from_raw_parts(pixels,len)};
-            let result=state.acc.push(w as usize,h as usize,data).and_then(|_|{
+            let result=(||->Result<bool>{
+                let wake=if let Some(region)=state.wake{
+                    state.acc.region_changed(w as usize,h as usize,data,region)?
+                }else{false};
+                state.acc.push(w as usize,h as usize,data)?;
                 if let Some(features)=&mut state.features{features.push(w,h,data,stamp)?;}
-                Ok(())
-            });
-            if let Err(error)=result{state.error=Some(error);return 0;}
-            state.acc.sample_stamps.push(stamp);1
+                Ok(wake)
+            })();
+            match result{
+                Ok(wake)=>{
+                    state.acc.sample_stamps.push(stamp);
+                    if wake && state.wake_stamp.is_none(){state.wake_stamp=Some(stamp);}
+                    if wake{2}else{1}
+                },
+                Err(error)=>{state.error=Some(error);0},
+            }
         })).unwrap_or(0)
     }
     req.validate()?;scope_check(&req.window,None)?;
     let(p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale visual watch process");
     let mut info=Info::default();let mut journal=[Hint::default();512];
-    let mut state=WatchState{acc:WatchAccumulator::new(),features,error:None};
+    let mut state=WatchState{acc:WatchAccumulator::new(),features,wake,wake_stamp:None,error:None};
     let status=unsafe{od_visual_watch(hwnd(req.window.handle)? as usize,req.window.pid,req.duration_ms,u32::from(req.state_events),frame,(&mut state as *mut WatchState).cast(),&mut info,journal.as_mut_ptr(),journal.len() as u32)};
-    let WatchState{mut acc,features,error}=state;
+    let WatchState{mut acc,features,wake_stamp,error,..}=state;
     if let Some(error)=error{return Err(error);}
     check(status)?;
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual watch process exited");
@@ -635,7 +647,12 @@ fn visual_watch_inner(req:&crate::visual_delta::VisualWatchRequest,
         "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames-info.duplicates)*1_000_000.0/info.elapsed_us as f64,
         "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"capture_interval_100ns":if info.interval_100ns==0{None}else{Some(info.interval_100ns)},"input_dispatched":false,"raw_frame_files_retained":0,
         "transient_changes_between_samples_unobserved":true,"qualification":false});
-    if let Some(features)=features{result["feature_review"]=features.finish(event_refresh);}
+    if let Some(features)=features{
+        let mut review=features.finish(event_refresh);
+        review["last_frame_sha256_base64"]=json!(acc.last_frame_digest());
+        review["wake_sample_100ns"]=json!(wake_stamp);
+        result["feature_review"]=review;
+    }
     Ok(result)
 }
 

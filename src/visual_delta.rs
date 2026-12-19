@@ -118,6 +118,26 @@ impl WatchAccumulator{
         }
         self.frames+=1;Ok(())
     }
+    #[cfg(any(test,all(windows,feature="visual-ocr")))]
+    pub(crate) fn region_changed(&self,w:usize,h:usize,pixels:&[u8],
+        region:crate::visual_grounding::RegionInput)->Result<bool>{
+        ensure!(pixels.len()==frame_len(w,h,4)?,"invalid wake frame");
+        region.validate(w as u32,h as u32)?;
+        if self.frames==0{return Ok(false);}
+        ensure!(self.width==w&&self.height==h,"wake frame geometry changed");
+        Ok((region.y..region.y+region.height).any(|y|{
+            let start=4*(y as usize*w+region.x as usize);
+            let end=start+4*region.width as usize;
+            self.previous[start..end]!=pixels[start..end]
+        }))
+    }
+
+    #[cfg(all(windows,feature="visual-ocr"))]
+    pub(crate) fn last_frame_digest(&self)->Option<String>{
+        use sha2::{Digest,Sha256};
+        let image=crate::visual_model::encode(self.width as u32,self.height as u32,&self.previous).ok()?;
+        Some(format!("{:x}",Sha256::digest(image.png_base64.as_bytes())))
+    }
     /// Parallel to regions() in row-major order, including reversions.
     pub fn edges(&self)->&[[u32;3]]{&self.edges}
     pub fn counts(&self)->Vec<u32>{self.union.values().copied().collect()}
@@ -227,4 +247,21 @@ mod tests{
         let b=vec![255u8;w*h*3];let a=vec![0u8;w*h*3];
         assert_eq!(changed_tiles(w,h,&a,&b).unwrap().len(),w.div_ceil(TILE)*h.div_ceil(TILE));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn wake_region_requires_an_actual_changed_pixel_inside_its_bounds(){
+    let mut watch=WatchAccumulator::new();
+    let region=crate::visual_grounding::RegionInput{x:5,y:5,width:2,height:2};
+    let initial=vec![0;16*16*4];
+    assert!(!watch.region_changed(16,16,&initial,region).unwrap());
+    watch.push(16,16,&initial).unwrap();
+    let mut next=initial.clone();
+    next[(5*16+4)*4]=1;
+    assert!(!watch.region_changed(16,16,&next,region).unwrap());
+    next[(6*16+6)*4]=1;
+    assert!(watch.region_changed(16,16,&next,region).unwrap());
+    watch.push(16,16,&next).unwrap();
+    assert!(!watch.region_changed(16,16,&next,region).unwrap());
 }

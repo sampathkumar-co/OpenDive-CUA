@@ -56,8 +56,9 @@ pub fn cli()->Result<()>{
     let mut worker=None;
     let mut tracker=crate::visual_tracking::Tracker::default();
     let mut remote_review=crate::visual_model::ReviewCache::default();
+    let mut semantics=crate::visual_semantics::Tracker::default();
     let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr"),"remote_review_reuse":remote.is_some()&&cfg!(feature="visual-ocr")}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr"),"continuous_semantic_observation":cfg!(feature="visual-ocr"),"semantic_reflex":visual_input&&cfg!(feature="visual-ocr"),"remote_review_reuse":remote.is_some()&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -88,6 +89,10 @@ pub fn cli()->Result<()>{
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
     enum Frame{
+        SemanticEnroll{goal:crate::visual_semantics::Enrollment},
+        SemanticObserve{goal:crate::visual_semantics::Observe},
+        SemanticReact{goal:crate::visual_semantics::Reflex},
+        SemanticReview{id:String,query:String},
         TrackEnroll{goal:crate::visual_tracking::Enrollment},
         TrackObserve,
         TrackActivate{goal:crate::visual_tracking::Activation},
@@ -101,6 +106,7 @@ pub fn cli()->Result<()>{
         if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
             grants.borrow_mut().revoke();
             tracker.clear();
+            semantics.clear();
             remote_review.clear();
             if let Some(session)=local.as_mut(){session.clear();}
             emit(serde_json::json!({"permissions_revoked":true}))?;
@@ -108,6 +114,13 @@ pub fn cli()->Result<()>{
         }
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
         let frame=serde_json::from_slice::<Frame>(&raw)?;
+        let review_continuation=matches!(&frame,Frame::SemanticReview{..});
+        let frame=match frame{
+            Frame::SemanticReview{id,query}=>Frame::VisualModel{
+                ground:semantics.review_request(&id,query)?,reuse_review:false,witness:None,native:None,
+            },
+            otherwise=>otherwise,
+        };
         if !matches!(&frame,Frame::TrackObserve|Frame::TrackActivate{..}){
             tracker.clear();
         }
@@ -117,7 +130,27 @@ pub fn cli()->Result<()>{
         if !matches!(&frame,Frame::VisualModel{reuse_review:true,witness:None,native:None,..}){
             remote_review.clear();
         }
+        if !review_continuation&&!matches!(&frame,Frame::SemanticObserve{..}|Frame::SemanticReact{..}){
+            semantics.clear();
+        }
+        let semantic_controls=crate::visual_semantics::MAX_CONTROLS;
         let result=match frame{
+            Frame::SemanticReview{..}=>unreachable!("semantic review routed before dispatch"),
+            Frame::SemanticEnroll{goal}=>(||{
+                ensure!(cfg!(feature="visual-ocr")&&steps.get()+1+semantic_controls<=MAX_STEPS,
+                    "semantic enrollment requires visual capture and available observations");
+                semantics.enroll(goal,&cancel,&mut execute)
+            })(),
+            Frame::SemanticObserve{goal}=>(||{
+                ensure!(cfg!(feature="visual-ocr")&&steps.get()+2+semantic_controls<=MAX_STEPS,
+                    "semantic observation requires visual capture and available observations");
+                semantics.observe(goal,&cancel,&mut execute)
+            })(),
+            Frame::SemanticReact{goal}=>(||{
+                ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+4+semantic_controls<=MAX_STEPS,
+                    "semantic reflex requires explicit visual input and available actions");
+                semantics.react(goal,&cancel,&mut execute)
+            })(),
             Frame::TrackEnroll{goal}=>(|| {
                 ensure!(cfg!(feature="visual-ocr")&&steps.get()+2<=MAX_STEPS,
                     "local visual tracking requires the visual feature and two available actions");
