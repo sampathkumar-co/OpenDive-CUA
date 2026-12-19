@@ -54,8 +54,9 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
+    let mut tracker=crate::visual_tracking::Tracker::default();
     let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -85,7 +86,11 @@ pub fn cli()->Result<()>{
     // Separate opt-in framing. Existing clients retain the same protocol.
     #[derive(serde::Deserialize)]
     #[serde(tag="request",rename_all="snake_case",deny_unknown_fields)]
-    enum Frame{VisualControlGoal{goal:crate::visual_controls::Goal},IconGoal{goal:crate::visual_reference::icon::Goal},
+    enum Frame{
+        TrackEnroll{goal:crate::visual_tracking::Enrollment},
+        TrackObserve,
+        TrackActivate{goal:crate::visual_tracking::Activation},
+        VisualControlGoal{goal:crate::visual_controls::Goal},IconGoal{goal:crate::visual_reference::icon::Goal},
         CrossWindowDrag{drag:cross_window::Drag},
         KeyboardFocus{scope:foreground_keys::Scope},
         KeyboardStroke{stroke:foreground_keys::Stroke},
@@ -94,16 +99,35 @@ pub fn cli()->Result<()>{
         let Some(raw)=read(262144)? else{return Ok(())};
         if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
             grants.borrow_mut().revoke();
+            tracker.clear();
             if let Some(session)=local.as_mut(){session.clear();}
             emit(serde_json::json!({"permissions_revoked":true}))?;
             continue;
         }
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
         let frame=serde_json::from_slice::<Frame>(&raw)?;
+        if !matches!(&frame,Frame::TrackObserve|Frame::TrackActivate{..}){
+            tracker.clear();
+        }
         if !matches!(&frame,Frame::VisualModel{witness:None,native:None,..}){
             if let Some(session)=local.as_mut(){session.invalidate_review();}
         }
         let result=match frame{
+            Frame::TrackEnroll{goal}=>(|| {
+                ensure!(cfg!(feature="visual-ocr")&&steps.get()+2<=MAX_STEPS,
+                    "local visual tracking requires the visual feature and two available actions");
+                tracker.enroll(goal,&cancel,&mut execute)
+            })(),
+            Frame::TrackObserve=>(|| {
+                ensure!(cfg!(feature="visual-ocr")&&steps.get()<MAX_STEPS,
+                    "local visual tracking requires the visual feature and an available action");
+                tracker.update(None,&cancel,&mut execute)
+            })(),
+            Frame::TrackActivate{goal}=>(|| {
+                ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+3<=MAX_STEPS,
+                    "tracked activation requires explicit visual input and three available actions");
+                tracker.update(Some(goal),&cancel,&mut execute)
+            })(),
             Frame::CrossWindowDrag{drag}=>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");
                 ensure!(steps.get()<MAX_STEPS,"session budget exhausted");

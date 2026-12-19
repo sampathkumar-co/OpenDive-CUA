@@ -36,8 +36,16 @@ impl ReferenceRequest{
 /// every RGB channel. Work/candidate overflow is an error, never a false
 /// unique match. Alpha is ignored intentionally (reference is opaque RGB).
 pub fn match_reference(w:u32,h:u32,bgra:&[u8],tw:u32,th:u32,rgb:&[u8])->Result<Vec<Region>>{
+    match_packed(w,h,bgra,tw,th,rgb,4)
+}
+
+pub(crate) fn match_rgb(w:u32,h:u32,pixels:&[u8],tw:u32,th:u32,rgb:&[u8])->Result<Vec<Region>>{
+    match_packed(w,h,pixels,tw,th,rgb,3)
+}
+
+fn match_packed(w:u32,h:u32,pixels:&[u8],tw:u32,th:u32,rgb:&[u8],stride:usize)->Result<Vec<Region>>{
     ensure!(w>0&&h>0&&w<=4096&&h<=4096&&u64::from(w)*u64::from(h)<=MAX_PIXELS as u64,"frame budget");
-    ensure!(bgra.len()==w as usize*h as usize*4,"invalid BGRA length");
+    ensure!(pixels.len()==w as usize*h as usize*stride,"invalid frame byte length");
     ensure!((8..=64).contains(&tw)&&(8..=64).contains(&th)&&rgb.len()==tw as usize*th as usize*3,"invalid reference");
     ensure!(rgb.chunks_exact(3).any(|p|p!=&rgb[..3]),"uniform reference denied");
     if tw>w||th>h{return Ok(vec![]);}
@@ -46,16 +54,18 @@ pub fn match_reference(w:u32,h:u32,bgra:&[u8],tw:u32,th:u32,rgb:&[u8])->Result<V
     let mut order:Vec<usize>=(0..tw as usize*th as usize).collect();
     order.sort_unstable_by_key(|&i|(counts[&[rgb[3*i],rgb[3*i+1],rgb[3*i+2]]],i));
     let checks:Vec<_>=order.into_iter().map(|i|{
-        let offset=(i/tw as usize*w as usize+i%tw as usize)*4;
-        (offset,[rgb[3*i+2],rgb[3*i+1],rgb[3*i]])
+        let offset=(i/tw as usize*w as usize+i%tw as usize)*stride;
+        let mut color=[rgb[3*i],rgb[3*i+1],rgb[3*i+2]];
+        if stride==4{color.swap(0,2);}
+        (offset,color)
     }).collect();
     let mut matches=Vec::new();let mut budget=40_000_000u32;
     for y in 0..=h-th{for x in 0..=w-tw{
-        let start=(y as usize*w as usize+x as usize)*4;
+        let start=(y as usize*w as usize+x as usize)*stride;
         let mut equal=true;
         for &(off,color) in &checks{
             ensure!(budget>0,"reference search work budget exceeded");budget-=1;
-            if bgra[start+off..start+off+3]!=color{equal=false;break;}
+            if pixels[start+off..start+off+3]!=color{equal=false;break;}
         }
         if equal{
             ensure!(matches.len()<64,"reference match budget exceeded");

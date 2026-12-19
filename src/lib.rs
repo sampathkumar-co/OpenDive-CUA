@@ -45,6 +45,8 @@ pub mod visual_grounding;
 pub mod visual_reference;
 
 pub mod visual_model;
+#[cfg(any(windows,test))]
+mod visual_tracking;
 pub mod perception_provider;
 pub mod visual_local;
 mod visual_controls;

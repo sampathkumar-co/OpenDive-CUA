@@ -459,6 +459,22 @@ impl std::fmt::Display for Unavailable {
 }
 impl std::error::Error for Unavailable {}
 
+#[cfg(any(feature = "model", test))]
+fn reported_reasoning(provider: Provider, value: &Value) -> Option<&'static str> {
+    if provider != Provider::Openai {
+        return None;
+    }
+    match value["reasoning"]["effort"].as_str() {
+        Some("none") => Some("none"),
+        Some("minimal") => Some("minimal"),
+        Some("low") => Some("low"),
+        Some("medium") => Some("medium"),
+        Some("high") => Some("high"),
+        Some("xhigh") => Some("xhigh"),
+        _ => None,
+    }
+}
+
 #[cfg(feature = "model")]
 pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> Result<Value> {
     use std::{io::Read, time::Instant};
@@ -497,6 +513,7 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
         (200..300).contains(&response.status()),
         "unexpected visual provider status"
     );
+    let response_headers_us = start.elapsed().as_micros();
     let mut data = Vec::new();
     response
         .into_reader()
@@ -514,6 +531,9 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
     );
     Ok(
         json!({"proposal":proposal,"model":profile.model,"provider":profile.provider,"inference_us":start.elapsed().as_micros(),
+        "response_headers_us":response_headers_us,"transport":"blocking",
+        "requested_reasoning_effort":profile.effort,
+        "provider_reported_reasoning_effort":reported_reasoning(profile.provider,&v),
         "input_tokens":input,"output_tokens":output}),
     )
 }
@@ -733,6 +753,29 @@ mod tests {
             });
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn reasoning_telemetry_uses_only_documented_provider_response_fields() {
+        assert_eq!(
+            reported_reasoning(Provider::Openai, &json!({"reasoning":{"effort":"high"}})),
+            Some("high")
+        );
+        assert_eq!(
+            reported_reasoning(Provider::Openai, &json!({"reasoning":{"effort":"unknown"}})),
+            None
+        );
+        assert_eq!(
+            reported_reasoning(Provider::Anthropic, &json!({"reasoning":{"effort":"high"}})),
+            None
+        );
+        assert_eq!(
+            reported_reasoning(
+                Provider::Gemini,
+                &json!({"usageMetadata":{"thoughtsTokenCount":42}})
+            ),
+            None
+        );
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub(crate) enum Action{
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
     ProbeText{id:String,expected:String},
+    ReadFrameText{page_url:String,frames:Vec<FrameScope>,id:String,expected:String},
     DragTransition{id:String,destination:String,verify_id:String,before:String,expected:String},
     Fill{id:String,value:String},
     Click{id:String,verify_id:String,expected:String},
@@ -35,6 +36,13 @@ pub(crate) enum Action{
     InspectRoute{ids:Vec<String>,capability:RouteCapability},
     InspectControls{},
 }
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FrameScope {
+    id: String,
+    url: String,
+}
+
 #[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
 pub(crate) enum RouteCapability{Fill,Check,Activate,Drag,Select}
@@ -91,6 +99,16 @@ impl Plan{
                         &&before!=expected&&before.len()<=4096&&expected.len()<=4096,"invalid drag contract");
                 },
                 Action::Read{id:s,expected}|Action::ProbeText{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
+                Action::ReadFrameText{page_url,frames,id:target,expected}=>{
+                    validate_origin(origin)?;
+                    validate_url(page_url,origin)?;
+                    ensure!((1..=3).contains(&frames.len())&&id(target)&&!target.contains(':')
+                        &&expected.len()<=4096,"invalid nested frame read");
+                    for frame in frames{
+                        ensure!(id(&frame.id)&&!frame.id.contains(':'),"invalid iframe ID");
+                        validate_url(&frame.url,origin)?;
+                    }
+                },
                 Action::Fill{id:s,value}|Action::Select{id:s,value}=>{ensure!(id(s)&&value.len()<=4096,"control field budget");},
                 Action::Click{id:s,verify_id,expected}|Action::Activate{id:s,verify_id,expected}=>{ensure!(id(s)&&id(verify_id)&&expected.len()<=4096,"activation field budget");},
                 Action::SpaTransition{id:s,verify_id,before,expected,url}=>{
