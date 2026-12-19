@@ -54,16 +54,44 @@ def summary(rows):
 def index(rows,crop):
     return {r["case"]:r for r in rows if bool(r["crop"])==crop}
 
+def matching_full_inputs(first,second):
+    if first.keys()!=second.keys():
+        raise ValueError("comparison needs complete paired runs")
+    for key in first:
+        if any(first[key][field]!=second[key][field]
+               for field in ("query","layout","expected","size","box")):
+            raise ValueError("different full-frame research inputs")
+
+def corroborate(first,second):
+    """Replay separate full-frame candidate and verifier predictions."""
+    primary,verifier=index(first,False),index(second,False)
+    matching_full_inputs(primary,verifier)
+    policy=[]
+    for key in sorted(primary):
+        a,b=primary[key],verifier[key]
+        status=(a.get("proposal") or {}).get("status")
+        agree=status is not None and status==(b.get("proposal") or {}).get("status")
+        if status=="target":
+            x,y=a.get("pixel"),b.get("pixel")
+            agree=bool(agree and x is not None and y is not None and
+                       max(abs(v-w) for v,w in zip(x,y))<=12)
+        row=dict(a)
+        if not agree:
+            row.update(proposal={"status":"uncertain"},pixel=None)
+        for metric in ("perception_ms","input_tokens","output_tokens"):
+            row[metric]=sum(r.get(metric) or 0 for r in (a,b))
+        row["cold"]=bool(a.get("cold") or b.get("cold"))
+        policy.append(row)
+    return {**summary(policy),"model_calls":2*len(policy)}
+
 def replay(local,remote,*,use_crop=True):
     lf,lc,rf=(index(local,False),index(local,True),index(remote,False))
-    if not (lf.keys()==lc.keys()==rf.keys()):
+    matching_full_inputs(lf,rf)
+    if lf.keys()!=lc.keys():
         raise ValueError("comparison needs complete paired runs")
     policy=[]
     for key in sorted(lf):
         a,b,c=lf[key],lc[key],rf[key]
-        same=all(a[k]==c[k] for k in ("query","layout","expected","size","box"))
-        if not same:
-            raise ValueError("different full-frame research inputs")
         point_a,point_b=a.get("pixel"),b.get("pixel")
         offset=b.get("crop_offset")
         if offset is None:
@@ -97,8 +125,11 @@ def main(paths):
         print(json.dumps({"file":path,"model":model,"crop":crop,**summary(rows)}))
 
 if __name__=="__main__":
-    if len(sys.argv)==4 and sys.argv[1] in ("--replay","--replay-single"):
-        rows=lambda p:[r for r in read(p) if "case" in r]
-        print(json.dumps(replay(rows(sys.argv[2]),rows(sys.argv[3]),use_crop=sys.argv[1]=="--replay")))
+    if len(sys.argv)==4 and sys.argv[1] in ("--replay","--replay-single","--corroborate"):
+        first,second=([r for r in read(p) if "case" in r] for p in sys.argv[2:])
+        if sys.argv[1]=="--corroborate":
+            print(json.dumps(corroborate(first,second)))
+        else:
+            print(json.dumps(replay(first,second,use_crop=sys.argv[1]=="--replay")))
     else:
         main(sys.argv[1:])
