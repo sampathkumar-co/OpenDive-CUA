@@ -142,7 +142,7 @@ enum ResolveDesired{
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Icon{width:u32,height:u32,rgb_hex:String,#[serde(default)] scaled_glyph:bool}
+struct Icon{width:u32,height:u32,rgb_hex:String,#[serde(default)] scaled_glyph:bool,#[serde(default)] right_label:Option<String>}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DragBinding{source:String,destination:String,witness:String,before:String}
@@ -229,7 +229,7 @@ impl ResolveGoal{
             rgb_hex:hint.rgb_hex.clone(),scaled_glyph:hint.scaled_glyph,region:None,
         };
         reference.validate()?;
-        Ok(Some(crate::visual_reference::icon::Goal{reference,witness:expected_name.clone()}))
+        Ok(Some(crate::visual_reference::icon::Goal{reference,witness:expected_name.clone(),right_label:hint.right_label.clone()}))
     }
     fn independent_fallback(&self)->bool{
         self.allow_visual&&matches!(self.desired,ResolveDesired::Invoke{..})

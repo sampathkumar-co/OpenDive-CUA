@@ -1,7 +1,7 @@
 //! Offline point grounding. A proposal never grants input or proves an outcome.
 use crate::{
     engine::Cancel,
-    visual_grounding::{RegionInput, VisualClickRequest, VisualSource},
+    visual_grounding::{RegionInput, VisualSource},
     visual_model::{GroundRequest, Image, Status},
 };
 use anyhow::{ensure, Context, Result};
@@ -203,10 +203,9 @@ impl Session {
         let input = json!({"model":self.model,"revision":self.revision,"probe":true});
         let result: Value = serde_json::from_slice(&self.run(input, cancel, 30)?)?;
         Ok(
-            json!({"model":self.model,"revision":self.revision,"runtime":result,"region":true,"confidence_floor":(!self.review_only()).then_some(MIN_CONFIDENCE),"review_only":self.review_only(),"offline":true,"input_authorized":false}),
+            json!({"model":self.model,"revision":self.revision,"runtime":result,"region":true,"scored_proposal_floor":MIN_CONFIDENCE,"review_only":true,"offline":true,"input_authorized":false}),
         )
     }
-    pub fn review_only(&self)->bool{self.model==DETECTOR.0 || SPECIALIZED.iter().any(|(m,_)|self.model==*m)}
     pub fn clear(&mut self) {
         #[cfg(windows)] {self.pipe=None;}
         self.last = None;
@@ -219,10 +218,10 @@ impl Session {
         image: &Image,
         witness: Option<String>,
         cancel: &Cancel,
-    ) -> Result<(Value, Option<VisualClickRequest>)> {
+    ) -> Result<Value> {
         cancel.check()?;
         request.validate()?;
-        ensure!(witness.is_none() || !self.review_only(),"unscored model requires independent validation");
+        ensure!(witness.is_none(),"offline model supports review only");
         image.validate()?;
         let full = RegionInput {
             x: 0,
@@ -256,10 +255,10 @@ impl Session {
             ensure!(self.model==DETECTOR.0 && b.side==1280,"unexpected proposal type");
             let boxes=b.project(&digest,region)?;
             self.last=Some((key,proposal.clone()));
-            return Ok((json!({"status":"semantic_identity_unavailable","model":self.model,"revision":self.revision,
+            return Ok(json!({"status":"semantic_identity_unavailable","model":self.model,"revision":self.revision,
                 "candidate_frame_boxes":boxes,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,
                 "cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),
-                "authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false}),None));
+                "authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false}));
         }
         let point=match &proposal{
             Reply::Boxes(_)=>anyhow::bail!("unexpected candidate list"),
@@ -267,38 +266,8 @@ impl Session {
             Reply::Scored(p)=>p.map(self.model,&digest,region)?,
         };
         self.last = Some((key, proposal.clone()));
-        let observation = json!({"proposal":proposal,"uncalibrated_point":self.review_only(),"candidate_frame_point":point,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,"cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false});
-        let click = if let Some(witness) = witness {
-            ensure!(
-                request.capture.region.is_none(),
-                "full frame required for input"
-            );
-            let [x, y] = point.context("no confident target")?;
-            // 3x3 input footprint centered on the proposed pixel, not a predicted object box.
-            ensure!(
-                x > 0 && y > 0 && x + 1 < source.width && y + 1 < source.height,
-                "edge point cannot support click footprint"
-            );
-            let action = VisualClickRequest {
-                foreground_pointer: false,
-                window: request.capture.window.clone(),
-                process_created: request.capture.process_created,
-                source,
-                frame_sha256_base64: frame_digest,
-                target: RegionInput {
-                    x: x - 1,
-                    y: y - 1,
-                    width: 3,
-                    height: 3,
-                },
-                witness,
-            };
-            action.validate()?;
-            Some(action)
-        } else {
-            None
-        };
-        Ok((observation, click))
+        let observation = json!({"proposal":proposal,"uncalibrated_point":true,"candidate_frame_point":point,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,"cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false});
+        Ok(observation)
     }
 }
 #[cfg(test)]
@@ -341,6 +310,8 @@ mod tests {
         };
         let image = encode(16, 16, &[255; 1024]).unwrap();
         let cancel = Cancel::default();
+        let err=session.ground(&request,source,region,&image,Some("Completed".into()),&cancel).unwrap_err();
+        assert_eq!(err.to_string(),"offline model supports review only");
         let err = session
             .ground(
                 &request,

@@ -124,14 +124,14 @@ pub fn cli()->Result<()>{
             },
             Frame::Action{action}=>{ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue},
             Frame::IconGoal{goal}=>{
-                ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+2<=MAX_STEPS,"approved visual input session and two actions required");
+                ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+if goal.right_label.is_some(){3}else{2}<=MAX_STEPS,"approved visual input session and sufficient actions required");
                 goal.run(&mut execute)
             },
             Frame::VisualModel{ground:request,witness}=>(||->Result<serde_json::Value>{
                 ensure!((offline||visual_model&&cfg!(feature="model"))&&cfg!(feature="visual-ocr"),"visual model session not enabled");
                 request.validate()?;
                 if let Some(info)=&capabilities{
-                    ensure!(witness.is_none()||info["review_only"]!=true,"unscored GUI model supports review only");
+                    ensure!(witness.is_none(),"offline model supports review only");
                     ensure!(info["runtime"]["can_attempt"]==true,"offline model dependencies or pinned cache unavailable");
                 }
                 if let Some(w)=&witness{
@@ -147,13 +147,7 @@ pub fn cli()->Result<()>{
                 if let Some(session)=local.as_mut(){
                     let source=serde_json::from_value(captured["source"].clone())?;
                     steps.set(steps.get()+1);
-                    let (proposal,click)=session.ground(&request,source,region,&image,witness,&cancel)?;
-                    if let Some(click)=click{
-                        emit(serde_json::json!({"model_grounding_proposal":true,"observation":proposal}))?;
-                        let result=execute(&Action::DesktopVisualClick{request:click})?;
-                        return Ok(serde_json::json!({"verified":true,"route":"offline_model_visual_client","proposal":proposal,"result":result,"automatic_approval":false,"task_outcome_verified":false}));
-                    }
-                    return Ok(proposal);
+                    return session.ground(&request,source,region,&image,witness,&cancel);
                 }
                 let model=crate::visual_model::model_name()?;
                 let digest={use sha2::{Sha256,Digest};format!("{:x}",Sha256::digest(image.png_base64.as_bytes()))};

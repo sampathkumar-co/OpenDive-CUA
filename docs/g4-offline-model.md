@@ -1,37 +1,13 @@
-# G4 offline point proposals
+# G4 offline visual proposals
 
-The opt-in Windows desktop broker accepts the existing JSON `visual_model` request.
-Start `opendive desktop-session --execute --trusted-desktop-session --goals --local-visual-model`
-with the visual-ocr feature and an absolute trusted interpreter in `OPENDIVE_LOCAL_PYTHON`.
-Append `--visual-input` only for a separately approved click with a caller-specified witness.
-`OPENDIVE_LOCAL_MODEL` accepts Qwen/Qwen3-VL-2B-Instruct (default) or Qwen/Qwen3-VL-4B-Instruct.
-Only pre-existing trusted dependencies and pinned cached safetensors are supported.
-The worker uses offline Hugging Face loading, disabled remote code and a restricted
-environment. Process supervision bounds cancellation and lifetime. This trusted
-interpreter is not an OS network sandbox. The separate existing cloud mode
-requires its own model flag and per-image approval. No automatic cloud fallback.
+Start `opendive desktop-session --execute --trusted-desktop-session --goals --local-visual-model` with the visual-ocr feature and an absolute trusted interpreter in `OPENDIVE_LOCAL_PYTHON`. Use the `visual_model` request frame with a query and approved capture scope. The broker rejects a mutation witness for every offline model before capture. All available weights are experimental and their results require independent review.
 
-The ready event includes package versions and a cache probe. A positive probe
-only allows an attempt. It cannot prove all weights are present or fit.
-The development laptop has a 4096 MiB RTX 2050 with 3544 MiB free at observation.
-The routing environment lacked torch, transformers, Pillow, huggingface-hub and
-safetensors. No local model download or inference occurred. A cold worker loads
-weights on each cache miss. No real-time latency claim is supported.
+`OPENDIVE_LOCAL_MODEL` selects UGround-V1-2B by default. Other pinned options include ShowUI-2B, the two Qwen3-VL checkpoints and the OmniParser V2 icon detector. The ready event reports cached dependencies and capability. Use a trusted interpreter and existing pinned model files. The worker loads offline, disables remote model code and remains supervised for the session. Capability discovery does not load weights. Revocation closes the worker and clears its last proposal.
 
-A fresh approved capture precedes every lookup. Only the last proposal is
-reused, keyed by request including process identity, geometry and image digest.
-Revocation clears it. A crop only yields a proposal. For whole-window input,
-normalized coordinates map by floor and clamp the endpoint to the last pixel.
-The 3 by 3 click footprint preserves the point and is not a model-estimated box.
-Edges, malformed or ambiguous responses and self-reported confidence below
-0.90 cannot trigger input. This threshold is a conservative development choice
-and has no empirical calibration. The broker requires distinct exact click
-approval, rechecks the full frame and tests a previously absent OCR witness twice.
-That witness alone cannot establish arbitrary task completion.
+A fresh approved capture precedes each lookup. Exact request, process lifetime, geometry and image binding prevent reuse on a changed frame. OmniParser supplies object boxes without query identity. UGround and ShowUI point coordinates stay uncalibrated. The Qwen confidence threshold filters review proposals only. The independent cloud mode has separate permission handling.
 
-For offline review, pipe Kaggle measurements.jsonl into
-`cargo run --locked --example g4_review`. This cross-checks nested proposals
-against recorded model, revision, digest, size and crop offset with the same Rust
-mapping and confidence threshold. It does not authenticate notebook provenance
-or independently recompute PNGs. Each row receives a verdict. Missing or invalid
-proposals produce a nonzero exit after reporting. No rows are sent to the broker.
+For offline evidence, pipe notebook measurement rows containing a query into `cargo run --locked --example g4_review`. The reviewer validates recorded model, revision, digest, coordinate range and crop offset. It checks the projection without loading model weights or executing any desktop action.
+
+## OCR-assisted glyph action
+
+The `icon_goal` broker frame accepts an optional `right_label`. The unified invoke fallback accepts the same field inside its icon hint. A full-window scan enumerates glyph candidates before a full-window OCR scan checks the label. The approved frame digest and geometry must agree across both observations. The engine requires one exact OCR label and one glyph on the same row within 96 physical pixels to its left. It refuses competing near matches and multiple eligible glyphs. The outcome witness must differ from the label. The existing click approval and digest recheck precede dispatch, and the visible witness remains independently verified. This route applies to interfaces with a known glyph and a nearby visible label.

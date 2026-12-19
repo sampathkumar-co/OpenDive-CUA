@@ -35,7 +35,8 @@ def timing():
     return (t.refresh,t.frame)
 u.NotifyWinEvent.argtypes=[W.DWORD,W.HWND,W.LONG,W.LONG]
 
-def fixture(stop,ready):
+def fixture(stop,ready,flush_gdi=False):
+    gdi=C.WinDLL("gdi32")
     previous=u.SetThreadDpiAwarenessContext(C.c_void_p(-4))
     assert previous,"PMv2 DPI unavailable"
     cls=gui.WNDCLASS()
@@ -71,6 +72,8 @@ def fixture(stop,ready):
             if 1<=w<=len(CRITICAL) and w-1 not in state["critical"]:
                 state["critical"].append(w-1)
             gui.InvalidateRect(hwnd,None,False);gui.UpdateWindow(hwnd)
+            if flush_gdi and not gdi.GdiFlush():
+                return 0
             if edge:
                 # An accessibility-aware producer can supplement WGC. This
                 # notification never proves the pixels were presented.
@@ -98,11 +101,11 @@ def fixture(stop,ready):
         gui.DeleteObject(dark);gui.DeleteObject(light)
         u.SetThreadDpiAwarenessContext(previous)
 
-def run(exe,continuous=False,sustained=False):
+def run(exe,continuous=False,sustained=False,flush_gdi=False):
     continuous=continuous or sustained
     duration=10000 if sustained else 2000
     stop=threading.Event();ready=queue.Queue()
-    thread=threading.Thread(target=fixture,args=(stop,ready));thread.start()
+    thread=threading.Thread(target=fixture,args=(stop,ready,flush_gdi));thread.start()
     producer=None;errors=[];samples=[];critical_start=[];edges=[[] for _ in PULSES]
     try:
         hwnd,state=ready.get(timeout=10)
@@ -178,7 +181,7 @@ def run(exe,continuous=False,sustained=False):
         missed=sorted(expected-observed)
         producer_fps=(len(samples)-1)/(samples[-1]-samples[0]) if len(samples)>1 else 0
         result={"qualification":False,"capture_window":"synthetic self-owned 1920x1080","producer_mode":"continuous" if continuous else "burst",
-            "producer_updates":len(samples),"producer_fps":producer_fps,
+            "producer_gdi_flush":flush_gdi,"producer_updates":len(samples),"producer_fps":producer_fps,
             "frames":v["frames"],"capture_fps":v["consumed_fps"],"delta_p95_us":v["delta_p95_us"],
             "readback_p95_us":v["readback_p95_us"],"critical_tiles_planned":len(CRITICAL),
             "critical_tiles_produced":len(expected),"critical_tiles_missed":missed,
@@ -244,4 +247,4 @@ def run(exe,continuous=False,sustained=False):
 if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("explicit physical validation required")
-    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:],sustained="--sustained" in sys.argv[2:])
+    run(pathlib.Path(sys.argv[1]).resolve(),continuous="--continuous" in sys.argv[2:],sustained="--sustained" in sys.argv[2:],flush_gdi="--flush-gdi" in sys.argv[2:])

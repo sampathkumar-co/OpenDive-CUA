@@ -422,7 +422,7 @@ pub fn visual_reference(req:&crate::visual_reference::ReferenceRequest)->Result<
     let (mut matches,uncertain)=if req.scaled_glyph{
         crate::visual_reference::icon::detect(info.cw,info.ch,bytes,req.width,req.height,&reference)?
     }else{(crate::visual_reference::match_reference(info.cw,info.ch,bytes,req.width,req.height,&reference)?,0)};
-    let digest=if req.region.is_none()&&matches.len()==1&&uncertain==0{
+    let digest=if req.region.is_none()&&!matches.is_empty()&&uncertain==0{
         use sha2::{Digest,Sha256};
         crate::visual_model::encode(info.cw,info.ch,bytes).ok().map(|i|format!("{:x}",Sha256::digest(i.png_base64.as_bytes())))
     }else{None};
