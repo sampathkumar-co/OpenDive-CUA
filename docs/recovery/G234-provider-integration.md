@@ -53,3 +53,12 @@ Omit max_image_side for the original resolution. An explicit maximum downsamples
 | Frozen qualification | Inputs, requirements and scoring are preserved. Formal G2–G4 and combined runs remain open. This checkpoint does not freeze the implementation. |
 
 Existing experimental results, exact token counts and cloud comparison are in [the G4 evaluation](../../research/g4_comparative/HAIKU.md). The preserved per-pulse measurements are in [the transient audit](../../research/g4_comparative/README.md#transient-evidence).
+## Anthropic Messages streaming
+
+An Anthropic provider profile can opt into `"streaming": true`. The adapter
+records the first nonempty text delta and waits for the final message event
+before validating a proposal. It merges cumulative usage fields and discards
+reasoning text. Unsupported content blocks, malformed or incomplete
+streams, and non-successful stop reasons end the attempt without a proposal.
+Remote transmission approval and review-only results apply as before.
+[Claude Messages streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)

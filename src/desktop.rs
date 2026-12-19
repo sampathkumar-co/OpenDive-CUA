@@ -70,6 +70,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopVisualScroll{request}=>crate::windows_uia::visual_scroll(request),
                 Action::DesktopVisualDrag{request}=>crate::windows_uia::visual_drag(request),
                 Action::DesktopVisualType{request}=>crate::windows_uia::visual_type(request),
+                Action::DesktopVisualFeatureWatch{request}=>crate::windows_uia::visual_feature_watch(request),
                 Action::DesktopVisualWatch{request}=>crate::windows_uia::visual_watch(request),
                 Action::DesktopVisualPrepare=>crate::windows_uia::visual_prepare(),
                 Action::DesktopUiaHit{target,x,y}=>crate::windows_uia::hit(target,*x,*y),
