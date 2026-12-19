@@ -1,0 +1,13 @@
+{
+  "observed_utc": "2026-12-19T08:00:57.044035+00:00",
+  "reset": "2026-12-26T00:00:00",
+  "gpu_used_seconds": 2962.649859,
+  "gpu_reserved_seconds": 43084.59857,
+  "gpu_allowed_seconds": 108000.0,
+  "gpu_paid_scaling_enabled": false,
+  "benchmarks_prior_usd": 0.21,
+  "benchmarks_after_cloud_usd": 0.43,
+  "cloud_inference_calls": 112,
+  "payment_usd": 0,
+  "scope": "account snapshot, not per-run billing"
+}

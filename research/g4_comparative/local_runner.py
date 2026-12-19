@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import time
@@ -25,7 +26,8 @@ def run(server,weights,vision,result,server_log,*,image_min_tokens=None,device=N
             options.extend(["--image-min-tokens",str(image_min_tokens)])
         if device is not None:
             options.extend(["--device",device])
-        proc=subprocess.Popen(options,stdout=log,stderr=log,
+        api_key=secrets.token_urlsafe(32)
+        proc=subprocess.Popen(options,stdout=log,stderr=log,env=dict(os.environ,LLAMA_API_KEY=api_key),
                               creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         def emit(row):
@@ -75,7 +77,8 @@ def run(server,weights,vision,result,server_log,*,image_min_tokens=None,device=N
                              png_sha256=hashlib.sha256(encoded).hexdigest())
                     try:
                         req=urllib.request.Request(endpoint+"/v1/chat/completions",
-                            data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+                            data=json.dumps(data).encode(),headers={"Content-Type":"application/json",
+                                 "Authorization":"Bearer "+api_key})
                         sent=time.perf_counter()
                         with opener.open(req,timeout=timeout) as response:
                             result=json.load(response)

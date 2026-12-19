@@ -1,0 +1,234 @@
+{
+  "comparative-g3-dom": {
+    "original_result": {
+      "transport": "local_http",
+      "selectors": "dom",
+      "distinct_fixture_goals": 30,
+      "trials": 150,
+      "verified": 150,
+      "success_pct": 100.0,
+      "completed_operations": 630,
+      "dispatch_p95_us": 19351,
+      "verified_p95_us": 57074,
+      "broker_p95_us": 103950,
+      "task_p95_us": 312849,
+      "outside_server_requests": 0,
+      "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+      "cold_task_p95_us": 1638613,
+      "warm_task_p95_us": 268587,
+      "browser_batches": 5
+    },
+    "failed_trials": [],
+    "batch_exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "p95_microseconds": {
+      "all": {
+        "n": 630,
+        "dispatch_us": 19351,
+        "prepare_us": 42705,
+        "verify_us": 17989,
+        "verified_us": 57074,
+        "route_us": 4910,
+        "broker_us": 103950,
+        "broker_residual_us": 329,
+        "browser_start_us": 951943,
+        "context_start_us": 74595,
+        "context_close_us": 4470
+      },
+      "navigate": {
+        "n": 150,
+        "dispatch_us": 22048,
+        "prepare_us": 0,
+        "verify_us": 20457,
+        "verified_us": 41873,
+        "route_us": 5858,
+        "broker_us": 116748,
+        "broker_residual_us": 335,
+        "browser_start_us": 951943,
+        "context_start_us": 74595
+      },
+      "read": {
+        "n": 90,
+        "dispatch_us": 2879,
+        "prepare_us": 43869,
+        "verify_us": 3895,
+        "verified_us": 50238,
+        "route_us": 0,
+        "broker_us": 50521,
+        "broker_residual_us": 314
+      },
+      "api_get": {
+        "n": 150,
+        "dispatch_us": 3549,
+        "prepare_us": 0,
+        "verify_us": 1216,
+        "verified_us": 4873,
+        "route_us": 0,
+        "broker_us": 9922,
+        "broker_residual_us": 345,
+        "context_close_us": 4470
+      },
+      "fill": {
+        "n": 60,
+        "dispatch_us": 7065,
+        "prepare_us": 47411,
+        "verify_us": 7450,
+        "verified_us": 61903,
+        "route_us": 0,
+        "broker_us": 62195,
+        "broker_residual_us": 313
+      },
+      "activate": {
+        "n": 60,
+        "dispatch_us": 11442,
+        "prepare_us": 30886,
+        "verify_us": 10359,
+        "verified_us": 52880,
+        "route_us": 2675,
+        "broker_us": 53198,
+        "broker_residual_us": 326
+      },
+      "check_key": {
+        "n": 60,
+        "dispatch_us": 11674,
+        "prepare_us": 49502,
+        "verify_us": 7255,
+        "verified_us": 67743,
+        "route_us": 4886,
+        "broker_us": 68054,
+        "broker_residual_us": 318
+      },
+      "select": {
+        "n": 60,
+        "dispatch_us": 11217,
+        "prepare_us": 41578,
+        "verify_us": 7288,
+        "verified_us": 57151,
+        "route_us": 3235,
+        "broker_us": 57421,
+        "broker_residual_us": 299
+      }
+    }
+  },
+  "comparative-g3-dom-repeat": {
+    "original_result": {
+      "transport": "local_http",
+      "selectors": "dom",
+      "distinct_fixture_goals": 30,
+      "trials": 150,
+      "verified": 150,
+      "success_pct": 100.0,
+      "completed_operations": 630,
+      "dispatch_p95_us": 17350,
+      "verified_p95_us": 48454,
+      "broker_p95_us": 94548,
+      "task_p95_us": 262366,
+      "outside_server_requests": 0,
+      "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+      "cold_task_p95_us": 985914,
+      "warm_task_p95_us": 234988,
+      "browser_batches": 5
+    },
+    "failed_trials": [],
+    "batch_exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "p95_microseconds": {
+      "all": {
+        "n": 630,
+        "dispatch_us": 17350,
+        "prepare_us": 35566,
+        "verify_us": 15268,
+        "verified_us": 48454,
+        "route_us": 4354,
+        "broker_us": 94548,
+        "broker_residual_us": 306,
+        "browser_start_us": 406406,
+        "context_start_us": 66814,
+        "context_close_us": 4149
+      },
+      "navigate": {
+        "n": 150,
+        "dispatch_us": 19758,
+        "prepare_us": 0,
+        "verify_us": 17936,
+        "verified_us": 36867,
+        "route_us": 5383,
+        "broker_us": 102252,
+        "broker_residual_us": 317,
+        "browser_start_us": 406406,
+        "context_start_us": 66814
+      },
+      "read": {
+        "n": 90,
+        "dispatch_us": 2227,
+        "prepare_us": 36049,
+        "verify_us": 2817,
+        "verified_us": 41265,
+        "route_us": 0,
+        "broker_us": 41513,
+        "broker_residual_us": 261
+      },
+      "api_get": {
+        "n": 150,
+        "dispatch_us": 3519,
+        "prepare_us": 0,
+        "verify_us": 1000,
+        "verified_us": 4596,
+        "route_us": 0,
+        "broker_us": 8566,
+        "broker_residual_us": 318,
+        "context_close_us": 4149
+      },
+      "fill": {
+        "n": 60,
+        "dispatch_us": 5670,
+        "prepare_us": 38157,
+        "verify_us": 5605,
+        "verified_us": 48454,
+        "route_us": 0,
+        "broker_us": 48705,
+        "broker_residual_us": 276
+      },
+      "activate": {
+        "n": 60,
+        "dispatch_us": 9960,
+        "prepare_us": 21658,
+        "verify_us": 7975,
+        "verified_us": 39648,
+        "route_us": 2355,
+        "broker_us": 39869,
+        "broker_residual_us": 275
+      },
+      "check_key": {
+        "n": 60,
+        "dispatch_us": 10363,
+        "prepare_us": 39405,
+        "verify_us": 6033,
+        "verified_us": 55620,
+        "route_us": 4062,
+        "broker_us": 55894,
+        "broker_residual_us": 274
+      },
+      "select": {
+        "n": 60,
+        "dispatch_us": 8901,
+        "prepare_us": 36866,
+        "verify_us": 5583,
+        "verified_us": 49490,
+        "route_us": 2430,
+        "broker_us": 49779,
+        "broker_residual_us": 274
+      }
+    }
+  }
+}
