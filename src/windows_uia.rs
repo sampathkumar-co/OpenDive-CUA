@@ -574,7 +574,13 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
     acc.delta_us.sort_unstable();
     let p95=if acc.delta_us.is_empty(){None}else{Some(acc.delta_us[(acc.delta_us.len()*95).div_ceil(100)-1])};
     let regions=acc.regions();
-    let suggested_region=crate::visual_delta::perception_region(info.w,info.h,&regions)?;
+    let event_refresh=req.state_events && info.events>0;
+    // A provider state change lacks a trusted pixel location. Never restrict
+    // follow-up to a visual union that may exclude an unseen state change.
+    let suggested_region=if event_refresh{
+        Some(crate::visual_grounding::RegionInput{x:0,y:0,width:info.w,height:info.h})
+    }else{crate::visual_delta::perception_region(info.w,info.h,&regions)?};
+    ensure!(info.duplicates<info.frames,"invalid WGC timestamp accounting");
     Ok(json!({"verified":true,"adapter":"wgc_bounded_visual_watch","authorization":"observation_only",
         "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"frames":info.frames,
         "first_sample_100ns":info.first_sample_100ns,"sample_stamps_100ns":acc.sample_stamps,
@@ -582,7 +588,9 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
         "delivery_age_p95_us":info.delayed_us,
         "state_event_hints":req.state_events.then_some(info.events),
         "state_events_prove_presentation":false,
-        "region_transition_counts":acc.counts(),
+        "region_transition_counts":acc.counts(),"state_refresh_required":event_refresh,
+        "tile_edges_sample_x_y":acc.edges(),"tile_edges_truncated":acc.edges_truncated,
+        "unique_sample_times":info.frames-info.duplicates,
         "sample_gap_p95_us":(info.frames>1).then_some(info.gap_p95_us),
         "sample_gap_max_us":(info.frames>1).then_some(info.gap_max_us),
         "sample_gaps_over_60hz_period":info.gaps_over_60hz,
@@ -590,7 +598,7 @@ pub fn visual_watch(req:&crate::visual_delta::VisualWatchRequest)->Result<Value>
         "worker_lifetime_peak_working_set_bytes":(info.peak_working_set>0).then_some(info.peak_working_set),
         "duplicate_timestamps":info.duplicates,"changed_transitions":acc.transitions,"changed_regions":regions,
         "suggested_perception_region":suggested_region,"suggested_region_requires_fresh_approval":true,
-        "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames)*1_000_000.0/info.elapsed_us as f64,
+        "duration_us":info.elapsed_us,"setup_us":info.setup_us,"consumed_fps":f64::from(info.frames-info.duplicates)*1_000_000.0/info.elapsed_us as f64,
         "delta_p95_us":p95,"readback_p95_us":info.readback_p95_us,"capture_interval_100ns":if info.interval_100ns==0{None}else{Some(info.interval_100ns)},"input_dispatched":false,"raw_frame_files_retained":0,
         "transient_changes_between_samples_unobserved":true,"qualification":false}))
 }

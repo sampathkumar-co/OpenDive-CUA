@@ -48,6 +48,7 @@ pub(super) struct Drag {
     source: Endpoint,
     destination: Endpoint,
     expected_destination_title: String,
+    payload_token: String,
 }
 
 #[repr(C)]
@@ -256,6 +257,24 @@ fn validate(d: &Drag) -> Result<()> {
         a.window.handle != b.window.handle && a.point != b.point,
         "distinct windows required"
     );
+    // A title-only drop witness is insufficient without a common
+    // application-provided identifier for the item being transferred.
+    let token = d.payload_token.as_str();
+    let token_count = |s: &str| {
+        s.split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')' | '|' | ':'))
+            .filter(|part| *part == token)
+            .count()
+    };
+    ensure!(
+        (8..=128).contains(&token.len())
+            && token
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+            && token_count(&a.window.name) == 1
+            && !b.window.name.contains(token)
+            && token_count(&d.expected_destination_title) == 1,
+        "missing, ambiguous or stale payload identity"
+    );
     for e in [a, b] {
         ensure!(
             e.window.pid == e.hit.pid
@@ -284,7 +303,7 @@ pub(super) fn run(
     validate(d)?;
     cancel.check()?;
     emit(
-        json!({"approval_required":true,"kind":"cross_window_drag","drag":d,"notice":"Authorize both endpoints and global pointer movement once. Place cursor at the approved source. No retries."}),
+        json!({"approval_required":true,"kind":"cross_window_drag","drag":d,"notice":"Authorize this known item, both endpoints and global pointer movement once. The source application chooses the actual payload. Copy or move may result. Place cursor at the approved source. No retries."}),
     )?;
     ensure!(
         std::str::from_utf8(&read()?)?.trim() == "y",
@@ -356,6 +375,14 @@ pub(super) fn run(
     })();
     dispatch.context("drag interrupted, outcome uncertain; never replay")?;
     let end = Instant::now();
+    let received = Endpoint {
+        window: expected,
+        process_created: b.process_created,
+        rect: b.rect,
+        dpi: b.dpi,
+        point: b.point,
+        hit: b.hit.clone(),
+    };
     let mut seen = false;
     while end.elapsed() < Duration::from_millis(1800) {
         cancel.check()?;
@@ -363,10 +390,10 @@ pub(super) fn run(
             process(b.window.pid)?.1 == b.process_created,
             "destination exited"
         );
-        let matched = mutation_ready(&expected).is_ok();
+        let matched = root(&received).is_ok();
         if matched && seen {
             return Ok(
-                json!({"verified":true,"route":"foreground_cross_window_drag","dispatch_us":(end-start).as_micros(),"verify_us":end.elapsed().as_micros(),"witness":"destination_title_transition","replayed":false}),
+                json!({"verified":true,"route":"foreground_cross_window_drag","dispatch_us":(end-start).as_micros(),"verify_us":end.elapsed().as_micros(),"witness":"destination_title_transition","payload_token_verified":true,"payload_bytes_verified":false,"replayed":false}),
             );
         }
         seen = matched;
@@ -407,9 +434,20 @@ fn cross_window_scope_and_postcondition() {
     let mut d = Drag {
         source: endpoint(1, -200),
         destination: endpoint(2, 0),
-        expected_destination_title: "Received".into(),
+        expected_destination_title: "Received token-001".into(),
+        payload_token: "token-001".into(),
     };
+    assert!(validate(&d).is_err());
+    d.source.window.name = "Source token-0012".into();
+    assert!(validate(&d).is_err());
+    d.source.window.name = "Source token-001".into();
     assert!(validate(&d).is_ok());
+    d.destination.window.name = "Contains token-001".into();
+    assert!(validate(&d).is_err());
+    d.destination.window.name = "Ready".into();
+    d.expected_destination_title = "Wrong token-002".into();
+    assert!(validate(&d).is_err());
+    d.expected_destination_title = "Received token-001".into();
     d.destination.point.x = 200;
     assert!(validate(&d).is_err());
     d.destination = endpoint(1, 0);

@@ -91,10 +91,36 @@ impl GuiPoint{
         Ok([r.x+axis(self.xy[0],r.width)?,r.y+axis(self.xy[1],r.height)?])
     }
 }
+pub const DETECTOR:(&str,&str)=("microsoft/OmniParser-v2.0","f55d0750e5b94db2125ef0b45b0fa4a85ddc59b4");
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Detections{
+    pub model:String,pub revision:String,pub png_sha256:String,pub side:u32,
+    pub detections:Vec<[f64;5]>,
+}
+impl Detections{
+    // Detector confidence concerns object presence only, never query identity.
+    pub fn project(&self,digest:&str,r:RegionInput)->Result<Vec<[f64;5]>>{
+        r.validate(4096,4096)?;
+        ensure!((self.model.as_str(),self.revision.as_str())==DETECTOR && matches!(self.side,640|1280),"unknown detector");
+        ensure!(digest.len()==64 && digest.bytes().all(|b|b.is_ascii_hexdigit()) && digest==self.png_sha256,"unbound detection");
+        ensure!(self.detections.len()<=512,"candidate overflow");
+        let mut boxes=Vec::new();
+        for &[l,t,right,bottom,score] in &self.detections{
+            ensure!(l>=0. && t>=0. && right>=l && bottom>=t && right<=r.width as f64 && bottom<=r.height as f64 && (0.0..=1.0).contains(&score),"invalid detector result");
+            // Clipping to the unpadded image can collapse an edge box.
+            if right>l && bottom>t && score>0.05{
+                boxes.push([l+r.x as f64,t+r.y as f64,right+r.x as f64,bottom+r.y as f64,score]);
+            }
+        }
+        Ok(boxes)
+    }
+}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(untagged)]
-enum Reply { Scored(PointProposal), Gui(GuiPoint) }
+enum Reply { Scored(PointProposal), Gui(GuiPoint), Boxes(Detections) }
 pub struct Session {
+    #[cfg(windows)] pipe:Option<crate::worker::InferencePipe>,
     python: PathBuf,
     model: &'static str,
     revision: &'static str,
@@ -113,13 +139,14 @@ impl Session {
         let name = std::env::var("OPENDIVE_LOCAL_MODEL").unwrap_or_else(|_| SPECIALIZED[0].0.into());
         let &(model, revision) = MODELS
             .iter()
-            .chain(SPECIALIZED.iter())
+            .chain(SPECIALIZED.iter()).chain(std::iter::once(&DETECTOR))
             .find(|(m, _)| *m == name)
             .context("unsupported offline model")?;
         Ok(Self {
             python,
             model,
             revision,
+            #[cfg(windows)] pipe:None,
             last: None,
         })
     }
@@ -148,6 +175,22 @@ impl Session {
             .env("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1");
         cmd
     }
+    #[cfg(windows)]
+    fn run(&mut self,input:Value,cancel:&Cancel,secs:u64)->Result<Vec<u8>>{
+        cancel.check()?;
+        let mut pipe=match self.pipe.take(){
+            Some(p)=>p,
+            None=>{
+                let mut command=self.command();
+                command.arg("--session");
+                crate::worker::InferencePipe::start(command,cancel)?
+            }
+        };
+        let bytes=pipe.exchange(input,cancel,Duration::from_secs(secs))?;
+        self.pipe=Some(pipe);
+        Ok(bytes)
+    }
+    #[cfg(not(windows))]
     fn run(&self, input: Value, cancel: &Cancel, secs: u64) -> Result<Vec<u8>> {
         crate::worker::supervise(
             self.command(),
@@ -156,15 +199,16 @@ impl Session {
             Duration::from_secs(secs),
         )
     }
-    pub fn capabilities(&self, cancel: &Cancel) -> Result<Value> {
+    pub fn capabilities(&mut self, cancel: &Cancel) -> Result<Value> {
         let input = json!({"model":self.model,"revision":self.revision,"probe":true});
         let result: Value = serde_json::from_slice(&self.run(input, cancel, 30)?)?;
         Ok(
             json!({"model":self.model,"revision":self.revision,"runtime":result,"region":true,"confidence_floor":(!self.review_only()).then_some(MIN_CONFIDENCE),"review_only":self.review_only(),"offline":true,"input_authorized":false}),
         )
     }
-    pub fn review_only(&self)->bool{SPECIALIZED.iter().any(|(m,_)|self.model==*m)}
+    pub fn review_only(&self)->bool{self.model==DETECTOR.0 || SPECIALIZED.iter().any(|(m,_)|self.model==*m)}
     pub fn clear(&mut self) {
+        #[cfg(windows)] {self.pipe=None;}
         self.last = None;
     }
     pub fn ground(
@@ -196,7 +240,7 @@ impl Session {
         );
         let digest = format!("{:x}", Sha256::digest(STANDARD.decode(&image.png_base64)?));
         let frame_digest = format!("{:x}", Sha256::digest(image.png_base64.as_bytes()));
-        let key: [u8; 32] = Sha256::digest(serde_json::to_vec(&(request, &digest, source))?).into();
+        let key: [u8; 32] = Sha256::digest(serde_json::to_vec(&(&request.capture, (self.model!=DETECTOR.0).then_some(&request.query), &digest, source))?).into();
         let start = Instant::now();
         let cached = self.last.as_ref().filter(|(k, _)| k == &key);
         let hit = cached.is_some();
@@ -204,11 +248,21 @@ impl Session {
             p.clone()
         } else {
             let reply=self.run(json!({"model":self.model,"revision":self.revision,"image":image,"query":request.query}),cancel,120)?;
-            ensure!(reply.len() <= 2048, "oversize point response");
+            ensure!(reply.len() <= if self.model==DETECTOR.0 {98304}else{2048}, "oversize point response");
             serde_json::from_slice(&reply).context("invalid offline proposal")?
         };
         cancel.check()?;
+        if let Reply::Boxes(b)=&proposal{
+            ensure!(self.model==DETECTOR.0 && b.side==1280,"unexpected proposal type");
+            let boxes=b.project(&digest,region)?;
+            self.last=Some((key,proposal.clone()));
+            return Ok((json!({"status":"semantic_identity_unavailable","model":self.model,"revision":self.revision,
+                "candidate_frame_boxes":boxes,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,
+                "cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),
+                "authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false}),None));
+        }
         let point=match &proposal{
+            Reply::Boxes(_)=>anyhow::bail!("unexpected candidate list"),
             Reply::Gui(p)=>Some(p.map(self.model,&digest,region)?),
             Reply::Scored(p)=>p.map(self.model,&digest,region)?,
         };
@@ -257,6 +311,7 @@ mod tests {
             python: PathBuf::new(),
             model: MODELS[0].0,
             revision: MODELS[0].1,
+            #[cfg(windows)] pipe:None,
             last: None,
         };
         let request = GroundRequest {

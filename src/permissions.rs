@@ -75,6 +75,15 @@ pub(crate) enum PinMode { Exact, Bind, Reuse }
 #[derive(Default)]
 pub(crate) struct Session(Vec<Scope>);
 
+#[derive(Debug)]
+pub(crate) struct Declined;
+impl std::fmt::Display for Declined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("action declined")
+    }
+}
+impl std::error::Error for Declined {}
+
 impl Session {
     pub(crate) fn revoke(&mut self) { self.0.clear(); }
 
@@ -107,7 +116,7 @@ impl Session {
                 self.0.push(s);
                 if control {pin=PinMode::Bind;}
             }
-            _ => anyhow::bail!("action declined"),
+            _ => return Err(Declined.into()),
         }
         cancel.check()?;
         Ok(pin)

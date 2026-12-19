@@ -53,7 +53,7 @@ pub fn cli()->Result<()>{
     };
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
-    let capabilities=local.as_ref().map(|session|session.capabilities(&cancel)).transpose()?;
+    let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
     if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);

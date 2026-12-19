@@ -20,6 +20,82 @@ ACTIONS=[dict(type="navigate",url=URLS[0],expected_title="Web form"),
          dict(type="finish")]
 
 class BrokerTests(unittest.TestCase):
+    def test_redirect_policy(self):
+        from g3_https_origin import verify_redirect
+        source,dest,third="https://example.org/start","https://example.org/end","https://example.org/third"
+        cross="https://example.com/end"
+        urls=[source,dest,third,cross]
+        for pairs in ([(source,cross)],[(source,source)],[(dest,third),(source,dest)],
+                      [(source,dest),(source,third)],[(source,dest+"/extra")]):
+            with self.assertRaises(ValueError):PublicSession(urls,lambda _:True,redirects=pairs)
+        with patch("g3_https_origin.resolve",return_value="93.184.216.34"),patch("g3_https_origin.PinnedHTTPS") as cls:
+            response=cls.return_value.getresponse.return_value
+            response.status=302
+            for locations in [[],[dest,dest],[cross],["//example.org/end"],[dest+"?a=1"],["/end#data"]]:
+                response.getheaders.return_value=[("location",v) for v in locations]
+                with self.assertRaises((ValueError,PermissionError)):verify_redirect(source,dest)
+            for value in [dest,"/end"]:
+                response.getheaders.return_value=[("Location",value)]
+                self.assertEqual(verify_redirect(source,dest),302)
+            response.status=200
+            with self.assertRaises(ValueError):verify_redirect(source,dest)
+            self.assertEqual(cls.call_count,cls.return_value.close.call_count)
+
+    def test_redirect_navigation(self):
+        source,dest="https://example.org/start","https://example.org/end"
+        grant=dict(redirects=[(source,dest)])
+        with PublicSession([source,dest],lambda _:True,**grant) as session:
+            with patch("g3_public_session.verify_redirect",return_value=302) as verify, patch.object(
+                session,"_get",return_value={"security_headers":{},"media":"text/html","body":"<title>Fresh</title>"}) as get:
+                result=session.execute(dict(type="navigate",url=source,expected_title="Fresh"),
+                    lambda q:q["redirect_to"]==dest)
+                self.assertEqual(result["redirect_status"],302)
+                self.assertEqual(session.page.url,dest)
+                verify.assert_called_once_with(source,dest)
+                get.assert_called_once_with(dest,False)
+        with PublicSession([source,dest],lambda _:True,**grant) as session:
+            with patch("g3_public_session.verify_redirect") as verify:
+                with self.assertRaises(PermissionError):
+                    session.execute(dict(type="open",url=source),lambda _:False)
+                verify.assert_not_called()
+
+    def test_link_popup(self):
+        source,dest="https://example.org/start","https://example.org/end"
+        def doc(body):return dict(security_headers={},media="text/html",body=body)
+        a=dict(type="public_popup",id="dom_id:more",url=dest,expected_title="Details")
+        for href in ["/end","/other"]:
+            link=doc('<a target="_blank" id="more" href="'+href+'">Details</a>')
+            with PublicSession([source,dest],lambda _:True) as s:
+                with patch.object(s,"_get",side_effect=[link,doc("<title>Details</title>")]) as get:
+                    s.execute(dict(type="open",url=source),lambda _:True)
+                    if href=="/end":
+                        self.assertTrue(s.execute(a,lambda _:True)["verified"])
+                        self.assertEqual(s.page.url,dest)
+                        self.assertEqual(s.context.pages,[s.page])
+                        self.assertEqual(get.call_count,2)
+                    else:
+                        with self.assertRaises(ValueError):s.execute(a,lambda _:True)
+                        self.assertEqual(get.call_count,1)
+
+    @unittest.skipUnless(os.getenv("OPENDIVE_PUBLIC_BINARY"),"set path to trusted executable")
+    def test_redirect_broker(self):
+        origin="https://httpbin.org"
+        source,dest=origin+"/relative-redirect/1",origin+"/get"
+        cmd=[os.environ["OPENDIVE_PUBLIC_BINARY"],"browser","--execute","--trusted-public-https",
+             "--session","--origin",origin,"--python",sys.executable,"--allow-url",source,
+             "--allow-redirect",source,dest]
+        denied=subprocess.run(cmd,input="",text=True,capture_output=True,timeout=8)
+        self.assertNotEqual(denied.returncode,0)
+        self.assertIn("redirect endpoints",denied.stderr)
+        if os.getenv("OPENDIVE_PUBLIC_SMOKE")!="1":return
+        data="y\\n"+json.dumps(dict(type="open",url=source))+'\\ny\\n{"type":"finish"}\\ny\\n'
+        live=subprocess.run(cmd+["--allow-url",dest],input=data,text=True,capture_output=True,timeout=35)
+        print(live.stdout,live.stderr)
+        self.assertEqual(live.returncode,0,live.stderr)
+        observations=[e["observation"] for e in map(json.loads,live.stdout.splitlines()) if e.get("ok")]
+        self.assertEqual(observations[0]["redirect_status"],302)
+        self.assertEqual(observations[0]["current_url"],dest)
+
     def test_api_write(self):
         url="https://example.com/"
         a=dict(type="public_post",url=url,form=True,fields={"name":"A"},verify_url=url,before={"id":1},expected={"id":2})

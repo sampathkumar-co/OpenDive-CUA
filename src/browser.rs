@@ -17,6 +17,7 @@ const MAX_STEPS:usize=32;
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
+    PublicPopup{id:String,url:String,expected_title:String},
     PublicPost{url:String,form:bool,fields:std::collections::BTreeMap<String,String>,verify_url:String,before:Value,expected:Value},
     Observe,Open{url:String},Finish,ScrollIntoView{id:String},
     SpaTransition{id:String,verify_id:String,before:String,expected:String,url:String},
@@ -74,6 +75,10 @@ impl Plan{
         for a in &self.steps{
             match a{
                 Action::Observe|Action::Finish=>{},
+                Action::PublicPopup{id:s,url,expected_title}=>{
+                    ensure!(origin.starts_with("https://")&&id(s)&&!expected_title.is_empty()&&expected_title.len()<=4096,"invalid public popup");
+                    validate_url(url,origin)?;
+                },
                 Action::PublicPost{url,verify_url,before,expected,fields,..}=>{
                     ensure!(origin.starts_with("https://") && !fields.is_empty() && fields.len()<=32 && before!=expected,"invalid public mutation");
                     validate_url(url,origin)?;validate_url(verify_url,origin)?;
@@ -161,6 +166,7 @@ pub fn cli()->Result<()>{
         "--trusted-public-https"=>{ensure!(!public.enabled,"duplicate public flag");public.enabled=true;},
         "--allow-url"=>public.urls.push(args.next().context("missing permitted URL")?),
         "--allow-script"=>public.scripts.push(args.next().context("missing permitted script")?),
+        "--allow-redirect"=>public.redirects.push([args.next().context("missing redirect source")?,args.next().context("missing redirect destination")?]),
         "--allow-post"=>public.posts.push(args.next().context("missing POST endpoint")?),
         "--origin"=>{ensure!(origin.is_none(),"duplicate origin");origin=Some(args.next().context("missing origin")?);},
         "--python"=>{ensure!(python.is_none(),"duplicate python");python=Some(PathBuf::from(args.next().context("missing python")?));},
@@ -180,7 +186,7 @@ pub fn cli()->Result<()>{
         public.validate(&origin,unified)?;
         trusted=true;
     }else{
-        ensure!(public.urls.is_empty()&&public.scripts.is_empty()&&public.posts.is_empty(),"public grant outside HTTPS session");
+        ensure!(public.urls.is_empty()&&public.scripts.is_empty()&&public.posts.is_empty()&&public.redirects.is_empty(),"public grant outside HTTPS session");
         validate_origin_mode(&origin,network_fixture)?;
     }
     if network_fixture{
@@ -415,6 +421,13 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         if let Some(g)=public{
             let current=reply["observation"]["current_url"].as_str().context("missing public URL")?;
             ensure!(current=="about:blank"||g.urls.iter().any(|u|u==current),"unapproved public URL");
+            if let Action::Open{url}|Action::Navigate{url,..}=a {
+                let destination=g.redirects.iter().find(|p|p[0]==*url).map_or(url.as_str(),|p|p[1].as_str());
+                ensure!(current==destination,"unexpected public navigation destination");
+            }
+            if let Action::PublicPopup{url,..}=a{
+                ensure!(current==url,"unexpected popup destination");
+            }
             *source_url.borrow_mut()=current.into();
         }
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));

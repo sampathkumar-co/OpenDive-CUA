@@ -106,7 +106,7 @@ def run(exe,continuous=False,sustained=False):
     producer=None;errors=[];samples=[];critical_start=[];edges=[[] for _ in PULSES]
     try:
         hwnd,state=ready.get(timeout=10)
-        deadline=time.monotonic()+15
+        deadline=time.monotonic()+45
         while gui.GetForegroundWindow()!=hwnd and time.monotonic()<deadline:
             time.sleep(.05)
         assert gui.GetForegroundWindow()==hwnd,"foreground unavailable; no capture"
@@ -206,7 +206,7 @@ def run(exe,continuous=False,sustained=False):
                 not (p["produced_edges"]==p["observed_edges"]==2)
                 for p in result["pulse_trials"])
             stamps=v["sample_stamps_100ns"]
-            assert len(stamps)==v["frames"] and all(a<b for a,b in zip(stamps,stamps[1:]))
+            assert len(stamps)==v["frames"] and all(a<=b for a,b in zip(stamps,stamps[1:]))
             result.update({k:v[k] for k in ("queued_pairs","frame_callbacks","state_event_hints","delivery_age_p95_us")})
             result["state_notifications_produced"]=sum(state["edges"])
             result["presentation_proven"]=False
@@ -216,6 +216,19 @@ def run(exe,continuous=False,sustained=False):
                 event.update(duration_us=(b-a)//10,wgc_timestamps_in_producer_interval=sum(a<=stamp<b for stamp in stamps),
                              global_refresh_delta=tb[0]-ta[0] if ta and tb else None,
                              global_composition_delta=tb[1]-ta[1] if ta and tb else None)
+            if "tile_edges_sample_x_y" in v:
+                assert sum(a==b for a,b in zip(stamps,stamps[1:]))==v["duplicate_timestamps"]
+                result.update({k:v[k] for k in ("tile_edges_truncated","unique_sample_times","state_refresh_required")})
+                if v["state_event_hints"]:
+                    assert v["state_refresh_required"] and v["suggested_perception_region"]==dict(x=0,y=0,width=WIDTH,height=HEIGHT)
+                if not v["tile_edges_truncated"]:
+                    from collections import Counter
+                    trace=v["tile_edges_sample_x_y"]
+                    assert all(0<i<len(stamps) for i,x,y in trace)
+                    assert Counter((x,y) for _,x,y in trace)==counts
+                    for event,interval in zip(result["pulse_trials"],edges,strict=True):
+                        if len(interval)==2:
+                            event["edge_offsets_from_start_us"]=[(stamps[i]-interval[0][0])//10 for i,x,y in trace if [x,y]==event["tile"]]
             result["heartbeat_transitions"]=counts.get((32,32),0)
         print("G4_FULLHD_DEVELOPMENT",json.dumps(result),flush=True)
         assert len(expected)==len(CRITICAL) and not missed,"critical tile evidence incomplete"

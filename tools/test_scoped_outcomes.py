@@ -9,6 +9,8 @@ import queue
 import subprocess
 import sys
 import threading
+import time
+from test_icon_goal import canvas, RESET
 import win32gui as gui
 import win32con as wc
 from test_routed_batch import window
@@ -21,7 +23,11 @@ class Page(http.server.BaseHTTPRequestHandler):
             media = "text/html"
         elif self.path == "/result":
             self.server.reads += 1
-            data = json.dumps({"preview": bool(gui.SendMessage(self.server.checkbox, wc.BM_GETCHECK))}).encode()
+            observed = {"preview": bool(gui.SendMessage(self.server.checkbox, wc.BM_GETCHECK))}
+            if self.server.visual:
+                observed["writes"] = self.server.visual["writes"]
+                observed["applied"] = self.server.visual["done"]
+            data = json.dumps(observed).encode()
             media = "application/json"
         else:
             self.send_error(404)
@@ -54,9 +60,19 @@ def trial(server, hwnd, expected):
                 api_checks=[dict(url=origin + "/result", expected={"preview": expected})])
     cmd = [str(binary), "browser", "--execute", "--trusted-local-browser", "--session",
            "--trusted-desktop-batch", "--session-permissions", "--origin", origin, "--python", sys.executable]
+    if server.visual:
+        assert gui.GetForegroundWindow() == hwnd
+        template="".join("000000" if 1<=x<=10 and 1<=y<=10 and (4<=x<8 or 4<=y<8)
+                         else "ffffff" for y in range(12) for x in range(12))
+        icon=dict(width=12,height=12,rgb_hex=template,scaled_glyph=True)
+        plan["scope"]["allow_visual"]=True
+        plan["outcomes"].append(dict(label="Add",desired=dict(kind="invoke",witness_id="status",
+                                                    expected_name="Completed",icon=icon)))
+        plan["api_checks"][0]["expected"].update(writes=1, applied=True)
+        cmd.append("--trusted-visual-batch")
     actions = []
     routes = []
-    done = None
+    done = stopped = None
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           encoding="utf8") as p:
         try:
@@ -72,20 +88,32 @@ def trial(server, hwnd, expected):
                     if k == "navigate":
                         assert a["url"] == plan["page"]["url"]
                     elif k == "inspect_route":
-                        assert a["ids"] in (["role:textbox:Label"], ["role:checkbox:Enable preview"])
+                        assert a["ids"] in (["role:textbox:Label"], ["role:checkbox:Enable preview"], ["role:button:Add","dom_id:status"])
                     elif k == "fill":
                         assert a["id"] == "role:textbox:Label" and a["value"] == "Draft"
                     elif k == "desktop_uia_search":
                         assert a["request"]["root"] == scope
                     elif k == "desktop_uia_transition":
                         assert a["target"]["root"] == scope["window"] and a["target"]["name"] == "Enable preview"
+                    elif k == "desktop_visual_reference":
+                        assert server.visual and gui.GetForegroundWindow()==hwnd
+                        assert a["request"]==dict(window=scope["window"],process_created=scope["process_created"],**icon)
+                    elif k == "desktop_visual_click":
+                        r=a["request"]
+                        assert server.visual and gui.GetForegroundWindow()==hwnd
+                        assert r["window"]==scope["window"] and r["process_created"]==scope["process_created"]
+                        assert r["target"]==dict(x=220,y=146,width=20,height=20)
+                        assert r["witness"]=="Completed" and not r.get("foreground_pointer") and "session_option" not in e
                     elif k == "api_get":
-                        assert a["url"] == plan["api_checks"][0]["url"] and a["expected"] == {"preview": expected}
+                        assert a["url"] == plan["api_checks"][0]["url"] and a["expected"] == plan["api_checks"][0]["expected"]
                     else:
                         assert k == "finish"
                     print("y", file=p.stdin, flush=True)
                 if e.get("step_verified"):
                     routes.append(e["route"])
+                if e.get("batch_stopped"):
+                    stopped=e["outcome"]
+                    assert e["replay_allowed"] is False
                 if e.get("batch_done"):
                     done = e
             rc = p.wait(timeout=5)
@@ -93,13 +121,17 @@ def trial(server, hwnd, expected):
         except BaseException:
             p.kill()
             raise
-    print(json.dumps(dict(expected=expected, routes=routes, actions=actions, done=done, rc=rc, err=err)), flush=True)
+    print(json.dumps(dict(expected=expected, routes=routes, actions=actions, stopped=stopped, done=done, rc=rc, err=err)), flush=True)
     assert routes[:3] == ["G3", "G3", "G2"]
     assert actions.count("desktop_uia_transition") == actions.count("fill") == server.reads == 1
     assert gui.SendMessage(check, wc.BM_GETCHECK) == 1
+    if server.visual:
+        assert actions.count("desktop_visual_click")==server.visual["writes"]==1
+        assert routes[3]=="G4" and server.visual["done"]
     if expected:
         assert rc == 0 and done["api_checks_verified"] == 1 and done["declared_postconditions_verified"]
     else:
+        assert stopped=="unverified"
         assert rc != 0 and done is None and "no replay" in err and "finish" not in actions
 
 
@@ -112,11 +144,24 @@ if __name__ == "__main__":
         web = threading.Thread(target=server.serve_forever)
         web.start()
         stop, ready = threading.Event(), queue.Queue()
-        ui = threading.Thread(target=window, args=(stop, ready))
+        visual="--visual" in sys.argv
+        server.visual=None
+        ui = threading.Thread(target=canvas if visual else window, args=(stop,ready,True) if visual else (stop,ready))
         ui.start()
         try:
-            hwnd, server.checkbox, _, _ = ready.get(timeout=10)
+            if visual:
+                hwnd,server.visual=ready.get(timeout=10)
+                deadline=time.monotonic()+35
+                while gui.GetForegroundWindow()!=hwnd and time.monotonic()<deadline:
+                    time.sleep(.05)
+                assert gui.GetForegroundWindow()==hwnd
+                server.checkbox=server.visual["check"]
+            else:
+                hwnd, server.checkbox, _, _ = ready.get(timeout=10)
             for expected in (True, False):
+                if visual:
+                    assert gui.SendMessage(hwnd,RESET,2,0)==1
+                    time.sleep(.15)
                 trial(server, hwnd, expected)
         finally:
             server.shutdown()

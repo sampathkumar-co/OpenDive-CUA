@@ -7,7 +7,7 @@ class OleProbe {
         string token = args[0];
         var src = new Form { Text = token + " source", StartPosition = FormStartPosition.Manual,
             Bounds = new Rectangle(48, 128, 300, 230) };
-        var dst = new Form { Text = token + " destination", StartPosition = FormStartPosition.Manual,
+        var dst = new Form { Text = token.Substring(5,6) + " destination", StartPosition = FormStartPosition.Manual,
             Bounds = new Rectangle(408, 128, 300, 230), AllowDrop = true };
         var left = new Label { Text = "Drag synthetic text", AutoSize = true, Location = new Point(15, 15) };
         var right = new Label { Text = "Drop here", AutoSize = true, Location = new Point(15, 15) };

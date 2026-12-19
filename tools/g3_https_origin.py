@@ -1,6 +1,6 @@
-"""Experimental external read-only HTTPS transport; not enabled in the browser broker.
-Explicit one-origin, one-URL consent; no browser profile, proxy, auth, redirects,
-non-GET methods, arbitrary headers or direct model control. IPv4-only pilot.
+"""Pinned public HTTPS transport for separately authorized broker requests.
+No browser profile, proxy, authentication, automatic redirects, arbitrary headers
+or direct model control. IPv4-only pilot.
 A connection uses a checked numeric DNS address and validates the original host
 with the system TLS trust store. Run under a separate hard process deadline.
 This is not kernel-level browser network confinement.
@@ -111,6 +111,32 @@ def bounded_body(r, *, script=False):
     raw=r.read(int(lengths[0]))
     if len(raw)!=int(lengths[0]):raise ValueError("incomplete response")
     return media,raw
+
+def verify_redirect(source,destination):
+    """Check one granted hop. Never send Chromium a Location header."""
+    origin="https://"+urlsplit(source).netloc
+    host,target=scope(source,origin)
+    scope(destination,origin)
+    if source==destination:
+        raise ValueError("redirect loop")
+    connection=PinnedHTTPS(host,resolve(host))
+    try:
+        connection.request("GET",target,headers={"Accept-Encoding":"identity","Connection":"close"})
+        response=connection.getresponse()
+        if response.status not in (301,302,303,307,308):
+            raise ValueError("expected redirect")
+        locations=[v for k,v in response.getheaders() if k.lower()=="location"]
+        if len(locations)!=1:
+            raise ValueError("ambiguous redirect")
+        location=locations[0]
+        if location.startswith("/") and not location.startswith("//"):
+            location=origin+location
+        if location!=destination:
+            raise PermissionError("unexpected redirect destination")
+        return response.status
+    finally:
+        connection.close()
+
 
 def fetch(url,origin,approve,*,interactive=False,script=False):
     host,target=scope(url,origin)

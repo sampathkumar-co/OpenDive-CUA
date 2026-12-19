@@ -386,7 +386,9 @@ extern "C" const char* od_visual_watch(uintptr_t handle,uint32_t pid,uint32_t du
                 auto stamp=frame.SystemRelativeTime().count();
                 need(stamp>=0&&stamp>=previous,"watch timestamp regressed");
                 if(previous<0)first_stamp=stamp;
-                if(stamp==previous){++duplicates;continue;}
+                // A repeated clock value is not evidence of identical pixels.
+                // Compare every surface and count unique timestamps separately.
+                if(stamp==previous)++duplicates;
                 if(previous>=0)gaps.push_back(uint64_t(stamp-previous));
                 previous=stamp;
                 auto content=frame.ContentSize();need(content.Width==source.w&&content.Height==source.h,"watch frame geometry changed");

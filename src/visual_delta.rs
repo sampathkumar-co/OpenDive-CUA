@@ -78,10 +78,14 @@ pub struct WatchAccumulator{
     width:usize,height:usize,previous:Vec<u8>,
     union:std::collections::BTreeMap<(u32,u32),u32>,
     pub sample_stamps:Vec<u64>,
+    // Ordered zero-based sample indices keyed by tile. Bound the trace
+    // independently of the exact totals to avoid unbounded IPC on video.
+    edges:Vec<[u32;3]>,
+    pub edges_truncated:bool,
     pub frames:u32,pub transitions:u32,pub delta_us:Vec<u128>,
 }
 impl WatchAccumulator{
-    pub fn new()->Self{Self{sample_stamps:Vec::new(),width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
+    pub fn new()->Self{Self{sample_stamps:Vec::new(),edges:Vec::new(),edges_truncated:false,width:0,height:0,previous:Vec::new(),union:Default::default(),frames:0,transitions:0,delta_us:Vec::new()}}
     pub fn push(&mut self,w:usize,h:usize,pixels:&[u8])->Result<()>{
         ensure!(self.frames<2560&&pixels.len()==frame_len(w,h,4)?,"visual frame budget");
         if self.frames==0{
@@ -97,6 +101,8 @@ impl WatchAccumulator{
                 let dense=changed.len()*TILE*TILE*8>=w*h;
                 for region in changed{
                     *self.union.entry((region.y,region.x)).or_default()+=1;
+                    if self.edges.len()<2048{self.edges.push([self.frames,region.x,region.y]);}
+                    else{self.edges_truncated=true;}
                     if !dense{
                         for row in region.y..region.y+region.height{
                             let start=4*(row as usize*w+region.x as usize);
@@ -113,6 +119,7 @@ impl WatchAccumulator{
         self.frames+=1;Ok(())
     }
     /// Parallel to regions() in row-major order, including reversions.
+    pub fn edges(&self)->&[[u32;3]]{&self.edges}
     pub fn counts(&self)->Vec<u32>{self.union.values().copied().collect()}
     pub fn regions(&self)->Vec<Region>{
         self.union.keys().map(|&(y,x)|Region{x,y,width:(self.width-x as usize).min(TILE) as u32,height:(self.height-y as usize).min(TILE) as u32}).collect()
@@ -162,10 +169,24 @@ mod tests{
         assert!(watch.push(1,1,&[0;4]).is_err());
     }
     #[test]
+    fn same_stamp_reversions_are_recorded_in_delivery_order(){
+        let mut w=WatchAccumulator::new();
+        for x in [0,1,0,0]{
+            w.push(1,1,&[x,0,0,255]).unwrap();
+            w.sample_stamps.push(100);
+        }
+        assert_eq!(w.edges(),&[[1,0,0],[2,0,0]]);
+        assert_eq!(w.counts(),vec![2]);
+        assert!(!w.edges_truncated);
+    }
+    #[test]
     fn sustained_watch_keeps_bounded_transition_counts(){
         let mut watch=WatchAccumulator::new();
         for i in 0..2560{watch.push(1,1,&[(i%2) as u8;4]).unwrap();}
         assert_eq!(watch.counts(),vec![2559]);
+        assert!(watch.edges_truncated);
+        assert_eq!(watch.edges().len(),2048);
+        assert_eq!(watch.edges()[2047],[2048,0,0]);
         assert!(watch.push(1,1,&[0;4]).is_err());
     }
     #[test]

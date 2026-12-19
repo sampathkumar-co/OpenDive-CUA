@@ -468,7 +468,6 @@ impl PersistentDesktop {
     pub fn start(policy:Policy,cancel:&Cancel)->Result<Self>{
         #[cfg(target_os="linux")]
         use std::os::unix::process::CommandExt;
-        use std::io::{BufRead,BufReader};
         policy.validate()?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"persistent desktop permission missing");
         cancel.check()?;
@@ -484,6 +483,10 @@ impl PersistentDesktop {
             Ok(())
         });}
         }
+        Self::open_pipe(cmd,cancel)
+    }
+    fn open_pipe(cmd:Command,cancel:&Cancel)->Result<Self>{
+        use std::io::{BufRead,BufReader};
         let mut running=spawn_contained(cmd)?;
         cancel.check()?;
         let child=running.child.as_mut().unwrap();
@@ -723,5 +726,40 @@ mod windows_container_cancel{
         }
         assert!(broker[p95]<=250_000&&kernel[p95]<=250_000);
         drop(profiles);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) struct InferencePipe(PersistentDesktop);
+#[cfg(windows)]
+impl InferencePipe {
+    pub fn start(cmd:Command,cancel:&Cancel)->Result<Self>{
+        Ok(Self(PersistentDesktop::open_pipe(cmd,cancel)?))
+    }
+    pub fn exchange(&mut self,input:Value,cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
+        cancel.check()?;
+        let pipe=&mut self.0;
+        pipe.count+=1;
+        ensure!(pipe.count<=64,"offline inference limit");
+        let mut request=serde_json::to_vec(&serde_json::json!({"seq":pipe.count,"data":input}))?;
+        request.push(10);
+        ensure!(request.len()<=MAX_REQUEST,"offline request exceeds budget");
+        pipe.requests.try_send(request).map_err(|_|anyhow::anyhow!("offline worker unavailable"))?;
+        let start=Instant::now();
+        loop{
+            cancel.check()?;
+            let left=deadline.saturating_sub(start.elapsed());
+            ensure!(!left.is_zero(),"model deadline exceeded");
+            match pipe.replies.recv_timeout(left.min(POLL)){
+                Ok(reply)=>{
+                    cancel.check()?;
+                    let frame:Value=serde_json::from_slice(&reply?)?;
+                    ensure!(frame["seq"]==pipe.count && frame["result"].is_object(),"invalid model sequence");
+                    return Ok(serde_json::to_vec(&frame["result"])?);
+                },
+                Err(mpsc::RecvTimeoutError::Timeout)=>{},
+                Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("offline worker disconnected"),
+            }
+        }
     }
 }

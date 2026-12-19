@@ -439,7 +439,40 @@ fn prefer_native(history:&[Sample],goal:&Goal)->bool{
     web.0>0 && (native.0>web.0 || native.0==web.0 && native.1<web.1)
 }
 
-fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Value>)->Result<()> {
+// Reporting is deliberately separate from fallback eligibility. A printed
+// status never grants a retry. Only the private completed-discovery marker
+// can cause route escalation after the first route returned an error.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,serde::Serialize)]
+#[serde(rename_all="snake_case")]
+enum Stop {
+    UnsupportedCapability, TargetNotFound, AmbiguousTarget, PermissionDenied,
+    StaleObservation, VerifiedFailure, UncertainMutation, Unverified, Cancelled,
+}
+impl std::fmt::Display for Stop {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"{self:?}")}
+}
+impl std::error::Error for Stop {}
+fn stopped(reason:Stop,detail:&'static str)->anyhow::Error{
+    anyhow::Error::new(reason).context(detail)
+}
+fn classify(e:&anyhow::Error,in_flight:bool,cancel:&Cancel)->Stop{
+    if in_flight{return Stop::UncertainMutation;}
+    if cancel.check().is_err(){return Stop::Cancelled;}
+    if e.is::<permissions::Declined>(){return Stop::PermissionDenied;}
+    if desktop_goal::absent_before_mutation(e){return Stop::TargetNotFound;}
+    if e.is::<desktop_goal::AmbiguousTarget>(){return Stop::AmbiguousTarget;}
+    e.downcast_ref::<Stop>().copied().unwrap_or(Stop::Unverified)
+}
+fn browser_effect(action:&Action)->bool{
+    !matches!(action,Action::Observe|Action::Read{..}|Action::ProbeText{..}|Action::ApiGet{..}
+        |Action::InspectRoute{..}|Action::InspectControls{}|Action::InspectSelectors{..}|Action::Finish)
+}
+
+#[cfg(test)]
+fn drive(batch:&Batch,cancel:&Cancel,run:impl FnMut(&Step,usize)->Result<Value>)->Result<()> {
+    drive_tracked(batch,cancel,&std::cell::Cell::new(false),run)
+}
+fn drive_tracked(batch:&Batch,cancel:&Cancel,in_flight:&std::cell::Cell<bool>,mut run:impl FnMut(&Step,usize)->Result<Value>)->Result<()> {
     let mut probes=[None;8];
     let mut history=Vec::new();
     // Readiness evidence is short lived. Track only match results and timing.
@@ -461,7 +494,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 ensure!(observation["verified"]==true,"unverified final outcome observation");
                 let matched=observation["matched"].as_bool().context("missing final outcome predicate")?;
                 emit(json!({"final_check":check.probe,"expected_match":check.equals,"matched":matched,"verified":matched==check.equals}))?;
-                ensure!(matched==check.equals,"declared final outcome not established; no replay");
+                if matched!=check.equals{return Err(stopped(Stop::VerifiedFailure,"declared final outcome not established; no replay"));}
             }
         }
         if let Some(w)=s.condition() {
@@ -500,7 +533,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 ensure!(v["verified"]==true,"unverified route observation");
                 let counts=v["counts"].as_array().context("missing selector counts")?;
                 ensure!(counts.len()==expected_count&&counts.iter().all(|n|n.as_u64().is_some_and(|n|n<=2)),"invalid route counts");
-                ensure!(counts.iter().all(|n|n!=2),"ambiguous browser route target or witness");
+                if counts.iter().any(|n|n==2){return Err(stopped(Stop::AmbiguousTarget,"ambiguous browser route target or witness"));}
                 let status=v["capability_status"].as_str().context("missing browser capability evidence")?;
                 ensure!(v["input_dispatched"]==false,"route inspection was not read-only");
                 match status{
@@ -513,6 +546,10 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                     _=>anyhow::bail!("browser route blocked; no fallback"),
                 }
                 emit(json!({"batch_step":i+1,"route_capability_status":status}))?;
+                if selected.is_none()&&native.is_none()&&visual.is_none(){
+                    return Err(stopped(if status=="missing"{Stop::TargetNotFound}else{Stop::UnsupportedCapability},
+                        "no unique offered route"));
+                }
                 // Only verified absence or verified capability mismatch permits
                 // another explicitly offered equivalent surface. No error replay.
             }
@@ -551,7 +588,10 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
             };
             let native=rank(*desktop_ready,goal.query.automation_id.is_some() || goal.query.name.is_some()&&goal.query.role_hint.is_some());
             let dom=rank(*browser_ready,action.adaptive_selector().is_some_and(|id|id.starts_with("dom_id:")||id.starts_with("role:")));
-            ensure!(native.is_some()||dom.is_some(),"no fresh matching route");
+            if native.is_none()&&dom.is_none(){
+                let stale=[desktop_ready,browser_ready].iter().any(|p| evidence[**p-1].is_none_or(|(ts,..)|ts.elapsed().as_secs()>=15));
+                return Err(stopped(if stale{Stop::StaleObservation}else{Stop::TargetNotFound},"no fresh matching route"));
+            }
             let web=dom>native;
             emit(json!({"batch_step":i+1,"routing_ns":routing.elapsed().as_nanos(),"auto_route":if web{"G3"}else{"G2"},"native_ready":native.is_some(),"browser_ready":dom.is_some()}))?;
             chosen=if web {Step::Browser{action:action.clone(),when:None,until:None}}
@@ -634,6 +674,9 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
                 }else if visual {"G2+G4"} else {"G2"}
             }
         };
+        // The provider and the route-specific witness have now verified.
+        // A later failure must not be misattributed to this mutation.
+        in_flight.set(false);
         executed+=1;
         let timing=if route=="G3"||matches!(s,Step::Visual{..}|Step::GroundedVisual{..}) {&result} else {&result["result"]};
         if matches!(s,Step::Browser{action:Action::Navigate{..}|Action::Open{..}|Action::SpaTransition{..},..}){
@@ -643,7 +686,7 @@ fn drive(batch:&Batch,cancel:&Cancel,mut run:impl FnMut(&Step,usize)->Result<Val
         emit(json!({"batch_step":i+1,"step_total_us":step_clock.elapsed().as_micros(),
             "last_sample":{"dispatch_us":timing["dispatch_us"],"verify_us":timing["verify_us"],
             "perception_us":if route=="G3"{&result["prepare_us"]}else{&result["discovery_us"]}},
-            "route":route,"step_verified":true,"samples":samples,"elapsed_us":start.elapsed().as_micros(),
+            "route":route,"step_verified":true,"outcome":"verified_success","samples":samples,"elapsed_us":start.elapsed().as_micros(),
             "matched":probes[i]}))?;
     }
     emit(json!({"batch_done":true,"batch_wall_us":total.elapsed().as_micros(),"executed_including_finish":executed,"skipped":batch.steps.len()-executed,
@@ -659,7 +702,10 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
     let batch:Batch=serde_json::from_slice(&read_session_frame(262144,cancel)?)?;
     batch.validate(origin)?;
     let public_page=if let Some((grant,page))=public{
-        batch.check_grant(grant,origin)?;
+        if let Err(error)=batch.check_grant(grant,origin){
+            emit(json!({"batch_stopped":true,"outcome":Stop::PermissionDenied,"replay_allowed":false,"task_outcome_verified":false}))?;
+            return Err(error);
+        }
         Some(page)
     }else{None};
     ensure!(!batch.steps.iter().any(|s|matches!(s,Step::Visual{..}|Step::Desktop{allow_visual_fallback:true,..}|Step::Resolve{target:ResolveGoal{allow_visual:true,..},..}))||(visual_input&&cfg!(feature="visual-ocr")),"independent visual batch requires explicit opt-in");
@@ -668,7 +714,8 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
     let mut grants=Session::default();
     let mut sequence=0;
     let mut budget=0;
-    drive(&batch,cancel,|step,index|{
+    let in_flight=std::cell::Cell::new(false);
+    let result=drive_tracked(&batch,cancel,&in_flight,|step,index|{
         let mut approve=|scope,action:Value|->Result<PinMode>{
             budget+=1;
             ensure!(budget<=engine::MAX_STEPS,"action budget");
@@ -692,6 +739,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                     approve(grant,serde_json::to_value(a)?)?;
                     cancel.check()?;
                     if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
+                    in_flight.set(a.writes());
                     let v=worker.as_mut().unwrap().action(a,policy,cancel)?;
                     cancel.check()?;Ok(v)
                 })
@@ -703,6 +751,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 approve(None,serde_json::to_value(action)?)?;
                 cancel.check()?;
                 if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
+                in_flight.set(action.writes());
                 let observation=worker.as_mut().unwrap().action(action,policy,cancel)?;
                 cancel.check()?;
                 Ok(observation)
@@ -716,6 +765,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 }else{source.as_deref().unwrap_or(origin)};
                 let pin=approve(browser_scope(action,bound),serde_json::to_value(action)?)?;
                 sequence+=1;
+                in_flight.set(browser_effect(action));
                 dispatch(action,0,sequence-1,matches!(action,Action::Finish),pin)
             }
             Step::Desktop{goal,phrase,require_visual,owner,allow_visual_fallback,..}=>{
@@ -735,6 +785,7 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                     cancel.check()?;
                     if worker.is_none(){worker=Some(PersistentDesktop::start(policy,cancel)?);}
                     validate_popup()?;
+                    in_flight.set(a.writes());
                     let observation=worker.as_mut().unwrap().action(a,policy,cancel)?;
                     cancel.check()?;
                     validate_popup().context("popup changed after dispatch, outcome uncertain")?;
@@ -771,12 +822,49 @@ pub(super) fn execute(origin:&str,cancel:&Cancel,enabled:bool,visual_input:bool,
                 Ok(result)
             }
         }
-    })
+    });
+    if let Err(error)=&result {
+        let outcome=classify(error,in_flight.get(),cancel);
+        emit(json!({"batch_stopped":true,"outcome":outcome,"replay_allowed":false,"task_outcome_verified":false}))?;
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terminal_status_follows_evidence_and_never_error_words(){
+        let cancel=Cancel::default();
+        let forged=anyhow::anyhow!("action declined");
+        assert_eq!(classify(&forged,false,&cancel),Stop::Unverified);
+        let denial=anyhow::Error::new(permissions::Declined).context("approval");
+        assert_eq!(classify(&denial,false,&cancel),Stop::PermissionDenied);
+        let failure=stopped(Stop::VerifiedFailure,"final predicate mismatch");
+        assert_eq!(classify(&failure,false,&cancel),Stop::VerifiedFailure);
+        assert_eq!(classify(&failure,true,&cancel),Stop::UncertainMutation);
+        assert!(!browser_effect(&Action::Finish));
+        assert!(browser_effect(&Action::Check{id:"a".into()}));
+        cancel.stop();
+        assert_eq!(classify(&forged,false,&cancel),Stop::Cancelled);
+        assert_eq!(classify(&forged,true,&cancel),Stop::UncertainMutation);
+    }
+    #[test]
+    fn typed_failures_before_mutation_do_not_depend_on_error_text(){
+        let batch:Batch=serde_json::from_value(json!({"steps":[
+            {"kind":"resolve","target":{"label":"X","browser":true,"desired":{"kind":"toggle","value":true}}},
+            {"kind":"browser","action":{"type":"finish"}}
+        ]})).unwrap();
+        let cancel=Cancel::default();
+        for (n,status,kind) in [(0,"missing",Stop::TargetNotFound),
+            (1,"unsupported",Stop::UnsupportedCapability),(2,"ready",Stop::AmbiguousTarget)]{
+            let e=drive(&batch,&cancel,|step,_|{
+                assert!(matches!(step,Step::Browser{action:Action::InspectRoute{..},..}));
+                Ok(json!({"verified":true,"input_dispatched":false,"counts":[n],"capability_status":status}))
+            }).unwrap_err();
+            assert_eq!(classify(&e,false,&cancel),kind);
+        }
+    }
     #[test]
     fn scoped_outcomes_bind_once_and_check_api_after_all_writes(){
         let page=json!({"url":"http://127.0.0.1:8100/","expected_title":"Test"});

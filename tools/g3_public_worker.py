@@ -9,7 +9,7 @@ def main():
     if sys.stdin.buffer.readline(64)!=b"OPENDIVE_BROWSER_GO_V1\n":
         return
     start=time.perf_counter_ns()
-    with PublicSession(grant["urls"],lambda _:True,scripts=grant["scripts"],posts=grant["posts"]) as session:
+    with PublicSession(grant["urls"],lambda _:True,scripts=grant["scripts"],posts=grant["posts"],redirects=grant["redirects"]) as session:
         launch=(time.perf_counter_ns()-start)//1000
         for index in range(1,33):
             raw=sys.stdin.buffer.readline(16385)

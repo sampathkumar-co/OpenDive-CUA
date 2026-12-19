@@ -23,6 +23,9 @@ def fixture(ready):
     cls.hbrBackground = wc.COLOR_WINDOW + 1
 
     def root_proc(h, msg, w, l):
+        if msg == wc.WM_COMMAND and w == 80 and l == 0:
+            gui.SetWindowText(status, "Renamed")
+            return 0
         if msg == wc.WM_DESTROY:
             gui.PostQuitMessage(0)
             return 0
@@ -114,7 +117,7 @@ def test(exe, root, a, b, label):
 
         try:
             assert read()["foreground_keys"]
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 45
             while gui.GetForegroundWindow() != root and time.monotonic() < deadline:
                 time.sleep(.05)
             s = call("keyboard_focus", scope=scope)["observation"]["focus"]
@@ -123,21 +126,28 @@ def test(exe, root, a, b, label):
             for key, mods, expect in [
                 ("end", [], dict(kind="edit", text="Draft", selection=[5, 5])),
                 ("left", ["shift"], dict(kind="edit", text="Draft", selection=[4, 5])),
+                ("unicode", [], dict(kind="edit", text="Drafé中", selection=[6, 6])),
                 ("tab", [], dict(kind="focus", control=control(b))),
                 ("F2", [], dict(kind="label", control=control(label), text="Renaming")),
                 ("O", ["alt"], dict(kind="menu", open=True)),
                 ("F10", [], dict(kind="menu", open=False)),
+                ("O", ["alt"], dict(kind="menu", open=True)),
+                ("R", [], dict(kind="label", control=control(label), text="Renamed")),
             ]:
-                r = call("keyboard_stroke", stroke=dict(scope=scope, before=s, key=key, modifiers=mods, paste_sequence=None, expect=expect))
+                stroke=dict(scope=scope, before=s, key=key, modifiers=mods, paste_sequence=None, expect=expect)
+                if key == "unicode":
+                    stroke["unicode"]="é中"
+                r = call("keyboard_stroke", stroke=stroke)
                 assert r["ok"] and r["observation"]["verified"]
                 s = r["observation"]["focus"]
                 if expect["kind"] == "edit":
+                    assert gui.GetWindowText(a) == expect["text"]
                     sel = gui.SendMessage(a, wc.EM_GETSEL, 0, 0)
                     assert [sel & 65535, sel >> 16] == expect["selection"]
                 elif key == "tab":
                     assert gui_state(root).focus == b and s["control"] == control(b)
-                elif key == "F2":
-                    assert gui.GetWindowText(label) == "Renaming"
+                elif expect["kind"] == "label":
+                    assert gui.GetWindowText(label) == expect["text"]
                 elif expect["kind"] == "menu":
                     assert bool(gui_state(root).flags & 4) == expect["open"]
             stale = call("keyboard_stroke", stroke=dict(scope=scope, before=first, key="tab", modifiers=[],

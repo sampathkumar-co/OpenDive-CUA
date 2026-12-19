@@ -470,8 +470,18 @@ AutoButton auto_button(HWND root,DWORD pid,const OdNode& key,IUIAutomationElemen
         "auto-button changed during observation");
     return {h,parent,style,id,value==BST_CHECKED};
 }
+// The system transfers WS_TABSTOP to the checked auto-radio as part
+// of BM_CLICK. Pre-dispatch validation still requires complete style equality.
+constexpr bool valid_button_style(const AutoButton& a,const AutoButton& b,bool expected){
+    return a.style==b.style || (!a.checked && expected && b.checked &&
+        (a.style&BS_TYPEMASK)==BS_AUTORADIOBUTTON && b.style==(a.style|WS_TABSTOP));
+}
+constexpr AutoButton radio_test{nullptr,nullptr,BS_AUTORADIOBUTTON,1,false};
+static_assert(valid_button_style(radio_test,{nullptr,nullptr,BS_AUTORADIOBUTTON|WS_TABSTOP,1,true},true));
+static_assert(!valid_button_style(radio_test,{nullptr,nullptr,BS_AUTORADIOBUTTON|WS_TABSTOP|WS_GROUP,1,true},true));
+static_assert(!valid_button_style(radio_test,{nullptr,nullptr,BS_AUTORADIOBUTTON|WS_TABSTOP,1,false},false));
 void confirm_button(const AutoButton& a,const AutoButton& b,bool expected){
-    need(a.hwnd&&a.hwnd==b.hwnd&&a.parent==b.parent&&a.id==b.id&&a.style==b.style&&b.checked==expected,
+    need(a.hwnd&&a.hwnd==b.hwnd&&a.parent==b.parent&&a.id==b.id&&valid_button_style(a,b,expected)&&b.checked==expected,
         "auto-button identity or state disagreement");
 }
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target,int* edit_route) noexcept {

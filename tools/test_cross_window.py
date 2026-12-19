@@ -16,6 +16,7 @@ from win32process import GetWindowThreadProcessId
 
 def run(binary, fixture, case):
     token = "test-" + uuid.uuid4().hex[:12]
+    print(case,token+" source",flush=True)
     with sp.Popen([fixture,token],stdout=sp.PIPE,text=True) as child:
         original = gui.GetCursorPos()
         destination = None
@@ -23,7 +24,7 @@ def run(binary, fixture, case):
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
                 a = gui.FindWindow(None,token+" source")
-                b = gui.FindWindow(None,token+" destination")
+                b = gui.FindWindow(None,token[5:11]+" destination")
                 if a and b and case!="positive": break
                 if a and b and gui.GetForegroundWindow()==a:
                     break
@@ -44,7 +45,9 @@ def run(binary, fixture, case):
                 return dict(window=w, hit=w, dpi=C.windll.user32.GetDpiForWindow(h),
                     rect=dict(zip(("left","top","right","bottom"),rc)),point=dict(x=x,y=y),process_created=times[0].value)
             src,dst=endpoint(a),endpoint(b)
-            drag=dict(source=src,destination=dst,expected_destination_title=token+" received")
+            drag=dict(payload_token=token,source=src,destination=dst,expected_destination_title=token+" received")
+            if case=="wrong_item":
+                drag["payload_token"]="unrelated-item"
             if case=="stale":
                 dst["rect"]["left"]-=1
             request=dict(request="cross_window_drag",drag=drag)
@@ -55,6 +58,13 @@ def run(binary, fixture, case):
                     assert json.loads(p.stdout.readline())["ready"]
                     p.stdin.write(json.dumps(request)+"\n"); p.stdin.flush()
                     approval=json.loads(p.stdout.readline())
+                    if case=="wrong_item":
+                        assert approval.get("goal_done") and not approval["ok"] and "payload identity" in approval["error"]
+                        assert not approval.get("approval_required")
+                        p.communicate(timeout=4)
+                        assert p.returncode!=0
+                        print(case,approval,flush=True)
+                        return
                     assert approval["approval_required"] and approval["kind"]=="cross_window_drag" and approval["drag"]==drag
                     owned(a);owned(b)
                     if case=="positive":
@@ -77,8 +87,10 @@ def run(binary, fixture, case):
             child.terminate()
             trace=child.stdout.read().splitlines()
             print(json.dumps(dict(case=case,trace=trace)),flush=True)
+            if case=="wrong_item": assert trace==["ready"]
     if case=="positive":
         assert p.returncode==0 and json.loads(out)["observation"]["verified"]
+        assert json.loads(out)["observation"]["payload_token_verified"]
         assert trace==["ready","down","received="+token,"effect=Copy"] and title==token+" received"
     else:
         assert p.returncode!=0 and not json.loads(out)["ok"] and trace==["ready"]
@@ -88,5 +100,7 @@ if __name__=="__main__":
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1":
         raise SystemExit("explicit validation required")
     assert C.windll.user32.SetThreadDpiAwarenessContext(C.c_void_p(-4))
-    for case in ("denied","stale","positive"):
+    import hashlib
+    print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(),flush=True)
+    for case in ("denied","stale","wrong_item","positive"):
         run(*map(lambda path:str(pathlib.Path(path).resolve()),sys.argv[1:3]),case)

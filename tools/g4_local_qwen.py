@@ -1,5 +1,6 @@
-"""Embedded one-shot worker. Trusted offline runtime, no desktop or cloud API."""
+"""Embedded session worker. Trusted offline runtime, no desktop or cloud API."""
 import ast
+from functools import lru_cache
 import base64
 import hashlib
 import importlib.metadata
@@ -36,7 +37,111 @@ def unique(items):
     return dict(items)
 
 
+@lru_cache(maxsize=1)
+def load_model(model,rev):
+    import torch
+    from transformers import AutoProcessor, Qwen2VLForConditionalGeneration, Qwen3VLForConditionalGeneration
+    options = dict(revision=rev, local_files_only=True, trust_remote_code=False)
+    if model in (ug,show):
+        opts = dict(min_pixels=256*784,max_pixels=1344*784) if model == show else {}
+        proc = AutoProcessor.from_pretrained(model, **options, **opts)
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        net = Qwen2VLForConditionalGeneration.from_pretrained(
+            model, **options, use_safetensors=model==ug, weights_only=True,
+            dtype=torch.float16 if dev=="cuda" else torch.float32).to(dev).eval()
+        return proc,net,dev
+    processor = AutoProcessor.from_pretrained(model, **options)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = torch.float32 if device == "cpu" else (
+        torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16)
+    net = Qwen3VLForConditionalGeneration.from_pretrained(
+        model, use_safetensors=True, dtype=dtype, **options).to(device).eval()
+    return processor,net,device
+
+
+detector="microsoft/OmniParser-v2.0"
+detector_revision="f55d0750e5b94db2125ef0b45b0fa4a85ddc59b4"
+
+
+@lru_cache(maxsize=1)
+def load_detector(path):
+    import torch
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA detector unavailable")
+    with open(path,"rb") as stream:
+        if hashlib.file_digest(stream,"sha256").hexdigest()!="11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c":
+            raise ValueError("invalid detector digest")
+        stream.seek(0)
+        return torch.jit.load(stream,map_location="cpu").eval().to("cuda")
+
+
+def predict(net,im,side,half):
+    import time
+    import numpy as np
+    import torch
+    from torchvision.ops import nms
+    from PIL import Image
+    factor=side/max(im.size)
+    size=[round(v*factor) for v in im.size]
+    canvas=Image.new('RGB',(side,side),(114,114,114))
+    canvas.paste(im.resize(size,Image.Resampling.BILINEAR))
+    batch=torch.as_tensor(np.array(canvas),device='cuda').permute(2,0,1)[None].contiguous().float()/255
+    torch.cuda.synchronize()
+    t=time.perf_counter()
+    with torch.autocast('cuda',enabled=half):
+        pred=net(batch)
+    torch.cuda.synchronize()
+    model_ms=(time.perf_counter()-t)*1000
+    candidates=[]
+    for s,cls,dist in zip((8,16,32),pred[::2],pred[1::2]):
+        score=cls[0,0].float().sigmoid()
+        y,x=torch.where(score>.05)
+        lt,up,rt,dn=dist[0,:,y,x].float()
+        candidates.append(torch.stack([x+.5-lt,y+.5-up,x+.5+rt,y+.5+dn,score[y,x]],dim=1))
+        candidates[-1][:,:4]*=s/factor
+    data=torch.cat(candidates)
+    data=data[nms(data[:,:4],data[:,4],.45)]
+    data[:,[0,2]]=data[:,[0,2]].clamp(0,im.width)
+    data[:,[1,3]]=data[:,[1,3]].clamp(0,im.height)
+    return data.tolist(),model_ms
+
+
+def detect(data):
+    if data["revision"]!=detector_revision:
+        raise ValueError("unknown detector revision")
+    packages={}
+    for name in ("Pillow","torch","torchvision","numpy","huggingface-hub"):
+        try:
+            packages[name]=importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            packages[name]=None
+    path=None
+    if packages["huggingface-hub"]:
+        from huggingface_hub import try_to_load_from_cache
+        path=try_to_load_from_cache(detector,"icon_detect_v3/model.pt",revision=detector_revision)
+    available=bool(isinstance(path,str) and all(packages.values()) and hasattr(hashlib,"file_digest"))
+    if data.get("probe"):
+        return dict(packages=packages,weights_cached=isinstance(path,str),can_attempt=available,
+                    requires_cuda=True,weights_loaded=False,semantic_rank=False)
+    if not available:
+        raise RuntimeError("detector weights or dependencies missing")
+    import torch
+    from PIL import Image
+    raw=base64.b64decode(data["image"]["png_base64"],validate=True)
+    image=Image.open(io.BytesIO(raw),formats=["PNG"])
+    if image.size!=(data["image"]["width"],data["image"]["height"]):
+        raise ValueError("incorrect dimensions")
+    with torch.inference_mode():
+        boxes,ms=predict(load_detector(path),image.convert("RGB"),1280,True)
+    if len(boxes)>512:
+        raise ValueError("candidate overflow")
+    return dict(model=detector,revision=detector_revision,png_sha256=hashlib.sha256(raw).hexdigest(),
+                detections=boxes,side=1280)
+
+
 def main(data):
+    if data["model"]==detector:
+        return detect(data)
     model, rev = data["model"], data["revision"]
     versions = {}
     for dependency in ["transformers", "torch", "Pillow", "huggingface-hub", "safetensors"]:
@@ -56,22 +161,14 @@ def main(data):
         raise RuntimeError("requires transformers 4.57.3")
     import torch
     from PIL import Image
-    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
     raw = base64.b64decode(data["image"]["png_base64"], validate=True)
     image = Image.open(io.BytesIO(raw), formats=["PNG"])
     if image.size != (data["image"]["width"], data["image"]["height"]):
         raise ValueError("invalid dimensions")
-    options = dict(revision=rev, local_files_only=True, trust_remote_code=False)
     if model in (ug,show):
-        from transformers import Qwen2VLForConditionalGeneration
         if model == show and tuple(map(int, torch.__version__.split(".")[:2])) < (2, 6):
             raise RuntimeError("ShowUI requires patched torch with weights_only support")
-        opts = dict(min_pixels=256*784,max_pixels=1344*784) if model == show else {}
-        proc = AutoProcessor.from_pretrained(model, **options, **opts)
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
-        net = Qwen2VLForConditionalGeneration.from_pretrained(
-            model, **options, use_safetensors=model==ug, weights_only=True,
-            dtype=torch.float16 if dev=="cuda" else torch.float32).to(dev).eval()
+        proc,net,dev = load_model(model,rev)
         picture=image.convert("RGB")
         prompt=proc.apply_chat_template(messages(model,picture,data["query"]),tokenize=False,add_generation_prompt=True)
         batch=proc(text=[prompt],images=[picture],return_tensors="pt").to(dev)
@@ -79,12 +176,7 @@ def main(data):
             ids=net.generate(**batch,max_new_tokens=20,do_sample=False)
         raw_text=proc.decode(ids[0,batch["input_ids"].shape[1]:],skip_special_tokens=True)
         return dict(model=model,revision=rev,png_sha256=hashlib.sha256(raw).hexdigest(),xy=parse(model,raw_text))
-    processor = AutoProcessor.from_pretrained(model, **options)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float32 if device == "cpu" else (
-        torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16)
-    net = Qwen3VLForConditionalGeneration.from_pretrained(
-        model, use_safetensors=True, dtype=dtype, **options).to(device).eval()
+    processor,net,device = load_model(model,rev)
     chat = [{"role": "user", "content": [
         {"type": "image", "image": image.convert("RGB")},
         {"type": "text", "text": PROMPT + data["query"]}]}]
@@ -99,5 +191,23 @@ def main(data):
     return dict(model=model, revision=rev, png_sha256=hashlib.sha256(raw).hexdigest(), **decision)
 
 
+def serve():
+    for seq in range(1,65):
+        line=sys.stdin.buffer.readline(524289)
+        if not line:
+            break
+        if len(line)>524288 or not line.endswith(b"\n"):
+            raise ValueError("bad frame")
+        frame=json.loads(line,object_pairs_hook=unique)
+        if frame["seq"]!=seq:
+            raise ValueError("bad sequence")
+        result=main(frame["data"])
+        print(json.dumps(dict(seq=seq,result=result),allow_nan=False),flush=True)
+        del frame,line,result
+
+
 if __name__ == "__main__":
-    print(json.dumps(main(json.loads(sys.stdin.buffer.read(524289))), allow_nan=False))
+    if sys.argv[1:]==["--session"]:
+        serve()
+    else:
+        print(json.dumps(main(json.loads(sys.stdin.buffer.read(524289))), allow_nan=False))

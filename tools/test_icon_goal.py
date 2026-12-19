@@ -13,7 +13,7 @@ import win32gui as gui
 
 RESET=wc.WM_APP+71
 
-def canvas(stop,ready):
+def canvas(stop,ready,with_checkbox=False):
     assert C.windll.user32.SetThreadDpiAwarenessContext(C.c_void_p(-4))
     cls=gui.WNDCLASS()
     cls.hInstance=gui.GetModuleHandle(None)
@@ -61,6 +61,9 @@ def canvas(stop,ready):
     h=gui.CreateWindowEx(wc.WS_EX_APPWINDOW,cls.lpszClassName,"OpenDive disposable glyph",
                          wc.WS_POPUP,80,40,800,480,0,0,cls.hInstance,None)
     try:
+        if with_checkbox:
+            state["check"]=gui.CreateWindow("Button","Enable preview",wc.WS_CHILD|wc.WS_VISIBLE|wc.BS_AUTOCHECKBOX,
+                                             36,370,250,42,h,101,cls.hInstance,None)
         gui.ShowWindow(h,wc.SW_SHOW)
         try:gui.SetForegroundWindow(h)
         except Exception:pass

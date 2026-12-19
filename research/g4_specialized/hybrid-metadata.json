@@ -1,0 +1,13 @@
+{
+  "id": "sampathk150/opendive-hybrid-g4-261218",
+  "title": "OpenDive Hybrid G4 261218",
+  "code_file": "hybrid.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": []
+}

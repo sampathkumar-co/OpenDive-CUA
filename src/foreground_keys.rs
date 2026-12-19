@@ -108,6 +108,8 @@ pub(super) struct Stroke {
     scope: Scope,
     before: Focus,
     key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unicode: Option<String>,
     #[serde(default)]
     modifiers: Vec<String>,
     #[serde(default)]
@@ -296,7 +298,58 @@ fn key_input(k: u16, up: bool) -> Input {
         },
     }
 }
-fn send(keys: &[u16]) -> Result<()> {
+fn unicode_units(value: &str) -> Result<Vec<u16>> {
+    let units: Vec<_> = value.encode_utf16().collect();
+    ensure!(
+        (1..=32).contains(&units.len())
+            && value.chars().all(|c| !c.is_control()
+                && !matches!(c,
+            '\u{ad}'|'\u{61c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|
+            '\u{2060}'..='\u{206f}'|'\u{feff}')),
+        "unsupported Unicode input"
+    );
+    Ok(units)
+}
+fn unicode_input(scan: u16, up: bool) -> Input {
+    Input {
+        kind: 1,
+        data: Payload {
+            key: Keyboard {
+                vk: 0,
+                scan,
+                flags: 4 | if up { 2 } else { 0 },
+                time: 0,
+                extra: 0,
+            },
+        },
+    }
+}
+fn send(keys: &[u16], unicode: Option<&[u16]>) -> Result<()> {
+    // Every UTF-16 unit has its own press and release. A partial prefix
+    // can leave at most one pressed unit. Never resend an interrupted string.
+    if let Some(units) = unicode {
+        let input: Vec<_> = units
+            .iter()
+            .flat_map(|&u| [unicode_input(u, false), unicode_input(u, true)])
+            .collect();
+        let sent = unsafe {
+            SendInput(
+                input.len() as u32,
+                input.as_ptr().cast(),
+                size_of::<Input>() as i32,
+            )
+        } as usize;
+        if sent < input.len() && sent % 2 == 1 {
+            unsafe {
+                SendInput(1, input[sent..].as_ptr().cast(), size_of::<Input>() as i32);
+            }
+        }
+        ensure!(
+            sent == input.len(),
+            "partial Unicode delivery, outcome uncertain"
+        );
+        return Ok(());
+    }
     let input: Vec<_> = keys
         .iter()
         .map(|&k| key_input(k, false))
@@ -332,7 +385,18 @@ pub(super) fn run(scope: &Scope, r: Option<&Stroke>, cancel: &Cancel) -> Result<
     let Some(r) = r else {
         return Ok(json!({"focus":current,"input_dispatched":false}));
     };
-    let keys = chord(&r.key, &r.modifiers, r.paste_sequence)?;
+    let (keys, unicode) = if let Some(value) = &r.unicode {
+        ensure!(
+            r.key == "unicode"
+                && r.modifiers.is_empty()
+                && r.paste_sequence.is_none()
+                && matches!(r.expect, Expect::Edit { .. }),
+            "Unicode requires unmodified edit input"
+        );
+        (vec![], Some(unicode_units(value)?))
+    } else {
+        (chord(&r.key, &r.modifiers, r.paste_sequence)?, None)
+    };
     match &r.expect {
         Expect::Edit {
             text,
@@ -374,7 +438,7 @@ pub(super) fn run(scope: &Scope, r: Option<&Stroke>, cancel: &Cancel) -> Result<
         );
     }
     let start = Instant::now();
-    send(&keys)?;
+    send(&keys, unicode.as_deref())?;
     let dispatch = start.elapsed().as_micros();
     let done = Instant::now();
     let mut observed = false;
@@ -425,4 +489,17 @@ fn chord_bounds() {
     assert!(chord("V", &["ctrl".into()], Some(1)).is_ok());
     assert!(chord("F13", &[], None).is_err());
     assert!(chord("right", &["shift".into(), "shift".into()], None).is_err());
+}
+
+#[test]
+fn bounded_unicode_input() {
+    assert_eq!(
+        unicode_units("é中🚀").unwrap(),
+        [233, 20013, 0xd83d, 0xde80]
+    );
+    assert!(unicode_units(&"🚀".repeat(16)).is_ok());
+    for bad in ["", "\n", "x\u{202e}", &"🚀".repeat(17)] {
+        assert!(unicode_units(bad).is_err());
+    }
+    assert!(chord("unicode", &[], None).is_err());
 }

@@ -136,6 +136,15 @@ pub fn run_assisted(g:&Goal,phrase:&str,execute:impl FnMut(&Action)->Result<Valu
 // completed observation, before any mutation has been proposed.
 #[derive(Debug)]
 struct NativeTargetAbsent;
+
+#[derive(Debug)]
+pub(crate) struct AmbiguousTarget;
+impl std::fmt::Display for AmbiguousTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("goal has no unique exact candidate")
+    }
+}
+impl std::error::Error for AmbiguousTarget {}
 impl std::fmt::Display for NativeTargetAbsent{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
         f.write_str("goal has no unique exact candidate")
@@ -250,7 +259,8 @@ fn run_inner(g:&Goal,visual:Option<&str>,mandatory_visual:bool,mut execute:impl 
         ensure!(matching.next().is_none(),"ambiguous visual proposal identity");
         visually_resolved=true;
         hits[idx].clone()
-    }else{anyhow::bail!("goal has no unique exact candidate")};
+    }else if hits.len()>1{return Err(AmbiguousTarget.into())}
+    else{anyhow::bail!("goal has no unique exact candidate")};
     let t:UiaTarget=serde_json::from_value(n["target"].clone())?;
     verify_scope(&t,&g.scope)?;
     ensure!(n["name"].as_str()==Some(t.name.as_str())&&n["automation_id"].as_str()==Some(t.automation_id.as_str())&&n["role"].as_i64()==Some(t.role as i64),"goal proposal identity mismatch");
