@@ -548,6 +548,17 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
         Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
         Geometry approved{sx,sy,int32_t(w),int32_t(h)};
         POINT client{},logical_screen{};
+        const auto target_context=GetWindowDpiAwarenessContext(hwnd);
+        const auto target_monitor=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONULL);
+        const auto target_dpi_value=GetDpiForWindow(hwnd);
+        need(target_context&&target_monitor&&target_dpi_value,"recipient DPI mapping unavailable");
+        auto require_mapping_epoch=[&]{
+            const auto context=GetWindowDpiAwarenessContext(hwnd);
+            need(context&&AreDpiAwarenessContextsEqual(context,target_context)&&
+                 GetDpiForWindow(hwnd)==target_dpi_value&&
+                 MonitorFromWindow(hwnd,MONITOR_DEFAULTTONULL)==target_monitor,
+                 "recipient DPI or monitor changed");
+        };
         auto validate=[&](int32_t x,int32_t y){
             POINT screen{x,y};
             need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"visual click scope changed");
@@ -555,8 +566,9 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             need(WindowFromPoint(screen)==hwnd,"visual click not on approved client surface");
             // Capture geometry is physical. Targeted mouse messages must use
             // the receiving window\'s client coordinate space, not ours.
-            auto target_context=GetWindowDpiAwarenessContext(hwnd);
-            need(target_context!=nullptr,"target DPI context unavailable");
+            require_mapping_epoch();
+            const auto point_monitor=MonitorFromPoint(screen,MONITOR_DEFAULTTONULL);
+            need(point_monitor!=nullptr,"physical point is outside active outputs");
             // ClientToScreen of the origin, with the outer PMv2 caller,
             // gives the physical origin. Convert both absolute points once
             // into the recipient's logical screen coordinates, then subtract.
@@ -590,13 +602,19 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
                     "visual client origin roundtrip mismatch");
                 need(std::abs(int64_t(roundtrip.x)-x)<=2&&std::abs(int64_t(roundtrip.y)-y)<=2,"visual coordinate roundtrip mismatch");
             }
+            require_mapping_epoch();
+            POINT current_origin{};
+            need(ClientToScreen(hwnd,&current_origin)!=0&&current_origin.x==origin.x&&current_origin.y==origin.y&&
+                 MonitorFromPoint(screen,MONITOR_DEFAULTTONULL)==point_monitor,
+                 "client origin or point output changed during mapping");
             need(!(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_RBUTTON)&0x8000)&&!(GetAsyncKeyState(VK_SHIFT)&0x8000)&&!(GetAsyncKeyState(VK_CONTROL)&0x8000)&&!(GetAsyncKeyState(VK_MENU)&0x8000),"visual click concurrent user input");
         };
         validate(x,y);auto lparam=MAKELPARAM(client.x,client.y);DWORD_PTR reply=0;
         // Win32 translates mouse LPARAMs between the sender and recipient.
         // Send recipient-logical points from a matching thread context.
         auto mouse=[&](UINT msg,WPARAM flags,LPARAM point,UINT timeout){
-            Dpi receiver(GetWindowDpiAwarenessContext(hwnd));
+            require_mapping_epoch();
+            Dpi receiver(target_context);
             return SendMessageTimeoutW(hwnd,msg,flags,point,SMTO_ABORTIFHUNG|SMTO_BLOCK,timeout,&reply);
         };
         // Four bounded intermediate positions; validate the entire sampled path before mutation.
@@ -682,7 +700,9 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
             need(mouse(WM_LBUTTONUP,0,lparam,750)!=0,"visual button up failed; outcome uncertain");
         }
         *dispatch=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count());
-        phase="post-scope";need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");
+        phase="post-scope";
+        require_mapping_epoch();
+        need(same(approved,geometry(hwnd,pid)),"visual click scope changed after input");
         return nullptr;
     }catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual client click refused or outcome uncertain (%s): %.150s",phase,e.what());return msg;}
     catch(...){return "visual client click failed or outcome uncertain";}

@@ -110,6 +110,73 @@ impl PerceptionFrame {
     }
 }
 
+#[cfg(any(windows,test))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VisionAcceptance {
+    pub frame_sha256_base64:String,
+    pub target:RegionInput,
+    pub witness:String,
+}
+
+#[cfg(any(windows,test))]
+pub(crate) struct PendingVisionClick {
+    source:crate::visual_grounding::VisualSource,
+    window:Window,
+    process_created:u64,
+    digest:String,
+    target:RegionInput,
+    ready:std::time::Instant,
+}
+
+#[cfg(any(windows,test))]
+impl PendingVisionClick {
+    pub(crate) fn from_review(frame:&PerceptionFrame,review:&mut Value,local:bool,
+        ready:std::time::Instant)->Result<Option<Self>>{
+        ensure!(review["authorization"]=="proposal_only"&&review["executable_target"]==false&&
+            review["input_dispatched"]==false&&review["perception"]["image_sha256_base64"]==frame.digest,
+            "unbound visual review");
+        let full=RegionInput{x:0,y:0,width:frame.source.width,height:frame.source.height};
+        ensure!(frame.region==full,"visual acceptance requires the complete frame");
+        if review["proposal"]["status"]!="target" {return Ok(None);}
+        let target=if local{
+            // The local adapter's typed status and checked point mapping
+            // exclude raw GUI points and detector-only output.
+            if review["candidate_frame_point"].is_null(){return Ok(None);}
+            let [x,y]:[u32;2]=serde_json::from_value(review["candidate_frame_point"].clone())?;
+            let (Some(left),Some(top))=(x.checked_sub(1),y.checked_sub(1)) else{return Ok(None)};
+            RegionInput{x:left,y:top,width:2,height:2}
+        }else{
+            let proposal:Proposal=serde_json::from_value(review["proposal"].clone())?;
+            ensure!(proposal.identity.is_some(),"target missing identity");
+            let Some(r)=proposal.map(frame.region)? else{return Ok(None)};
+            let bounds=RegionInput{x:r.x,y:r.y,width:r.width,height:r.height};
+            ensure!(review["candidate_frame_box"]==json!(bounds),"review box projection mismatch");
+            bounds
+        };
+        if target.validate(full.width,full.height).is_err()||target.width<2||target.height<2{
+            return Ok(None);
+        }
+        review["acceptance_candidate"]=json!({"frame_sha256_base64":frame.digest,"target":target,
+            "authority":"proposal_only","expires_in_ms":20000});
+        Ok(Some(Self{source:frame.source,window:frame.window.clone(),
+            process_created:frame.process_created,digest:frame.digest.clone(),target,ready}))
+    }
+
+    pub(crate) fn accept(self,approval:VisionAcceptance,now:std::time::Instant)
+        ->Result<crate::visual_grounding::VisualClickRequest>{
+        ensure!(now.saturating_duration_since(self.ready)<=std::time::Duration::from_secs(20),
+            "visual review expired");
+        ensure!(approval.frame_sha256_base64==self.digest&&approval.target==self.target,
+            "visual acceptance does not match the reviewed frame and target");
+        let request=crate::visual_grounding::VisualClickRequest{foreground_pointer:false,window:self.window,
+            process_created:self.process_created,source:self.source,frame_sha256_base64:self.digest,
+            target:self.target,witness:approval.witness};
+        request.validate()?;
+        Ok(request)
+    }
+}
+
 pub(crate) const REVIEW_CACHE_TTL:std::time::Duration=std::time::Duration::from_secs(2);
 
 /// One short-lived provider review. Matching requires a new approved capture;
@@ -318,4 +385,81 @@ fn remote_review_requires_fresh_matching_scope_and_does_not_extend_ttl(){
     assert!(cache.get(&request,&frame,then).unwrap().is_none());
     cache.store(&request,&frame,then,&json!({"proposal":{"status":"uncertain"}}));
     assert!(cache.get(&request,&frame,then).unwrap().is_none());
+}
+
+#[cfg(test)]
+mod acceptance_tests {
+    use super::*;
+    use crate::visual_grounding::VisualSource;
+    use std::time::{Duration,Instant};
+
+    fn frame()->PerceptionFrame{
+        PerceptionFrame{
+            source:VisualSource{x:-1920,y:180,width:100,height:60},
+            window:Window{handle:1,pid:2,class:"Owned".into(),name:"Canvas".into()},
+            process_created:3,region:RegionInput{x:0,y:0,width:100,height:60},
+            image:encode(100,60,&vec![255;100*60*4]).unwrap(),digest:"a".repeat(64),
+        }
+    }
+    fn review(frame:&PerceptionFrame)->Value{
+        frame.review(json!({"candidate_frame_box":{"x":20,"y":12,"width":30,"height":24},
+            "proposal":{"status":"target","identity":"stacked squares","box":[200,200,500,600]}}),
+            "authorized_remote").unwrap()
+    }
+    fn approval(frame:&PerceptionFrame,review:&Value)->VisionAcceptance{
+        VisionAcceptance{frame_sha256_base64:frame.digest.clone(),
+            target:serde_json::from_value(review["acceptance_candidate"]["target"].clone()).unwrap(),
+            witness:"Panel opened".into()}
+    }
+
+    #[test]
+    fn reviewed_box_maps_to_exact_requested_click_with_no_execution_authority(){
+        let frame=frame();
+        let mut review=review(&frame);
+        let now=Instant::now();
+        let pending=PendingVisionClick::from_review(&frame,&mut review,false,now).unwrap().unwrap();
+        assert_eq!(review["executable_target"],false);
+        assert_eq!(review["acceptance_candidate"]["authority"],"proposal_only");
+        let request=pending.accept(approval(&frame,&review),now).unwrap();
+        assert_eq!(request.point(),(-1885,204));
+        assert_eq!(request.window,frame.window);
+        assert!(!request.foreground_pointer);
+    }
+
+    #[test]
+    fn stale_edited_crop_and_mismatched_projection_are_rejected(){
+        let mut frame=frame();
+        let now=Instant::now();
+        for mutation in ["digest","coordinate","expired"]{
+            let mut review=review(&frame);
+            let pending=PendingVisionClick::from_review(&frame,&mut review,false,now).unwrap().unwrap();
+            let mut approval=approval(&frame,&review);
+            let mut time=now;
+            match mutation{
+                "digest"=>approval.frame_sha256_base64="b".repeat(64),
+                "coordinate"=>approval.target.x+=1,
+                _=>time+=Duration::from_secs(21),
+            }
+            assert!(pending.accept(approval,time).is_err(),"{mutation}");
+        }
+        let mut wrong=review(&frame);
+        wrong["candidate_frame_box"]["x"]=json!(21);
+        assert!(PendingVisionClick::from_review(&frame,&mut wrong,false,now).is_err());
+        frame.region.width=99;
+        let mut cropped=review(&frame);
+        assert!(PendingVisionClick::from_review(&frame,&mut cropped,false,now).is_err());
+    }
+
+    #[test]
+    fn only_semantic_targets_offer_acceptance(){
+        let frame=frame();
+        let now=Instant::now();
+        for proposal in [json!({"status":"ambiguous"}),json!({"status":"not_found"}),json!({"xy":[40,21]}),Value::Null]{
+            let mut invalid=frame.review(json!({"proposal":proposal,"candidate_frame_point":[40,21]}),"local").unwrap();
+            assert!(PendingVisionClick::from_review(&frame,&mut invalid,true,now).unwrap().is_none());
+        }
+        let mut local=frame.review(json!({"proposal":{"status":"target"},"candidate_frame_point":[40,21]}),"local").unwrap();
+        let pending=PendingVisionClick::from_review(&frame,&mut local,true,now).unwrap().unwrap();
+        assert_eq!(pending.accept(approval(&frame,&local),now).unwrap().point(),(-1880,201));
+    }
 }

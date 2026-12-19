@@ -56,9 +56,10 @@ pub fn cli()->Result<()>{
     let mut worker=None;
     let mut tracker=crate::visual_tracking::Tracker::default();
     let mut remote_review=crate::visual_model::ReviewCache::default();
+    let mut pending_vision=None;
     let mut semantics=crate::visual_semantics::Tracker::default();
     let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr"),"continuous_semantic_observation":cfg!(feature="visual-ocr"),"semantic_reflex":visual_input&&cfg!(feature="visual-ocr"),"remote_review_reuse":remote.is_some()&&cfg!(feature="visual-ocr")}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"visual_model_acceptance":visual_input&&cfg!(feature="visual-ocr")&&(offline||remote.is_some()),"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr"),"continuous_semantic_observation":cfg!(feature="visual-ocr"),"semantic_reflex":visual_input&&cfg!(feature="visual-ocr"),"remote_review_reuse":remote.is_some()&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -93,6 +94,7 @@ pub fn cli()->Result<()>{
         SemanticObserve{goal:crate::visual_semantics::Observe},
         SemanticReact{goal:crate::visual_semantics::Reflex},
         SemanticReview{id:String,query:String},
+        VisualModelAccept{approval:crate::visual_model::VisionAcceptance},
         TrackEnroll{goal:crate::visual_tracking::Enrollment},
         TrackObserve,
         TrackActivate{goal:crate::visual_tracking::Activation},
@@ -100,12 +102,13 @@ pub fn cli()->Result<()>{
         CrossWindowDrag{drag:cross_window::Drag},
         KeyboardFocus{scope:foreground_keys::Scope},
         KeyboardStroke{stroke:foreground_keys::Stroke},
-        VisualModel{ground:crate::visual_model::GroundRequest,#[serde(default)] reuse_review:bool,#[serde(default)] witness:Option<String>,#[serde(default)] native:Option<crate::desktop_goal::Goal>},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},AutoInvoke{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+        VisualModel{ground:crate::visual_model::GroundRequest,#[serde(default)] prepare_click:bool,#[serde(default)] reuse_review:bool,#[serde(default)] witness:Option<String>,#[serde(default)] native:Option<crate::desktop_goal::Goal>},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},AutoInvoke{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
         if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
             grants.borrow_mut().revoke();
             tracker.clear();
+            pending_vision=None;
             semantics.clear();
             remote_review.clear();
             if let Some(session)=local.as_mut(){session.clear();}
@@ -117,7 +120,7 @@ pub fn cli()->Result<()>{
         let review_continuation=matches!(&frame,Frame::SemanticReview{..});
         let frame=match frame{
             Frame::SemanticReview{id,query}=>Frame::VisualModel{
-                ground:semantics.review_request(&id,query)?,reuse_review:false,witness:None,native:None,
+                ground:semantics.review_request(&id,query)?,prepare_click:false,reuse_review:false,witness:None,native:None,
             },
             otherwise=>otherwise,
         };
@@ -133,6 +136,7 @@ pub fn cli()->Result<()>{
         if !review_continuation&&!matches!(&frame,Frame::SemanticObserve{..}|Frame::SemanticReact{..}){
             semantics.clear();
         }
+        if !matches!(&frame,Frame::VisualModelAccept{..}){pending_vision=None;}
         let semantic_controls=crate::visual_semantics::MAX_CONTROLS;
         let result=match frame{
             Frame::SemanticReview{..}=>unreachable!("semantic review routed before dispatch"),
@@ -199,9 +203,22 @@ pub fn cli()->Result<()>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+if goal.right_label.is_some(){3}else{2}<=MAX_STEPS,"approved visual input session and sufficient actions required");
                 goal.run(&mut execute)
             },
-            Frame::VisualModel{ground:request,reuse_review,witness,native}=>(||->Result<serde_json::Value>{
+            Frame::VisualModelAccept{approval}=>(||->Result<serde_json::Value>{
+                ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");
+                let proposal:crate::visual_model::PendingVisionClick=pending_vision.take()
+                    .context("no pending visual proposal")?;
+                let request=proposal.accept(approval,Instant::now())?;
+                let result=execute(&Action::DesktopVisualClick{request})?;
+                ensure!(result["verified"]==true&&result["input_dispatched"]==true&&
+                    result["visible_witness_verified"]==true,"accepted visual click outcome uncertain");
+                Ok(serde_json::json!({"route":"G4","accepted_model_review":true,"action_consumed":true,
+                    "model_calls":0,"result":result}))
+            })(),
+            Frame::VisualModel{ground:request,prepare_click,reuse_review,witness,native}=>(||->Result<serde_json::Value>{
                 ensure!((offline||visual_model&&cfg!(feature="model"))&&cfg!(feature="visual-ocr"),"visual model session not enabled");
                 request.validate()?;
+                ensure!(!prepare_click||visual_input&&!reuse_review&&witness.is_none()&&request.capture.region.is_none(),
+                    "visual acceptance requires a fresh full-window review and visual input opt-in");
                 ensure!(!reuse_review||remote.is_some()&&native.is_none()&&witness.is_none()&&request.capture.region.is_none(),
                     "remote review reuse requires an explicit full-window remote review");
                 if let Some(native)=native{
@@ -226,7 +243,11 @@ pub fn cli()->Result<()>{
                 if let Some(session)=local.as_mut(){
                     steps.set(steps.get()+1);
                     let result=session.ground(&request,frame.source,frame.region,&frame.image,None,&cancel)?;
-                    return frame.review(result,"local");
+                    let mut result=frame.review(result,"local")?;
+                    if prepare_click{
+                        pending_vision=crate::visual_model::PendingVisionClick::from_review(&frame,&mut result,true,Instant::now())?;
+                    }
+                    return Ok(result);
                 }
                 if reuse_review{
                     cancel.check()?;
@@ -252,6 +273,9 @@ pub fn cli()->Result<()>{
                 result["cache_hit"]=serde_json::json!(false);
                 result["transmitted_this_request"]=serde_json::json!(true);
                 if reuse_review{remote_review.store(&request,&frame,Instant::now(),&result);}
+                if prepare_click{
+                    pending_vision=crate::visual_model::PendingVisionClick::from_review(&frame,&mut result,false,Instant::now())?;
+                }
                 Ok(result)
             })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),

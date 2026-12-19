@@ -21,6 +21,7 @@ pub(crate) enum Action{
     PublicPost{url:String,form:bool,fields:std::collections::BTreeMap<String,String>,verify_url:String,before:Value,expected:Value},
     Observe,Open{url:String},Finish,ScrollIntoView{id:String},
     OpenTab{tab:String,from:String,url:String,expected_title:String},
+    OpenPopup{tab:String,from:String,id:String,url:String,expected_title:String},
     SwitchTab{tab:String,from:String,expected_url:String},
     CloseTab{tab:String,from:String,return_tab:String,return_url:String},
     SpaTransition{id:String,verify_id:String,before:String,expected:String,url:String},
@@ -111,6 +112,12 @@ impl Plan{
                 Action::OpenTab{tab,from,url,expected_title}=>{
                     validate_origin(origin)?;
                     ensure!(tab_id(tab)&&tab!="main"&&expected_title.len()<=4096,"invalid new tab");
+                    validate_url(from,origin)?;
+                    validate_url(url,origin)?;
+                },
+                Action::OpenPopup{tab,from,id:selector,url,expected_title}=>{
+                    validate_origin(origin)?;
+                    ensure!(tab_id(tab)&&tab!="main"&&id(selector)&&expected_title.len()<=4096,"invalid new popup");
                     validate_url(from,origin)?;
                     validate_url(url,origin)?;
                 },

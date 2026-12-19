@@ -186,6 +186,7 @@ class Browser:
         self.tab_pins={}
         self.closed_tabs=set()
         self.opening_events=None
+        self.popup_url=None
     def allowed_url(self,url):
         try:return origin(url)==self.allowed
         except (ValueError,TypeError):return False
@@ -203,6 +204,11 @@ class Browser:
             if self.context.storage_state()!={"cookies":[],"origins":[]}:
                 raise RuntimeError("new context is not empty")
             def route(r):
+                if self.popup_url is not None and r.request.is_navigation_request() and (
+                        r.request.url!=self.popup_url or r.request.method!="GET"):
+                    self.bad=True
+                    r.abort()
+                    return
                 if not self.allowed_url(r.request.url):
                     self.blocked.append(r.request.url)
                     r.abort()
@@ -349,17 +355,53 @@ class Browser:
                 handle.dispose()
         self.control_pins.clear()
 
+    def _open_bound_popup(self, action):
+        # Scope the initial navigation at the context level, which sees a
+        # popup's first request. proxy_direct bypasses that hook for loopback.
+        if self.transport not in ("local_http","playwright"):
+            raise ValueError("popup requires browser-intercepted transport")
+        source=self.page
+        node=self.locator(action["id"])
+        try:
+            self.revalidate(node,action["id"])
+            if not node.evaluate("""(el,url)=>el instanceof HTMLAnchorElement &&
+                    el.isConnected && el.target==='_blank' && el.relList.contains('noopener') &&
+                    !el.hasAttribute('download') && !el.hasAttribute('ping') && el.href===url""",action["url"]):
+                raise ValueError("popup requires an exact opener-isolated link")
+            self.popup_url=action["url"]
+            responses=[]
+            def navigation_response(response):
+                if response.request.is_navigation_request():
+                    responses.append((response.url,response.status,response.request.method))
+            self.context.on("response",navigation_response)
+            try:
+                with source.expect_popup(timeout=1500) as expected:
+                    node.click(timeout=1500)
+                popup=expected.value
+                popup.wait_for_load_state("domcontentloaded",timeout=1500)
+                if (popup.url!=action["url"] or popup.title()!=action["expected_title"] or
+                        not popup.evaluate("window.opener===null") or len(responses)!=1 or
+                        responses[0][0]!=action["url"] or not 200<=responses[0][1]<300 or
+                        responses[0][2]!="GET"):
+                    raise ValueError("popup destination, title or opener mismatch")
+                return popup
+            finally:
+                self.popup_url=None
+                self.context.remove_listener("response",navigation_response)
+        finally:
+            node.dispose()
+
     def _tab_step(self, action):
         kind,tab=action["type"],action["tab"]
         if self.page.is_closed() or self.page.url!=action["from"]:
             raise ValueError("active tab scope changed")
-        if kind=="open_tab":
+        if kind in ("open_tab","open_popup"):
             if tab in self.tabs or tab in self.closed_tabs or len(self.tabs)>=4:
                 raise ValueError("tab ID already used or tab capacity exceeded")
             self._pin_active_tab()
             self.opening_events=[]
             try:
-                page=self.context.new_page()
+                page=self.context.new_page() if kind=="open_tab" else self._open_bound_popup(action)
                 if self.opening_events!=[page] or len(self.context.pages)!=len(self.tabs)+1:
                     raise RuntimeError("unexpected page during tab creation")
             finally:
@@ -368,12 +410,12 @@ class Browser:
             page.set_default_timeout(1500)
             page.set_default_navigation_timeout(3000)
             self.tabs[tab]=page
-            response=page.goto(action["url"],wait_until="domcontentloaded")
-            if (response is None or not response.ok or not self.allowed_url(page.url)
-                    or page.url!=action["url"] or page.title()!=action["expected_title"]):
-                raise RuntimeError("tab navigation postcondition failed")
-            if self.page.url!=action["from"]:
-                raise ValueError("previous tab scope changed")
+            if kind=="open_tab":
+                response=page.goto(action["url"],wait_until="domcontentloaded")
+                if (response is None or not response.ok or not self.allowed_url(page.url)
+                        or page.url!=action["url"] or page.title()!=action["expected_title"]):
+                    raise RuntimeError("tab navigation postcondition failed")
+            self._check_saved_tab(self.active_tab,action["from"])
             self._take_tab(tab,page)
         elif kind=="switch_tab":
             if tab==self.active_tab:
@@ -710,6 +752,7 @@ class Browser:
                  "activate":{"type","id","verify_id","expected"},
                  "probe_text":{"type","id","expected"},
                  "open_tab":{"type","tab","from","url","expected_title"},
+                 "open_popup":{"type","tab","from","id","url","expected_title"},
                  "switch_tab":{"type","tab","from","expected_url"},
                  "close_tab":{"type","tab","from","return_tab","return_url"},
                  "read_frame_text":{"type","page_url","frames","id","expected"},
@@ -743,7 +786,7 @@ class Browser:
             not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",a["verify_id"]) or
             a["verify_id"]==a["id"] or a["before"]==a["expected"]):
             raise ValueError("invalid nested frame button witness")
-        if kind in ("open_tab","switch_tab","close_tab"):
+        if kind in ("open_tab","open_popup","switch_tab","close_tab"):
             if self.allowed[:2]!=("http","127.0.0.1"):
                 raise ValueError("tabs require private loopback scope")
             if any(not self.allowed_url(a[key]) for key in ("from","url","expected_url","return_url") if key in a):
@@ -870,7 +913,7 @@ class Browser:
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
             if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
             if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
-        elif kind in ("open_tab","switch_tab","close_tab"):
+        elif kind in ("open_tab","open_popup","switch_tab","close_tab"):
             details=self._tab_step(a)
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="scroll_into_view":

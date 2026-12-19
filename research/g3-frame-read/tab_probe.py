@@ -21,6 +21,10 @@ def fixture():
             script = ""
             if self.path == "/login":
                 title, text = "Sign in", "Signed"
+                script = ('<a id="details" href="/private" target="_blank" rel="noopener">Open panel</a>'
+                          '<a id="unsafe" href="/private" target="_blank">Other panel</a>'
+                          '<a id="changed" href="/private" target="_blank" rel="noopener" '
+                          'onclick="this.href=&quot;/unapproved&quot;">Changed panel</a>')
             elif self.path == "/private":
                 title, text = "Workspace", "Member" if member else "Guest"
             elif self.path == "/unstable":
@@ -100,6 +104,24 @@ def main(binary):
             read("Signed")],[nav("/private","Workspace"),read("Guest")]])
         assert [member for path,member in ledger if path=="/private"]==[True,False],ledger
         print(json.dumps({"case":"tab lifecycle and isolated authenticated context","verified":True}))
+
+        popup={"type":"open_popup","tab":"dialog","from":origin+"/login","url":origin+"/private",
+               "id":"dom_id:details","expected_title":"Workspace"}
+        close={"type":"close_tab","tab":"dialog","from":origin+"/private","return_tab":"main",
+               "return_url":origin+"/login"}
+        before=len(ledger)
+        run(binary,origin,[[nav("/login","Sign in"),popup,read("Member"),close,read("Signed")],
+                           [nav("/private","Workspace"),read("Guest")]])
+        assert [seen for path,seen in ledger[before:] if path=="/private"]==[True,False]
+        print(json.dumps({"case":"isolated popup lifecycle and independent cookie outcome","verified":True}))
+
+        before=len(ledger)
+        run(binary,origin,[[nav("/login","Sign in"),{**popup,"id":"dom_id:unsafe"}]],
+            "popup requires an exact opener-isolated link")
+        assert not any(path=="/private" for path,_ in ledger[before:])
+        run(binary,origin,[[nav("/login","Sign in"),{**popup,"id":"dom_id:changed"}]],"browser action failed")
+        assert not any(path=="/unapproved" for path,_ in ledger[before:])
+        print(json.dumps({"case":"popup opener and navigation scope refusal","verified":True}))
 
         run(binary, origin, [[nav("/unstable","Unstable"),open_tab("signal","/unstable","/signal","Signal"),
              {"type":"api_get","url":origin+"/confirm","expected":{"reloaded":True}},
