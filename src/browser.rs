@@ -336,18 +336,34 @@ pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,altern
     Ok(done.remove(0))
 }
 #[cfg(any(target_os="linux",windows))]
-pub(crate) fn run_observed<F>(python:&std::path::Path,origin:&str,navigation:Action,mut propose:F,cancel:&Cancel)->Result<Plan>
+pub(crate) fn run_observed<F>(python:&std::path::Path,origin:&str,navigation:Action,propose:F,cancel:&Cancel)->Result<Plan>
 where F:FnMut(Value)->Result<Vec<Action>>{
+    run_observed_guarded(python,origin,navigation,propose,|_|Ok(()),cancel)
+}
+
+#[cfg(any(target_os="linux",windows))]
+pub(crate) fn run_observed_guarded<F,G>(
+    python:&std::path::Path,origin:&str,navigation:Action,mut propose:F,mut before_dispatch:G,cancel:&Cancel,
+)->Result<Plan>
+where F:FnMut(Value)->Result<Vec<Action>>,G:FnMut(&Action)->Result<()>{
+
     validate_origin(origin)?;
     ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
     let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
     plan.validate(origin)?;
-    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(&mut propose),cancel,false,false,false,false,false,None)?;
+    let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(ObservedCallbacks{propose:Some(&mut propose),before_dispatch:&mut before_dispatch}),
+        cancel,false,false,false,false,false,None)?;
     ensure!(done.len()==1,"observed browser completion mismatch");
     Ok(done.remove(0))
 }
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut propose:Option<&mut dyn FnMut(Value)->Result<Vec<Action>>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
+struct ObservedCallbacks<'a>{
+    propose:Option<&'a mut dyn FnMut(Value)->Result<Vec<Action>>>,
+    before_dispatch:&'a mut dyn FnMut(&Action)->Result<()>,
+}
+
+#[cfg(any(target_os="linux",windows))]
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
     if let Some(grant)=public{grant.approve(cancel)?;}
     let source_url=std::cell::RefCell::new(String::from("about:blank"));
     let mut grants=crate::permissions::Session::default();
@@ -518,13 +534,20 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         cancel.check()?;
         ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",crate::approval::display_json(a)?),cancel)?,"browser action declined");
         cancel.check()?;
-        let inventory=matches!(a,Action::InspectControls{})&&propose.is_some();
+        let inventory=matches!(a,Action::InspectControls{})&&observed.is_some();
+        if let Some(callbacks)=&mut observed{
+            if callbacks.propose.is_none(){
+                (callbacks.before_dispatch)(a)?;
+                cancel.check()?;
+            }
+        }
         let last=index+1==pending.len()&&!probing&&!inventory;
         ensure!(sequence<MAX_STEPS,"browser dispatch budget");
         let obs=dispatch(a,task_index,sequence,last,PinMode::Exact)?;
         sequence+=1;
         if inventory{
-            let callback=propose.take().context("missing observation callback")?;
+            let callback=observed.as_mut().and_then(|callbacks|callbacks.propose.take())
+                .context("missing observation callback")?;
             let steps=callback(obs["controls"].clone())?;
             cancel.check()?;
             ensure!((1..=8).contains(&steps.len()),"observed plan budget");

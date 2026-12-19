@@ -869,8 +869,11 @@ pub(crate) enum SkillProposal{
 // An explicit sequence is accepted only when every clause is grounded
 // independently and the complete structure has a learned recipe. Never split
 // a filename containing the sequence delimiter or execute a partial sequence.
-fn grounded_local_sequence(intent:&str,names:&[String])->Result<Option<Plan>>{
-    if !intent.contains(';'){return crate::planner::grounded_voice_literal(intent,names);}
+pub(crate) fn grounded_local_sequence(intent:&str,names:&[String])->Result<Option<Plan>>{
+    if !intent.contains(';'){
+        return Ok(crate::planner::grounded_voice_literal(intent,names)?
+            .filter(|plan|validate_agent_plan(plan,names).is_ok()));
+    }
     if intent.len()>480||!intent.is_ascii()||intent.chars().any(char::is_control)
         ||names.iter().any(|n|n.contains(';'))||intent.contains(['"','\'']){
         return Ok(None);
@@ -982,7 +985,7 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
             }else{
             let candidates=if use_skills{st.model_candidates(&scope)?}else{vec![]};
             let q=SkillQuery{intent,root_names:names,candidates};q.validate()?;
-            ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
+            ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
             cancel.check()?;
             println!("{}",serde_json::json!({"event":"model_call_attempt","candidate_count":q.candidates.len()}));
             let proposal=crate::worker::skill_cloud(&q,&cancel)?;

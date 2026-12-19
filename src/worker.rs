@@ -218,39 +218,44 @@ pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Ca
     crate::planner::validate_voice_context_plan(&plan,context)?;
     Ok(plan)
 }
+fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel)->Result<T>{
+    let (proposal,metrics):(T,Value)=serde_json::from_value(invoke(request,cancel,Duration::from_secs(35))?)?;
+    println!("{metrics}");
+    Ok(proposal)
+}
 pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel)->Result<crate::skills::SkillProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::SkillCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::SkillCloud{query:query.clone()},cancel)?;
     crate::skills::validate_skill_proposal(query,&proposal)?;
     Ok(proposal)
 }
 pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cancel)->Result<crate::adaptive::RecoveryProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::RecoveryCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::RecoveryCloud{query:query.clone()},cancel)?;
     crate::adaptive::validate_recovery(query,&proposal)?;
     Ok(proposal)
 }
 pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)->Result<crate::adaptive::BrowserProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::BrowserCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::BrowserCloud{query:query.clone()},cancel)?;
     crate::adaptive::validate_browser_proposal(query,&proposal)?;
     Ok(proposal)
 }
 pub(crate) fn desktop_cloud(query:&crate::adaptive::DesktopQuery,cancel:&Cancel)->Result<crate::adaptive::DesktopProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::DesktopCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::DesktopCloud{query:query.clone()},cancel)?;
     crate::adaptive::validate_desktop_proposal(query,&proposal)?;
     Ok(proposal)
 }
 pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::RouteProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::RouteCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::RouteCloud{query:query.clone()},cancel)?;
     crate::adaptive::validate_route_proposal(query,&proposal)?;
     Ok(proposal)
 }
 pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
     query.validate()?;
-    let proposal=serde_json::from_value(invoke(&Request::WorkflowCloud{query:query.clone()},cancel,Duration::from_secs(35))?)?;
+    let proposal=planning_reply(&Request::WorkflowCloud{query:query.clone()},cancel)?;
     crate::adaptive::validate_workflow(query,&proposal)?;Ok(proposal)
 
 }

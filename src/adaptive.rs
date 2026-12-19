@@ -1,7 +1,6 @@
 //! G7 initial bounded observe-act-verify controller. The authority is the
 //! caller's explicit goal and approval, never an observation or model output.
-//! Current scope: trusted read-only workspace. No implicit fallback to writes,
-//! shell, browser, desktop, vision, or an unapproved alternative.
+//! Stages run through their existing scoped executors and stop on failure.
 use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy},
     skills::SkillSession,workspace::{validate_path,Workspace},worker};
 use anyhow::{ensure,Context,Result};
@@ -271,6 +270,10 @@ fn literal_parts(intent:&str)->Option<(&str,String,Option<String>)>{
     };
     Some((verb,label,value))
 }
+fn exact_control_request(intent:&str)->bool{
+    literal_commands(intent).is_some_and(|parts|parts.iter().all(|part|literal_parts(part).is_some()))
+}
+
 fn local_browser_proposal(q:&BrowserQuery)->Result<Option<Vec<crate::browser::Action>>>{
     use crate::browser::Action as A;
     q.validate()?;
@@ -313,10 +316,10 @@ fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(bytes.len()<=262144,"browser request budget");
     let r:BrowserNaturalRequest=serde_json::from_slice(&bytes)?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_browser_natural(Path::new(&a[1]),Path::new(&a[2]),r,origin,python,&cancel,0)
+    run_browser_natural(Path::new(&a[1]),Path::new(&a[2]),r,origin,python,&cancel,0,true,true).map(|_| ())
 }
 #[cfg(any(target_os="linux",windows))]
-fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize)->Result<()>{
+fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool)->Result<usize>{
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
     let start=Instant::now();
     let w=Workspace::open(workspace)?;
@@ -324,14 +327,23 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     let mut session=SkillSession::open_browser(cache,&w,origin)?;
     let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
     let mut model_calls=0usize;
-    let verified=crate::browser::run_observed(python,origin,navigation,|controls|{
+    let mut reused=false;
+    let verified=crate::browser::run_observed(python,origin,navigation.clone(),|controls|{
         let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
         q.validate()?;
         if let Some(steps)=local_browser_proposal(&q)?{
+            let plan=crate::browser::Plan{version:1,steps:std::iter::once(navigation.clone()).chain(steps.iter().cloned()).collect()};
+            if use_skills{
+                if let Some(stored)=session.reuse_exact_browser(&plan,origin)?{
+                    reused=true;
+                    return Ok(stored.steps.into_iter().skip(1).collect());
+                }
+            }
             println!("{}",json!({"event":"local_grounded_browser_plan","steps":steps}));
             return Ok(steps);
         }
-        ensure!(consent(&format!("Send exact browser intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"browser model consent denied");
+        ensure!(cloud&&!exact_control_request(&q.intent),"browser instruction did not resolve to unique supported live controls");
+        ensure!(consent(&format!("Send exact browser intent and observed control metadata to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"browser model consent denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"browser_grounded_plan"}));
         model_calls+=1;
@@ -346,9 +358,9 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
         cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
     }
     cancel.check()?;
-    println!("{}",json!({"event":"adaptive_browser_completed","source":if model_calls==0{"local_grounded_browser_plan"}else{"model_observed_browser_plan"},"verified":true,
+    println!("{}",json!({"event":"adaptive_browser_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_browser_plan"}else{"model_observed_browser_plan"},"verified":true,
         "plan":verified,"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+    Ok(model_calls)
 }
 
 #[derive(Deserialize)]
@@ -525,24 +537,32 @@ fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(bytes.len()<=262144,"desktop request budget");
     let r:DesktopNaturalRequest=serde_json::from_slice(&bytes)?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_desktop_natural(Path::new(&a[1]),Path::new(&a[2]),r,&cancel,0)
+    run_desktop_natural(Path::new(&a[1]),Path::new(&a[2]),r,&cancel,0,true,true).map(|_| ())
 }
 #[cfg(windows)]
-fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize)->Result<()>{
+fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool)->Result<usize>{
     r.window.validate()?;
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
     let start=Instant::now();let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
     let mut model_calls=0usize;
+    let mut reused=false;
     let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
         let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
         if let Some(p)=local_desktop_proposal(&q)?{
             let actions=materialize_desktop(&q,&before,&p)?;
             println!("{}",json!({"event":"local_grounded_desktop_plan","steps":actions.len()}));
-            return Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions));
+            if use_skills{
+                if let Some(stored)=session.reuse_exact_desktop(&actions)?{
+                    reused=true;
+                    return Ok(stored);
+                }
+            }
+            return Ok(actions);
         }
-        ensure!(consent(&format!("Send exact desktop intent and observed control metadata to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"desktop model consent denied");
+        ensure!(cloud&&!exact_control_request(&q.intent),"desktop instruction did not resolve to unique supported live controls");
+        ensure!(consent(&format!("Send exact desktop intent and observed control metadata to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"desktop model consent denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"desktop_grounded_plan"}));
         model_calls+=1;
@@ -550,7 +570,7 @@ fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cance
         let actions=materialize_desktop(&q,&before,&proposal)?;
         // Reuse G6 only when the typed proposal exactly matches its recipe.
         // The cloud call already happened; no inference saving is claimed.
-        Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions))
+        if use_skills{Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions))}else{Ok(actions)}
     },&cancel)?;
     cancel.check()?;
     let mut learned=false;
@@ -558,9 +578,9 @@ fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cance
         cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
     }
     cancel.check()?;
-    println!("{}",json!({"event":"adaptive_desktop_completed","source":if model_calls==0{"local_grounded_desktop_plan"}else{"model_observed_desktop_plan"},"verified":true,
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_desktop_plan"}else{"model_observed_desktop_plan"},"verified":true,
         "steps":verified.len(),"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+    Ok(model_calls)
 }
 
 #[derive(Deserialize)]
@@ -661,6 +681,7 @@ struct RoutedRequest{
     #[serde(default)] filesystem:Option<FilesystemOffer>,
     #[serde(default)] browser:Option<BrowserOffer>,
     #[serde(default)] desktop:Option<DesktopOffer>,
+    #[serde(default)] stages:Option<Vec<LocalStage>>,
 }
 impl RoutedRequest{
     fn query(&self)->Result<RouteQuery>{
@@ -686,23 +707,24 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"routing request budget");
     let r:RoutedRequest=serde_json::from_slice(&bytes)?;
+    ensure!(r.stages.is_none(),"ordered stages require --workflow");
     let q=r.query()?;
     let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let start=Instant::now();
     let (route,calls)=if let Some(route)=q.local_route()?{(route,0)}else{
-        ensure!(consent(&format!("Send exact instruction and offered route labels to OpenAI for route selection? {}",crate::approval::display_json(&q)?),&cancel)?,"routing model consent denied");
+        ensure!(consent(&format!("Send exact instruction and offered route labels to {} for route selection? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"routing model consent denied");
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"route_selection"}));
         let p=worker::route_cloud(&q,&cancel)?;
         (validate_route_proposal(&q,&p)?.context("model abstained from routing")?,1)
     };
-    execute_route(workspace,cache,r,route,&cancel,calls)?;
+    let model_calls=calls+execute_route(workspace,cache,r,route,&cancel,calls,true)?;
     cancel.check()?;
-    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"elapsed_us":start.elapsed().as_micros()}));
+    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"model_calls":model_calls,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
-fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:&Cancel,calls:usize)->Result<()>{
+fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:&Cancel,calls:usize,cloud:bool)->Result<usize>{
     // Confirm the actual selected scope locally, not only a model-visible
     // label. Never execute another route if the selected one fails.
     let scope=match route{
@@ -716,16 +738,16 @@ fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:
     ensure!(consent(&format!("Use selected route {} with this exact local scope? {}",crate::approval::display_json(&route)?,crate::approval::display_json(&scope)?),&cancel)?,"selected route declined");
     cancel.check()?;
     println!("{}",json!({"event":"route_selected","route":route,"routing_model_calls":calls}));
-    match route{
+    let model_calls=match route{
         Route::Filesystem=>{
             let f=r.filesystem.context("filesystem scope missing")?;
-            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,model_recovery:f.model_recovery,initial_plan:None},true,&cancel,calls)?;
+            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,model_recovery:f.model_recovery,initial_plan:None},cloud,&cancel,calls)?
         }
         Route::Browser=>{
             #[cfg(any(target_os="linux",windows))]
             {
                 let b=r.browser.context("browser scope missing")?;
-                run_browser_natural(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},&b.origin,&b.python,&cancel,calls)?;
+                run_browser_natural(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},&b.origin,&b.python,&cancel,calls,cloud,r.use_skills)?
             }
             #[cfg(not(any(target_os="linux",windows)))]
             anyhow::bail!("browser route unavailable");
@@ -734,14 +756,14 @@ fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:
             #[cfg(windows)]
             {
                 let d=r.desktop.context("desktop scope missing")?;
-                run_desktop_natural(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},&cancel,calls)?;
+                run_desktop_natural(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},&cancel,calls,cloud,r.use_skills)?
             }
             #[cfg(not(windows))]
             anyhow::bail!("desktop route unavailable");
         }
-    }
+    };
     cancel.check()?;
-    Ok(())
+    Ok(model_calls)
 }
 /// Initial ordered multi-scope orchestration. Only independently expressible
 /// stages are supported: no implicit sharing of observations or credentials.
@@ -767,38 +789,128 @@ pub(crate) fn validate_workflow(q:&RouteQuery,p:&WorkflowProposal)->Result<Optio
         }
     }
 }
-fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST --cloud");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=262144,"workflow request budget");
-    let r:RoutedRequest=serde_json::from_slice(&bytes)?;let q=r.query()?;
-    ensure!(q.offers.len()>=2,"workflow requires multiple approved scope offers");
-    // Keep the initial stage/model budget bounded; no adaptive cloud retries.
-    ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    let start=Instant::now();
-    ensure!(consent(&format!("Send instruction and offered scope labels to OpenAI for an ordered workflow proposal? {}",crate::approval::display_json(&q)?),&cancel)?,"workflow model consent denied");
-    cancel.check()?;
-    println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
-    let proposal=worker::workflow_cloud(&q,&cancel)?;
-    let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
-    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
-    let mut completed=0;
-    for (i,stage) in stages.iter().enumerate(){
-        cancel.check()?;
-        let mut local=r.clone();local.intent=stage.intent.clone();local.learn=false;
-        println!("{}",json!({"event":"workflow_stage_start","stage":i+1,"route":stage.route,"completed_stages":completed}));
-        if let Err(e)=execute_route(Path::new(&a[1]),Path::new(&a[2]),local,stage.route,&cancel,0){
-            println!("{}",json!({"event":"workflow_stopped","stage":i+1,"completed_stages":completed,"verified":false,"task_completed":false,"automatic_replay":false}));
-            return Err(e.context("workflow stopped; prior effects may persist"));
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum LocalStage {
+    Intent {route:Route,intent:String},
+    Transfer {source:String,selector:String},
+    Locate {query:String},
+}
+
+fn transfer_stage(r:&RoutedRequest,source:&str,selector:&str)->Result<TransferRequest>{
+    ensure!(r.filesystem.is_some(),"transfer requires a workspace scope");
+    let b=r.browser.as_ref().context("transfer requires a browser scope")?;
+    let transfer=TransferRequest{source:source.into(),destination:TransferBrowser{
+        origin:b.origin.clone(),url:b.url.clone(),expected_title:b.expected_title.clone(),selector:selector.into(),
+    }};
+    transfer.validate()?;
+    Ok(transfer)
+}
+
+fn validate_local_workflow(r:&RoutedRequest,q:&RouteQuery,stages:&[LocalStage])->Result<()>{
+    ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
+    for stage in stages {
+        match stage{
+            LocalStage::Intent{route,intent}=>{
+                ensure!(q.offers.iter().any(|offer|offer.route==*route),"unoffered workflow scope");
+                ensure!(!intent.trim().is_empty()&&intent.len()<=2048&&!intent.chars().any(char::is_control),"invalid workflow stage intent");
+            }
+            LocalStage::Transfer{source,selector}=>{transfer_stage(r,source,selector)?;}
+            LocalStage::Locate{query}=>{
+                ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"locate requires Windows visual support and a selected desktop scope");
+                validate_locate_query(query)?;
+            }
         }
-        cancel.check()?;completed+=1;
-        println!("{}",json!({"event":"workflow_stage_verified","stage":i+1,"route":stage.route}));
     }
-    // This asserts only stage-level verified execution, not semantic
-    // satisfaction of the original goal or an inter-application data transfer.
-    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":completed,"planned_stages":stages.len(),"stage_execution_verified":true,"task_completed":false,"goal_verified":false,"model_calls":1+completed,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
+}
+
+fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!(a.len()==4||(a.len()==5&&a[4]=="--cloud"),"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST [--cloud]");
+    let cloud=a.len()==5;
+    ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
+    let mut bytes=Vec::new();
+    std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=262144,"workflow request budget");
+    let mut r:RoutedRequest=serde_json::from_slice(&bytes)?;
+    let q=r.query()?;
+    ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
+    let cancel=Cancel::default();
+    crate::engine::install_cli_signal_handler(&cancel)?;
+    let start=Instant::now();
+    let (stages,decomposition_calls)=if let Some(stages)=r.stages.take(){
+        (stages,0)
+    }else{
+        ensure!(cloud&&q.offers.len()>=2,"supply local stages or explicitly allow model decomposition with multiple scopes");
+        ensure!(consent(&format!("Send instruction and offered scope labels to {} for an ordered workflow proposal? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"workflow model consent denied");
+        cancel.check()?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
+        let proposal=worker::workflow_cloud(&q,&cancel)?;
+        let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
+        (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1)
+    };
+    validate_local_workflow(&r,&q,&stages)?;
+    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
+    let mut model_calls=decomposition_calls;
+    let workspace=Path::new(&a[1]);
+    let cache=Path::new(&a[2]);
+    for (index,stage) in stages.iter().enumerate(){
+        let number=index+1;
+        println!("{}",json!({"event":"workflow_stage_start","stage":number,"completed_stages":index}));
+        let attempt=(||{
+            cancel.check()?;
+            let calls=execute_stage(workspace,cache,&r,stage,&cancel,cloud)?;
+            cancel.check()?;
+            Ok::<_,anyhow::Error>(calls)
+        })();
+        match attempt{
+            Ok(calls)=>{
+                model_calls+=calls;
+                println!("{}",json!({"event":"workflow_stage_verified","stage":number,"model_calls":calls}));
+            }
+            Err(error)=>{
+                println!("{}",json!({"event":"workflow_stopped","stage":number,"completed_stages":index,
+                    "verified":false,"task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()}));
+                return Err(error.context("workflow stopped; prior effects may persist"));
+            }
+        }
+    }
+    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":stages.len(),"planned_stages":stages.len(),
+        "stage_execution_verified":true,"task_completed":false,"goal_verified":false,
+        "model_calls":model_calls,"decomposition_model_calls":decomposition_calls,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,cancel:&Cancel,cloud:bool)->Result<usize>{
+    match stage{
+        LocalStage::Intent{route,intent}=>{
+            let mut local=r.clone();
+            local.intent=intent.clone();
+            execute_route(workspace,cache,local,*route,cancel,0,cloud)
+        }
+        LocalStage::Transfer{source,selector}=>{
+            #[cfg(any(target_os="linux",windows))]
+            {
+                let request=transfer_stage(r,source,selector)?;
+                let browser=r.browser.as_ref().context("missing browser scope")?;
+                run_transfer(workspace,&browser.python,request,cancel)?;
+                Ok(0)
+            }
+            #[cfg(not(any(target_os="linux",windows)))]
+            anyhow::bail!("local transfer unavailable");
+        }
+        LocalStage::Locate{query}=>{
+            #[cfg(windows)]
+            {
+                let window=r.desktop.as_ref().context("missing desktop scope")?.window.clone();
+                let request=LocateRequest{window,query:query.clone(),visual_fallback:true,vision_region:None,auto_region:false,vision_invoke:None};
+                ensure!(run_locate(request,false,cancel)?,"no unique local observation");
+                Ok(0)
+            }
+            #[cfg(not(windows))]
+            anyhow::bail!("visual locate unavailable");
+        }
+    }
 }
 
 /// Semantic-first locate request. No mutation is supported here. A visual
@@ -826,18 +938,21 @@ fn validate_locate_query(query:&str)->Result<()>{
 }
 #[cfg(windows)]
 fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
-    use crate::semantic::{Snapshot,UiaTarget};
     ensure!(a.len()==2||a.len()==3&&a[2]=="--cloud","usage: opendive adaptive --visual-locate REQUEST [--cloud]");
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[1]))?.take(65537).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=65536,"locate request budget");
     let r:LocateRequest=serde_json::from_slice(&bytes)?;
+    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_locate(r,a.len()==3,&cancel).map(|_| ())
+}
+#[cfg(windows)]
+fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
+    use crate::semantic::{Snapshot,UiaTarget};
     validate_locate_query(&r.query)?;r.window.validate()?;
-    let vision=a.len()==3;
     ensure!(!(r.auto_region&&r.vision_region.is_some())&&vision==(r.auto_region||r.vision_region.is_some()),"vision requires explicit cloud flag and exactly one region mode");
     ensure!(r.vision_invoke.is_none(),"use the foreground-checked desktop-session visual input broker for mutations");
     if let Some(region)=r.vision_region{region.validate(4096,4096)?;}
     if vision{ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let start=Instant::now();
     ensure!(consent(&format!("Inspect desktop for selected window? {}",crate::approval::display_json(&r.window)?),&cancel)?,"window discovery denied");
@@ -866,7 +981,7 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: semantic target found; use native planning");
         println!("{}",json!({"event":"locate_observation","route":"semantic","status":if exact.len()==1{"unique_proposal_requires_review"}else{"ambiguous"},
             "candidates":exact,"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
-        return Ok(());
+        return Ok(exact.len()==1);
     }
     println!("{}",json!({"event":"semantic_miss","scope":"supported observed UIA control subset","input_dispatched":false}));
     ensure!(r.visual_fallback,"visual fallback not enabled");
@@ -915,12 +1030,12 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         result["model_calls"]=json!(calls.get());
         result["elapsed_us"]=json!(start.elapsed().as_micros());
         println!("{result}");
-        return Ok(());
+        return Ok(false);
     }
     ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: OCR candidate exists; use native visual planning");
     println!("{}",json!({"event":"locate_observation","route":"visual_ocr","observation":observed,
         "input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":0,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+    Ok(observed["status"]=="unique_proposal_requires_review")
 }
 
 
@@ -954,6 +1069,10 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(bytes.len()<=65536,"transfer request budget");
     let r:TransferRequest=serde_json::from_slice(&bytes)?;r.validate()?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    run_transfer(workspace,python,r,&cancel)
+ }
+ #[cfg(any(target_os="linux",windows))]
+ fn run_transfer(workspace:&Path,python:&Path,r:TransferRequest,cancel:&Cancel)->Result<()>{
     let start=Instant::now();let w=Workspace::open(workspace)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
     let read=Action::Read{path:r.source.clone()};
@@ -970,17 +1089,20 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     let d=r.destination;
     let nav=crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()};
     let fill=crate::browser::Action::Fill{id:d.selector.clone(),value:value.clone()};
-    let performed=crate::browser::run_observed(python,&d.origin,nav,|controls|{
+    let performed=crate::browser::run_observed_guarded(python,&d.origin,nav,|controls|{
         let q=BrowserQuery{intent:"Transfer approved local text as literal data".into(),origin:d.origin.clone(),controls:serde_json::from_value(controls)?};
         let steps=validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("destination unavailable")?;
         // Browser executor separately approves the exact fill and verifies its
         // readback within the same selected context. No model sees the bytes.
         ensure!(consent(&format!("Transfer the verified source value to this exact local destination? {}",json!({"origin":d.origin,"url":d.url,"selector":d.selector,"value_sha256":digest,"bytes":value.len()})),&cancel)?,"transfer consent denied");
         cancel.check()?;
-        let fresh=worker::action(&w,policy,&read,&cancel)?;
-        ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
         Ok(steps)
-    },&cancel)?;
+    },|action|{
+        ensure!(action==&fill,"unexpected transfer action");
+        let fresh=worker::action(&w,policy,&read,cancel)?;
+        ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
+        Ok(())
+    },cancel)?;
     cancel.check()?;
     ensure!(performed.steps.last()==Some(&fill),"verified destination action mismatch");
     println!("{}",json!({"event":"transfer_verified","source":r.source,"destination":d.selector,"value_sha256":digest,"source_reads":3,"model_calls":0,"field_readback_verified":true,"browser_context_disposable":true,"persisted":false,"task_completed":false,"automatic_replay":false,"elapsed_us":start.elapsed().as_micros()}));
@@ -1039,10 +1161,10 @@ pub fn cli()->Result<()>{
     let cloud=a.len()==5;
     let request=read_request(Path::new(&a[3]))?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0)
+    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0).map(|_| ())
 }
-fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize)->Result<()>{
-    ensure!(cloud==matches!(&request,Request::Natural{..}),"natural mode requires explicit cloud; structured mode is offline");
+fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize)->Result<usize>{
+    ensure!(!cloud||matches!(&request,Request::Natural{..}),"structured mode is offline");
     ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
     match &request{
         Request::Structured{goals,..}=>validate_goals(goals)?,
@@ -1067,15 +1189,23 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
             (p,goals,learn,source,0)
         }
         Request::Natural{intent,learn,use_skills,model_recovery,initial_plan}=>{
+            ensure!(!model_recovery||cloud,"model recovery requires explicit cloud permission");
             if model_recovery{recovery_intent=Some(intent.clone());}
             let (p,source,calls)=if let Some(p)=initial_plan{
                 // Explicit caller-supplied plan; not claimed as model inference.
                 crate::planner::validate_voice_context_plan(&p,Some(&names))?;
                 ensure!(p.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"unsupported supplied action");
                 (p,"supplied_plan",0)
+            }else if let Some(p)=crate::skills::grounded_local_sequence(&intent,&names)?{
+                let stored=if use_skills{session.reuse_exact_structure(&p)?}else{None};
+                match stored{
+                    Some(stored)=>(stored,"grounded_local_reuse",0),
+                    None=>(p,"grounded_local_plan",0),
+                }
             }else{
+                ensure!(cloud,"workspace instruction did not resolve to supported live names");
                 let q=session.query(intent,names.clone(),use_skills)?;
-                ensure!(consent(&format!("Send this instruction, exact root names and structural skills to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
+                ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
                 cancel.check()?;
                 println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
                 let proposal=worker::skill_cloud(&q,&cancel)?;
@@ -1131,7 +1261,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                             tried:tried.iter().cloned().collect(),completed:completed.clone(),remaining:plan.steps[i+1..].to_vec()};
                         q.validate()?;
                         ensure!(!q.candidates().is_empty(),"no newly observed eligible replacement");
-                        ensure!(consent(&format!("Send exact recovery request and before/after root names to OpenAI? {}",crate::approval::display_json(&q)?),&cancel)?,"recovery model consent denied");
+                        ensure!(consent(&format!("Send exact recovery request and before/after root names to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"recovery model consent denied");
                         cancel.check()?;
                         model_calls+=1;
                         println!("{}",json!({"event":"model_call_attempt","phase":"recovery","step":i+1}));
@@ -1163,7 +1293,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     println!("{}",json!({"event":"completed","verified":true,"plan":verified,"source":source,
         "model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
         "learned":learned,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+    Ok(model_calls)
 }
 #[cfg(test)]
 mod tests{
