@@ -2,7 +2,7 @@
 use crate::{
     engine::Cancel,
     visual_grounding::{RegionInput, VisualSource},
-    visual_model::{GroundRequest, Image, Status},
+    visual_model::{GroundRequest, Image, Status, REVIEW_CACHE_TTL},
 };
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -26,7 +26,6 @@ pub const MODELS: [(&str, &str); 2] = [
     ),
 ];
 const MIN_CONFIDENCE: f64 = 0.9;
-const REVIEW_CACHE_TTL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

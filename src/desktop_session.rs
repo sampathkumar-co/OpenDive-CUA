@@ -55,8 +55,9 @@ pub fn cli()->Result<()>{
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
     let mut tracker=crate::visual_tracking::Tracker::default();
+    let mut remote_review=crate::visual_model::ReviewCache::default();
     let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr")}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr"),"local_visual_tracking":cfg!(feature="visual-ocr"),"local_visual_feature_watch":cfg!(feature="visual-ocr"),"remote_review_reuse":remote.is_some()&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -94,12 +95,13 @@ pub fn cli()->Result<()>{
         CrossWindowDrag{drag:cross_window::Drag},
         KeyboardFocus{scope:foreground_keys::Scope},
         KeyboardStroke{stroke:foreground_keys::Stroke},
-        VisualModel{ground:crate::visual_model::GroundRequest,#[serde(default)] witness:Option<String>,#[serde(default)] native:Option<crate::desktop_goal::Goal>},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},AutoInvoke{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
+        VisualModel{ground:crate::visual_model::GroundRequest,#[serde(default)] reuse_review:bool,#[serde(default)] witness:Option<String>,#[serde(default)] native:Option<crate::desktop_goal::Goal>},Action{action:Action},Goal{goal:crate::desktop_goal::Goal},VisualGoal{goal:crate::desktop_goal::Goal,phrase:String},AssistedGoal{goal:crate::desktop_goal::Goal,phrase:String},AutoInvoke{goal:crate::desktop_goal::Goal,phrase:String},Workflow{workflow:crate::desktop_goal::Workflow},GridReadSeries{series:crate::desktop_goal::GridReadSeries},DocumentRead{scope:crate::semantic::DocumentCandidatesRequest},DocumentReplace{scope:crate::semantic::DocumentCandidatesRequest,value:String,allow_format_loss:bool}}
     for _ in 0..MAX_STEPS{
         let Some(raw)=read(262144)? else{return Ok(())};
         if enabled && matches!(raw.as_slice(),b"revoke\n"|b"revoke\r\n"){
             grants.borrow_mut().revoke();
             tracker.clear();
+            remote_review.clear();
             if let Some(session)=local.as_mut(){session.clear();}
             emit(serde_json::json!({"permissions_revoked":true}))?;
             continue;
@@ -111,6 +113,9 @@ pub fn cli()->Result<()>{
         }
         if !matches!(&frame,Frame::VisualModel{witness:None,native:None,..}){
             if let Some(session)=local.as_mut(){session.invalidate_review();}
+        }
+        if !matches!(&frame,Frame::VisualModel{reuse_review:true,witness:None,native:None,..}){
+            remote_review.clear();
         }
         let result=match frame{
             Frame::TrackEnroll{goal}=>(|| {
@@ -161,9 +166,11 @@ pub fn cli()->Result<()>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr")&&steps.get()+if goal.right_label.is_some(){3}else{2}<=MAX_STEPS,"approved visual input session and sufficient actions required");
                 goal.run(&mut execute)
             },
-            Frame::VisualModel{ground:request,witness,native}=>(||->Result<serde_json::Value>{
+            Frame::VisualModel{ground:request,reuse_review,witness,native}=>(||->Result<serde_json::Value>{
                 ensure!((offline||visual_model&&cfg!(feature="model"))&&cfg!(feature="visual-ocr"),"visual model session not enabled");
                 request.validate()?;
+                ensure!(!reuse_review||remote.is_some()&&native.is_none()&&witness.is_none()&&request.capture.region.is_none(),
+                    "remote review reuse requires an explicit full-window remote review");
                 if let Some(native)=native{
                     ensure!(witness.is_none(),"selective model fallback supports proposals only");
                     ensure!(request.capture.window==native.scope.window &&
@@ -188,7 +195,13 @@ pub fn cli()->Result<()>{
                     let result=session.ground(&request,frame.source,frame.region,&frame.image,None,&cancel)?;
                     return frame.review(result,"local");
                 }
-                crate::perception_provider::review_remote(remote.as_ref().context("missing perception configuration")?,
+                if reuse_review{
+                    cancel.check()?;
+                    if let Some(review)=remote_review.get(&request,&frame,Instant::now())?{
+                        return Ok(review);
+                    }
+                }
+                let mut result=crate::perception_provider::review_remote(remote.as_ref().context("missing perception configuration")?,
                     &frame,&request.query,policy,&cancel,|mut approval|{
                         let step=steps.get()+1;
                         ensure!(step<=MAX_STEPS,"session action budget exhausted");
@@ -202,7 +215,11 @@ pub fn cli()->Result<()>{
                         let answer=read(128)?.context("upload approval input closed")?;
                         ensure!(std::str::from_utf8(&answer)?.trim()=="y","visual model upload declined");
                         Ok(())
-                    })
+                    })?;
+                result["cache_hit"]=serde_json::json!(false);
+                result["transmitted_this_request"]=serde_json::json!(true);
+                if reuse_review{remote_review.store(&request,&frame,Instant::now(),&result);}
+                Ok(result)
             })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
             Frame::AutoInvoke{goal,phrase}=>(||->Result<serde_json::Value>{

@@ -799,6 +799,7 @@ pub fn review_remote(
     mut approve: impl FnMut(Value) -> Result<()>,
 ) -> Result<Value> {
     use sha2::{Digest, Sha256};
+    let mut inference_calls = 0u8;
     let mut attempt = |profile: &Profile, fallback: bool| -> Result<Value> {
         cancel.check()?;
         let image = resize(&frame.image, profile.max_image_side)?;
@@ -812,6 +813,7 @@ pub fn review_remote(
             "transmitted_width":image.width,"transmitted_height":image.height,"authority":"review_only"}),
         )?;
         cancel.check()?;
+        inference_calls += 1;
         let mut result =
             crate::worker::visual_model(profile, fallback, query, image, policy, cancel)?;
         cancel.check()?;
@@ -826,7 +828,9 @@ pub fn review_remote(
         result["visual_client_click_eligible"] = json!(false);
         frame.review(result, "authorized_remote")
     };
-    attempt_with_fallback(settings, &mut attempt)
+    let mut result = attempt_with_fallback(settings, &mut attempt)?;
+    result["inference_calls"] = json!(inference_calls);
+    Ok(result)
 }
 
 fn attempt_with_fallback<T>(

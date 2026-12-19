@@ -110,6 +110,75 @@ impl PerceptionFrame {
     }
 }
 
+pub(crate) const REVIEW_CACHE_TTL:std::time::Duration=std::time::Duration::from_secs(2);
+
+/// One short-lived provider review. Matching requires a new approved capture;
+/// the cache never stores pixels or authorizes transmission or input.
+#[cfg(any(windows,test))]
+#[derive(Default)]
+pub(crate) struct ReviewCache(Option<CachedReview>);
+
+#[cfg(any(windows,test))]
+#[derive(PartialEq,Eq)]
+struct ReviewIdentity {
+    capture:ImageRequest,
+    query:String,
+    source:crate::visual_grounding::VisualSource,
+    digest:String,
+}
+
+#[cfg(any(windows,test))]
+struct CachedReview {
+    identity:ReviewIdentity,
+    ready:std::time::Instant,
+    value:Value,
+}
+
+#[cfg(any(windows,test))]
+impl ReviewIdentity {
+    fn from_capture(request:&GroundRequest,frame:&PerceptionFrame)->Self{
+        Self{capture:request.capture.clone(),query:request.query.clone(),
+            source:frame.source,digest:frame.digest.clone()}
+    }
+}
+
+#[cfg(any(windows,test))]
+impl ReviewCache {
+    pub(crate) fn clear(&mut self){self.0=None;}
+
+    pub(crate) fn get(&mut self,request:&GroundRequest,frame:&PerceptionFrame,
+        now:std::time::Instant)->Result<Option<Value>>{
+        let Some(entry)=self.0.take() else{return Ok(None)};
+        let age=now.saturating_duration_since(entry.ready);
+        if age>REVIEW_CACHE_TTL||entry.identity!=ReviewIdentity::from_capture(request,frame){
+            return Ok(None);
+        }
+        let mut value=entry.value.clone();
+        for name in ["inference_us","response_headers_us","first_text_delta_us","input_tokens","output_tokens"]{
+            value[name]=Value::Null;
+        }
+        value["prior_transmitted_sha256_base64"]=value["transmitted_sha256_base64"].take();
+        value["review_provider_was_fallback"]=value["fallback_used"].take();
+        value["inference_calls"]=json!(0);
+        value["transmitted_this_request"]=json!(false);
+        value["cache_hit"]=json!(true);
+        value["review_age_us"]=json!(age.as_micros());
+        value["transport"]=json!("session_review_cache");
+        let review=frame.review(value,"remote_cached_review")?;
+        self.0=Some(entry);
+        Ok(Some(review))
+    }
+
+    pub(crate) fn store(&mut self,request:&GroundRequest,frame:&PerceptionFrame,
+        now:std::time::Instant,value:&Value){
+        self.0=None;
+        if matches!(value["proposal"]["status"].as_str(),Some("target"|"not_found")){
+            self.0=Some(CachedReview{identity:ReviewIdentity::from_capture(request,frame),
+                ready:now,value:value.clone()});
+        }
+    }
+}
+
 #[derive(Debug,Clone,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
 pub enum Status{Target,#[serde(alias="absent")]NotFound,Ambiguous,Uncertain}
@@ -206,4 +275,47 @@ fn perception_binding_refuses_extent_and_keeps_provider_review_only(){
     assert!(PerceptionFrame::from_capture(&req,bad).is_err());
     let mut bad=capture;bad["input_dispatched"]=json!(true);
     assert!(PerceptionFrame::from_capture(&req,bad).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn remote_review_requires_fresh_matching_scope_and_does_not_extend_ttl(){
+    use std::time::{Duration,Instant};
+    let image=encode(8,8,&[255;256]).unwrap();
+    let window=Window{handle:1,pid:2,class:"Owned".into(),name:"Preview".into()};
+    let mut request=GroundRequest{
+        capture:ImageRequest{window:window.clone(),process_created:3,region:None},
+        query:"Expand preview".into(),
+    };
+    let mut frame=PerceptionFrame{source:crate::visual_grounding::VisualSource{x:12,y:24,width:8,height:8},
+        window,process_created:3,region:RegionInput{x:0,y:0,width:8,height:8},image,digest:"owned-preview".into()};
+    let review=frame.review(json!({"proposal":{"status":"target","box":[0,0,500,500],"identity":"Expand preview"},
+        "inference_us":671000,"input_tokens":400,"output_tokens":17}),"authorized_remote").unwrap();
+    let mut cache=ReviewCache::default();
+    let then=Instant::now();
+    cache.store(&request,&frame,then,&review);
+    let reused=cache.get(&request,&frame,then+Duration::from_millis(1200)).unwrap().unwrap();
+    assert_eq!(reused["authorization"],"proposal_only");
+    assert_eq!(reused["input_dispatched"],false);
+    assert_eq!(reused["executable_target"],false);
+    assert_eq!(reused["transmitted_this_request"],false);
+    assert_eq!(reused["inference_calls"],0);
+    assert!(reused["inference_us"].is_null()&&reused["input_tokens"].is_null());
+    assert!(cache.get(&request,&frame,then+Duration::from_millis(2001)).unwrap().is_none());
+
+    cache.store(&request,&frame,then,&review);
+    frame.source.x+=1;
+    assert!(cache.get(&request,&frame,then).unwrap().is_none());
+    cache.store(&request,&frame,then,&review);
+    frame.digest.push('2');
+    assert!(cache.get(&request,&frame,then).unwrap().is_none());
+    cache.store(&request,&frame,then,&review);
+    request.query.push_str(" pane");
+    assert!(cache.get(&request,&frame,then).unwrap().is_none());
+
+    cache.store(&request,&frame,then,&review);
+    cache.clear();
+    assert!(cache.get(&request,&frame,then).unwrap().is_none());
+    cache.store(&request,&frame,then,&json!({"proposal":{"status":"uncertain"}}));
+    assert!(cache.get(&request,&frame,then).unwrap().is_none());
 }

@@ -58,3 +58,16 @@ prefixes. Its reported time excludes capture, inference, approval and
 dispatch.
 
     cargo run --release --offline --locked --example measure_visual_encoding -- <generated-output-prefix>
+
+## Remote review reuse
+
+A desktop-session remote perception request can set `reuse_review` to true
+for a full-window review. Every request still needs a fresh approved
+capture. Reuse requires the same window and process identity, physical
+geometry, encoded-frame digest and query in the same broker session.
+Only validated target and not-found reviews are eligible. The entry expires
+two seconds after the original review completes, and repeated hits do not
+extend expiry. An intervening operation, revoke, scope miss or session exit
+drops the cached review. Cached proposals keep review-only authority.
+Hits report zero inference calls and no transmission for the current
+request. Live inference and token fields are left empty on a hit.
