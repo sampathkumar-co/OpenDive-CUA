@@ -32,7 +32,7 @@ The runtime continues to support its existing popup and navigation routes and gu
 
 ## Remote perception telemetry
 
-The review adapter returns the requested effort and the separately reported effort when the provider documents a response field for it. Unknown effective values remain null. Blocking response-header delay and complete inference time are distinct. Response-header delay is not time to first token. Existing token accounting, credential boundaries, and explicit fallback remain in effect. This change does not add streaming or run a new paid or benchmark inference session.
+The review adapter returns the requested effort and the separately reported effort when the provider documents a response field for it. Unknown effective values remain null. Response-header delay and complete inference time are distinct. The OpenAI Responses adapter accepts an optional streaming setting. It records the first nonempty text delta and only releases a proposal when a complete response arrives and passes the existing parser and schema. Failed, truncated or oversized streams end without a proposal. The other adapters retain blocking mode and reject an unsupported streaming request. Existing token accounting, credential boundaries, and explicit fallback remain in effect. Replay tests use deterministic protocol messages. No paid or benchmark inference session ran. [OpenAI Responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events)
 
 ## Transient capture
 

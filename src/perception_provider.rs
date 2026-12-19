@@ -8,7 +8,7 @@ use std::time::Duration;
 
 const OPENAI: &str = "https://api.openai.com/v1/responses";
 const ANTHROPIC: &str = "https://api.anthropic.com/v1/messages";
-#[cfg(feature = "model")]
+#[cfg(any(feature = "model", test))]
 const MAX_RESPONSE: usize = 262144;
 #[cfg(any(feature = "model", test))]
 const SCHEMA_NAME: &str = "visual_target";
@@ -70,6 +70,8 @@ pub struct Profile {
     pub detail: Option<Detail>,
     #[serde(default)]
     pub structured_schema: bool,
+    #[serde(default)]
+    pub streaming: bool,
 }
 
 fn default_timeout() -> u32 {
@@ -110,6 +112,7 @@ impl Settings {
                         effort,
                         detail: Some(Detail::High),
                         structured_schema: true,
+                        streaming: false,
                     },
                     fallback: None,
                 }
@@ -130,13 +133,13 @@ impl Settings {
             "remote_available_in_build":cfg!(feature="model"),
             "adapters":[
                 {"provider":"openai","protocol":"responses","reasoning_effort":["none","low","medium","high"],
-                    "image_detail":["low","high","auto"],"structured_schema":true},
+                    "image_detail":["low","high","auto"],"structured_schema":true,"streaming":true},
                 {"provider":"anthropic","protocol":"messages","reasoning_effort":["low","medium","high"],
-                    "structured_schema":false},
+                    "structured_schema":false,"streaming":false},
                 {"provider":"gemini","protocol":"generate_content","reasoning_effort":["low","medium","high"],
-                    "structured_schema":false},
+                    "structured_schema":false,"streaming":false},
                 {"provider":"compatible","protocol":"chat_completions","reasoning_effort":[],
-                    "structured_schema":false} ],
+                    "structured_schema":false,"streaming":false} ],
 
             "local":{"entry_point":"desktop-session --execute --trusted-desktop-session --goals --local-visual-model",
                 "transport":"supervised_offline_worker","authority":"review_only"},
@@ -187,6 +190,10 @@ impl Profile {
             "strict schema is unsupported by this adapter"
         );
         ensure!(
+            !self.streaming || self.provider == Provider::Openai,
+            "streaming is unsupported by this adapter"
+        );
+        ensure!(
             self.endpoint.is_some() == (self.provider == Provider::Compatible),
             "compatible provider requires an explicit endpoint; built-in endpoints are fixed"
         );
@@ -227,7 +234,9 @@ impl Profile {
             json!({"provider":self.provider,"endpoint":self.url()?,"model":self.model,"timeout_ms":self.timeout_ms,
             "max_image_side":self.max_image_side,"effort":self.effort,"detail":self.detail,
             "structured_schema":self.structured_schema,"credential_environment":self.key_name(fallback),
-            "content_types":["image/png"],"response_modes":["blocking_text"],"computer_tools":false,
+            "content_types":["image/png"],"streaming":self.streaming,
+            "response_modes":if self.provider==Provider::Openai{vec!["blocking_text","responses_sse"]}else{vec!["blocking_text"]},
+            "computer_tools":false,
             "model_options_require_service_support":true}),
         )
     }
@@ -248,6 +257,9 @@ impl Profile {
                     "instructions":PROMPT,"input":[{"role":"user","content":[{"type":"input_text","text":query},item]}]});
                 if let Some(effort) = self.effort {
                     body["reasoning"] = json!({"effort":effort.value()});
+                }
+                if self.streaming {
+                    body["stream"] = json!(true);
                 }
                 if self.structured_schema {
                     body["text"] = json!({"format":{"type":"json_schema","name":SCHEMA_NAME,"strict":true,
@@ -475,6 +487,69 @@ fn reported_reasoning(provider: Provider, value: &Value) -> Option<&'static str>
     }
 }
 
+#[cfg(any(feature = "model", test))]
+fn completed_response(
+    input: impl std::io::Read,
+    mut elapsed_us: impl FnMut() -> u128,
+) -> Result<(Value, Option<u128>)> {
+    use std::io::{BufRead, BufReader, Read};
+    let mut stream = BufReader::new(input.take((MAX_RESPONSE + 1) as u64));
+    let mut used = 0;
+    let mut line = Vec::new();
+    let mut data = Vec::new();
+    let mut first_text = None;
+    loop {
+        line.clear();
+        let size = stream
+            .read_until(b'\n', &mut line)
+            .map_err(|_| anyhow::anyhow!("visual stream read failed"))?;
+        ensure!(size > 0, "visual stream ended before completed response");
+        used += size;
+        ensure!(
+            used <= MAX_RESPONSE,
+            "visual stream exceeds response budget"
+        );
+        ensure!(line.last() == Some(&b'\n'), "truncated visual stream event");
+        line.pop();
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        if let Some(field) = line.strip_prefix(b"data:") {
+            if !data.is_empty() {
+                data.push(b'\n');
+            }
+            data.extend_from_slice(field.strip_prefix(b" ").unwrap_or(field));
+        } else if line.is_empty() && !data.is_empty() {
+            let event: Value = serde_json::from_slice(&data)
+                .map_err(|_| anyhow::anyhow!("invalid visual stream data"))?;
+            data.clear();
+            match event["type"].as_str() {
+                Some("response.completed") => {
+                    let response = event
+                        .get("response")
+                        .filter(|response| response.is_object())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("visual stream completion missing response")
+                        })?;
+                    return Ok((response.clone(), first_text));
+                }
+                Some("error" | "response.failed" | "response.incomplete") => {
+                    bail!("visual provider stream failed or incomplete")
+                }
+                Some("response.output_text.delta") => {
+                    if first_text.is_none()
+                        && event["delta"].as_str().is_some_and(|text| !text.is_empty())
+                    {
+                        first_text = Some(elapsed_us());
+                    }
+                }
+                Some(_) => {}
+                None => bail!("visual stream event missing type"),
+            }
+        }
+    }
+}
+
 #[cfg(feature = "model")]
 pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> Result<Value> {
     use std::{io::Read, time::Instant};
@@ -501,6 +576,9 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
             .set("anthropic-version", "2026-10-21"),
         Provider::Gemini => request.set("x-goog-api-key", &key),
     };
+    if profile.streaming {
+        request = request.set("Accept", "text/event-stream");
+    }
     let start = Instant::now();
     let response = request.send_json(body).map_err(|error| match error {
         ureq::Error::Status(code @ (429 | 502 | 503 | 504), _) => {
@@ -514,15 +592,29 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
         "unexpected visual provider status"
     );
     let response_headers_us = start.elapsed().as_micros();
-    let mut data = Vec::new();
-    response
-        .into_reader()
-        .take((MAX_RESPONSE + 1) as u64)
-        .read_to_end(&mut data)
-        .map_err(|_| anyhow::anyhow!("visual provider body read failed"))?;
-    ensure!(data.len() <= MAX_RESPONSE, "model response budget");
-    let v: Value =
-        serde_json::from_slice(&data).map_err(|_| anyhow::anyhow!("invalid provider response"))?;
+    let (v, first_text_delta_us) = if profile.streaming {
+        ensure!(
+            response
+                .header("Content-Type")
+                .and_then(|media| media.split(';').next())
+                .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream")),
+            "visual streaming response has unexpected media type"
+        );
+        completed_response(response.into_reader(), || start.elapsed().as_micros())?
+    } else {
+        let mut data = Vec::new();
+        response
+            .into_reader()
+            .take((MAX_RESPONSE + 1) as u64)
+            .read_to_end(&mut data)
+            .map_err(|_| anyhow::anyhow!("visual provider body read failed"))?;
+        ensure!(data.len() <= MAX_RESPONSE, "model response budget");
+        (
+            serde_json::from_slice(&data)
+                .map_err(|_| anyhow::anyhow!("invalid provider response"))?,
+            None,
+        )
+    };
     let (proposal, input, output) = parse(profile.provider, &v)?;
     ensure!(
         !matches!(&proposal.status, crate::visual_model::Status::Target)
@@ -531,7 +623,8 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
     );
     Ok(
         json!({"proposal":proposal,"model":profile.model,"provider":profile.provider,"inference_us":start.elapsed().as_micros(),
-        "response_headers_us":response_headers_us,"transport":"blocking",
+        "response_headers_us":response_headers_us,"first_text_delta_us":first_text_delta_us,
+        "transport":if profile.streaming{"responses_sse"}else{"blocking"},
         "requested_reasoning_effort":profile.effort,
         "provider_reported_reasoning_effort":reported_reasoning(profile.provider,&v),
         "input_tokens":input,"output_tokens":output}),
@@ -640,6 +733,7 @@ mod tests {
             effort: None,
             detail: None,
             structured_schema: false,
+            streaming: false,
         }
     }
 
@@ -776,6 +870,36 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn stream_accepts_only_completed_response_and_times_first_text() {
+        let item = json!({"type":"response.completed","response":{"status":"completed","output":[
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":
+                r#"{"status":"absent","box":null,"identity":null}"#}]}]}});
+        let delta="event: response.output_text.delta\r\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"{\"}\r\n\r\n";
+        let wire = format!(": ready\n\n{delta}data: {item}\n\n");
+        let (value, ttft) = completed_response(wire.as_bytes(), || 4321).unwrap();
+        assert_eq!(ttft, Some(4321));
+        assert!(matches!(
+            parse(Provider::Openai, &value).unwrap().0.status,
+            crate::visual_model::Status::NotFound
+        ));
+        for wire in [
+            delta,
+            "data: {\"type\":\"response.incomplete\"}\n\n",
+            "data: {\"type\":\"response.completed\"}\n\n",
+            "data: []\n\n",
+        ] {
+            assert!(completed_response(wire.as_bytes(), || 0).is_err());
+        }
+        assert!(completed_response(vec![b'a'; MAX_RESPONSE + 4].as_slice(), || 0).is_err());
+        let mut p = profile(Provider::Openai);
+        p.streaming = true;
+        let image = crate::visual_model::encode(8, 8, &[255; 256]).unwrap();
+        assert_eq!(p.payload("Find preview", &image).unwrap()["stream"], true);
+        p.provider = Provider::Gemini;
+        assert!(p.validate().is_err());
     }
 
     #[test]
