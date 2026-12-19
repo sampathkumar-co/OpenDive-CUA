@@ -1,4 +1,4 @@
-# OpenDive G2–G4 development integration
+# OpenDive G2â€“G4 development integration
 
 Runtime source commit `11c04b2f1f4d23628e9eee0f19f75e026ee112ff`. Executable SHA-256 `5d036692ad398d8153b5490d219550d7c102a884edfd3176deabc746e1dc5822`.
 
@@ -36,4 +36,4 @@ The offline worker stays resident for the session under the existing supervised 
 
 G2, G3 and G4 remain open. The final physical keyboard probe verified nine operations, including Unicode, Tab focus, function keys, menu accelerators and command selection. A stale-scope request was refused. An earlier attempt could not acquire foreground and sent no input. General native menus and unfamiliar applications need independent validation. Cross-window visuals, credentialed browsing, semantic grounding on unfamiliar interfaces and zero missed observable transient changes remain incomplete. The contract and frozen suites remain unchanged. No competitive result is claimed.
 
-Release3 capture in watch-final.log reached 105.23 FPS with 3 transient count mismatches and 0 retained frame files.
+Release3 capture in watch-final.log reached 105.23 FPS with 3 transient count mismatches and 0 retained frame files. Two missed pulses each had a WGC timestamp inside the producer interval, and the third had none. A timestamp inside that interval does not establish that the captured surface contained the pulse. The final trace showed no queued frame pairs or duplicate timestamps. The WinEvent channel requested a refresh for each of the three failed windows.
