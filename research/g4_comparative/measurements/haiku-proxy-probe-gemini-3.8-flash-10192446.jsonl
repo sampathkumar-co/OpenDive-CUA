@@ -1,0 +1,4 @@
+{"mode": "text_plain", "backend_model": "google/gemini-3.8-flash", "text": "ready", "stream_delivered": false, "elapsed_ms": 2428.62612600004, "task": "haiku-proxy-probe", "model": "gemini-3.8-flash", "run_id": "10192446"}
+{"mode": "image_plain", "backend_model": "google/gemini-3.8-flash", "text": "History", "stream_delivered": false, "elapsed_ms": 3018.045837000045, "task": "haiku-proxy-probe", "model": "gemini-3.8-flash", "run_id": "10192446"}
+{"mode": "image_seeded", "backend_model": "google/gemini-3.8-flash", "text": "History", "stream_delivered": false, "elapsed_ms": 3555.0512170000275, "task": "haiku-proxy-probe", "model": "gemini-3.8-flash", "run_id": "10192446"}
+{"mode": "image_stream", "backend_model": "google/gemini-3.8-flash", "ttft_visible_ms": 2982.2132479999937, "text": "History", "stream_delivered": true, "elapsed_ms": 2983.2589500000495, "task": "haiku-proxy-probe", "model": "gemini-3.8-flash", "run_id": "10192446"}

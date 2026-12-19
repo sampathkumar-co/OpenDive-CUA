@@ -1,0 +1,9 @@
+{
+  "starting_used_usd": 0.5,
+  "ending_used_usd": 1.45,
+  "net_account_delta_usd": 0.95,
+  "ending_daily_remaining_usd": 8.55,
+  "ending_monthly_remaining_usd": 98.55,
+  "payment_usd": 0,
+  "scope": "free account allowance before and after Haiku evaluation"
+}
