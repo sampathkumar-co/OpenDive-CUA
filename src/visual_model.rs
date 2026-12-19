@@ -66,6 +66,40 @@ impl GroundRequest{
 fn validate_query(q:&str)->Result<()>{
     ensure!(!q.trim().is_empty()&&q.len()<=1024&&!q.chars().any(char::is_control),"invalid visual model query");Ok(())
 }
+/// Common frame identity for local and remote perception. A successful
+/// binding authorizes neither transmission nor execution.
+pub struct PerceptionFrame {
+    pub source: crate::visual_grounding::VisualSource,
+    pub region: RegionInput,
+    pub image: Image,
+    pub digest: String,
+}
+impl PerceptionFrame {
+    pub fn from_capture(req:&ImageRequest, mut captured:Value)->Result<Self>{
+        use anyhow::Context;
+        use sha2::{Digest,Sha256};
+        req.validate()?;
+        ensure!(captured["verified"]==true && captured["input_dispatched"]==false,"unverified perception capture");
+        let source:crate::visual_grounding::VisualSource=serde_json::from_value(captured["source"].take())?;
+        let region:RegionInput=serde_json::from_value(captured["observed_region"].take())?;
+        let image:Image=serde_json::from_value(captured.get_mut("image").context("missing model image")?.take())?;
+        image.validate()?;
+        region.validate(source.width,source.height)?;
+        let full=RegionInput{x:0,y:0,width:source.width,height:source.height};
+        ensure!(region==req.region.unwrap_or(full)&&(region.width,region.height)==(image.width,image.height),"perception capture geometry mismatch");
+        let digest=format!("{:x}",Sha256::digest(image.png_base64.as_bytes()));
+        Ok(Self{source,region,image,digest})
+    }
+
+    pub fn review(&self, mut provider_result:Value, kind:&str)->Result<Value>{
+        let obj=provider_result.as_object_mut().ok_or_else(||anyhow::anyhow!("invalid perception result envelope"))?;
+        obj.insert("perception".into(),json!({"version":1,"provider_kind":kind,
+            "source":self.source,"observed_region":self.region,"image_sha256_base64":self.digest,
+            "authority":"review_only","input_dispatched":false,"task_outcome_verified":false}));
+        Ok(provider_result)
+    }
+}
+
 pub fn model_name()->Result<String>{
     let m=std::env::var("OPENDIVE_VISION_MODEL").unwrap_or_else(|_|DEFAULT_MODEL.into());
     ensure!(matches!(m.as_str(),"gpt-6-luna"|"gpt-6.2-sol"),"unsupported visual model; select Luna or Sol");
@@ -197,4 +231,25 @@ impl FrameSource{
         ensure!(u64::from(self.width)*u64::from(self.height)<=MAX_PIXELS as u64,"visual frame exceeds pixel budget");
         let r=RegionInput{x:0,y:0,width:self.width,height:self.height};r.validate(4096,4096)?;Ok(r)
     }
+}
+
+#[test]
+fn perception_binding_refuses_extent_and_keeps_provider_review_only(){
+    let req=ImageRequest{
+        window:Window{handle:9,pid:11,name:"Canvas".into(),class:"Fixture".into()},
+        process_created:12,region:None,
+    };
+    let image=encode(8,8,&[255;8*8*4]).unwrap();
+    let capture=json!({"verified":true,"input_dispatched":false,
+        "source":{"x":-4,"y":16,"width":8,"height":8},
+        "observed_region":{"x":0,"y":0,"width":8,"height":8},"image":image});
+    let f=PerceptionFrame::from_capture(&req,capture.clone()).unwrap();
+    let reply=f.review(json!({"provider_value":1,"perception":{"authority":"execute"}}),"local").unwrap();
+    assert_eq!(reply["perception"]["authority"],"review_only");
+    assert_eq!(reply["perception"]["source"]["x"],-4);
+    assert_eq!(reply["perception"]["image_sha256_base64"],f.digest);
+    let mut bad=capture.clone();bad["observed_region"]["x"]=json!(1);
+    assert!(PerceptionFrame::from_capture(&req,bad).is_err());
+    let mut bad=capture;bad["input_dispatched"]=json!(true);
+    assert!(PerceptionFrame::from_capture(&req,bad).is_err());
 }

@@ -69,9 +69,11 @@ impl PointProposal {
         }
     }
 }
-pub const SPECIALIZED:[(&str,&str);2]=[
+pub const SPECIALIZED:[(&str,&str);3]=[
 ("osunlp/UGround-V1-2B","ea7109f9573e5d8ee5170e425bd1fd73f2020e06"),
-("showlab/ShowUI-2B","cabec4fcc48d15ffd3efe0b33ea9bc7d41509d60")];
+("showlab/ShowUI-2B","cabec4fcc48d15ffd3efe0b33ea9bc7d41509d60"),
+("osunlp/UGround-V1-7B","db91e9617650940e27f84e04957d5be0ff1f91a4")];
+pub const GENERALIST:(&str,&str)=("Qwen/Qwen2.5-VL-7B-Instruct","cc594898137f460bfe9f0759e9844b3ce807cfb5");
 
 #[derive(Debug,Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +85,7 @@ impl GuiPoint{
         r.validate(4096,4096)?;
         ensure!(model==self.model && SPECIALIZED.contains(&(model,self.revision.as_str())),"wrong specialized model");
         ensure!(digest.len()==64 && digest.bytes().all(|b|b.is_ascii_hexdigit()) && self.png_sha256==digest,"wrong frame");
-        let scale=if model==SPECIALIZED[0].0{1000.0}else{1.0};
+        let scale=if model==SPECIALIZED[1].0{1.0}else{1000.0};
         let axis=|v:f64,n:u32|->Result<u32>{
             ensure!((0.0..=scale).contains(&v),"invalid specialized coordinate");
             Ok(((v/scale*f64::from(n)).floor() as u32).min(n-1))
@@ -118,7 +120,31 @@ impl Detections{
 }
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(untagged)]
-enum Reply { Scored(PointProposal), Gui(GuiPoint), Boxes(Detections) }
+enum Reply { Scored(PointProposal), Gui(GuiPoint), Boxes(Detections), Semantic(SemanticPoint) }
+
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SemanticPoint {
+    model:String,revision:String,png_sha256:String,
+    status:Status,point:Option<[u32;2]>,identity:String,
+}
+impl SemanticPoint {
+    fn map(&self,model:&str,digest:&str,r:RegionInput)->Result<Option<[u32;2]>>{
+        r.validate(4096,4096)?;
+        ensure!(self.model==model && (model,self.revision.as_str())==GENERALIST && self.png_sha256==digest,
+            "semantic point provenance mismatch");
+        ensure!(!self.identity.trim().is_empty()&&self.identity.len()<=256&&
+            !self.identity.chars().any(char::is_control),"invalid semantic description");
+        match (&self.status,self.point){
+            (Status::Target,Some([x,y]))=>{
+                ensure!(x<=1000&&y<=1000,"semantic point outside normalized image");
+                Ok(Some([r.x+(x*r.width/1000).min(r.width-1),r.y+(y*r.height/1000).min(r.height-1)]))
+            },
+            (Status::Target,None)|(_,Some(_))=>anyhow::bail!("inconsistent semantic point"),
+            (_,None)=>Ok(None),
+        }
+    }
+}
 pub struct Session {
     #[cfg(windows)] pipe:Option<crate::worker::InferencePipe>,
     python: PathBuf,
@@ -139,7 +165,7 @@ impl Session {
         let name = std::env::var("OPENDIVE_LOCAL_MODEL").unwrap_or_else(|_| SPECIALIZED[0].0.into());
         let &(model, revision) = MODELS
             .iter()
-            .chain(SPECIALIZED.iter()).chain(std::iter::once(&DETECTOR))
+            .chain(SPECIALIZED.iter()).chain([&DETECTOR,&GENERALIST])
             .find(|(m, _)| *m == name)
             .context("unsupported offline model")?;
         Ok(Self {
@@ -263,6 +289,7 @@ impl Session {
         let point=match &proposal{
             Reply::Boxes(_)=>anyhow::bail!("unexpected candidate list"),
             Reply::Gui(p)=>Some(p.map(self.model,&digest,region)?),
+            Reply::Semantic(p)=>p.map(self.model,&digest,region)?,
             Reply::Scored(p)=>p.map(self.model,&digest,region)?,
         };
         self.last = Some((key, proposal.clone()));
@@ -374,7 +401,7 @@ fn gui_projection(){
     let h="d".repeat(64);
     let r=RegionInput{x:50,y:20,width:100,height:200};
     for (i,(m,rev)) in SPECIALIZED.iter().enumerate(){
-        let mut p=GuiPoint{model:m.to_string(),revision:rev.to_string(),png_sha256:h.clone(),xy:if i==0{[200.,1000.]}else{[0.2,1.]}};
+        let mut p=GuiPoint{model:m.to_string(),revision:rev.to_string(),png_sha256:h.clone(),xy:if i==1{[0.2,1.]}else{[200.,1000.]}};
         assert_eq!(p.map(m,&h,r).unwrap(),[70,219]);
         assert!(p.map(m,&"a".repeat(64),r).is_err());
         p.xy[0]=f64::NAN;
