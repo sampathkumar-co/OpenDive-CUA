@@ -1502,6 +1502,30 @@ extern "C" const char* od_uia_hit(uintptr_t h,uint32_t pid,const OdNode* target,
     catch(...){return "UIA hit verification failed";}
 }
 
+// Reacquire only the already approved native identity, then confirm that
+// its centre still resolves to it in the foreground. No coordinate is
+// exported if the provider reports offscreen, unstable or occluded bounds.
+extern "C" const char* od_uia_visual_bounds(uintptr_t h,uint32_t pid,const OdNode* target,int32_t* bounds) noexcept{
+    try{
+        need(target&&bounds&&target->path_len>0,"bounds require discovered path");PhysicalDpiScope dpi;
+        HWND root=reinterpret_cast<HWND>(h);
+        auto a=path_exact(root,pid,*target);RECT first{};
+        hr(a.e->get_CurrentBoundingRectangle(&first),"first bounds");
+        need(first.right>first.left&&first.bottom>first.top,"empty target bounds");
+        POINT center{LONG((int64_t(first.left)+first.right)/2),LONG((int64_t(first.top)+first.bottom)/2)};
+        check_hit(root,pid,a,center,nullptr);
+        auto b=path_exact(root,pid,*target);BOOL same=FALSE;
+        hr(session().uia->CompareElements(a.e.Get(),b.e.Get(),&same),"bounds identity");
+        need(same,"bounds target replaced");
+        RECT second{};hr(b.e->get_CurrentBoundingRectangle(&second),"current bounds");
+        need(EqualRect(&first,&second),"target bounds changed");
+        check_hit(root,pid,b,center,nullptr);
+        bounds[0]=second.left;bounds[1]=second.top;bounds[2]=second.right;bounds[3]=second.bottom;
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"UIA visual bounds: %.190s",e.what());return msg;}
+    catch(...){return "UIA visual bounds failed";}
+}
+
 // Adapted from DeskDive's MIT-licensed Win32 DIB resource management.
 // Copyright (c) 2026 DeskDive contributors.
 // Unlike the upstream desktop capture, use only a memory DC and the approved

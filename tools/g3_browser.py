@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from urllib.parse import urlsplit
 import json,http.client,re,time,socket,threading,select
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 
 MAX_STEPS=32
 MAX_TEXT=4096
@@ -181,6 +181,11 @@ class Browser:
         self.bad=False
         self.steps=0
         self.control_pins={}
+        self.tabs={}
+        self.active_tab="main"
+        self.tab_pins={}
+        self.closed_tabs=set()
+        self.opening_events=None
     def allowed_url(self,url):
         try:return origin(url)==self.allowed
         except (ValueError,TypeError):return False
@@ -240,6 +245,7 @@ class Browser:
                 ws.close()
             self.context.route_web_socket("**/*",websocket)
             self.page=self.context.new_page()
+            self.tabs["main"]=self.page
             self.context.on("page",lambda p:self._unexpected_page(p))
             self.page.on("download",lambda _:self._poison())
             self.page.set_default_timeout(1500)
@@ -310,8 +316,89 @@ class Browser:
     def _poison(self):
         self.bad=True
     def _unexpected_page(self,p):
-        self.bad=True
-        p.close()
+        if self.opening_events is not None:
+            self.opening_events.append(p)
+        else:
+            self.bad=True
+            p.close()
+
+    def _pin_active_tab(self):
+        self.tab_pins[self.active_tab]=(self.page.url,self.page.evaluate_handle("document"))
+
+    def _check_saved_tab(self, tab, expected_url):
+        page=self.tabs.get(tab)
+        saved=self.tab_pins.get(tab)
+        if page is None or saved is None or page.is_closed() or saved[0]!=expected_url or page.url!=expected_url:
+            raise ValueError("inactive tab missing or its document changed")
+        try:
+            if page.evaluate("old=>old===document",saved[1]):
+                return page
+        except BrowserError as error:
+            raise ValueError("inactive tab missing or its document changed") from error
+        raise ValueError("inactive tab missing or its document changed")
+
+    def _take_tab(self, tab, page):
+        saved=self.tab_pins.pop(tab,None)
+        if saved is not None:
+            saved[1].dispose()
+        self.page=page
+        self.active_tab=tab
+        # A prior pin is meaningful only for its original page and document.
+        for _,handles in self.control_pins.values():
+            for handle in handles:
+                handle.dispose()
+        self.control_pins.clear()
+
+    def _tab_step(self, action):
+        kind,tab=action["type"],action["tab"]
+        if self.page.is_closed() or self.page.url!=action["from"]:
+            raise ValueError("active tab scope changed")
+        if kind=="open_tab":
+            if tab in self.tabs or tab in self.closed_tabs or len(self.tabs)>=4:
+                raise ValueError("tab ID already used or tab capacity exceeded")
+            self._pin_active_tab()
+            self.opening_events=[]
+            try:
+                page=self.context.new_page()
+                if self.opening_events!=[page] or len(self.context.pages)!=len(self.tabs)+1:
+                    raise RuntimeError("unexpected page during tab creation")
+            finally:
+                self.opening_events=None
+            page.on("download",lambda _:self._poison())
+            page.set_default_timeout(1500)
+            page.set_default_navigation_timeout(3000)
+            self.tabs[tab]=page
+            response=page.goto(action["url"],wait_until="domcontentloaded")
+            if (response is None or not response.ok or not self.allowed_url(page.url)
+                    or page.url!=action["url"] or page.title()!=action["expected_title"]):
+                raise RuntimeError("tab navigation postcondition failed")
+            if self.page.url!=action["from"]:
+                raise ValueError("previous tab scope changed")
+            self._take_tab(tab,page)
+        elif kind=="switch_tab":
+            if tab==self.active_tab:
+                raise ValueError("tab already active")
+            page=self._check_saved_tab(tab,action["expected_url"])
+            self._pin_active_tab()
+            self._check_saved_tab(tab,action["expected_url"])
+            self._take_tab(tab,page)
+        else:
+            if tab!=self.active_tab or tab=="main":
+                raise ValueError("only an active secondary tab can close")
+            other=action["return_tab"]
+            page=self._check_saved_tab(other,action["return_url"])
+            old=self.page
+            old.close()
+            if not old.is_closed():
+                raise RuntimeError("tab did not close")
+            del self.tabs[tab]
+            self.closed_tabs.add(tab)
+            self._check_saved_tab(other,action["return_url"])
+            self._take_tab(other,page)
+        if self.bad or len(self.context.pages)!=len(self.tabs):
+            raise RuntimeError("unexpected browser page")
+        return {"tab":self.active_tab,"url":self.page.url,"open_tabs":len(self.tabs)}
+
     def __exit__(self,*exc):
         if self.stateless is not None and (self.bad or self.blocked or self.stateless.busy or any(exc)):
             self.stateless.close()
@@ -622,6 +709,9 @@ class Browser:
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
                  "activate":{"type","id","verify_id","expected"},
                  "probe_text":{"type","id","expected"},
+                 "open_tab":{"type","tab","from","url","expected_title"},
+                 "switch_tab":{"type","tab","from","expected_url"},
+                 "close_tab":{"type","tab","from","return_tab","return_url"},
                  "read_frame_text":{"type","page_url","frames","id","expected"},
                  "click_frame_button":{"type","page_url","frames","id","verify_id","before","expected"},
                  "drag_transition":{"type","id","destination","verify_id","before","expected"},
@@ -653,6 +743,13 @@ class Browser:
             not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",a["verify_id"]) or
             a["verify_id"]==a["id"] or a["before"]==a["expected"]):
             raise ValueError("invalid nested frame button witness")
+        if kind in ("open_tab","switch_tab","close_tab"):
+            if self.allowed[:2]!=("http","127.0.0.1"):
+                raise ValueError("tabs require private loopback scope")
+            if any(not self.allowed_url(a[key]) for key in ("from","url","expected_url","return_url") if key in a):
+                raise ValueError("tab origin denied")
+            if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}",a[key]) for key in ("tab","return_tab") if key in a):
+                raise ValueError("invalid tab ID")
         if kind=="inspect_route" and (a["capability"] not in ("fill","check","activate","drag","select") or
                 len(a["ids"])!={"fill":1,"check":1,"activate":2,"drag":3,"select":1}[a["capability"]]):
             raise ValueError("invalid route capability inspection")
@@ -773,6 +870,9 @@ class Browser:
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
             if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
             if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
+        elif kind in ("open_tab","switch_tab","close_tab"):
+            details=self._tab_step(a)
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="scroll_into_view":
             node=self.locator(a["id"])
             try:

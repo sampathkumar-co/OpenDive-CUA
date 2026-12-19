@@ -1,16 +1,75 @@
 """Join two pulse traces with DXGI display-update metadata on the QPC clock."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 
-def correlate(wgc, producer, header, samples):
+DXGI_UNSUPPORTED = 0x887A0004
+
+
+def read_observer(lines):
+    """Read both legacy stderr and structured traces without inventing samples."""
+    header, samples, diagnostics = None, [], []
+    failure = None
+    for line in lines:
+        if not line.strip():
+            continue
+        if line.startswith("DXGI timing probe: "):
+            failure = line.removeprefix("DXGI timing probe: ")
+            continue
+        value = json.loads(line)
+        if not isinstance(value, dict):
+            raise ValueError("invalid observer record")
+        if value.get("kind") in ("desktop_session", "output_adapter", "duplication_attempt"):
+            diagnostics.append(value)
+        elif "qpc_hz" in value and header is None:
+            header = value
+        elif header is not None and "last_present_qpc" in value:
+            samples.append(value)
+        else:
+            raise ValueError("unexpected observer record")
+    if header is None and failure is None:
+        raise ValueError("missing observer terminal evidence")
+    status = {"state":"samples_available" if header is not None else "unavailable",
+              "diagnostics":diagnostics,"error":failure}
+    if failure:
+        # The legacy emitter uses unsigned decimal. Keep the precise recovered
+        # HRESULT instead of inferring a remote-session or adapter diagnosis.
+        found = re.search(r"HRESULT=(\d+)$", failure)
+        if found:
+            number = int(found[1])
+            status["hresult"] = f"0x{number:08X}"
+            if number == DXGI_UNSUPPORTED:
+                status["code"] = "DXGI_ERROR_UNSUPPORTED"
+        if header is not None:
+            raise ValueError("observer reported both samples and terminal failure")
+    return header, samples, status
+
+
+def correlate(wgc, producer, header, samples, observer=None):
     edges = producer["edge_times_ns"]
     pulses = producer["pulses"]
     trials = wgc["pulse_trials"]
     if not (len(edges) == producer["expected_edges"] == 2 * len(pulses) == 2 * len(trials)
             and all(a < b for a, b in zip(edges, edges[1:]))):
         raise ValueError("incomplete or unordered producer trace")
+    if header is None:
+        if samples or observer is None or observer.get("state") != "unavailable":
+            raise ValueError("missing independent observer evidence")
+        results = []
+        for i, (pulse, trial) in enumerate(zip(pulses,trials,strict=True)):
+            if pulse["tile"] != trial["tile"]:
+                raise ValueError("fixture tile sequence differs")
+            results.append({
+                "tile": trial["tile"],
+                "producer_periods": pulse["producer_periods"],
+                "producer_marker_interval_ns": edges[2*i:2*i+2],
+                "wgc_observed_tile_edges": trial["observed_edges"],
+                "wgc_captured_tile_edge_offsets_us": trial.get("edge_offsets_from_start_us"),
+                "finding": "independent_pixel_observation_unavailable",
+            })
+        return report(results, observer)
     if not (header["qpc_hz"] > 0 and len(samples) == header["samples"] and samples
             and all(a["acquired_qpc"] <= b["acquired_qpc"] for a, b in zip(samples, samples[1:]))
             and all(0 <= sample["last_present_qpc"] <= sample["acquired_qpc"] for sample in samples)):
@@ -69,9 +128,17 @@ def correlate(wgc, producer, header, samples):
             ],
             "finding": finding,
         })
-    return {"dxgi_metadata_proves_pulse_pixels_were_presented": False,
-            "missing_in_both_paths_proves_no_presentation": False,
-            "qualification": False, "pulse_trials": results}
+    return report(results, observer)
+
+
+def report(results, observer):
+    return {
+        "independent_observer": observer,
+        "dxgi_metadata_proves_pulse_pixels_were_presented": False,
+        "missing_in_both_paths_proves_no_presentation": False,
+        "qualification": False,
+        "pulse_trials": results,
+    }
 
 
 def main():
@@ -85,8 +152,8 @@ def main():
     if len(wgc) != 1:
         parser.error("expected exactly one completed WGC trace")
     producer = json.loads(args.dxgi_log.with_suffix(".producer.json").read_text(encoding="utf-8"))
-    header, *samples = map(json.loads, args.dxgi_log.read_text(encoding="utf-8").splitlines())
-    print(json.dumps(correlate(wgc[0], producer, header, samples), indent=2))
+    header, samples, observer = read_observer(args.dxgi_log.read_text(encoding="utf-8").splitlines())
+    print(json.dumps(correlate(wgc[0], producer, header, samples, observer), indent=2))
 
 
 if __name__ == "__main__":

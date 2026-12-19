@@ -20,6 +20,9 @@ pub(crate) enum Action{
     PublicPopup{id:String,url:String,expected_title:String},
     PublicPost{url:String,form:bool,fields:std::collections::BTreeMap<String,String>,verify_url:String,before:Value,expected:Value},
     Observe,Open{url:String},Finish,ScrollIntoView{id:String},
+    OpenTab{tab:String,from:String,url:String,expected_title:String},
+    SwitchTab{tab:String,from:String,expected_url:String},
+    CloseTab{tab:String,from:String,return_tab:String,return_url:String},
     SpaTransition{id:String,verify_id:String,before:String,expected:String,url:String},
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
@@ -73,6 +76,9 @@ pub(crate) fn id(s:&str)->bool{
     let name=s.strip_prefix("dom_id:").or_else(||s.strip_prefix("name:")).unwrap_or(s);
     !name.is_empty()&&name.len()<=64&&name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')
 }
+fn tab_id(s:&str)->bool{
+    !s.is_empty()&&s.len()<=32&&s.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))
+}
 fn validate_url(s:&str,origin:&str)->Result<()>{
     let rest=s.strip_prefix(origin).context("origin denied")?;
     ensure!(rest.starts_with('/')&&!rest.starts_with("//")&&!rest.contains('\\')&&!rest.contains('#')&&s.len()<=2048&&s.bytes().all(|b|(33..=126).contains(&b)),"invalid local URL");
@@ -101,6 +107,24 @@ impl Plan{
                 Action::PublicPost{url,verify_url,before,expected,fields,..}=>{
                     ensure!(origin.starts_with("https://") && !fields.is_empty() && fields.len()<=32 && before!=expected,"invalid public mutation");
                     validate_url(url,origin)?;validate_url(verify_url,origin)?;
+                },
+                Action::OpenTab{tab,from,url,expected_title}=>{
+                    validate_origin(origin)?;
+                    ensure!(tab_id(tab)&&tab!="main"&&expected_title.len()<=4096,"invalid new tab");
+                    validate_url(from,origin)?;
+                    validate_url(url,origin)?;
+                },
+                Action::SwitchTab{tab,from,expected_url}=>{
+                    validate_origin(origin)?;
+                    ensure!(tab_id(tab),"invalid tab ID");
+                    validate_url(from,origin)?;
+                    validate_url(expected_url,origin)?;
+                },
+                Action::CloseTab{tab,from,return_tab,return_url}=>{
+                    validate_origin(origin)?;
+                    ensure!(tab_id(tab)&&tab!="main"&&tab_id(return_tab)&&tab!=return_tab,"invalid tab close");
+                    validate_url(from,origin)?;
+                    validate_url(return_url,origin)?;
                 },
                 Action::Open{url}=>validate_url(url,origin)?,
                 Action::Navigate{url,expected_title}=>{validate_url(url,origin)?;ensure!(expected_title.len()<=4096,"title budget");},

@@ -18,6 +18,7 @@ struct ReadResult{dimensions:[i32;4],truncated:u32,route:u32,text:[u16;2049]}
 struct PreviewResult{x:i32,y:i32,source_width:i32,source_height:i32,width:u32,height:u32}
 extern "C"{
     fn od_window_preview(root:usize,pid:u32,edge:u32,rgb:*mut u8,capacity:u32,out:*mut PreviewResult)->*const c_char;
+    fn od_uia_visual_bounds(root:usize,pid:u32,target:*const Node,bounds:*mut i32)->*const c_char;
     fn od_uia_hit(root:usize,pid:u32,target:*const Node,x:i32,y:i32,label:*mut i32)->*const c_char;
     fn od_uia_grid_cell(root:usize,pid:u32,target:*const Node,row:i32,col:i32,reveal:i32,out:*mut Node)->*const c_char;
     fn od_uia_read_pattern(root:usize,pid:u32,target:*const Node,op:i32,out:*mut ReadResult)->*const c_char;
@@ -217,6 +218,18 @@ pub fn grid_cell(t:&UiaTarget,row:u32,column:u32,reveal:bool)->Result<Value>{
     scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"grid process exited");
     ensure!((1..=32).contains(&out.n),"grid cell runtime identity");
     Ok(json!({"verified":true,"adapter":"native_uia_grid_cell","authorization":if reveal{"reveal_and_read"}else{"observation_only"},"viewport_change_allowed":reveal,"row":row,"column":column,"cell_identity":"logical_grid_coordinate","provider_identity_stable":out.flags&512!=0,"cell":{"runtime":if out.flags&512!=0{Some(&out.runtime[..out.n as usize])}else{None},"role":out.role,"name":text(&out.name)?,"automation_id":text(&out.id)?,"value":if out.flags&8!=0{Some(text(&out.value)?)}else{None},"value_omitted":out.flags&128!=0},"executable_target":false}))
+}
+
+pub fn visual_bounds(t:&UiaTarget)->Result<Value>{
+    crate::semantic::validate_hit(t,0,0)?;
+    scope_check(&t.root,None)?;
+    let(p,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale visual bounds process");
+    let n=target_node(t)?;let mut bounds=[0i32;4];
+    check(unsafe{od_uia_visual_bounds(hwnd(t.root.handle)? as usize,t.root.pid,&n,bounds.as_mut_ptr())})?;
+    scope_check(&t.root,None)?;
+    ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual bounds process exited");
+    Ok(json!({"verified":true,"authorization":"observation_only","physical_pixels":true,
+        "input_dispatched":false,"bounds":bounds}))
 }
 
 pub fn hit(t:&UiaTarget,x:i32,y:i32)->Result<Value>{
@@ -539,12 +552,18 @@ fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i
         let source:VisualSource=serde_json::from_value(v["source"].clone())?;
         ensure!(source==req.source,"visual click geometry changed");Ok(())
     };
+    let pre_dispatch=Instant::now();
+    let absent_start=Instant::now();
     let before=visual_ground_impl(&ground,false)?;check_source(&before)?;
+    let witness_absence_us=absent_start.elapsed().as_micros();
     ensure!(before["whole_frame_examined"]==true&&before["status"]=="not_found_in_observed_text","visual outcome witness already visible or ambiguous");
     // Re-capture the whole approved frame immediately before dispatch.
+    let frame_start=Instant::now();
     let current=visual_frame(&frame)?;check_source(&current)?;
+    let frame_recheck_us=frame_start.elapsed().as_micros();
     ensure!(current["frame_sha256_base64"].as_str()==Some(req.frame_sha256_base64.as_str()),"approved visual frame changed");
     scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited");
+    let pre_dispatch_us=pre_dispatch.elapsed().as_micros();
     let (x,y)=req.point();let (ex,ey)=drag.unwrap_or((x,y));let mut dispatch=0;
     let units:Vec<u16>=text.unwrap_or("").encode_utf16().collect();
     check(unsafe{od_visual_client_pointer(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y,wheel_delta,u32::from(drag.is_some()),ex,ey,units.as_ptr(),units.len() as u32,u32::from(req.foreground_pointer),&mut dispatch)})?;
@@ -563,7 +582,7 @@ fn visual_pointer(req:&crate::visual_grounding::VisualClickRequest,wheel_delta:i
             if b["candidates"]==a["candidates"]&&b["status"]=="unique_proposal_requires_review"{
                 scope_check(&req.window,None)?;
                 ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual click process exited; outcome uncertain");
-                return Ok(json!({"verified":true,"adapter":if req.foreground_pointer{"foreground_send_input"}else if text.is_some(){"scoped_window_client_type"}else if drag.is_some(){"scoped_window_client_drag"}else if wheel_delta==0{"scoped_window_client_click"}else{"scoped_window_client_scroll"},"dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
+                return Ok(json!({"verified":true,"adapter":if req.foreground_pointer{"foreground_send_input"}else if text.is_some(){"scoped_window_client_type"}else if drag.is_some(){"scoped_window_client_drag"}else if wheel_delta==0{"scoped_window_client_click"}else{"scoped_window_client_scroll"},"dispatch_us":dispatch,"verify_us":done.elapsed().as_micros(),"pre_dispatch_us":pre_dispatch_us,"witness_absence_us":witness_absence_us,"frame_recheck_us":frame_recheck_us,"visible_witness_verified":true,"native_identity_required":false,"task_outcome_verified":false,"input_dispatched":true,"additional_action_authorized":false,"raw_frame_files_retained":0}));
             }
         }
         ensure!(done.elapsed()<Duration::from_millis(1500),"visual witness not established; outcome uncertain");

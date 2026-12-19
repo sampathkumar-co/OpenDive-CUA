@@ -74,6 +74,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopVisualFeatureWatch{request}=>crate::windows_uia::visual_feature_watch(request),
                 Action::DesktopVisualWatch{request}=>crate::windows_uia::visual_watch(request),
                 Action::DesktopVisualPrepare=>crate::windows_uia::visual_prepare(),
+                Action::DesktopUiaVisualBounds{target}=>crate::windows_uia::visual_bounds(target),
                 Action::DesktopUiaHit{target,x,y}=>crate::windows_uia::hit(target,*x,*y),
                 Action::DesktopUiaCachedPage{request}=>crate::windows_uia::cached_page(request),
                 Action::DesktopNativeDocumentControls{window}=>crate::windows_edit::document_controls(window),

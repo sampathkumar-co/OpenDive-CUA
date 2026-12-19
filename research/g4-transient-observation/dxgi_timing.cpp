@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_5.h>
+#include <WtsApi32.h>
+#pragma comment(lib, "Wtsapi32.lib")
 #include <dwmapi.h>
 #include <wrl/client.h>
 #include <wrl/wrappers/corewrappers.h>
@@ -27,6 +29,31 @@ void check(HRESULT result, const char* operation) {
         throw std::runtime_error(std::string(operation) + " HRESULT=" +
                                  std::to_string(static_cast<unsigned long>(result)));
     }
+}
+
+void session_context() {
+    DWORD session = 0;
+    const BOOL have_session = ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    LPWSTR value = nullptr;
+    DWORD bytes = 0;
+    std::optional<unsigned> protocol;
+    if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                                    WTSClientProtocolType, &value, &bytes)) {
+        if (value && bytes >= sizeof(USHORT)) protocol = *reinterpret_cast<const USHORT*>(value);
+        WTSFreeMemory(value);
+    }
+    std::cout << "{\"kind\":\"desktop_session\",\"session_id\":";
+    if (have_session) std::cout << session; else std::cout << "null";
+    std::cout << ",\"console_session_id\":" << WTSGetActiveConsoleSessionId()
+              << ",\"remote_session_metric\":" << (GetSystemMetrics(SM_REMOTESESSION) ? "true" : "false")
+              << ",\"wts_client_protocol\":";
+    if (protocol) std::cout << *protocol; else std::cout << "null";
+    std::cout << "}\n";
+}
+
+void attempt_record(const char* api, HRESULT result) {
+    std::cout << "{\"kind\":\"duplication_attempt\",\"api\":\"" << api
+              << "\",\"hresult\":" << static_cast<std::uint32_t>(result) << "}\n";
 }
 
 HWND wait_for_fixture(DWORD pid, HANDLE process) {
@@ -245,8 +272,46 @@ Duplication duplicate(const Scope& scope, bool pixels) {
             ComPtr<IDXGIOutput1> output1;
             check(output.As(&output1), "IDXGIOutput1");
             if (!scope.valid()) throw std::runtime_error("fixture scope changed before duplication");
+            DXGI_ADAPTER_DESC1 expected{};
+            check(adapter->GetDesc1(&expected), "output adapter description");
+            ComPtr<IDXGIDevice> dxgi_device;
+            check(device.As(&dxgi_device), "IDXGIDevice");
+            ComPtr<IDXGIAdapter> actual;
+            check(dxgi_device->GetAdapter(&actual), "device adapter");
+            DXGI_ADAPTER_DESC actual_desc{};
+            check(actual->GetDesc(&actual_desc), "device adapter description");
+            const bool same_adapter = expected.AdapterLuid.LowPart == actual_desc.AdapterLuid.LowPart &&
+                expected.AdapterLuid.HighPart == actual_desc.AdapterLuid.HighPart;
+            DEVMODEW mode{};
+            mode.dmSize = sizeof(mode);
+            const bool mode_known = EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode) != 0;
+            std::cout << "{\"kind\":\"output_adapter\",\"vendor_id\":" << expected.VendorId
+                      << ",\"device_id\":" << expected.DeviceId
+                      << ",\"adapter_flags\":" << expected.Flags
+                      << ",\"device_matches_output\":" << (same_adapter ? "true" : "false")
+                      << ",\"display_mode_known\":" << (mode_known ? "true" : "false")
+                      << ",\"bits_per_pixel\":" << mode.dmBitsPerPel
+                      << ",\"refresh_hz\":" << mode.dmDisplayFrequency
+                      << ",\"output_width\":" << desc.DesktopCoordinates.right - desc.DesktopCoordinates.left
+                      << ",\"output_height\":" << desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top << "}\n";
+            if (!same_adapter || !scope.valid()) throw std::runtime_error("output scope or device adapter changed");
+
             ComPtr<IDXGIOutputDuplication> duplication;
-            check(output1->DuplicateOutput(device.Get(), &duplication), "DuplicateOutput");
+            HRESULT status = output1->DuplicateOutput(device.Get(), &duplication);
+            attempt_record("DuplicateOutput", status);
+            // Retry only the unsupported-mode result and only on the same,
+            // still-approved output. This is not an access-denied fallback.
+            if (status == DXGI_ERROR_UNSUPPORTED && scope.valid()) {
+                ComPtr<IDXGIOutput5> output5;
+                if (SUCCEEDED(output.As(&output5))) {
+                    constexpr DXGI_FORMAT format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                    status = output5->DuplicateOutput1(device.Get(), 0, 1, &format,
+                                                       duplication.ReleaseAndGetAddressOf());
+                    attempt_record("DuplicateOutput1", status);
+                    check(status, "DuplicateOutput1");
+                }
+            }
+            check(status, "DuplicateOutput");
             return {duplication, device, desc.DesktopCoordinates};
         }
     }
@@ -266,6 +331,10 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc == 2 && std::wstring_view(argv[1]) == L"--self-test") {
             verify_pixel_reader();
+            return 0;
+        }
+        if (argc == 2 && std::wstring_view(argv[1]) == L"--session-context") {
+            session_context();
             return 0;
         }
         bool pixels = argc == 3 && std::wstring_view(argv[2]) == L"--pulse-pixels";
@@ -289,6 +358,7 @@ int wmain(int argc, wchar_t** argv) {
                        scope.bounds.bottom - scope.bounds.top != 1080 || !scope.valid()))
             throw std::runtime_error("pixel oracle requires the 1920x1080 owned fixture");
         const auto points = expected_points();
+        session_context();
         auto duplication = duplicate(scope, pixels);
         std::optional<PulsePixels> oracle;
         if (pixels) oracle.emplace(*duplication.device.Get());

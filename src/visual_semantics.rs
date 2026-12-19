@@ -188,6 +188,40 @@ fn label_request(
     }
 }
 
+#[derive(Clone)]
+struct FrameBinding {
+    source: VisualSource,
+    digest: String,
+}
+
+impl From<&PerceptionFrame> for FrameBinding {
+    fn from(frame: &PerceptionFrame) -> Self {
+        Self {
+            source: frame.source,
+            digest: frame.digest.clone(),
+        }
+    }
+}
+
+fn grounding_batch(
+    requests: Vec<VisualGroundRequest>,
+    execute: &mut impl FnMut(&Action) -> Result<Value>,
+) -> Result<Value> {
+    let count = requests.len();
+    let result = execute(&Action::DesktopVisualGroundBatch { requests })?;
+    ensure!(
+        result["verified"] == true
+            && result["authorization"] == "proposal_only"
+            && result["input_dispatched"] == false
+            && result["capture_count"] == 1
+            && result["results"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == count),
+        "unbound batch OCR response"
+    );
+    Ok(result["results"].clone())
+}
+
 fn labels(
     requests: Vec<VisualGroundRequest>,
     frame: &PerceptionFrame,
@@ -197,26 +231,59 @@ fn labels(
         return Ok(Vec::new());
     }
     let native: Vec<_> = requests.iter().map(|r| r.native_target.is_some()).collect();
-    let result = execute(&Action::DesktopVisualGroundBatch { requests })?;
-    ensure!(
-        result["verified"] == true
-            && result["authorization"] == "proposal_only"
-            && result["input_dispatched"] == false
-            && result["capture_count"] == 1,
-        "unbound batch OCR response"
-    );
-    let results = result["results"]
-        .as_array()
-        .context("missing batch OCR response")?;
-    ensure!(results.len() == native.len(), "OCR result count mismatch");
-    results
+    let rows = grounding_batch(requests, execute)?;
+    let binding = FrameBinding::from(frame);
+    rows.as_array()
+        .context("missing batch OCR results")?
         .iter()
         .zip(native)
-        .map(|(r, n)| label_evidence(r, n, frame))
+        .map(|(row, native)| label_evidence(row, native, &binding))
         .collect()
 }
 
-fn label_evidence(result: &Value, native: bool, frame: &PerceptionFrame) -> Result<Evidence> {
+/// A mutation candidate and its trigger must come from exactly one fresh,
+/// digest-bound full observation. Worker click authorization remains separate.
+fn reflex_labels(
+    requests: [VisualGroundRequest; 2],
+    execute: &mut impl FnMut(&Action) -> Result<Value>,
+) -> Result<(Option<FrameBinding>, [Evidence; 2], Option<u64>)> {
+    let native = requests.each_ref().map(|r| r.native_target.is_some());
+    let rows = grounding_batch(Vec::from(requests), execute)?;
+    let target = &rows[0];
+    let trigger = &rows[1];
+    let capture = target["capture_us"].as_u64();
+    let Some(digest) = target["frame_sha256_base64"].as_str().filter(|d| {
+        d.len() == 64
+            && d.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) else {
+        return Ok((None, [Evidence::RefreshRequired; 2], capture));
+    };
+    if trigger["frame_sha256_base64"].as_str() != Some(digest)
+        || trigger["source"] != target["source"]
+    {
+        anyhow::bail!("reflex OCR results belong to different frames");
+    }
+    let source: VisualSource = serde_json::from_value(target["source"].clone())?;
+    RegionInput {
+        x: 0,
+        y: 0,
+        width: source.width,
+        height: source.height,
+    }
+    .validate(4096, 4096)?;
+    let binding = FrameBinding {
+        source,
+        digest: digest.to_owned(),
+    };
+    let evidence = [
+        label_evidence(target, native[0], &binding)?,
+        label_evidence(trigger, native[1], &binding)?,
+    ];
+    Ok((Some(binding), evidence, capture))
+}
+
+fn label_evidence(result: &Value, native: bool, frame: &FrameBinding) -> Result<Evidence> {
     if result["verified"] != true
         || result["authorization"] != "proposal_only"
         || result["input_dispatched"] != false
@@ -286,6 +353,43 @@ fn native_hit(
     }
 }
 
+fn to_frame(bounds: [i32; 4], source: VisualSource) -> Option<RegionInput> {
+    let [left, top, right, bottom] = bounds.map(i64::from);
+    let bounds = RegionInput {
+        x: u32::try_from(left - i64::from(source.x)).ok()?,
+        y: u32::try_from(top - i64::from(source.y)).ok()?,
+        width: u32::try_from(right - left).ok()?,
+        height: u32::try_from(bottom - top).ok()?,
+    };
+    bounds.validate(source.width, source.height).ok()?;
+    Some(bounds)
+}
+
+fn reanchor_native(
+    native: &UiaTarget,
+    source: VisualSource,
+    execute: &mut impl FnMut(&Action) -> Result<Value>,
+) -> Result<Evidence> {
+    let value = match execute(&Action::DesktopUiaVisualBounds {
+        target: native.clone(),
+    }) {
+        Ok(value) => value,
+        Err(err) if err.to_string().starts_with("UIA visual bounds: ") => {
+            return Ok(Evidence::RefreshRequired)
+        }
+        Err(err) => return Err(err),
+    };
+    ensure!(
+        value["verified"] == true
+            && value["physical_pixels"] == true
+            && value["input_dispatched"] == false
+            && value["authorization"] == "observation_only",
+        "unverified visual bounds response"
+    );
+    let bounds: [i32; 4] = serde_json::from_value(value["bounds"].clone())?;
+    Ok(to_frame(bounds, source).map_or(Evidence::RefreshRequired, Evidence::Native))
+}
+
 struct Episode {
     tiles: Vec<RegionInput>,
     evidence: Option<Value>,
@@ -293,7 +397,7 @@ struct Episode {
 }
 
 impl Episode {
-    fn matched(&self, frame: &PerceptionFrame) -> bool {
+    fn matched(&self, frame: &FrameBinding) -> bool {
         self.evidence.as_ref().is_some_and(|value| {
             value["feature_review"]["last_frame_sha256_base64"].as_str() == Some(&frame.digest)
                 && serde_json::from_value::<VisualSource>(value["source"].clone()).ok()
@@ -574,11 +678,16 @@ impl Tracker {
             region.validate(state.source.width, state.source.height)?;
         }
         let episode = state.watch(duration_ms, wake, &mut execute)?;
+        if let (Some((target, trigger)), Some(rule)) = (reflex, rule) {
+            return run_reflex(
+                state, target, trigger, rule, wake, episode, total, cancel, execute,
+            );
+        }
         let capture = Instant::now();
         let frame = crate::visual_tracking::observe(&state.scope, &mut execute)?;
         let capture_us = capture.elapsed().as_micros();
         let semantic = Instant::now();
-        let matched = episode.matched(&frame);
+        let matched = episode.matched(&FrameBinding::from(&frame));
         let observation = episode.evidence.as_ref();
         let event_refresh = observation.is_some_and(|v| v["state_refresh_required"] == true);
         let wake_sample =
@@ -630,6 +739,8 @@ impl Tracker {
                     Some(_) => Evidence::RefreshRequired,
                     None => Evidence::Feature(bounds),
                 }
+            } else if let Some(native) = &track.control.native {
+                reanchor_native(native, frame.source, &mut execute)?
             } else {
                 Evidence::RefreshRequired
             };
@@ -657,66 +768,6 @@ impl Tracker {
         }
         invalidate_overlaps(&mut state.tracks);
         let semantic_us = semantic.elapsed().as_micros();
-        if let (Some((target, trigger)), Some(rule)) = (reflex, rule) {
-            let trigger = state.tracks[trigger].evidence;
-            if matched
-                && trigger.label_confirmed()
-                && trigger
-                    .bounds()
-                    .is_some_and(|b| episode.changes(b) > 0 && wake.is_none_or(|r| overlap(b, r)))
-            {
-                let recheck = Instant::now();
-                let target = &state.tracks[target];
-                let request = label_request(
-                    &state.scope,
-                    target
-                        .control
-                        .label
-                        .as_deref()
-                        .context("missing reflex target label")?,
-                    target.control.native.as_ref(),
-                );
-                let evidence = labels(vec![request], &frame, &mut execute)?
-                    .pop()
-                    .context("missing reflex OCR result")?;
-                ensure!(
-                    evidence.label_confirmed(),
-                    "reflex target needs fresh visual identity"
-                );
-                let bounds = evidence.bounds().context("missing current target")?;
-                ensure!(
-                    !overlap(bounds, trigger.bounds().context("missing trigger bounds")?),
-                    "reflex target overlaps trigger witness"
-                );
-                let click = VisualClickRequest {
-                    foreground_pointer: false,
-                    window: state.scope.window.clone(),
-                    process_created: state.scope.process_created,
-                    source: frame.source,
-                    frame_sha256_base64: frame.digest,
-                    target: bounds,
-                    witness: rule.outcome,
-                };
-                click.validate()?;
-                let freshness_us = recheck.elapsed().as_micros();
-                cancel.check()?;
-                let dispatch = Instant::now();
-                let result = execute(&Action::DesktopVisualClick { request: click })?;
-                ensure!(
-                    result["verified"] == true
-                        && result["input_dispatched"] == true
-                        && result["visible_witness_verified"] == true,
-                    "reflex action outcome uncertain"
-                );
-                return Ok(
-                    json!({"route":"G4","trigger":"newly_observed_label_with_sampled_tile_change","action_consumed":true,
-                    "verified":true,"model_calls":0,"watch_wall_us":episode.watch_us,"capture_wall_us":capture_us,"wake_sample_100ns":wake_sample,
-                    "semantic_update_wall_us":semantic_us,"fresh_identity_wall_us":freshness_us,
-                    "approval_dispatch_and_outcome_wall_us":dispatch.elapsed().as_micros(),
-                    "reflex_request_total_us":total.elapsed().as_micros(),"result":result}),
-                );
-            }
-        }
         let response=frame.review(json!({"semantic_status":"observed","controls":describe(&state.tracks,Some(&episode)),
             "reflex_triggered":false,"watch_end_bound_to_fresh_frame":matched,"event_refresh_required":event_refresh,
             "events_prove_pixels":false,"geometry_changed":geometry_changed,"watch_wall_us":episode.watch_us,
@@ -729,6 +780,84 @@ impl Tracker {
         self.0 = Some(state);
         Ok(response)
     }
+}
+
+fn run_reflex(
+    state: WindowState,
+    target: usize,
+    trigger: usize,
+    rule: Reflex,
+    wake: Option<RegionInput>,
+    episode: Episode,
+    total: Instant,
+    cancel: &Cancel,
+    mut execute: impl FnMut(&Action) -> Result<Value>,
+) -> Result<Value> {
+    let requests = [target, trigger].map(|i| {
+        let control = &state.tracks[i].control;
+        label_request(
+            &state.scope,
+            control.label.as_deref().expect("validated reflex label"),
+            control.native.as_ref(),
+        )
+    });
+    let start = Instant::now();
+    cancel.check()?;
+    let (binding, [target, trigger], capture_us) = reflex_labels(requests, &mut execute)?;
+    let identity_us = start.elapsed().as_micros();
+    let matched = binding.as_ref().is_some_and(|frame| episode.matched(frame));
+    let trigger_changed = trigger.label_confirmed()
+        && trigger.bounds().is_some_and(|bounds| {
+            episode.changes(bounds) > 0 && wake.is_none_or(|r| overlap(bounds, r))
+        });
+    let wake_sample = episode
+        .evidence
+        .as_ref()
+        .and_then(|v| v["feature_review"]["wake_sample_100ns"].as_u64());
+    let (Some(frame), true, true) = (binding, matched, trigger_changed) else {
+        return Ok(
+            json!({"semantic_status":"reflex_not_dispatched","reflex_triggered":false,
+            "action_consumed":true,"watch_end_bound_to_fresh_frame":matched,
+            "trigger_evidence":trigger.state(),"target_evidence":target.state(),
+            "watch_wall_us":episode.watch_us,"capture_us":capture_us,"fresh_identity_wall_us":identity_us,
+            "authorization":"proposal_only","input_dispatched":false,"model_calls":0}),
+        );
+    };
+    ensure!(
+        target.label_confirmed(),
+        "reflex target needs fresh visual identity"
+    );
+    let bounds = target.bounds().context("missing current target")?;
+    ensure!(
+        !overlap(bounds, trigger.bounds().context("missing trigger bounds")?),
+        "reflex target overlaps trigger witness"
+    );
+    let click = VisualClickRequest {
+        foreground_pointer: false,
+        window: state.scope.window,
+        process_created: state.scope.process_created,
+        source: frame.source,
+        frame_sha256_base64: frame.digest,
+        target: bounds,
+        witness: rule.outcome,
+    };
+    click.validate()?;
+    cancel.check()?;
+    let dispatch = Instant::now();
+    let result = execute(&Action::DesktopVisualClick { request: click })?;
+    ensure!(
+        result["verified"] == true
+            && result["input_dispatched"] == true
+            && result["visible_witness_verified"] == true,
+        "reflex action outcome uncertain"
+    );
+    Ok(
+        json!({"route":"G4","trigger":"newly_observed_label_with_sampled_tile_change",
+        "action_consumed":true,"verified":true,"model_calls":0,"watch_wall_us":episode.watch_us,
+        "capture_us":capture_us,"wake_sample_100ns":wake_sample,"fresh_identity_wall_us":identity_us,
+        "approval_dispatch_and_outcome_wall_us":dispatch.elapsed().as_micros(),
+        "reflex_request_total_us":total.elapsed().as_micros(),"result":result}),
+    )
 }
 
 fn invalidate_overlaps(tracks: &mut [Track]) {
@@ -868,7 +997,10 @@ mod tests {
         trigger: bool,
         trigger_on_watch: bool,
         wrong_watch_digest: bool,
+        mixed_batch_digest: bool,
+        reference_captures: usize,
         no_sampled_edge: bool,
+        icon_lost: bool,
         fail_dispatch: bool,
         dispatches: usize,
         watch_requests: usize,
@@ -884,7 +1016,10 @@ mod tests {
                 trigger: false,
                 trigger_on_watch: true,
                 wrong_watch_digest: false,
+                mixed_batch_digest: false,
+                reference_captures: 0,
                 no_sampled_edge: false,
+                icon_lost: false,
                 fail_dispatch: false,
                 dispatches: 0,
                 watch_requests: 0,
@@ -910,7 +1045,10 @@ mod tests {
 
         fn action(&mut self, action: &Action) -> Result<Value> {
             match action {
-                Action::DesktopVisualModelImage { .. } => Ok(self.output.clone()),
+                Action::DesktopVisualModelImage { .. } => {
+                    self.reference_captures += 1;
+                    Ok(self.output.clone())
+                }
                 Action::DesktopVisualGroundBatch { requests } => {
                     self.ocr_batch_sizes.push(requests.len());
                     let results:Vec<Value>=requests.iter().map(|request|{
@@ -922,7 +1060,7 @@ mod tests {
                     };
                     json!({"verified":true,"authorization":"proposal_only","input_dispatched":false,
                         "whole_frame_examined":true,"source":self.output["source"],
-                        "frame_sha256_base64":self.digest,"candidates":bounds.into_iter().collect::<Vec<_>>(),
+                        "frame_sha256_base64":if self.mixed_batch_digest&&request.query=="Preview ready"{"different"}else{&self.digest},"candidates":bounds.into_iter().collect::<Vec<_>>(),
                         "status":if bounds.is_some(){"unique_proposal_requires_review"}else{"not_found_in_observed_text"}})
                     }).collect();
                     Ok(
@@ -937,6 +1075,15 @@ mod tests {
                     Ok(
                         json!({"verified":true,"authorization":"observation_only","input_dispatched":false,
                         "physical_pixels":true,"point":{"x":x,"y":y}}),
+                    )
+                }
+                Action::DesktopUiaVisualBounds { target } => {
+                    assert_eq!(*target, native());
+                    let b = self.hit;
+                    Ok(
+                        json!({"verified":true,"authorization":"observation_only","physical_pixels":true,
+                        "input_dispatched":false,"bounds":[-1280+b.x as i32,b.y as i32,
+                            -1280+(b.x+b.width) as i32,(b.y+b.height) as i32]}),
                     )
                 }
                 Action::DesktopVisualFeatureWatch { request } => {
@@ -955,7 +1102,7 @@ mod tests {
                         "changed_regions":if self.no_sampled_edge{vec![ICON]}else{vec![TRIGGER,ICON]},
                         "feature_review":{"last_frame_sha256_base64":if self.wrong_watch_digest{"stale"}else{&self.digest},
                             "wake_sample_100ns":request.wake_region.map(|_|23456),
-                            "targets":[{"id":"panel","local_candidate_bounds":PANEL},{"id":"icon","local_candidate_bounds":self.hit}]}}),
+                            "targets":[{"id":"panel","local_candidate_bounds":PANEL},{"id":"icon","local_candidate_bounds":(!self.icon_lost).then_some(self.hit)}]}}),
                     )
                 }
                 Action::DesktopVisualClick { request } => {
@@ -1009,7 +1156,8 @@ mod tests {
                 assert_eq!(value["model_calls"], 0);
             }
             assert_eq!(fixture.dispatches, 1);
-            assert_eq!(fixture.ocr_batch_sizes, vec![2, 2, 1]);
+            assert_eq!(fixture.ocr_batch_sizes, vec![2, 2]);
+            assert_eq!(fixture.reference_captures, 1);
             assert!(tracker
                 .react(rule(), &cancel, |_| panic!("one-shot replay"))
                 .is_err());
@@ -1030,12 +1178,73 @@ mod tests {
             let result = tracker
                 .react(rule(), &cancel, |a| fixture.action(a))
                 .unwrap();
-            assert_eq!(result["controls"][1]["generation"], 1);
-            assert_eq!(result["controls"][1]["evidence"], "fresh_unique_label");
+            assert_eq!(result["trigger_evidence"], "fresh_unique_label");
             assert_eq!(result["watch_end_bound_to_fresh_frame"], !wrong_digest);
             assert_eq!(result["reflex_triggered"], false);
             assert_eq!(fixture.dispatches, 0);
         }
+    }
+
+    #[test]
+    fn reflex_rejects_mixed_batch_identity_before_any_click() {
+        let mut fixture = Fixture::new();
+        let mut tracker = Tracker::default();
+        let cancel = Cancel::default();
+        tracker
+            .enroll(goal(), &cancel, |a| fixture.action(a))
+            .unwrap();
+        fixture.mixed_batch_digest = true;
+        let error = tracker
+            .react(rule(), &cancel, |a| fixture.action(a))
+            .unwrap_err();
+        assert!(error.to_string().contains("different frames"));
+        assert_eq!(fixture.reference_captures, 1);
+        assert_eq!(fixture.dispatches, 0);
+        assert!(tracker
+            .react(rule(), &cancel, |_| panic!("replayed failed reflex"))
+            .is_err());
+    }
+
+    #[test]
+    fn loses_visual_anchor_then_reacquires_native_icon_using_physical_bounds() {
+        let cancel = Cancel::default();
+        let mut tracker = Tracker::default();
+        let mut fixture = Fixture::new();
+        fixture.icon_lost = true;
+        fixture.trigger_on_watch = false;
+        tracker
+            .enroll(goal(), &cancel, |a| fixture.action(a))
+            .unwrap();
+        let result = tracker
+            .observe(Observe { duration_ms: 280 }, &cancel, |a| fixture.action(a))
+            .unwrap();
+        assert_eq!(result["controls"][2]["review_bounds"]["x"], ICON.x + 4);
+        assert_eq!(result["controls"][2]["evidence"], "fresh_native_hit");
+        assert_eq!(result["executable_target"], false);
+        assert_eq!(fixture.dispatches, 0);
+    }
+
+    #[test]
+    fn physical_bounds_preserve_offset_and_refuse_partial_or_overflowing_boxes() {
+        let source = VisualSource {
+            x: -1920,
+            y: 180,
+            width: 900,
+            height: 600,
+        };
+        let bounds = to_frame([-1910, 195, -1850, 255], source).unwrap();
+        assert_eq!(
+            bounds,
+            RegionInput {
+                x: 10,
+                y: 15,
+                width: 60,
+                height: 60
+            }
+        );
+        assert!(to_frame([-1921, 195, -1850, 255], source).is_none());
+        assert!(to_frame([i32::MIN, 195, i32::MAX, 255], source).is_none());
+        assert!(to_frame([-1910, 195, -1910, 255], source).is_none());
     }
 
     #[test]
