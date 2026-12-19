@@ -10,7 +10,7 @@ use crate::{engine::Cancel,permissions::PinMode};
 // Browser execution is not a model-inference task. Remove the configured
 // model secret before starting its trusted interpreter or descendants.
 fn configure_browser_env(command:&mut std::process::Command){
-    command.env_remove("OPENDIVE_API_KEY");
+    crate::perception_provider::redact_credentials(command);
 }
 const MAX_PLAN:usize=65536;
 const MAX_STEPS:usize=32;

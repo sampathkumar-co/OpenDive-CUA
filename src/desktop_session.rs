@@ -15,6 +15,7 @@ pub fn cli()->Result<()>{
     let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
     let offline=args==["--execute","--trusted-desktop-session","--goals","--local-visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--local-visual-model","--visual-input"];
     let mut local=if offline{Some(crate::visual_local::Session::configured()?)}else{None};
+    let remote=if visual_model&&cfg!(feature="model"){Some(crate::perception_provider::Settings::configured()?)}else{None};
     let visual_input=(offline&&args.last().is_some_and(|s|s=="--visual-input"))||args==["--execute","--trusted-desktop-session","--goals","--visual-input"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
     let goals=offline||visual_model||visual_input||args==["--execute","--trusted-desktop-session","--goals"];
     ensure!(!foreground_keys||goals,"keyboard requires structured goals");
@@ -54,7 +55,7 @@ pub fn cli()->Result<()>{
     let emit=|v:serde_json::Value|->Result<()>{let mut out=io::stdout().lock();writeln!(out,"{}",v)?;out.flush()?;Ok(())};
     let mut worker=None;
     let capabilities=local.as_mut().map(|session|session.capabilities(&cancel)).transpose()?;
-    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
+    if goals{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS,"structured_goals":true,"foreground_keys":foreground_keys,"visual_confirmed_goals":cfg!(feature="visual-ocr"),"selective_visual_goals":cfg!(feature="visual-ocr"),"auto_invoke_goals":visual_input&&cfg!(feature="visual-ocr"),"ordered_workflows":true,"max_workflow_goals":8,"pinned_grid_read_series":true,"max_grid_series_cells":8,"visual_model_enabled":visual_model,"remote_model":remote.as_ref().map(|s|s.describe()).transpose()?,"offline_model":capabilities,"visual_client_input_enabled":visual_input&&cfg!(feature="visual-ocr")}))?;}
     else{emit(serde_json::json!({"ready":true,"max_actions":MAX_STEPS}))?;}
     let steps=std::cell::Cell::new(0usize);
     let mut execute=|a:&Action|->Result<serde_json::Value>{
@@ -98,7 +99,11 @@ pub fn cli()->Result<()>{
             continue;
         }
         if !goals{let action:Action=serde_json::from_slice(&raw)?;ensure!(!matches!(action,Action::DesktopVisualModelImage{..}),"use explicit visual model request");execute(&action)?;continue;}
-        let result=match serde_json::from_slice::<Frame>(&raw)?{
+        let frame=serde_json::from_slice::<Frame>(&raw)?;
+        if !matches!(&frame,Frame::VisualModel{witness:None,native:None,..}){
+            if let Some(session)=local.as_mut(){session.invalidate_review();}
+        }
+        let result=match frame{
             Frame::CrossWindowDrag{drag}=>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");
                 ensure!(steps.get()<MAX_STEPS,"session budget exhausted");
@@ -147,55 +152,33 @@ pub fn cli()->Result<()>{
                         Err(error)=>return Err(error),
                     }
                 }
+                ensure!(witness.is_none(),"model perception is review-only");
                 if let Some(info)=&capabilities{
-                    ensure!(witness.is_none(),"offline model supports review only");
                     ensure!(info["runtime"]["can_attempt"]==true,"offline model dependencies or pinned cache unavailable");
                 }
-                if let Some(w)=&witness{
-                    ensure!(visual_input&&request.capture.region.is_none(),"model client action requires explicit visual input and whole window");
-                    crate::visual_grounding::VisualGroundRequest{window:request.capture.window.clone(),process_created:request.capture.process_created,query:w.clone(),native_target:None,region:None}.validate()?;
-                }
-                ensure!(steps.get()+if witness.is_some(){3}else{2}<=MAX_STEPS,"insufficient action budget");
+                ensure!(steps.get()+2<=MAX_STEPS,"insufficient action budget");
                 let captured=execute(&Action::DesktopVisualModelImage{request:request.capture.clone()})?;
                 let frame=crate::visual_model::PerceptionFrame::from_capture(&request.capture,captured)?;
-                let region=frame.region;
-                let digest=frame.digest.clone();
                 if let Some(session)=local.as_mut(){
                     steps.set(steps.get()+1);
-                    let result=session.ground(&request,frame.source,region,&frame.image,witness,&cancel)?;
+                    let result=session.ground(&request,frame.source,frame.region,&frame.image,None,&cancel)?;
                     return frame.review(result,"local");
                 }
-                let model=crate::visual_model::model_name()?;
-                let step=steps.get()+1;steps.set(step);
-                emit(serde_json::json!({"approval_required":true,"step":step,"kind":"visual_model_upload","provider":"OpenAI","model":model,
-                    "query":request.query,"source":frame.source,"observed_region":region,"image_sha256_base64":digest,"encoded_bytes":frame.image.png_base64.len(),
-                    "notice":"Upload the approved window image to OpenAI; it may include sensitive visible content. No input will be executed."}))?;
-                let answer=read(128)?.context("upload approval input closed")?;
-                ensure!(std::str::from_utf8(&answer)?.trim()=="y","visual model upload declined");
-                cancel.check()?;
-                let mut response=crate::worker::visual_model(&model,&request.query,frame.image.clone(),policy,&cancel)?;
-                cancel.check()?;
-                let proposal:crate::visual_model::Proposal=serde_json::from_value(response["proposal"].clone())?;
-                let candidate=proposal.map(region)?;
-                response["candidate_frame_box"]=serde_json::to_value(candidate)?;
-                response["authorization"]=serde_json::json!("proposal_only");
-                response["source"]=serde_json::to_value(frame.source)?;
-                response["image_sha256_base64"]=serde_json::json!(digest);
-                response["input_dispatched"]=serde_json::json!(false);
-                response["executable_target"]=serde_json::json!(false);
-                response["task_outcome_verified"]=serde_json::json!(false);
-                response["fresh_native_validation_required"]=serde_json::json!(true);
-                response["visual_client_click_eligible"]=serde_json::json!(visual_input&&region.x==0&&region.y==0&&frame.source.width==region.width&&frame.source.height==region.height&&candidate.is_some());
-                if let Some(w)=witness{
-                    let source=frame.source;
-                    let click=crate::visual_model::compile_client_click(&request.capture,source,region,digest,&proposal,w)?;
-                    // User sees the model proposal before the distinct exact
-                    // action approval. Upload consent never grants input.
-                    emit(serde_json::json!({"model_grounding_proposal":true,"observation":response.clone()}))?;
-                    let result=execute(&Action::DesktopVisualClick{request:click})?;
-                    return Ok(serde_json::json!({"verified":true,"route":"model_grounded_visual_client","proposal":response,"result":result,"automatic_approval":false,"task_outcome_verified":false}));
-                }
-                frame.review(response,"authorized_remote")
+                crate::perception_provider::review_remote(remote.as_ref().context("missing perception configuration")?,
+                    &frame,&request.query,policy,&cancel,|mut approval|{
+                        let step=steps.get()+1;
+                        ensure!(step<=MAX_STEPS,"session action budget exhausted");
+                        steps.set(step);
+                        approval["approval_required"]=serde_json::json!(true);
+                        approval["step"]=serde_json::json!(step);
+                        approval["kind"]=serde_json::json!("visual_model_upload");
+                        approval["provider"]=approval["destination"]["provider"].clone();
+                        approval["model"]=approval["destination"]["model"].clone();
+                        emit(approval)?;
+                        let answer=read(128)?.context("upload approval input closed")?;
+                        ensure!(std::str::from_utf8(&answer)?.trim()=="y","visual model upload declined");
+                        Ok(())
+                    })
             })(),
             Frame::Goal{goal}=>crate::desktop_goal::run(&goal,&mut execute),
             Frame::AutoInvoke{goal,phrase}=>(||->Result<serde_json::Value>{

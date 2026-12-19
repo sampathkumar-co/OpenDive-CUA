@@ -893,17 +893,28 @@ fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
         let actual:crate::visual_grounding::RegionInput=serde_json::from_value(local["observed_region"].clone())?;
         ensure!(actual==region,"vision crop changed");
         if r.auto_region{let actual_source:crate::visual_model::FrameSource=serde_json::from_value(local["source"].clone())?;ensure!(actual_source==source,"automatic region source changed");}
-        let image:crate::visual_model::Image=serde_json::from_value(local["image"].clone())?;
-        image.validate()?;ensure!(image.width==region.width&&image.height==region.height,"vision image size changed");
-        let model=crate::visual_model::model_name()?;
-        ensure!(consent(&format!("Send captured {}x{} {} and query {:?} to OpenAI model {:?}? Pixels may contain private information: approve only if this entire region is safe to share. No raw pixels will be printed.",image.width,image.height,if r.auto_region{"whole selected window"}else{"crop"},r.query,model),&cancel)?,"vision transmission denied");
-        cancel.check()?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
-        let result=worker::visual_model(&model,&r.query,image,Policy{cloud:true,..policy},&cancel)?;
-        cancel.check()?;
-        let proposal:crate::visual_model::Proposal=serde_json::from_value(result["proposal"].clone())?;
-        let mapped=proposal.map(actual)?;
-        println!("{}",json!({"event":"locate_observation","route":"visual_model","proposal":proposal,"candidate":mapped,"coordinate_space":"frame_pixels","observed_region":actual,"source":local["source"],"capture_us":local["capture_us"],"model":model,"inference_us":result["inference_us"],"input_tokens":result["input_tokens"],"output_tokens":result["output_tokens"],"input_dispatched":false,"executable_target":false,"task_completed":false,"model_calls":1,"elapsed_us":start.elapsed().as_micros()}));
+        let capture_us=local["capture_us"].clone();
+        let frame=crate::visual_model::PerceptionFrame::from_capture(&capture,local)?;
+        let settings=crate::perception_provider::Settings::configured()?;
+        let calls=std::cell::Cell::new(0);
+        let mut result=crate::perception_provider::review_remote(&settings,&frame,&r.query,
+            Policy{cloud:true,..policy},&cancel,|approval|{
+                ensure!(consent(&format!("Approve this visual upload for review only? {}",crate::approval::display_json(&approval)?),&cancel)?,
+                    "vision transmission denied");
+                calls.set(calls.get()+1);
+                println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
+                Ok(())
+            })?;
+        result["event"]=json!("locate_observation");
+        result["route"]=json!("visual_model");
+        result["candidate"]=result["candidate_frame_box"].clone();
+        result["observed_region"]=json!(actual);
+        result["coordinate_space"]=json!("frame_pixels");
+        result["capture_us"]=capture_us;
+        result["task_completed"]=json!(false);
+        result["model_calls"]=json!(calls.get());
+        result["elapsed_us"]=json!(start.elapsed().as_micros());
+        println!("{result}");
         return Ok(());
     }
     ensure!(r.vision_invoke.is_none(),"vision invocation not applicable: OCR candidate exists; use native visual planning");

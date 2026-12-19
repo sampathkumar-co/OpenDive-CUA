@@ -45,6 +45,7 @@ pub mod visual_grounding;
 pub mod visual_reference;
 
 pub mod visual_model;
+pub mod perception_provider;
 pub mod visual_local;
 mod visual_controls;
 

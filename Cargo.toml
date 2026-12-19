@@ -15,10 +15,11 @@ crc32fast = "1"
 ctrlc = "3"
 tempfile = "3"
 ureq = { version = "2", features = ["json"], optional = true }
+url = { version = "2", optional = true }
 
 [features]
 default = ["model"]
-model = ["dep:ureq"]
+model = ["dep:ureq", "dep:url"]
 visual-ocr = []
 
 [target.'cfg(target_os = "linux")'.dependencies]

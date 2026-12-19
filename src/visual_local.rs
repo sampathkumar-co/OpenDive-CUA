@@ -26,6 +26,7 @@ pub const MODELS: [(&str, &str); 2] = [
     ),
 ];
 const MIN_CONFIDENCE: f64 = 0.9;
+const REVIEW_CACHE_TTL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,7 +151,7 @@ pub struct Session {
     python: PathBuf,
     model: &'static str,
     revision: &'static str,
-    last: Option<([u8; 32], Reply)>,
+    last: Option<([u8; 32], Instant, Reply)>,
 }
 impl Session {
     pub fn configured() -> Result<Self> {
@@ -234,6 +235,9 @@ impl Session {
     }
     pub fn clear(&mut self) {
         #[cfg(windows)] {self.pipe=None;}
+        self.invalidate_review();
+    }
+    pub fn invalidate_review(&mut self) {
         self.last = None;
     }
     pub fn ground(
@@ -267,20 +271,21 @@ impl Session {
         let frame_digest = format!("{:x}", Sha256::digest(image.png_base64.as_bytes()));
         let key: [u8; 32] = Sha256::digest(serde_json::to_vec(&(&request.capture, (self.model!=DETECTOR.0).then_some(&request.query), &digest, source))?).into();
         let start = Instant::now();
-        let cached = self.last.as_ref().filter(|(k, _)| k == &key);
-        let hit = cached.is_some();
-        let proposal = if let Some((_, p)) = cached {
-            p.clone()
+        let cached=self.last.take().filter(|(cached_key,captured,_)|
+            *cached_key==key && start.duration_since(*captured)<=REVIEW_CACHE_TTL);
+        let hit=cached.is_some();
+        let (captured,proposal)=if let Some((_,captured,proposal))=cached {
+            (captured,proposal)
         } else {
             let reply=self.run(json!({"model":self.model,"revision":self.revision,"image":image,"query":request.query}),cancel,120)?;
             ensure!(reply.len() <= if self.model==DETECTOR.0 {98304}else{2048}, "oversize point response");
-            serde_json::from_slice(&reply).context("invalid offline proposal")?
+            (start,serde_json::from_slice(&reply).context("invalid offline proposal")?)
         };
         cancel.check()?;
         if let Reply::Boxes(b)=&proposal{
             ensure!(self.model==DETECTOR.0 && b.side==1280,"unexpected proposal type");
             let boxes=b.project(&digest,region)?;
-            self.last=Some((key,proposal.clone()));
+            self.last=Some((key,captured,proposal.clone()));
             return Ok(json!({"status":"semantic_identity_unavailable","model":self.model,"revision":self.revision,
                 "candidate_frame_boxes":boxes,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,
                 "cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),
@@ -292,7 +297,7 @@ impl Session {
             Reply::Semantic(p)=>p.map(self.model,&digest,region)?,
             Reply::Scored(p)=>p.map(self.model,&digest,region)?,
         };
-        self.last = Some((key, proposal.clone()));
+        self.last = Some((key,captured,proposal.clone()));
         let observation = json!({"proposal":proposal,"uncalibrated_point":true,"candidate_frame_point":point,"source":source,"observed_region":region,"image_sha256_base64":frame_digest,"cache_hit":hit,"inference_calls":u8::from(!hit),"lookup_and_inference_us":start.elapsed().as_micros(),"authorization":"proposal_only","input_dispatched":false,"task_outcome_verified":false});
         Ok(observation)
     }

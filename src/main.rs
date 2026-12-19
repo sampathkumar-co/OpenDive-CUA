@@ -22,6 +22,11 @@ fn main()->Result<()>{
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-desktop-worker")){return opendive::worker::desktop_entry();}
     #[cfg(windows)]
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("vision-providers")){
+        ensure!(env::args_os().nth(2).is_none(),"unexpected provider discovery argument");
+        println!("{}",opendive::perception_provider::Settings::configured()?.describe()?);
+        return Ok(());
+    }
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("browser")){return opendive::browser::cli();}
     let mut args=env::args().skip(1);
     let root=PathBuf::from(args.next().ok_or_else(||anyhow::anyhow!("usage: opendive WORKSPACE [--execute (--isolated | --trusted-workspace)] [--cloud] [--desktop] [--session-read] [--session-create] [--cache DIR] [--expect-plan-sha256 HEX] (--intent TEXT | --plan FILE | --voice-helper ABSOLUTE_EXE [--voice-script ABSOLUTE_PY])"))?);

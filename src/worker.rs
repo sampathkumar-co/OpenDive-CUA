@@ -14,7 +14,7 @@ const REAP_GRACE:Duration=Duration::from_millis(100);
 enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
     Cloud{intent:String},
-    VisualModel{model:String,query:String,image:crate::visual_model::Image},
+    VisualModel{profile:crate::perception_provider::Profile,fallback:bool,query:String,image:crate::visual_model::Image},
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     SkillCloud{query:crate::skills::SkillQuery},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery},
@@ -25,7 +25,7 @@ enum Request{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-enum Reply{Value{value:Value},Error{message:String}}
+enum Reply{Value{value:Value},Error{message:String},ProviderUnavailable{http_code:u16}}
 struct Running{
     child:Option<Child>,
     #[cfg(windows)] job:Option<crate::windows_job::Job>,
@@ -171,7 +171,13 @@ pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadlin
 fn configure_request_env(command:&mut Command,request:&Request){
     match request{
         Request::Action{isolated:true,..}=>{command.env_clear();},
-        Request::Action{..}=>{command.env_remove("OPENDIVE_API_KEY");},
+        Request::Action{..}=>crate::perception_provider::redact_credentials(command),
+        Request::VisualModel{profile,fallback,..}=>{
+            let name=profile.key_name(*fallback);
+            let selected=std::env::var_os(name);
+            crate::perception_provider::redact_credentials(command);
+            if let Some(key)=selected{command.env(name,key);}
+        },
         _=>{}
     }
 }
@@ -185,6 +191,7 @@ fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
     match serde_json::from_slice::<Reply>(&bytes)?{
         Reply::Value{value}=>Ok(value),
         Reply::Error{message}=>bail!("{message}"),
+        Reply::ProviderUnavailable{http_code}=>Err(crate::perception_provider::Unavailable(http_code).into()),
     }
 }
 pub fn action(workspace:&Workspace,policy:Policy,a:&Action,cancel:&Cancel)->Result<Value>{
@@ -196,9 +203,10 @@ pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
     ensure!(intent.len()<=4096,"intent exceeds limit");
     Ok(serde_json::from_value(invoke(&Request::Cloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?)
 }
-pub fn visual_model(model:&str,query:&str,image:crate::visual_model::Image,policy:Policy,cancel:&Cancel)->Result<Value>{
+pub fn visual_model(profile:&crate::perception_provider::Profile,fallback:bool,query:&str,image:crate::visual_model::Image,policy:Policy,cancel:&Cancel)->Result<Value>{
     policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
-    invoke(&Request::VisualModel{model:model.into(),query:query.into(),image},cancel,Duration::from_secs(30))
+    profile.validate()?;
+    invoke(&Request::VisualModel{profile:profile.clone(),fallback,query:query.into(),image},cancel,crate::perception_provider::worker_timeout(profile))
 }
 pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
     voice_cloud_with_context(intent,None,cancel)
@@ -249,7 +257,7 @@ pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)-
 fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
-        Request::VisualModel{model,query,image}=>crate::visual_model::infer(&model,&query,&image),
+        Request::VisualModel{profile,fallback,query,image}=>crate::perception_provider::infer(&profile,fallback,&query,&image),
         Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
         Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
@@ -321,7 +329,10 @@ pub fn entry()->Result<()>{
     ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
     let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
         Ok(value)=>Reply::Value{value},
-        Err(e)=>Reply::Error{message:format!("{e:#}")},
+        Err(e)=>match e.downcast_ref::<crate::perception_provider::Unavailable>(){
+            Some(status)=>Reply::ProviderUnavailable{http_code:status.0},
+            None=>Reply::Error{message:format!("{e:#}")},
+        },
     };
     let b=serde_json::to_vec(&reply)?;
     ensure!(b.len()<=MAX_REPLY,"worker response exceeds limit");
@@ -473,7 +484,7 @@ impl PersistentDesktop {
         cancel.check()?;
         let mut cmd=Command::new(std::env::current_exe()?);
         cmd.arg("--internal-desktop-worker");
-        cmd.env_remove("OPENDIVE_API_KEY");
+        crate::perception_provider::redact_credentials(&mut cmd);
         #[cfg(target_os="linux")] {
         cmd.process_group(0);
         let parent=std::process::id() as libc::pid_t;
@@ -547,6 +558,7 @@ impl PersistentDesktop {
         let value=match serde_json::from_slice::<Reply>(&bytes)?{
             Reply::Value{value}=>value,
             Reply::Error{message}=>bail!("{message}"),
+            Reply::ProviderUnavailable{..}=>bail!("unexpected desktop worker reply"),
         };
         self.count+=1;
         let expected_pid=self.running.child.as_ref().context("missing desktop worker")?.id();

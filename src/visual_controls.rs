@@ -29,7 +29,7 @@ pub struct Goal {
 
 // Decode only the broker's RGB8 PNG with one IDAT chunk and Sub-filter rows.
 // No untrusted image format autodetection, disk writes or additional codecs.
-fn decode_capture(image:&Image)->Result<Vec<u8>>{
+pub(crate) fn decode_capture(image:&Image)->Result<Vec<u8>>{
     image.validate()?;
     let png=STANDARD.decode(&image.png_base64)?;
     ensure!(png.len()>=57 && png[24..29]==[8,2,0,0,0] && &png[37..41]==b"IDAT","unexpected capture encoding");
