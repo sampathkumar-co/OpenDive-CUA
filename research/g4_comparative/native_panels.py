@@ -11,6 +11,7 @@ from tkinter import ttk
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"tools"))
 from g4_native_accuracy_frames import screenshot, user
 import win32gui
+from win32process import GetWindowThreadProcessId
 
 
 def button_panel(root):
@@ -75,7 +76,7 @@ def instrument_panel(root):
     ]
 
 
-def float_window(root):
+def show_window(root):
     root.update_idletasks()
     root.deiconify()
     root.update()
@@ -89,7 +90,8 @@ def capture(root,build,layout,geometry):
         child.destroy()
     root.geometry(geometry)
     targets,queries=build(root)
-    window=float_window(root)
+    window=show_window(root)
+    assert GetWindowThreadProcessId(window)[1]==os.getpid()
     png,size,(left,top)=screenshot(window)
     rows=[]
     for query,status,key in queries:

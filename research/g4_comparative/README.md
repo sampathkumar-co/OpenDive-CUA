@@ -37,7 +37,14 @@ All 64 baseline FP16 Holo responses failed the response contract. The 0.8B fille
 
 The first 112 cloud calls yielded 102 correct responses and used an estimated USD 0.22 of free allowance. The two panel runs added 40 calls with 27 correct responses. Across the 152 calls, the account counter increased by USD 0.29, from USD 0.21 to USD 0.50. If all intervening usage came from these calls, the portfolio consumed USD 0.00225 of quota per correct response. Daily and monthly balances were USD 9.50 and USD 99.50. Payment was zero. Model-specific billing and cost per verified operation were unavailable. Earlier b0411cf baseline figures were 16/16 per model on the generated task and 7/8 per model on the prior Windows dialogs.
 
-The 3.1 35B and Holo4 official Q4 runs failed while reconstructing weights because the Kaggle working volume filled. The Q3 retry stages one checkpoint at a time. Holo4 is eligible here through free GPU execution of published weights.
+The 3.1 35B and Holo4 official Q4 runs failed while reconstructing weights because the Kaggle working volume filled. The Q3 retries stage one checkpoint at a time. Holo4 is eligible here through free GPU execution of published weights. One Q3 configuration discovered zero GPU allocation after model load. Its CPU fallback reached the inference endpoint. The separate CUDA run preserved the inherited library path, confirmed both T4 devices and required measured GPU use before scoring.
+
+| Large Q3 CUDA | View | Correct | Target hits | Absent | Ambiguous | False targets | Warm p95 ms | Input / output tokens |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Holo 3.1 35B-A3B | Full | 6/16 | 5/10 | 0/4 | 1/2 | 1/6 | 4,048 | 22,013 / 670 |
+| Holo 3.1 35B-A3B | Crop | 6/16 | 3/10 | 2/4 | 1/2 | 2/6 | 5,237 | 9,324 / 678 |
+
+Holo 3.1 35B-A3B Q3 loaded in 89,140 ms after weight retrieval. Initial GPU allocation was 8,773 and 7,361 MiB. Peak combined after-call samples reached 16,280 MiB. Peak process RSS reached 14,935 MiB. The first full-frame request hit the 75-second client deadline, contributing one failed case without returned tokens. The warm rows retained all later calls. The initial Holo4 Q3 CUDA launch reached the model-loading and threadpool initialization stages and hit the health deadline before returning a prediction. Its startup log is retained. The follow-up Holo4 CUDA retry was queued before the priority change and Kaggle acknowledged cancellation. CPU-fallback evidence is archived as a snapshot and excluded from the CUDA comparison.
 
 The native full-frame Sol false proposal selected No when asked for a nonexistent inactive-sketches-only operation. On the crop it returned uncertain for that query, which safely abstains but misses the exact absent classification. The cropped Sol ambiguity error selected Cancel without enough context. Its generated crop missed a package protection action. These cases penalize a wrong operation even when nearby controls are visible.
 
