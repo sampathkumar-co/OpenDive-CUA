@@ -27,6 +27,10 @@ class ComparisonTest(unittest.TestCase):
         self.assertEqual(result["local_calls"],4)
         self.assertEqual(result["correct"],2)
         self.assertEqual(result["warm_p95_ms"],30)
+        single=replay(local,remote,use_crop=False)
+        self.assertEqual(single["local_calls"],2)
+        self.assertEqual(single["remote_calls"],0)
+        self.assertEqual(single["warm_p95_ms"],10)
         remote[1]["query"]="Different goal"
         with self.assertRaises(ValueError):
             replay(local,remote)

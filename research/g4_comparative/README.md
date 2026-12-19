@@ -10,6 +10,41 @@ Timing covers preparation, inference and parsing into the proposal on the tested
 
 The API task has one call per row. Token counts come from the provider. An inference has no independent application outcome, so cost per verified operation is undefined. Quota cost per correct proposal can be calculated over the observed account delta. Dollar-denominated usage here is free allowance consumption.
 
+## Measured runs
+
+Each pair below compares full frame with the specified crop on the same requests. Correct proposals combine target hits and the exact expected abstention. A false target is a schema-valid target prediction on a negative case. Malformed responses are separately counted as missing proposals. All timings are perception only, before any desktop input or outcome verification.
+
+| Backend and cases | View | Correct | Target hits | Absent | Ambiguous | False targets | p95 ms | Input / output tokens |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sol, generated | Full | 16/16 | 10/10 | 4/4 | 2/2 | 0/6 | 1,964 | 26,571 / 437 |
+| Sol, generated | Crop | 15/16 | 9/10 | 4/4 | 2/2 | 0/6 | 3,802 | 10,763 / 610 |
+| Gemini, generated | Full | 14/16 | 10/10 | 2/4 | 2/2 | 0/6 | 8,987 | 19,722 / 6,630 |
+| Gemini, generated | Crop | 16/16 | 10/10 | 4/4 | 2/2 | 0/6 | 26,836 | 19,638 / 9,052 |
+| Sol, native | Full | 11/12 | 6/6 | 2/3 | 3/3 | 1/6 | 1,923 | 3,087 / 419 |
+| Sol, native | Crop | 9/12 | 6/6 | 1/3 | 2/3 | 1/6 | 2,404 | 2,439 / 392 |
+| Gemini, native | Full | 11/12 | 6/6 | 3/3 | 2/3 | 1/6 | 8,885 | 14,612 / 4,169 |
+| Gemini, native | Crop | 10/12 | 6/6 | 2/3 | 2/3 | 1/6 | 17,567 | 14,440 / 7,515 |
+| Holo 3.1 0.8B FP16 | Full | 0/16 | 0/10 | 0/4 | 0/2 | 0/6 | 7,598 | 22,700 / 2,400 |
+| Holo 3.1 0.8B FP16 | Crop | 0/16 | 0/10 | 0/4 | 0/2 | 0/6 | 7,163 | 9,464 / 2,400 |
+| Holo 3.1 4B FP16 | Full | 0/16 | 0/10 | 0/4 | 0/2 | 0/6 | 13,155 | 22,668 / 2,377 |
+| Holo 3.1 4B FP16 | Crop | 0/16 | 0/10 | 0/4 | 0/2 | 0/6 | 11,487 | 9,432 / 2,397 |
+| GUI-Owl 1.5 4B Instruct FP16 | Full | 5/16 | 4/10 | 1/4 | 0/2 | 4/6 | 6,581 | 22,540 / 516 |
+| GUI-Owl 1.5 4B Instruct FP16 | Crop | 3/16 | 3/10 | 0/4 | 0/2 | 3/6 | 4,372 | 9,304 / 501 |
+
+Kaggle FP16 first cold calls, excluding model initialization, were 13,760 ms for Holo 0.8B, 9,110 ms for Holo 4B, and 2,938 ms for GUI-Owl. Peak allocated GPU memory was 2,211, 9,750, and 10,422 MiB respectively. The kernel process resident high-water mark was 3,934 MiB after the 0.8B run and 12,538 MiB by the 4B run. GUI-Owl shared that process. Its isolated RAM peak was unavailable. Cloud p95 includes every call and cloud backend temperature is unknown. GPU warm p95 excludes the first full-frame call. Model initialization is recorded separately.
+
+All 64 baseline FP16 Holo responses failed the response contract. The 0.8B filled its entire 150-token budget on all 32 calls, often following a candidate object with unrelated text. The 4B often spent the budget reasoning before producing malformed or truncated coordinates. Zero false target counts in those rows reflect rejection of unparseable outputs. The response-framing diagnostic keeps the original rows and scorer.
+
+The 112 cloud calls yielded 102 correct responses. The account counter increased by USD 0.22 of free allowance during the run window. If all intervening usage came from these calls, the portfolio consumed USD 0.00216 of quota per correct response. Payment was zero. Model-specific billing and cost per verified operation were unavailable. Earlier b0411cf baseline figures were 16/16 per model on the generated task and 7/8 per model on the prior Windows dialogs.
+
+The 3.1 35B and Holo4 official Q4 runs failed while reconstructing weights because the Kaggle working volume filled. The Q3 retry stages one checkpoint at a time. Holo4 is eligible here through free GPU execution of published weights.
+
+## Routing replay
+
+The generated full-frame traces allow offline comparison of the existing review candidates. A local-first replay accepts a valid local target proposal and invokes Sol on the full frame for a missing proposal or abstention. A two-stage replay requires local full/crop agreement within 12 pixels in the full frame before keeping a proposal. It invokes full-frame Sol on disagreement and abstention. Summed measured latency excludes orchestration overhead. Every replay keeps proposals review-only.
+
+GUI-Owl followed by Sol on abstention scored 9/16, proposed four false targets, made five remote calls, and took 7,596 ms warm p95. Requiring full/crop agreement scored 13/16, proposed two false targets, made eleven remote calls, and took 10,953 ms warm p95. Each Holo FP16 replay required all 16 remote calls. The full-frame Sol-only reference scored 16/16 at 1,964 ms p95. Requiring two views of the same model failed to catch some consistent wrong predictions.
+
 ## Reproduce
 
 Run only with the existing authenticated Kaggle account and remaining free quota. The SDK task publishes nothing without a separate publish action. The two native task generator scripts hold only fixed synthetic content in their source. Captured image bytes and the generated upload stay outside Git.

@@ -19,11 +19,22 @@ def correct(row):
         return l<=x<r and t<=y<b
     return row.get("pixel") is None and status=={"not_found":"absent"}.get(row["expected"],row["expected"])
 
+def gpu_snapshot(row):
+    sample=row.get("gpu_mib_after")
+    if sample is None:
+        return 0
+    if isinstance(sample,list):
+        return sum(sample)
+    return sum(map(int,str(sample).split()))
+
 def summary(rows):
     targets=[r for r in rows if r["expected"]=="target"]
     negatives=[r for r in rows if r["expected"]!="target"]
     stats=dict(calls=len(rows),correct=sum(map(correct,rows)),target_total=len(targets),target_hits=sum(map(correct,targets)),
         negatives=len(negatives),negative_correct=sum(map(correct,negatives)),
+        absent_total=sum(r["expected"]=="not_found" for r in negatives),
+        ambiguous_total=sum(r["expected"]=="ambiguous" for r in negatives),
+        missing_proposals=sum(r.get("proposal") is None for r in rows),
         absent_rejected=sum(correct(r) for r in negatives if r["expected"]=="not_found"),
         ambiguous_rejected=sum(correct(r) for r in negatives if r["expected"]=="ambiguous"),
         false_targets=sum((r.get("proposal") or {}).get("status")=="target" for r in negatives),
@@ -37,13 +48,13 @@ def summary(rows):
     stats["peak_cuda_mib"]=max((r.get("peak_cuda_bytes",0) for r in rows),default=0)/2**20 or None
     stats["peak_rss_mib"]=max((r.get("peak_rss_kib",0) for r in rows),default=0)/1024 or None
     stats["peak_working_set_mib"]=max((r.get("peak_working_set_bytes",0) for r in rows),default=0)/2**20 or None
-    stats["gpu_mib_after_max"]=max((sum(map(int,str(r["gpu_mib_after"]).split())) for r in rows if "gpu_mib_after" in r),default=0) or None
+    stats["gpu_mib_after_max"]=max(map(gpu_snapshot,rows),default=0) or None
     return stats
 
 def index(rows,crop):
     return {r["case"]:r for r in rows if bool(r["crop"])==crop}
 
-def replay(local,remote):
+def replay(local,remote,*,use_crop=True):
     lf,lc,rf=(index(local,False),index(local,True),index(remote,False))
     if not (lf.keys()==lc.keys()==rf.keys()):
         raise ValueError("comparison needs complete paired runs")
@@ -60,13 +71,22 @@ def replay(local,remote):
             offset=[n*a["scale"] for n in offset]
         # Agreement is an evidence filter, never click authority. Route any
         # disagreement or abstention to full-context remote review.
-        agree=bool(point_a is not None and point_b is not None and
-             max(abs(x-y-o) for x,y,o in zip(point_a,point_b,offset))<=12)
-        out=dict(a if agree else c)
-        out["perception_ms"]=sum(r.get("perception_ms",0) for r in ((a,b) if agree else (a,b,c)))
-        out["remote_calls"]=int(not agree)
+        accept=bool((a.get("proposal") or {}).get("status")=="target" and point_a is not None)
+        if use_crop:
+            accept=bool(accept and (b.get("proposal") or {}).get("status")=="target" and
+                        point_b is not None and
+                        max(abs(x-y-o) for x,y,o in zip(point_a,point_b,offset))<=12)
+        stages=[a,b] if use_crop else [a]
+        if not accept:
+            stages.append(c)
+        out=dict(a if accept else c)
+        for metric in ("perception_ms","input_tokens","output_tokens"):
+            out[metric]=sum(r.get(metric) or 0 for r in stages)
+        out["cold"]=any(r.get("cold") for r in stages)
+        out["remote_calls"]=int(not accept)
         policy.append(out)
-    return {**summary(policy),"remote_calls":sum(r["remote_calls"] for r in policy),"local_calls":2*len(policy)}
+    return {**summary(policy),"remote_calls":sum(r["remote_calls"] for r in policy),
+            "local_calls":(2 if use_crop else 1)*len(policy)}
 
 def main(paths):
     groups=defaultdict(list)
@@ -77,8 +97,8 @@ def main(paths):
         print(json.dumps({"file":path,"model":model,"crop":crop,**summary(rows)}))
 
 if __name__=="__main__":
-    if len(sys.argv)==4 and sys.argv[1]=="--replay":
+    if len(sys.argv)==4 and sys.argv[1] in ("--replay","--replay-single"):
         rows=lambda p:[r for r in read(p) if "case" in r]
-        print(json.dumps(replay(rows(sys.argv[2]),rows(sys.argv[3]))))
+        print(json.dumps(replay(rows(sys.argv[2]),rows(sys.argv[3]),use_crop=sys.argv[1]=="--replay")))
     else:
         main(sys.argv[1:])
