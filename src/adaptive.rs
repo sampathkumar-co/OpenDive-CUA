@@ -1247,16 +1247,52 @@ fn validate_locate_query(query:&str)->Result<()>{
     Ok(())
 }
 #[cfg(windows)]
+fn read_locate_request(path:&Path)->Result<LocateRequest>{
+    let mut bytes=Vec::new();
+    std::fs::File::open(path)?.take(65537).read_to_end(&mut bytes)?;
+    ensure!(bytes.len()<=65536,"locate request budget");
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[cfg(windows)]
 fn locate_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(a.len()==2||a.len()==3&&a[2]=="--cloud","usage: opendive adaptive --visual-locate REQUEST [--cloud]");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[1]))?.take(65537).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=65536,"locate request budget");
-    let r:LocateRequest=serde_json::from_slice(&bytes)?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_locate(r,a.len()==3,&cancel).map(|_| ())
+    let request=read_locate_request(Path::new(&a[1]))?;
+    let cancel=Cancel::default();
+    crate::engine::install_cli_signal_handler(&cancel)?;
+    run_locate(request,a.len()==3,&cancel).map(|_| ())
 }
+
+#[cfg(windows)]
+fn locate_batch_cli(paths:&[std::ffi::OsString])->Result<()>{
+    ensure!((2..=8).contains(&paths.len()),"visual locate batch requires two to eight requests");
+    let requests=paths.iter().map(|path|read_locate_request(Path::new(path))).collect::<Result<Vec<_>>>()?;
+    for request in &requests {
+        ensure!(request.inventory_review&&request.visual_fallback&&!request.auto_region
+            &&request.vision_region.is_none()&&request.vision_invoke.is_none(),
+            "visual locate batch accepts only local inventory reviews");
+        validate_locate_query(&request.query)?;
+        request.window.validate()?;
+    }
+    let cancel=Cancel::default();
+    crate::engine::install_cli_signal_handler(&cancel)?;
+    // Each request resolves the identity, obtains consent and captures again.
+    // The worker retains graphics and recognition resources, never prior evidence.
+    let mut worker=None;
+    for request in requests {
+        run_locate_in_worker(request,false,&cancel,&mut worker)?;
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
+    run_locate_in_worker(r,vision,cancel,&mut None)
+}
+
+#[cfg(windows)]
+fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
+    worker:&mut Option<crate::worker::PersistentDesktop>)->Result<bool>{
     use crate::semantic::{Snapshot,UiaTarget};
     validate_locate_query(&r.query)?;r.window.validate()?;
     ensure!(!(r.auto_region&&r.vision_region.is_some())&&vision==(r.auto_region||r.vision_region.is_some()),"vision requires explicit cloud flag and exactly one region mode");
@@ -1267,9 +1303,12 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
     if vision{ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let start=Instant::now();
-    ensure!(consent(&format!("Inspect desktop for selected window? {}",crate::approval::display_json(&r.window)?),&cancel)?,"window discovery denied");
-    let mut worker=crate::worker::PersistentDesktop::start(policy,&cancel)?;
-    let initial=worker.action(&Action::DesktopInspect,policy,&cancel)?;
+    ensure!(consent(&format!("Inspect desktop for selected window? {}",crate::approval::display_json(&r.window)?),cancel)?,"window discovery denied");
+    if worker.is_none(){
+        *worker=Some(crate::worker::PersistentDesktop::start(policy,cancel)?);
+    }
+    let worker=worker.as_mut().context("desktop worker unavailable")?;
+    let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
     let snap:Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     snap.validate()?;ensure!(!snap.truncated,"incomplete window inventory");
     let candidates=snap.windows.iter().filter(|w|w.pid==r.window.pid&&w.class==r.window.class&&w.name==r.window.name).collect::<Vec<_>>();
@@ -1604,6 +1643,12 @@ pub fn cli()->Result<()>{
         return locate_cli(&a);
         #[cfg(not(windows))]
         anyhow::bail!("visual locate currently Windows-only");
+    }
+    if a.first().is_some_and(|x|x=="--visual-locate-batch"){
+        #[cfg(windows)]
+        return locate_batch_cli(&a[1..]);
+        #[cfg(not(windows))]
+        anyhow::bail!("visual locate batch currently Windows-only");
     }
     if a.first().is_some_and(|x|x=="--transfer-local"){
         #[cfg(any(target_os="linux",windows))]

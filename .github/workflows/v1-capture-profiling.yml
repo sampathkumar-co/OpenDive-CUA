@@ -46,6 +46,14 @@ jobs:
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           }
+      - name: Compare separately approved observations in one worker
+        shell: pwsh
+        run: |
+          foreach ($rep in 1..3) {
+            python -B tools/g4_inventory_fixture.py target/release/opendive.exe visual_fixture.exe "phase-evidence/batch-$rep.json" --query 'South lane' --expect-query-matches 1 --batch-count 5 2>&1 |
+              Tee-Object -Append phase-evidence/probe-log.txt
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

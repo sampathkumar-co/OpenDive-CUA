@@ -21,6 +21,7 @@ def main():
     parser.add_argument("output",type=Path)
     parser.add_argument("--query",default="Inspect")
     parser.add_argument("--expect-query-matches",type=int)
+    parser.add_argument("--batch-count",type=int,choices=range(1,9),default=1)
     args=parser.parse_args()
     user=bind_user32()
     if user.FindWindowW(WINDOW_CLASS,WINDOW_TITLE):
@@ -43,7 +44,8 @@ def main():
                 "query":args.query,"visual_fallback":True,"inventory_review":True}),encoding="utf-8")
             env={k:v for k,v in os.environ.items() if not k.endswith("_API_KEY")}
             env.update(OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1")
-            process=subprocess.Popen([str(args.binary.resolve(strict=True)),"adaptive","--visual-locate",str(request)],
+            command="--visual-locate" if args.batch_count==1 else "--visual-locate-batch"
+            process=subprocess.Popen([str(args.binary.resolve(strict=True)),"adaptive",command,*([str(request)]*args.batch_count)],
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding="utf-8",
                 env=env,creationflags=subprocess.CREATE_NO_WINDOW)
             events=queue.Queue()
@@ -97,18 +99,21 @@ def main():
             json.dump({"exit":status,"approvals":approvals,"events":results,"diagnostics":details,"observed_clicks":clicks},output,indent=2)
             output.write("\n")
         assert status==0 and clicks==0,details
-        [event]=[r for r in results if r.get("route")=="visual_inventory"]
-        assert event["perception"]["image_sha256_base64"]==event["image_sha256_base64"]
-        assert event["perception"]["window"]["pid"]==fixture.pid and event["model_calls"]==0
-        assert event["authority"]=="review_only" and event["input_dispatched"] is False
-        assert event["executable_target"] is False and event["task_completed"] is False
-        if args.expect_query_matches is not None:
-            assert event["query_match_count"]==args.expect_query_matches,event
-            assert event["shape_scope_complete"] is (args.expect_query_matches!=1),event
-        print(json.dumps({"query_match_count":event.get("query_match_count"),
-            "shape_region":event.get("shape_region"),"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
-            "capture_us":event["capture_us"],"perception_us":event["timings_us"]["total"],
-            "elapsed_us":event["elapsed_us"],"outside_input":clicks,"model_calls":event["model_calls"]}))
+        reviews=[r for r in results if r.get("route")=="visual_inventory"]
+        assert len(reviews)==args.batch_count,details
+        assert len(approvals)==3*args.batch_count and all(prompt["allowed"] for prompt in approvals)
+        for event in reviews:
+            assert event["perception"]["image_sha256_base64"]==event["image_sha256_base64"]
+            assert event["perception"]["window"]["pid"]==fixture.pid and event["model_calls"]==0
+            assert event["authority"]=="review_only" and event["input_dispatched"] is False
+            assert event["executable_target"] is False and event["task_completed"] is False
+            if args.expect_query_matches is not None:
+                assert event["query_match_count"]==args.expect_query_matches,event
+                assert event["shape_scope_complete"] is (args.expect_query_matches!=1),event
+            print(json.dumps({"query_match_count":event.get("query_match_count"),
+                "shape_region":event.get("shape_region"),"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
+                "capture_us":event["capture_us"],"perception_us":event["timings_us"]["total"],
+                "elapsed_us":event["elapsed_us"],"outside_input":clicks,"model_calls":event["model_calls"]}))
     finally:
         fixture.terminate()
         fixture.wait(timeout=5)
