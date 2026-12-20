@@ -399,10 +399,12 @@ fn run_browser_continuation(
     let attempt=crate::browser::workflow_session(python,origin,cancel,&mut |dispatch|{
         authorize(&navigation)?;
         dispatch(&navigation)?;
+        ensure!(consent(&format!("Inspect live control metadata within this isolated browser session? {}",
+            crate::approval::display_json(&json!({"origin":origin,"maximum_observations":parts.len()}))?),cancel)?,
+            "browser inspection denied");
         for part in &parts{
-            let inspect=BrowserAction::InspectControls{};
-            authorize(&inspect)?;
-            let observed=dispatch(&inspect)?;
+            cancel.check()?;
+            let observed=dispatch(&BrowserAction::InspectControls{})?;
             let query=BrowserQuery{intent:(*part).into(),origin:origin.into(),controls:serde_json::from_value(observed["controls"].clone())?};
             let mut source_to_verify=None;
             let local=if let Some((label,path))=file_fill(part){
@@ -456,9 +458,12 @@ fn run_browser_continuation(
         return Err(error.context("ordered browser task stopped; any previously approved effects may persist"));
     }
     cancel.check()?;
-    println!("{}",json!({"event":"adaptive_browser_completed","source":"ordered_fresh_browser_observations",
-        "verified":true,"steps":completed,"model_calls":model_calls+routing_calls,"learned":false,
-        "elapsed_us":start.elapsed().as_micros()}));
+    // Verified individual effects cannot establish that a model correctly
+    // interpreted the entire instruction.
+    let event=if model_calls==0{"adaptive_browser_completed"}else{"browser_ordered_outcome_review"};
+    println!("{}",json!({"event":event,"source":"ordered_fresh_browser_observations",
+        "verified":model_calls==0,"verified_steps":completed,"model_calls":model_calls+routing_calls,
+        "learned":false,"elapsed_us":start.elapsed().as_micros()}));
     Ok(model_calls)
 }
 

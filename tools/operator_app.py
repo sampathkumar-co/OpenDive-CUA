@@ -619,6 +619,7 @@ class Workbench:
         self.workflow=workflow
         self.window_choices=None
         self.ordered_stopped=None
+        self.ordered_review=False
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=False
@@ -782,6 +783,9 @@ class Workbench:
             self.voice.screen_status.set("No new approved frame to send")
         elif name=="operator_windows":
             self.window_choices=data["windows"]
+        elif name=="browser_ordered_outcome_review":
+            self.ordered_review=True
+            self.line("Browser",f'{data["verified_steps"]} verified actions · Review the task outcome')
         elif name=="browser_ordered_task_stopped":
             self.ordered_stopped=data["verified_steps"]
             self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
@@ -852,6 +856,8 @@ class Workbench:
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
         if code and self.ordered_stopped is not None and not self.stopping:
             state=f"Stopped after {self.ordered_stopped} verified browser actions"
+        if not code and self.ordered_review and not self.stopping:
+            state="Actions verified. Review the task outcome."
         self.status.set(state)
         if not code and self.window_choices is not None and not self.closing and not self.stopping:
             self.root.after_idle(self.select_window,self.window_choices)
