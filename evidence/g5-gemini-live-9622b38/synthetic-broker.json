@@ -1,0 +1,13 @@
+{
+  "source": "Windows System.Speech synthetic audio",
+  "microphone_opened": false,
+  "operator_approval": true,
+  "verified_outcome": true,
+  "qualification": false,
+  "transcript": "Check if north.txt exists.",
+  "elapsed_to_draft_ms": 4412.567,
+  "draft_auto_executed": false,
+  "verified_steps": 1,
+  "broker_status": "Verification recorded",
+  "reasoning_error": "Voice reasoning endpoint unavailable"
+}

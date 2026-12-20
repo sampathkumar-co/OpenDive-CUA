@@ -10,7 +10,7 @@ Connect and approve the session before the microphone can open. Push-to-talk is 
 
 A finalized input transcript can fill the **Task** draft for explicit review. The runtime continues to apply the chosen workspace or application scope, fresh target selection, per-action consent and outcome verification. Model replies and tool-call messages have no authority to submit tasks. A finalized stop phrase cancels the active broker. The physical Escape control also closes voice and signals the broker independently of recognition. Verified successful task completion can optionally trigger a fixed local Windows speech message.
 
-With Transcribe Live selected, users can also opt in to send final transcripts to their configured OpenAI-compatible **Planning endpoint** and **Planning model** for conversational replies. This mode requires a separately disclosed destination and sends text only. It supports HTTPS and literal loopback HTTP. Windows speech uses the system default or the named installed voice. The chained conversation is single-turn. Local and remote model replies remain conversational output. Use the normal route and consent controls to execute any draft. The chain endpoint protocol was tested against a disposable loopback service and requires independent real inference validation.
+With Transcribe Live selected, users can also opt in to send final transcripts to their configured OpenAI-compatible **Planning endpoint** and **Planning model** for conversational replies. This mode requires a separately disclosed destination and sends text only. It supports HTTPS and literal loopback HTTP. Windows speech uses the system default or the named installed voice. The chained conversation is single-turn. Local and remote model replies remain conversational output. Use the normal route and consent controls to execute any draft. A development test exercised the chain endpoint protocol against a disposable loopback service. The release evidence also includes a real authorized remote reasoning and local speech run.
 
 ## Free-tier development comparison
 
@@ -32,6 +32,12 @@ A Windows playback-only probe queued 100 ms of silent PCM. The driver completed 
 
 The account was Free tier with billing disabled at evaluation time. The tests did not measure the account's remaining quota or establish a rate limit. At 60 turns per hour, the public paid rates applied to the **per-modality counts actually disclosed** give a sensitivity estimate of USD 0.1416/h for Gemini 4 Live, USD 0.1991/h for Gemini 3.8 Live and USD 0.0163/h for Transcribe alone. The Live provider reports aggregate counts larger than its modality breakdowns, so the Live estimates cover partial usage only. Actual free-tier operating charge for these requests was USD 0 under the confirmed project configuration. These totals omit an optional reasoning endpoint and local hardware costs. [Google pricing](https://aistudio.google.com/docs/pricing) · [Live API](https://aistudio.google.com/api-reference/live) · [Transcribe Live](https://aistudio.google.com/docs/live-api/live-transcribe)
 
+## Real Workbench and chained inference
+
+Synthetic Windows speech went through the production Gemini Transcribe transport and into the Workbench in 4,412.567 ms from initial connection. The final transcript was “Check if north.txt exists.” No task started until the harness selected the draft and approved the existing broker review for the disposable read-only fixture. The actual broker independently verified one filesystem step. The smoke test used a paced synthetic PCM input adapter and did not open a physical microphone.
+
+The same ASR transcript went through the production text adapter using the confirmed Free-tier Gemini project. Gemini 3.8 Flash timed out under the adapter's eight-second bound. Gemini 3.1 Flash-Lite returned a conversational response in 1,197.904 ms and reported 43 prompt tokens and 29 completion tokens. Windows System.Speech completed spoken output in 7,723.344 ms, including synthesis and playback of that reply. These are sequential development samples. They do not measure acoustic response onset. The reasoning endpoint received only the synthetic transcript. [OpenAI-compatible Gemini API](https://aistudio.google.com/docs/openai) · [Flash-Lite pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite)
+
 ## Reproduction
 
 Use PowerShell on Windows with the named synthetic voices. Set the key through an existing secure environment and run the benchmark only on a confirmed billing-disabled project. Each run writes a new file exclusively. No transcript or audio is collected from a microphone in these commands.
@@ -42,6 +48,7 @@ python -B tools/benchmark_voice_live.py --confirmed-free-project --fixtures ./vo
 python -B tools/benchmark_voice_live.py --confirmed-free-project --fixtures ./voice-fixtures --output ./controls.jsonl --model gemini-4-live --model gemini-3.8-live --exercise-controls
 python -B tools/benchmark_voice_mixed.py --confirmed-free-project --output-dir ./voice-mixed
 python -B tools/benchmark_voice_playback.py --output ./waveout.json
+python -B tools/benchmark_voice_workbench.py --confirmed-free-project --binary ./target/release/opendive.exe --wave ./evidence/g5-gemini-live-9622b38/synthetic-broker.wav --output ./broker.json
 python -B tools/test_voice_live.py
 ```
 

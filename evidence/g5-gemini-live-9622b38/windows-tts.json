@@ -1,0 +1,7 @@
+{
+  "tts_engine": "Windows System.Speech",
+  "voice": "Microsoft David Desktop",
+  "exit_code": 0,
+  "elapsed_ms": 4410.763,
+  "acoustic_latency_measured": false
+}

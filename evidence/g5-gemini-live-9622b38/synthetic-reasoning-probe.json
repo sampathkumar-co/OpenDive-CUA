@@ -1,0 +1,7 @@
+{
+  "model": "gemini-3.8-flash",
+  "provider_paid": false,
+  "error": "Voice reasoning endpoint unavailable",
+  "elapsed_ms": 8244.767,
+  "unauthenticated_http_status": 404
+}
