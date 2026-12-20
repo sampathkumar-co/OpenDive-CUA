@@ -154,6 +154,7 @@ class Workbench:
         self.workspace, self.task = tk.StringVar(), tk.StringVar()
         self.target = tk.StringVar(value="Workspace files")
         self.route_offer = None
+        self.window_choices = None
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
@@ -427,20 +428,44 @@ class Workbench:
             dialog.destroy()
 
         def use_native():
-            pid=simpledialog.askinteger("Windows window","Live process ID",minvalue=1,maxvalue=2**32-1,parent=dialog)
-            if not pid:
-                return
-            window_class=simpledialog.askstring("Windows window","Exact window class",parent=dialog)
-            title=simpledialog.askstring("Windows window","Exact window title",parent=dialog) if window_class else None
-            if not title:
-                return
-            self.route_offer={"desktop":{"label":"Selected native window",
-                                         "window":{"pid":pid,"class":window_class,"name":title}}}
-            self.target.set("Windows window")
             dialog.destroy()
+            self.start(["adaptive","--operator-windows"])
 
         for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Windows window",use_native)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
+
+    def select_window(self, windows):
+        choices = [w for w in windows if w["name"].strip() and w["class"].strip()
+                   and all(ch.isprintable() for ch in w["name"] + w["class"])]
+        if not choices:
+            self.status.set("No open Windows application found")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Choose a Windows application")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        pane = ttk.Frame(dialog,padding=18)
+        pane.pack(fill="both",expand=True)
+        listing = tk.Listbox(pane,width=76,height=min(len(choices),12),exportselection=False)
+        listing.pack(fill="both",expand=True)
+        for window in choices:
+            listing.insert("end",f'{window["name"]}  ·  {window["class"]}  ·  {window["pid"]}')
+
+        def use_window(_event=None):
+            selected = listing.curselection()
+            if not selected:
+                return
+            window = choices[selected[0]]
+            self.route_offer = {"desktop":{"label":window["name"],"window":{
+                key:window[key] for key in ("pid","class","name")}}}
+            self.target.set(window["name"])
+            self.status.set("Windows application selected")
+            dialog.destroy()
+
+        ttk.Button(pane,text="Use selected application",command=use_window).pack(anchor="e",pady=(8,0))
+        listing.bind("<Return>",use_window)
+        listing.bind("<Double-Button-1>",use_window)
+        listing.focus_set()
 
     def scope(self):
         if not self.workspace.get().strip():
@@ -592,6 +617,8 @@ class Workbench:
                 self.instruction_started=origin[1]
         self.last_verified_timing=None
         self.workflow=workflow
+        self.window_choices=None
+        self.ordered_stopped=None
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=False
@@ -753,6 +780,11 @@ class Workbench:
         name=data.get("event","")
         if name=="live_frame_skipped":
             self.voice.screen_status.set("No new approved frame to send")
+        elif name=="operator_windows":
+            self.window_choices=data["windows"]
+        elif name=="browser_ordered_task_stopped":
+            self.ordered_stopped=data["verified_steps"]
+            self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
         elif name=="skill_library":
             self.skills.delete(*self.skills.get_children())
             self.recipes={}
@@ -779,7 +811,7 @@ class Workbench:
             self.line("Visual","Fresh frame proposal")
         elif name=="route_selected":
             self.line(data["route"].title(),"Selected scope")
-        elif name in {"verified_step","graph_node_verified","workflow_stage_verified","visual_workflow_verified"}:
+        elif name in {"verified_step","graph_node_verified","workflow_stage_verified","visual_workflow_verified","browser_ordered_step_verified"}:
             self.checks+=1
             self.line("Workflow",name.replace("_"," "))
         elif name in {"graph_node_started","graph_node_skipped","graph_stopped","workflow_stage_start","workflow_stopped"}:
@@ -818,7 +850,12 @@ class Workbench:
             button.configure(state="disabled")
         self.run_button.configure(state="normal")
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
+        if code and self.ordered_stopped is not None and not self.stopping:
+            state=f"Stopped after {self.ordered_stopped} verified browser actions"
         self.status.set(state)
+        if not code and self.window_choices is not None and not self.closing and not self.stopping:
+            self.root.after_idle(self.select_window,self.window_choices)
+        self.window_choices=None
         if self.final_verified and not self.stopping and not code:
             finished=time.monotonic()
             span={"submission_to_verified_ms":round((finished-self.started)*1000,3)}

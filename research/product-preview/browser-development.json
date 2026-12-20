@@ -1,0 +1,74 @@
+[
+  [
+    "intake",
+    "reveal",
+    "Client reference",
+    "Delivery note",
+    "R-541",
+    "Hold for review"
+  ],
+  [
+    "maintenance",
+    "reveal",
+    "Equipment ID",
+    "Fault details",
+    "G-708",
+    "Filter vibration"
+  ],
+  [
+    "venue",
+    "reveal",
+    "Booking name",
+    "Access note",
+    "Newton hall",
+    "Use north door"
+  ],
+  [
+    "invoice",
+    "reveal",
+    "Invoice reference",
+    "Accounting description",
+    "VR-48",
+    "Materials"
+  ],
+  [
+    "ticket",
+    "normal",
+    "Incident title",
+    "Requester phone",
+    "Network latency",
+    "555-0169"
+  ],
+  [
+    "catalog",
+    "normal",
+    "Item name",
+    "Shelf label",
+    "Cedar panel",
+    "Storage C"
+  ],
+  [
+    "archive",
+    "ambiguous",
+    "Archive title",
+    "Archive note",
+    "Q4 records",
+    "Review copy"
+  ],
+  [
+    "handover",
+    "missing",
+    "Shift lead",
+    "Handover notes",
+    "Nora",
+    "Review inventory"
+  ],
+  [
+    "receiving-note",
+    "file",
+    "Receiving note",
+    "Delivery lane",
+    "Inspect carton seals",
+    "Lane B"
+  ]
+]

@@ -1,0 +1,80 @@
+"""Pair actual native tab tasks using a fresh owned settings dialog for each run."""
+import argparse
+import ctypes
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from g2_internet_options_development import HERE, observe
+from owned import OwnedTree, candidates
+from replay_session import eligible
+
+
+def trial(binary,app,goal,folder):
+    tree=OwnedTree(os.path.expandvars(app["exe"]),[os.path.expandvars(arg) for arg in app["args"]])
+    try:
+        previous=[]
+        for _ in range(24):
+            time.sleep(.25)
+            roots=candidates(tree,eligible)
+            if len(roots)==1 and roots==previous:
+                break
+            previous=roots
+        else:
+            raise RuntimeError("no stable owned settings dialog")
+        root,=roots
+        before=observe(root,goal)
+        assert tree.owns(root["pid"]) and before["selected"] is False
+        intent='select '+json.dumps(goal["name"])
+        request={"intent":intent,"desktop":{"label":"Owned Internet Options","window":{
+            key:root[key] for key in ("pid","name","class")}}}
+        started=time.perf_counter_ns()
+        result=subprocess.run([str(binary),"adaptive","--operator-route",str(folder/"workspace"),str(folder/"cache")],
+            input=json.dumps(request)+"\n"+"y\n"*8,encoding="utf-8",errors="replace",capture_output=True,timeout=20,
+            env={key:value for key,value in os.environ.items()
+                 if not key.endswith("_API_KEY") and not key.startswith("OPENDIVE_OPERATOR_")})
+        elapsed_ms=(time.perf_counter_ns()-started)/1e6
+        assert tree.owns(root["pid"]) and candidates(tree,eligible)==roots
+        after=observe(root,goal)
+        events=[json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        verified=any(event.get("event")=="adaptive_desktop_completed" and event.get("verified") for event in events)
+        return dict(original_instruction=intent,verified_goal_completed=verified and result.returncode==0 and after["selected"] is True,
+                    observed_selected=after["selected"],false_completion=verified and after["selected"] is not True,
+                    observed_native_actions=int(after["selected"] is True),model_calls=sum(
+                        event.get("event")=="model_call_attempt" for event in events),estimated_provider_cost=0,
+                    total_ms=round(elapsed_ms,3),stdout=result.stdout,stderr=result.stderr,returncode=result.returncode)
+    finally:
+        assert tree.close()
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline",type=Path)
+    parser.add_argument("candidate",type=Path)
+    parser.add_argument("output",type=Path)
+    options=parser.parse_args()
+    if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1" or ctypes.windll.shell32.IsUserAnAdmin():
+        raise SystemExit("non-elevated physical development session required")
+    app=next(row for row in json.loads((HERE/"manifest.json").read_text(encoding="utf-8"))["apps"]
+             if row["id"]=="internet_options")
+    with tempfile.TemporaryDirectory(prefix="opendive-product-native-") as temporary:
+        folder=Path(temporary)
+        (folder/"workspace").mkdir()
+        (folder/"cache").mkdir()
+        with options.output.open("x",encoding="utf-8",newline="\n") as output:
+            for goal in app["goals"]:
+                for variant,binary in [("baseline",options.baseline),("candidate",options.candidate)]:
+                    result=trial(binary.resolve(strict=True),app,goal,folder)
+                    result.update(variant=variant,case=goal["id"])
+                    output.write(json.dumps(result)+"\n")
+                    output.flush()
+                    print(goal["id"],variant,result["verified_goal_completed"],result["total_ms"],flush=True)
+
+
+if __name__=="__main__":
+    main()
+

@@ -76,6 +76,35 @@ def main():
         assert app.process is None and app.pending is None
         app.voice.stop()
         rows.append("voice transcript fills draft without starting execution")
+
+        fixture=tk.Toplevel(root)
+        fixture_title=f"Owned editor {uuid.uuid4().hex}"
+        fixture.title(fixture_title)
+        tk.Label(fixture,text="Owned window picker fixture").pack()
+        root.update()
+        app.choose_scope()
+        scope=next(child for child in root.winfo_children()
+                   if isinstance(child,tk.Toplevel) and child.title()=="Task scope")
+        pane,=scope.winfo_children()
+        next(button for button in pane.winfo_children() if button.cget("text")=="Windows window").invoke()
+        approve_all(app)
+        wait(root,lambda:any(isinstance(child,tk.Toplevel) and child.title()=="Choose a Windows application"
+                             for child in root.winfo_children()))
+        picker=next(child for child in root.winfo_children()
+                    if isinstance(child,tk.Toplevel) and child.title()=="Choose a Windows application")
+        pane,=picker.winfo_children()
+        listing=next(child for child in pane.winfo_children() if isinstance(child,tk.Listbox))
+        own_index,=[index for index,item in enumerate(listing.get(0,"end")) if item.startswith(fixture_title+"  ")]
+        listing.selection_set(own_index)
+        next(child for child in pane.winfo_children() if child is not listing).invoke()
+        assert app.route_offer["desktop"]["window"]["name"]==fixture_title
+        assert app.route_offer["desktop"]["window"]["pid"]==os.getpid()
+        assert app.route_offer["desktop"]["window"]["class"]
+        assert app.calls==0 and not app.final_verified and app.process is None
+        app.route_offer=None
+        app.target.set("Workspace files")
+        fixture.destroy()
+        rows.append("Windows scope was selected from a consented broker inventory")
         app.learn.set(True)
         app.retain.set(True)
         app.task.set("Check if north.txt exists")

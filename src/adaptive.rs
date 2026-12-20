@@ -242,15 +242,19 @@ fn quoted_literal(input:&str)->Option<(String,&str)>{
 // Split at literal semicolons outside JSON strings. No partial execution:
 // every command must be grounded and validated before the batch is proposed.
 fn literal_commands(intent:&str)->Option<Vec<&str>>{
+    split_commands(intent,";")
+}
+
+fn split_commands<'a>(intent:&'a str,separator:&str)->Option<Vec<&'a str>>{
     let mut parts=Vec::new();let mut quoted=false;let mut escaped=false;let mut start=0;
     for (i,c) in intent.char_indices(){
         if quoted&&escaped{escaped=false;continue;}
         if quoted&&c=='\\'{escaped=true;continue;}
         if c=='"'{quoted=!quoted;continue;}
-        if c==';'&&!quoted{
+        if !quoted&&i>=start&&intent[i..].starts_with(separator){
             let part=intent[start..i].trim();
             if part.is_empty()||parts.len()>=7{return None;}
-            parts.push(part);start=i+1;
+            parts.push(part);start=i+separator.len();
         }
     }
     let tail=intent[start..].trim();
@@ -322,10 +326,13 @@ fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
 fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool)->Result<usize>{
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
     let start=Instant::now();
+    let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
+    if let Some(parts)=split_commands(&r.intent," then ").filter(|parts|parts.len()>1||file_fill(parts[0]).is_some()){
+        return run_browser_continuation(parts,navigation,python,origin,workspace,cancel,cloud,routing_calls);
+    }
     let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted browser skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_browser(cache,&w,origin)?;
-    let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
     let mut model_calls=0usize;
     let mut reused=false;
     let verified=crate::browser::run_observed(python,origin,navigation.clone(),|controls|{
@@ -360,6 +367,98 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     cancel.check()?;
     println!("{}",json!({"event":"adaptive_browser_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_browser_plan"}else{"model_observed_browser_plan"},"verified":true,
         "plan":verified,"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(model_calls)
+}
+
+#[cfg(any(target_os="linux",windows))]
+fn file_fill(intent:&str)->Option<(String,String)>{
+    let (label,remaining)=quoted_literal(intent.trim().strip_prefix("fill ")?)?;
+    let (path,tail)=quoted_literal(remaining.strip_prefix("with the contents of ")?)?;
+    tail.is_empty().then_some((label,path))
+}
+
+#[cfg(any(target_os="linux",windows))]
+fn run_browser_continuation(
+    parts:Vec<&str>,navigation:crate::browser::Action,python:&Path,origin:&str,workspace:&Path,
+    cancel:&Cancel,cloud:bool,routing_calls:usize,
+)->Result<usize>{
+    use crate::browser::Action as BrowserAction;
+    ensure!(parts.iter().all(|part|cloud||literal_parts(part).is_some()||file_fill(part).is_some()),
+        "ordered local browser steps require explicit supported controls");
+    let file_policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+    let start=Instant::now();
+    let mut completed=0;
+    let mut model_calls=0;
+    let mut identities=BTreeSet::new();
+    let authorize=|action:&BrowserAction|{
+        cancel.check()?;
+        ensure!(consent(&format!("Approve exact browser action at {origin}? {}",crate::approval::display_json(action)?),cancel)?,
+            "browser action declined");
+        cancel.check()
+    };
+    let attempt=crate::browser::workflow_session(python,origin,cancel,&mut |dispatch|{
+        authorize(&navigation)?;
+        dispatch(&navigation)?;
+        for part in &parts{
+            let inspect=BrowserAction::InspectControls{};
+            authorize(&inspect)?;
+            let observed=dispatch(&inspect)?;
+            let query=BrowserQuery{intent:(*part).into(),origin:origin.into(),controls:serde_json::from_value(observed["controls"].clone())?};
+            let mut source_to_verify=None;
+            let local=if let Some((label,path))=file_fill(part){
+                let mut matches=query.controls.iter().filter(|control|control.label==label);
+                let control=matches.next().context("file transfer destination is absent")?;
+                ensure!(matches.next().is_none()&&matches!(control.kind,ControlKind::Edit),
+                    "file transfer destination is ambiguous or cannot be filled");
+                let read=Action::Read{path};
+                file_policy.preflight(&Plan{version:1,steps:vec![read.clone()]})?;
+                let scoped=Workspace::open(workspace)?;
+                ensure!(consent(&format!("Read exact workspace file for this browser field? {}",
+                    crate::approval::display_json(&read)?),cancel)?,"source file read declined");
+                let content=worker::action(&scoped,file_policy,&read,cancel)?;
+                let value=content["text"].as_str().context("missing transfer text")?;
+                transfer_value(value)?;
+                let proposed=BrowserProposal::Actions{steps:vec![BrowserAction::Fill{id:control.selector.clone(),value:value.into()}]};
+                source_to_verify=Some((scoped,read,value.to_owned()));
+                validate_browser_proposal(&query,&proposed)?
+            }else{
+                local_browser_proposal(&query)?
+            };
+            let actions=if let Some(actions)=local{actions}else{
+                ensure!(cloud&&!exact_control_request(part),"ordered step did not resolve to a unique supported live control");
+                ensure!(consent(&format!("Send exact browser step and observed control metadata to {}? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&query)?),cancel)?,
+                    "browser model consent denied");
+                cancel.check()?;
+                println!("{}",json!({"event":"model_call_attempt","phase":"browser_continuation"}));
+                model_calls+=1;
+                let proposal=worker::browser_cloud(&query,cancel)?;
+                validate_browser_proposal(&query,&proposal)?.context("model abstained from ordered step")?
+            };
+            let [action]=actions.as_slice() else{anyhow::bail!("an ordered step must resolve to one verified action")};
+            let identity=action.adaptive_selector().context("ordered browser operation unavailable")?;
+            ensure!(identities.insert(identity.to_owned()),"ordered browser step repeats a control");
+            authorize(action)?;
+            if let Some((scoped,read,value))=source_to_verify{
+                let fresh=worker::action(&scoped,file_policy,&read,cancel)?;
+                ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before browser fill");
+            }
+            dispatch(action)?;
+            completed+=1;
+            println!("{}",json!({"event":"browser_ordered_step_verified","step":completed,
+                "elapsed_us":start.elapsed().as_micros()}));
+        }
+        Ok(())
+    });
+    if let Err(error)=attempt{
+        println!("{}",json!({"event":"browser_ordered_task_stopped","verified_steps":completed,
+            "task_completed":false,"model_calls":model_calls+routing_calls}));
+        return Err(error.context("ordered browser task stopped; any previously approved effects may persist"));
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_browser_completed","source":"ordered_fresh_browser_observations",
+        "verified":true,"steps":completed,"model_calls":model_calls+routing_calls,"learned":false,
+        "elapsed_us":start.elapsed().as_micros()}));
     Ok(model_calls)
 }
 
@@ -543,6 +642,11 @@ fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
 fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool)->Result<usize>{
     r.window.validate()?;
     ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
+    if let Some((label,tail))=r.intent.trim().strip_prefix("select ").and_then(quoted_literal){
+        if tail.is_empty(){
+            return run_desktop_named_selection(&r.window,&label,cancel,routing_calls);
+        }
+    }
     let start=Instant::now();let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
@@ -581,6 +685,53 @@ fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cance
     println!("{}",json!({"event":"adaptive_desktop_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_desktop_plan"}else{"model_observed_desktop_plan"},"verified":true,
         "steps":verified.len(),"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(model_calls)
+}
+
+#[cfg(windows)]
+fn run_desktop_named_selection(
+    scope:&crate::skills::DesktopWindow,label:&str,cancel:&Cancel,routing_calls:usize,
+)->Result<usize>{
+    let start=Instant::now();
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let mut worker=crate::worker::PersistentDesktop::start(policy,cancel)?;
+    let approve=|action:&Action|{
+        cancel.check()?;
+        ensure!(consent(&format!("Approve exact native operation? {}",crate::approval::display_json(action)?),cancel)?,
+            "native operation declined");
+        cancel.check()
+    };
+    approve(&Action::DesktopInspect)?;
+    let observed=worker.action(&Action::DesktopInspect,policy,cancel)?;
+    ensure!(observed["verified"]==true,"incomplete window inventory");
+    let snapshot:crate::semantic::Snapshot=serde_json::from_value(
+        json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
+    snapshot.validate()?;
+    ensure!(!snapshot.truncated,"incomplete window inventory");
+    let mut roots=snapshot.windows.into_iter().filter(|w|w.pid==scope.pid&&w.class==scope.class&&w.name==scope.name);
+    let root=roots.next().context("selected application window is absent")?;
+    ensure!(roots.next().is_none(),"selected application window is ambiguous");
+    let discover=Action::DesktopSelectionObserve{window:root.clone(),role:0,name:label.into()};
+    Plan{version:1,steps:vec![discover.clone()]}.validate()?;
+    approve(&discover)?;
+    let proposed=worker.action(&discover,policy,cancel)?;
+    ensure!(proposed["verified"]==true&&proposed["authorization"]=="proposal_only"&&proposed["input_dispatched"]==false,
+        "invalid native selection proposal");
+    let action:Action=serde_json::from_value(proposed["action"].clone())?;
+    let native=match &action{
+        Action::DesktopUiaSelect{target}=>target.root==root&&target.name==label,
+        Action::DesktopLegacySelect{target}=>target.root==root&&target.name==label,
+        _=>false,
+    };
+    ensure!(native,"native selection proposal escaped its authorized window or label");
+    Plan{version:1,steps:vec![action.clone()]}.validate()?;
+    approve(&action)?;
+    let result=worker.action(&action,policy,cancel)?;
+    ensure!(result["verified"]==true&&(result["selected"]==true||result["value"]=="1"),
+        "native selection outcome uncertain");
+    cancel.check()?;
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":"negotiated_native_selection",
+        "verified":true,"steps":1,"model_calls":routing_calls,"learned":false,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(0)
 }
 
 #[derive(Deserialize)]
@@ -1614,6 +1765,27 @@ pub fn cli()->Result<()>{
         return operator_live_frame(&cancel);
         #[cfg(not(windows))]
         anyhow::bail!("Live window sharing requires Windows");
+    }
+    if a.len()==1&&a[0]=="--operator-windows"{
+        #[cfg(windows)]
+        {
+            let cancel=Cancel::default();
+            crate::engine::install_cli_signal_handler(&cancel)?;
+            ensure!(consent("List open Windows application titles and classes locally?",&cancel)?,"window discovery denied");
+            let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+            let mut worker=crate::worker::PersistentDesktop::start(policy,&cancel)?;
+            let observation=worker.action(&Action::DesktopInspect,policy,&cancel)?;
+            ensure!(observation["verified"]==true,"incomplete window inventory");
+            let snapshot:crate::semantic::Snapshot=serde_json::from_value(
+                json!({"windows":observation["windows"],"truncated":observation["truncated"]}))?;
+            snapshot.validate()?;
+            ensure!(!snapshot.truncated,"incomplete window inventory");
+            cancel.check()?;
+            println!("{}",json!({"event":"operator_windows","windows":snapshot.windows,"input_dispatched":false}));
+            return Ok(());
+        }
+        #[cfg(not(windows))]
+        anyhow::bail!("window discovery requires Windows");
     }
     if a.first().is_some_and(|x|x=="--operator-task"||x=="--operator-route"){
         use std::io::BufRead;
