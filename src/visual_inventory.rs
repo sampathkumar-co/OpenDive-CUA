@@ -177,6 +177,7 @@ fn recognize(width:u32,height:u32,rgb:&[u8],query:&[&str]) -> (Vec<TextRegion>,&
     let mut count=0;
     let status=unsafe {od_review_text_regions(pixels.as_ptr(),pixels.len(),width,height,
         tokens.as_ptr(),tokens.len() as u32,records.as_mut_ptr(),records.len() as u32,&mut count)};
+    if status==-2 {return (Vec::new(),"unsupported_rotation");}
     if status<0 || count as usize>records.len() {
         return (Vec::new(),"unavailable");
     }

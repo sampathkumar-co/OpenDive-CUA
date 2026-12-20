@@ -748,8 +748,14 @@ extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32
         writer.WriteBytes(array_view<const uint8_t>(data,data+size));
         image.CopyFromBuffer(writer.DetachBuffer());
         auto result=r.ocr.RecognizeAsync(image).get();
-        const auto angle=result.TextAngle();
-        if(angle && (!std::isfinite(angle.Value())||std::abs(angle.Value())>1.0))return -1;
+        const auto detected_angle=result.TextAngle();
+        const double degrees=detected_angle?detected_angle.Value():0.0;
+        // Review geometry supports near-horizontal text. The action matcher
+        // uses its own OCR geometry and safety checks.
+        if(!std::isfinite(degrees)||std::abs(degrees)>5.0)return -2;
+        const double radians=degrees*(3.14159265358979323846/180.0);
+        const double sine=std::sin(radians),cosine=std::cos(radians);
+        const double cx=w/2.0,cy=h/2.0;
         uint32_t line_index=0;
         for(auto const& line:result.Lines()){
             for(auto const& word:line.Words()){
@@ -758,9 +764,22 @@ extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32
                 if(!std::isfinite(rect.X)||!std::isfinite(rect.Y)||!std::isfinite(rect.Width)||
                     !std::isfinite(rect.Height)||rect.X<0||rect.Y<0||rect.Width<=0||rect.Height<=0||
                     double(rect.X)+rect.Width>w||double(rect.Y)+rect.Height>h)continue;
-                const auto x=uint32_t(std::floor(rect.X)),y=uint32_t(std::floor(rect.Y));
-                const auto right=uint32_t(std::ceil(double(rect.X)+rect.Width));
-                const auto bottom=uint32_t(std::ceil(double(rect.Y)+rect.Height));
+                // WinRT word rectangles are expressed in unrotated image
+                // coordinates. Project their corners around the frame center.
+                double min_x=w,min_y=h,max_x=0,max_y=0;
+                for(double px:{double(rect.X),double(rect.X)+rect.Width}){
+                    for(double py:{double(rect.Y),double(rect.Y)+rect.Height}){
+                        const double x=cx+(px-cx)*cosine-(py-cy)*sine;
+                        const double y=cy+(px-cx)*sine+(py-cy)*cosine;
+                        min_x=std::min(min_x,x);max_x=std::max(max_x,x);
+                        min_y=std::min(min_y,y);max_y=std::max(max_y,y);
+                    }
+                }
+                const auto x=uint32_t(std::floor(std::clamp(min_x,0.0,double(w))));
+                const auto y=uint32_t(std::floor(std::clamp(min_y,0.0,double(h))));
+                const auto right=uint32_t(std::ceil(std::clamp(max_x,0.0,double(w))));
+                const auto bottom=uint32_t(std::ceil(std::clamp(max_y,0.0,double(h))));
+                if(right<=x||bottom<=y)return 1;
                 uint32_t mask=0;
                 if(token_count){
                     const auto text=word.Text();

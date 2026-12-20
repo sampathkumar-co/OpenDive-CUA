@@ -23,12 +23,13 @@ def main():
     parser.add_argument("--expect-query-matches",type=int)
     parser.add_argument("--expect-shortlist-status")
     parser.add_argument("--expect-control-row",type=int,choices=(0,1))
+    parser.add_argument("--layout",choices=("initial","moved"),default="initial")
     parser.add_argument("--batch-count",type=int,choices=range(1,9),default=1)
     args=parser.parse_args()
     user=bind_user32()
     if user.FindWindowW(WINDOW_CLASS,WINDOW_TITLE):
         raise RuntimeError("another visual fixture is open")
-    fixture=subprocess.Popen([str(args.fixture.resolve(strict=True)),"17","hybrid","initial"])
+    fixture=subprocess.Popen([str(args.fixture.resolve(strict=True)),"17","hybrid",args.layout])
     try:
         for _ in range(80):
             hwnd=user.FindWindowW(WINDOW_CLASS,WINDOW_TITLE)
@@ -120,11 +121,17 @@ def main():
                 assert event["shortlist_status"]==args.expect_shortlist_status,event["shortlist_status"]
             if expected_box is not None:
                 entry,=event["shortlist"]
-                label=entry["label_region"]
+                assert entry["evidence"]=="enclosing_surface"
+                region=entry["region"]
                 source=event["perception"]["source"]
-                center=(source["x"]+label["x"]+label["width"]/2,source["y"]+label["y"]+label["height"]/2)
+                x=source["x"]+region["x"]
+                y=source["y"]+region["y"]
                 left,top,right,bottom=expected_box
-                assert left<=center[0]<right and top<=center[1]<bottom,(center,expected_box)
+                width=max(0,min(right,x+region["width"])-max(left,x))
+                height=max(0,min(bottom,y+region["height"])-max(top,y))
+                shared=width*height
+                total=(right-left)*(bottom-top)+region["width"]*region["height"]-shared
+                assert shared*5>=total*4,(region,expected_box)
             print(json.dumps({"shortlist_status":event.get("shortlist_status"),"query_match_count":event.get("query_match_count"),
                 "shape_region":event.get("shape_region"),"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
                 "capture_us":event["capture_us"],"perception_us":event["timings_us"]["total"],

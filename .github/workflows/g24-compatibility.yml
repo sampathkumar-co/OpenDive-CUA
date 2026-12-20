@@ -46,6 +46,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tools/g4_inventory_fixture.py target/release/opendive.exe visual_fixture.exe compatibility-evidence/context.json --query 'Click inspect right of South lane' --expect-query-matches 1 --expect-shortlist-status one_label_requires_review --expect-control-row 1 --batch-count 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tools/g4_inventory_fixture.py target/release/opendive.exe visual_fixture.exe compatibility-evidence/moved.json --layout moved --query 'Click publish right of North lane' --expect-query-matches 1 --expect-shortlist-status one_label_requires_review --expect-control-row 0 --batch-count 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tools/g4_inventory_fixture.py target/release/opendive.exe visual_fixture.exe compatibility-evidence/missing.json --query 'Click Print receipt' --expect-query-matches 0 --expect-shortlist-status needs_direct_grounding
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
