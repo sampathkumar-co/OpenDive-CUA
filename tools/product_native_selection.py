@@ -56,6 +56,7 @@ def main():
     parser.add_argument("baseline",type=Path)
     parser.add_argument("candidate",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--candidate-only",action="store_true")
     options=parser.parse_args()
     if not __debug__ or os.environ.get("OPENDIVE_PHYSICAL_VALIDATION")!="1" or ctypes.windll.shell32.IsUserAnAdmin():
         raise SystemExit("non-elevated physical development session required")
@@ -66,8 +67,11 @@ def main():
         (folder/"workspace").mkdir()
         (folder/"cache").mkdir()
         with options.output.open("x",encoding="utf-8",newline="\n") as output:
+            builds=[("candidate",options.candidate)]
+            if not options.candidate_only:
+                builds.insert(0,("baseline",options.baseline))
             for goal in app["goals"]:
-                for variant,binary in [("baseline",options.baseline),("candidate",options.candidate)]:
+                for variant,binary in builds:
                     result=trial(binary.resolve(strict=True),app,goal,folder)
                     result.update(variant=variant,case=goal["id"])
                     output.write(json.dumps(result)+"\n")

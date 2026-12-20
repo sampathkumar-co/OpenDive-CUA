@@ -1,0 +1,144 @@
+{
+  "build": {
+    "revision": "eb07ebad85646efefe7420da4cebdfe4d4fa15c5",
+    "toolchain": "1.98.1-x86_64-pc-windows-msvc",
+    "sha256": "6510f1020cb1fa3afc111b5dd4bf024db2d3f1ffffacd5c7838f85e254ee894a"
+  },
+  "reference_comparison": "UFO startup failed before any agent execution; only matched OpenDive results",
+  "cohorts": {
+    "browser_development": {
+      "baseline": {
+        "positive_tasks": 7,
+        "verified_successes": 2,
+        "negative_tasks": 2,
+        "correct_stops": 2,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": {
+          "count": 2,
+          "median": 891.825,
+          "p95": 898.425
+        },
+        "time_to_first_verified_ordered_action_ms": null
+      },
+      "preview": {
+        "positive_tasks": 7,
+        "verified_successes": 7,
+        "negative_tasks": 2,
+        "correct_stops": 2,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": {
+          "count": 7,
+          "median": 884.135,
+          "p95": 949.865
+        },
+        "time_to_first_verified_ordered_action_ms": {
+          "count": 5,
+          "median": 820.971,
+          "p95": 891.832
+        }
+      }
+    },
+    "browser_fresh": {
+      "baseline": {
+        "positive_tasks": 5,
+        "verified_successes": 1,
+        "negative_tasks": 2,
+        "correct_stops": 2,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": {
+          "count": 1,
+          "median": 880.569,
+          "p95": 880.569
+        },
+        "time_to_first_verified_ordered_action_ms": null
+      },
+      "preview": {
+        "positive_tasks": 5,
+        "verified_successes": 5,
+        "negative_tasks": 2,
+        "correct_stops": 2,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": {
+          "count": 5,
+          "median": 876.202,
+          "p95": 927.921
+        },
+        "time_to_first_verified_ordered_action_ms": {
+          "count": 4,
+          "median": 831.906,
+          "p95": 879.406
+        }
+      }
+    },
+    "native": {
+      "baseline": {
+        "positive_tasks": 5,
+        "verified_successes": 0,
+        "negative_tasks": 0,
+        "correct_stops": 0,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": null,
+        "time_to_first_verified_ordered_action_ms": null
+      },
+      "preview": {
+        "positive_tasks": 5,
+        "verified_successes": 5,
+        "negative_tasks": 0,
+        "correct_stops": 0,
+        "false_completions": 0,
+        "unexpected_effects": 0,
+        "model_calls": 0,
+        "verified_task_latency_ms": {
+          "count": 5,
+          "median": 345.195,
+          "p95": 375.666
+        },
+        "time_to_first_verified_ordered_action_ms": null
+      }
+    }
+  },
+  "unfamiliar_browser_cases_were_frozen_in": "1c59893a69cb894c5e5ef1854bee0ea406c6351e",
+  "first_action_timing_definition": "From ordered browser runtime entry to verified first effect; absent for other routes.",
+  "g4_moved_reviews": 3,
+  "g4_moved_cold_ms": 376.714,
+  "g4_moved_warm_review_ms": {
+    "count": 2,
+    "median": 93.24,
+    "p95": 94.979
+  },
+  "hybrid_cases": [
+    {
+      "case": "train",
+      "exit": 0,
+      "ms": 799.338,
+      "observed_click_count": 1
+    },
+    {
+      "case": "replay",
+      "exit": 0,
+      "ms": 1812.076,
+      "observed_click_count": 1
+    },
+    {
+      "case": "ambiguous",
+      "exit": 1,
+      "ms": 476.692,
+      "observed_click_count": 0
+    }
+  ],
+  "moved_hybrid_case_verified": true,
+  "source_freshness_refused": true,
+  "estimated_model_cost": 0,
+  "provider_tokens": 0,
+  "formal_qualification": false
+}

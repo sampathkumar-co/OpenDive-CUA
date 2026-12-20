@@ -123,6 +123,7 @@ def main():
     parser.add_argument("candidate",type=Path)
     parser.add_argument("cases",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--candidate-only",action="store_true")
     args=parser.parse_args()
     cases=json.loads(args.cases.read_text(encoding="utf-8"))
     server=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
@@ -131,8 +132,11 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="opendive-product-browser-") as temp:
             with args.output.open("x",encoding="utf-8",newline="\n") as output:
+                builds=[("candidate",args.candidate)]
+                if not args.candidate_only:
+                    builds.insert(0,("baseline",args.baseline))
                 for case in cases:
-                    for variant,binary in (("baseline",args.baseline),("candidate",args.candidate)):
+                    for variant,binary in builds:
                         result=run(binary.resolve(strict=True),server,Path(temp),case,variant)
                         output.write(json.dumps(result)+"\n")
                         output.flush()
