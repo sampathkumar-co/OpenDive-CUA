@@ -1,9 +1,12 @@
 """Inspect the owned Workbench window at two sizes with optional real broker evidence."""
 import argparse
+import csv
 import ctypes
 from ctypes import wintypes
 from pathlib import Path
 import json
+import re
+import subprocess
 import tempfile
 import time
 import tkinter as tk
@@ -72,6 +75,13 @@ def main():
                 workspace=base/"owned"
                 workspace.mkdir()
                 (workspace/"notes.txt").write_text("Disposable Workbench document",encoding="utf-8")
+                sid=next(csv.reader(subprocess.check_output(["whoami.exe","/user","/fo","csv","/nh"],
+                                                            text=True).splitlines()))[1].strip()
+                assert re.fullmatch(r"S-1-(?:\d+-)*\d+",sid)
+                subprocess.run(["icacls.exe",str(base),"/grant",f"*{sid}:RX"],check=True,capture_output=True)
+                subprocess.run(["icacls.exe",str(workspace),"/grant",f"*{sid}:(OI)(CI)RX","/T"],
+                               check=True,capture_output=True)
+
                 app.workspace.set(str(workspace))
                 app.tabs.select(0)
                 root.geometry("1120x750+25+25")

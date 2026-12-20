@@ -1,3 +1,5 @@
+ea58e83b20baf29ed23a91e79afefedc10f152c9d8139296bd77a7157cffa55d  before-g2-calculator-exact.log
+fe3afc1d46e698fd3434bbcee64eb6d9ce60acd53831e25995349e9250b6bfcd  before-g2-calculator.log
 e309da43030741a64cd81ec98e0a1307c60b4acf84d98d6681387838926ddf8f  hybrid-cross-app.json
 ca7ff6145f75da1d23936e34d86014803f02a2736e9ff0b3741dfda0f20b3df5  hybrid-native-only.json
 9d85eca5d584c4eec6bca39a16d3a7e1bafb4b70b0f0068d27a3af35d544bf0c  hybrid-wrong-client-surface.json

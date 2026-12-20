@@ -8,7 +8,7 @@ use std::ffi::c_void;
 type H=*mut c_void;
 #[link(name="user32")]extern "system"{
     fn EnumChildWindows(h:H,cb:unsafe extern "system" fn(H,isize)->i32,param:isize)->i32;
-    fn IsWindow(h:H)->i32;fn IsWindowVisible(h:H)->i32;
+    fn IsWindow(h:H)->i32;fn IsWindowVisible(h:H)->i32;fn IsWindowEnabled(h:H)->i32;
     fn IsChild(parent:H,child:H)->i32;fn GetAncestor(h:H,flag:u32)->H;
     fn GetWindowThreadProcessId(h:H,pid:*mut u32)->u32;
     fn GetClassNameW(h:H,buf:*mut u16,len:i32)->i32;
@@ -28,6 +28,13 @@ pub fn verify(s:&HostedScope)->Result<()>{
     ensure!(unsafe{IsChild(h,c)!=0&&GetAncestor(c,2)==h},"hosted child escaped approved root");
     ensure!(identify(c)?==s.child,"hosted child identity changed");
     ensure!(process(s.host.pid)?.1==s.host_created&&process(s.child.pid)?.1==s.child_created,"hosted process identity changed");
+    Ok(())
+}
+pub(crate) fn mutation_ready(scope:&HostedScope)->Result<()>{
+    verify(scope)?;
+    crate::windows_discovery::mutation_ready(&scope.host)?;
+    ensure!(unsafe{IsWindowEnabled(hwnd(scope.child.handle)?)!=0},
+        "disabled hosted child, inspect active dialog before mutation");
     Ok(())
 }
 struct Children{items:Vec<H>,overflow:bool}

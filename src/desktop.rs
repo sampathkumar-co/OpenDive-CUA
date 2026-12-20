@@ -12,18 +12,25 @@ impl Desktop for NativeDesktop {
         #[cfg(not(any(windows,target_os="linux")))] {let _=action;bail!("desktop adapter unavailable");}
         #[cfg(windows)] {
             if !matches!(action,Action::DesktopUiaIndexedSearch{..}){crate::windows_uia::invalidate_search_hint();}
-            let write_root=match action{
-                Action::DesktopEditSelection{target,..}|Action::DesktopSetText{target,..}=>Some(&target.root),
-                Action::DesktopNativeDocumentReplace{target,..}=>Some(&target.root),
-                Action::DesktopLegacySelect{target}=>Some(&target.root),
+            let write_scope=match action{
+                Action::DesktopEditSelection{target,..}|Action::DesktopSetText{target,..}=>Some((&target.root,None)),
+                Action::DesktopNativeDocumentReplace{target,..}=>Some((&target.root,None)),
+                Action::DesktopLegacySelect{target}=>Some((&target.root,None)),
                 Action::DesktopUiaTransition{target,..}|Action::DesktopUiaObservedTransition{target,..}|
                 Action::DesktopUiaRevealGridCell{target,..}|Action::DesktopUiaSetValue{target,..}|
                 Action::DesktopUiaToggle{target,..}|Action::DesktopUiaInvoke{target,..}|
                 Action::DesktopUiaInvokeAppear{target,..}|Action::DesktopUiaInvokeDisappear{target,..}|
-                Action::DesktopUiaSelect{target}|Action::DesktopUiaExpand{target,..}=>Some(&target.root),
+                Action::DesktopUiaSelect{target}|Action::DesktopUiaExpand{target,..}=>Some((&target.root,target.hosted.as_ref())),
                 _=>None,
             };
-            if let Some(root)=write_root{crate::windows_discovery::mutation_ready(root)?;}
+            if let Some((root,hosted))=write_scope{
+                if let Some(scope)=hosted{
+                    anyhow::ensure!(root==&scope.child,"hosted mutation root mismatch");
+                    crate::windows_hosted::mutation_ready(scope)?;
+                }else{
+                    crate::windows_discovery::mutation_ready(root)?;
+                }
+            }
             match action{
                 Action::DesktopInspect=>{
                     let snapshot=crate::windows_discovery::inspect()?;
