@@ -1306,12 +1306,16 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
         let captured=worker.action(&action,policy,cancel)?;
         cancel.check()?;
         let capture_us=captured["capture_us"].clone();
+        let encode_us=captured["encode_us"].clone();
+        let capture_profile=captured["capture_profile"].clone();
         let frame=crate::visual_model::PerceptionFrame::from_capture(&capture,captured)?;
         let inventory=crate::visual_inventory::review_query(&frame.image,Some(&r.query))?;
         let mut review=frame.review(inventory,"expanded_inventory")?;
         review["event"]=json!("locate_observation");
         review["route"]=json!("visual_inventory");
         review["capture_us"]=capture_us;
+        review["encode_us"]=encode_us;
+        review["capture_profile"]=capture_profile;
         review["model_calls"]=json!(0);
         review["task_completed"]=json!(false);
         review["elapsed_us"]=json!(start.elapsed().as_micros());

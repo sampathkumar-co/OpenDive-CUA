@@ -117,7 +117,17 @@ Geometry capture_source(HWND hwnd,const Geometry& visible,int width,int height){
     Geometry outer{r.left,r.top,width,height};
     need(contains_frame(outer,visible),"visible frame outside bounded WGC source");return outer;
 }
-std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,const char*& phase){
+struct CaptureBreakdown {
+    uint64_t item_us, device_us, session_us, first_frame_us, readback_us, teardown_us;
+};
+std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32_t crop_x,uint32_t crop_y,uint32_t crop_w,uint32_t crop_h,const char*& phase,CaptureBreakdown* profile=nullptr){
+        auto boundary=Clock::now();
+        const auto record=[&](uint64_t CaptureBreakdown::*field) {
+            if(!profile)return;
+            const auto now=Clock::now();
+            profile->*field=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-boundary).count());
+            boundary=now;
+        };
         auto& r=resources();
         phase="capture item";
         need(GraphicsCaptureSession::IsSupported(),"WGC unsupported");
@@ -127,8 +137,10 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
         const auto source=capture_source(hwnd,g,size.Width,size.Height);
         auto stable=[&]{return same(g,geometry(hwnd,pid))&&same(source,capture_source(hwnd,g,size.Width,size.Height));};
         need(stable(),"capture geometry changed before frame pool");
+        record(&CaptureBreakdown::item_us);
         phase="D3D11 device";
         r.ensure_graphics();
+        record(&CaptureBreakdown::device_us);
         auto& device=r.device;auto& context=r.context;auto& graphics=r.graphics;
         phase="frame pool";
         auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
@@ -139,6 +151,7 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
         session.IsCursorCaptureEnabled(false);
         phase="first frame";
         session.StartCapture();
+        record(&CaptureBreakdown::session_us);
         Direct3D11CaptureFrame frame{nullptr};
         auto deadline=Clock::now()+std::chrono::milliseconds(1500);
         while(Clock::now()<deadline){
@@ -149,6 +162,7 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
             if(wait==WAIT_OBJECT_0){frame=pool.TryGetNextFrame();if(frame)break;}
         }
         need(bool(frame),"no frame within bounded wait");
+        record(&CaptureBreakdown::first_frame_us);
         Close<Direct3D11CaptureFrame> frame_close{frame};
         // Allocation and visible content may differ. Copy only approved pixels.
         const auto content=frame.ContentSize();
@@ -174,8 +188,10 @@ std::vector<uint8_t> capture_pixels(HWND hwnd,DWORD pid,const Geometry& g,uint32
             Mapped guard{context.get(),staging.get()};need(mapped.RowPitch>=crop_w*4,"invalid row pitch");
             for(uint32_t y=0;y<crop_h;y++)std::memcpy(pixels.data()+size_t(y)*crop_w*4,static_cast<const uint8_t*>(mapped.pData)+size_t(y)*mapped.RowPitch,size_t(crop_w)*4);
         }
+        record(&CaptureBreakdown::readback_us);
         frame.Close();frame=nullptr;
         arrived.revoke();session.Close();session=nullptr;pool.Close();pool=nullptr;
+        record(&CaptureBreakdown::teardown_us);
         need(stable(),"capture scope changed");
         return pixels;
 }
@@ -505,7 +521,7 @@ extern "C" const char* od_visual_prepare(uint64_t* graphics_us,uint64_t* ocr_us)
 }
 
 extern "C" {
-struct OdReferenceInfo{int32_t x,y;uint32_t w,h,crop_x,crop_y,crop_w,crop_h;uint64_t capture_us;};
+struct OdReferenceInfo{int32_t x,y;uint32_t w,h,crop_x,crop_y,crop_w,crop_h;uint64_t capture_us;CaptureBreakdown profile;};
 }
 // Only a local caller-supplied buffer; never serializes screen pixels.
 extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_t cx,uint32_t cy,uint32_t cw,uint32_t ch,uint8_t* out,size_t capacity,OdReferenceInfo* info) noexcept{
@@ -516,10 +532,11 @@ extern "C" const char* od_visual_reference(uintptr_t handle,uint32_t pid,uint32_
         auto g=geometry(hwnd,pid);
         if(cx==0&&cy==0&&cw==0&&ch==0){cw=g.w;ch=g.h;}
         need(cw>0&&ch>0&&uint64_t(cx)+cw<=uint32_t(g.w)&&uint64_t(cy)+ch<=uint32_t(g.h)&&uint64_t(cw)*ch*4<=capacity,"reference crop outside frame");
-        auto pixels=capture_pixels(hwnd,pid,g,cx,cy,cw,ch,phase);
+        CaptureBreakdown profile{};
+        auto pixels=capture_pixels(hwnd,pid,g,cx,cy,cw,ch,phase,&profile);
         need(same(g,geometry(hwnd,pid)),"reference scope changed");
         std::memcpy(out,pixels.data(),pixels.size());
-        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),cx,cy,cw,ch,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count())};
+        *info={g.x,g.y,uint32_t(g.w),uint32_t(g.h),cx,cy,cw,ch,uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count()),profile};
         return nullptr;
     }catch(const hresult_error& e){static thread_local char msg[180];std::snprintf(msg,sizeof(msg),"reference observation refused at %s (HRESULT 0x%08X)",phase,unsigned(e.code().value));return msg;}
     catch(const std::exception& e){static thread_local char msg[220];std::snprintf(msg,sizeof(msg),"reference observation refused at %s: %.120s",phase,e.what());return msg;}
