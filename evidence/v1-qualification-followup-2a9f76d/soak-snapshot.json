@@ -1,0 +1,13 @@
+{
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "binary_sha256": "8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1",
+  "reported_final": false,
+  "seconds_observed": 7728.767,
+  "cycles_finished": 26,
+  "cycles_failed": 0,
+  "cancel_cycles": 5,
+  "longest_sample_gap_s": 15.075,
+  "idle_process_tree_max_mib": 43.5859375,
+  "idle_mean_pct_of_one_core": 0.993369116950663,
+  "idle_sample_window_s": 62.919
+}

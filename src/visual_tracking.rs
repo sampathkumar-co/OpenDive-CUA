@@ -1,6 +1,6 @@
 use crate::{
     engine::{Action, Cancel},
-    visual_delta::changed_tiles,
+    visual_delta::{changed_tiles, Region},
     visual_grounding::{RegionInput, VisualClickRequest, VisualGroundRequest, VisualSource},
     visual_model::{ImageRequest, PerceptionFrame},
 };
@@ -267,14 +267,18 @@ impl Anchor {
             }));
         }
         let rgb = crate::visual_controls::decode_capture(&frame.image)?;
-        let matches = crate::visual_reference::match_rgb(
-            source.width,
-            source.height,
-            &rgb,
-            self.patch.width,
-            self.patch.height,
-            &self.template,
-        )?;
+        let old = self.previous.source;
+        let tiles = if (old.width, old.height) == (source.width, source.height) {
+            Some(changed_tiles(source.width as usize, source.height as usize, &self.previous.rgb, &rgb)?)
+        } else {
+            None
+        };
+        let matches = if let Some(tiles) = &tiles {
+            match_changed_anchor(source.width, source.height, &rgb, self.patch, &self.template, tiles)?
+        } else {
+            crate::visual_reference::match_rgb(source.width, source.height, &rgb,
+                self.patch.width, self.patch.height, &self.template)?
+        };
         let [found] = matches.as_slice() else {
             return Ok(None);
         };
@@ -291,16 +295,9 @@ impl Anchor {
         if target.validate(source.width, source.height).is_err() {
             return Ok(None);
         }
-        let old = self.previous.source;
         let (target_tiles_changed, other_tiles_changed) =
-            if (old.width, old.height) == (source.width, source.height) {
-                let tiles = changed_tiles(
-                    source.width as usize,
-                    source.height as usize,
-                    &self.previous.rgb,
-                    &rgb,
-                )?;
-                let overlaps = |r: &crate::visual_delta::Region, b: RegionInput| {
+            if let Some(tiles) = tiles {
+                let overlaps = |r: &Region, b: RegionInput| {
                     r.x < b.x + b.width
                         && b.x < r.x + r.width
                         && r.y < b.y + b.height
@@ -332,6 +329,52 @@ impl Anchor {
             other_tiles_changed,
         }))
     }
+}
+
+/// An unchanged occurrence of the previous template is already known.
+/// Every new occurrence must contain a changed pixel, so all of its pixels
+/// fit within the bounds of the changed tiles expanded by the template size.
+fn match_changed_anchor(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    patch: RegionInput,
+    template: &[u8],
+    tiles: &[Region],
+) -> Result<Vec<Region>> {
+    let previous = Region { x: patch.x, y: patch.y, width: patch.width, height: patch.height };
+    let [first, rest @ ..] = tiles else {
+        return Ok(vec![previous]);
+    };
+    let (left, top, right, bottom) = rest.iter().fold(
+        (first.x, first.y, first.x + first.width, first.y + first.height),
+        |(left, top, right, bottom), tile| (left.min(tile.x), top.min(tile.y),
+            right.max(tile.x + tile.width), bottom.max(tile.y + tile.height)),
+    );
+    let left = left.saturating_sub(patch.width - 1);
+    let top = top.saturating_sub(patch.height - 1);
+    let right = (right + patch.width - 1).min(width);
+    let bottom = (bottom + patch.height - 1).min(height);
+    let crop_area = u64::from(right - left) * u64::from(bottom - top);
+    if crop_area * 2 >= u64::from(width) * u64::from(height) {
+        return crate::visual_reference::match_rgb(width, height, pixels, patch.width, patch.height, template);
+    }
+    let crop: Vec<_> = pixels.chunks_exact(width as usize * 3)
+        .skip(top as usize).take((bottom - top) as usize)
+        .flat_map(|row| row[left as usize * 3..right as usize * 3].iter().copied())
+        .collect();
+    let mut matches = crate::visual_reference::match_rgb(right - left, bottom - top,
+        &crop, patch.width, patch.height, template)?;
+    for item in &mut matches {
+        item.x += left;
+        item.y += top;
+    }
+    // A prior occurrence outside this crop cannot overlap any changed tile.
+    // Count it alongside new occurrences so new duplicates remain ambiguous.
+    if patch.x < left || patch.y < top || patch.x + patch.width > right || patch.y + patch.height > bottom {
+        matches.push(previous);
+    }
+    Ok(matches)
 }
 
 #[cfg(test)]
@@ -585,6 +628,33 @@ mod tests {
             )
             .is_err());
         assert_eq!(clicks, 0);
+    }
+
+    #[test]
+    fn changed_tile_preserves_prior_occurrence_and_finds_boundary_duplicate() {
+        let (w, h) = (160, 128);
+        let original = bounds(4, 12);
+        let duplicate = bounds(73, 52);
+        let mut before = vec![240; w as usize * h as usize * 3];
+        let template: Vec<_> = (0..original.width * original.height * 3)
+            .map(|value| (value % 251) as u8).collect();
+        for target in [original, duplicate] {
+            for row in 0..target.height as usize {
+                let width = target.width as usize * 3;
+                let pos = ((target.y as usize + row) * w as usize + target.x as usize) * 3;
+                before[pos..pos + width].copy_from_slice(&template[row * width..(row + 1) * width]);
+            }
+        }
+        let after = before.clone();
+        before[((duplicate.y * w + duplicate.x + duplicate.width - 1) * 3) as usize] ^= 1;
+        let tiles = changed_tiles(w as usize, h as usize, &before, &after).unwrap();
+        assert_eq!(tiles.len(), 1);
+        assert_eq!(tiles[0].x, 96);
+        let mut tracked = match_changed_anchor(w, h, &after, original, &template, &tiles).unwrap();
+        tracked.sort_by_key(|r| (r.y, r.x));
+        assert_eq!(tracked, crate::visual_reference::match_rgb(w, h, &after,
+            original.width, original.height, &template).unwrap());
+        assert_eq!(tracked.len(), 2);
     }
 
     #[test]

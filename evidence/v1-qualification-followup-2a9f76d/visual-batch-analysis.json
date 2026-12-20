@@ -1,0 +1,87 @@
+{
+  "scope": "Hosted Windows Server 2022 owned native fixture. Each requested local review acquired its own approved frame.",
+  "build": {
+    "executable": "1b2d20d2faefdf0b4284d1b5a41bf706aa91a9894a276e36b52f78fd6f88392e",
+    "revision": "ee3ce939db6804ecd250e22679887decea5c0485"
+  },
+  "standalone": {
+    "cases": 3,
+    "elapsed_us": {
+      "p50_ms": 178.336,
+      "p95_ms": 179.424,
+      "p99_ms": 179.424
+    },
+    "capture_us": {
+      "p50_ms": 115.339,
+      "p95_ms": 116.981,
+      "p99_ms": 116.981
+    },
+    "encode_us": {
+      "p50_ms": 1.54,
+      "p95_ms": 1.638,
+      "p99_ms": 1.638
+    },
+    "query_matches": [
+      1,
+      1,
+      1
+    ]
+  },
+  "batch_first": {
+    "cases": 3,
+    "elapsed_us": {
+      "p50_ms": 185.712,
+      "p95_ms": 187.417,
+      "p99_ms": 187.417
+    },
+    "capture_us": {
+      "p50_ms": 119.859,
+      "p95_ms": 124.026,
+      "p99_ms": 124.026
+    },
+    "encode_us": {
+      "p50_ms": 1.753,
+      "p95_ms": 1.767,
+      "p99_ms": 1.767
+    },
+    "query_matches": [
+      1,
+      1,
+      1
+    ]
+  },
+  "batch_reused_worker": {
+    "cases": 12,
+    "elapsed_us": {
+      "p50_ms": 110.159,
+      "p95_ms": 131.535,
+      "p99_ms": 131.535
+    },
+    "capture_us": {
+      "p50_ms": 88.051,
+      "p95_ms": 108.909,
+      "p99_ms": 108.909
+    },
+    "encode_us": {
+      "p50_ms": 1.373,
+      "p95_ms": 1.603,
+      "p99_ms": 1.603
+    },
+    "query_matches": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "verified_approvals": 54,
+  "notes": "Different groups run sequentially after earlier controls. The small cohort is not a hardware qualification."
+}

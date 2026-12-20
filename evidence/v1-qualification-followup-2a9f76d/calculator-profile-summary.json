@@ -1,0 +1,137 @@
+{
+  "verified": 30,
+  "actions": 65,
+  "dispatch": {
+    "p50_ms": 3.918,
+    "p95_ms": 12.154,
+    "p99_ms": 16.788
+  },
+  "precondition": {
+    "p50_ms": 26.559,
+    "p95_ms": 32.916,
+    "p99_ms": 36.22
+  },
+  "postcondition": {
+    "p50_ms": 18.808,
+    "p95_ms": 22.225,
+    "p99_ms": 22.852
+  },
+  "per_control_dispatch": {
+    "num3Button": {
+      "samples": 5,
+      "p50_ms": 4.076,
+      "p95_ms": 16.788,
+      "p99_ms": 16.788
+    },
+    "xpower2Button": {
+      "samples": 5,
+      "p50_ms": 7.798,
+      "p95_ms": 9.002,
+      "p99_ms": 9.002
+    },
+    "num9Button": {
+      "samples": 5,
+      "p50_ms": 4.475,
+      "p95_ms": 4.563,
+      "p99_ms": 4.563
+    },
+    "squareRootButton": {
+      "samples": 5,
+      "p50_ms": 12.154,
+      "p95_ms": 12.319,
+      "p99_ms": 12.319
+    },
+    "num4Button": {
+      "samples": 10,
+      "p50_ms": 3.933,
+      "p95_ms": 4.991,
+      "p99_ms": 4.991
+    },
+    "invertButton": {
+      "samples": 5,
+      "p50_ms": 6.735,
+      "p95_ms": 6.946,
+      "p99_ms": 6.946
+    },
+    "num7Button": {
+      "samples": 5,
+      "p50_ms": 3.803,
+      "p95_ms": 3.966,
+      "p99_ms": 3.966
+    },
+    "negateButton": {
+      "samples": 5,
+      "p50_ms": 3.507,
+      "p95_ms": 3.836,
+      "p99_ms": 3.836
+    },
+    "num2Button": {
+      "samples": 5,
+      "p50_ms": 3.629,
+      "p95_ms": 3.703,
+      "p99_ms": 3.703
+    },
+    "backSpaceButton": {
+      "samples": 5,
+      "p50_ms": 3.293,
+      "p95_ms": 4.043,
+      "p99_ms": 4.043
+    },
+    "num8Button": {
+      "samples": 5,
+      "p50_ms": 3.793,
+      "p95_ms": 4.097,
+      "p99_ms": 4.097
+    },
+    "clearEntryButton": {
+      "samples": 5,
+      "p50_ms": 3.653,
+      "p95_ms": 4.445,
+      "p99_ms": 4.445
+    }
+  },
+  "over_10_ms": [
+    {
+      "automation_id": "num3Button",
+      "operation": "invoke",
+      "dispatch_us": 16788,
+      "prepare_us": 30583,
+      "verify_us": 19964
+    },
+    {
+      "automation_id": "squareRootButton",
+      "operation": "invoke",
+      "dispatch_us": 11759,
+      "prepare_us": 21580,
+      "verify_us": 18578
+    },
+    {
+      "automation_id": "squareRootButton",
+      "operation": "invoke",
+      "dispatch_us": 11825,
+      "prepare_us": 23250,
+      "verify_us": 19289
+    },
+    {
+      "automation_id": "squareRootButton",
+      "operation": "invoke",
+      "dispatch_us": 12319,
+      "prepare_us": 23653,
+      "verify_us": 18703
+    },
+    {
+      "automation_id": "squareRootButton",
+      "operation": "invoke",
+      "dispatch_us": 12220,
+      "prepare_us": 21782,
+      "verify_us": 18140
+    },
+    {
+      "automation_id": "squareRootButton",
+      "operation": "invoke",
+      "dispatch_us": 12154,
+      "prepare_us": 22254,
+      "verify_us": 19789
+    }
+  ]
+}
