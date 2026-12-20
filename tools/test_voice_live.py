@@ -181,6 +181,60 @@ class VoiceTests(unittest.TestCase):
         worker.incoming({"serverContent": {"generationComplete": True}})
         events.assert_called_once_with("draft", "Open reports.")
 
+    def test_visual_frame_requires_live_authorization_and_fresh_session(self):
+        transport=Mock(active=False, config=Config("gemini-4-live"))
+        controls=Controls()
+        worker=Conversation(transport,controls,Mock())
+        controls.generation=2
+        controls.frames.put_nowait((2, 25, "digest", "image"))
+        worker.share_pending_frame(10)
+        transport.image.assert_not_called()
+        controls.sharing.set()
+        controls.frames.put_nowait((1, 25, "digest", "image"))
+        worker.share_pending_frame(10)
+        transport.image.assert_not_called()
+        controls.frames.put_nowait((2, 10, "digest", "image"))
+        worker.share_pending_frame(10)
+        transport.image.assert_not_called()
+        controls.frames.put_nowait((2, 25, "digest", "image"))
+        worker.share_pending_frame(10)
+        transport.image.assert_called_once_with("image")
+        controls.frames.put_nowait((2, 25, "second", "next"))
+        worker.share_pending_frame(10.2)
+        transport.image.assert_called_once()
+        controls.sharing.clear()
+        worker.share_pending_frame(12)
+        transport.image.assert_called_once()
+
+    def test_tool_only_offers_review_after_turn_completes(self):
+        transport=Mock(active=False,config=Config("gemini-4-live",task_drafts=True))
+        publish=Mock()
+        worker=Conversation(transport,Controls(),publish)
+        worker.waiting=True
+        worker.incoming({"toolCall":{"functionCalls":[{"name":"draft_task","id":"one",
+                       "args":{"intent":"List reports"}}]}})
+        publish.assert_not_called()
+        self.assertEqual(transport.send.call_args.args[0]["toolResponse"]["functionResponses"][0]["response"],
+                         {"review_required":True,"executed":False})
+        worker.incoming({"serverContent":{"turnComplete":True,"interactionStatus":"IN_PROGRESS"}})
+        self.assertTrue(worker.waiting)
+        worker.incoming({"serverContent":{"turnComplete":True,"interactionStatus":"IDLE"}})
+        publish.assert_called_once_with("proposal","List reports")
+
+    def test_reasoning_compression_and_screen_wire_fields(self):
+        cfg=Config("gemini-4-live",thinking="LOW",compress_context=True,task_drafts=True)
+        setup=cfg.setup()["setup"]
+        self.assertEqual(setup["generationConfig"]["thinkingConfig"]["thinkingLevel"],"LOW")
+        self.assertEqual(setup["contextWindowCompression"],{"slidingWindow":{}})
+        self.assertEqual(setup["tools"][0]["functionDeclarations"][0]["name"],"draft_task")
+        with self.assertRaises(ValueError):
+            Config(ASR, task_drafts=True)
+        client=GeminiLive(cfg,"local-test-key-1234567890")
+        client.socket=Mock()
+        client.image("aaaa")
+        self.assertEqual(json.loads(client.socket.send.call_args.args[0]),
+                         {"realtimeInput":{"video":{"mimeType":"image/png","data":"aaaa"}}})
+
 
 if __name__ == "__main__":
     unittest.main()

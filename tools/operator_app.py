@@ -472,7 +472,7 @@ class Workbench:
         except (OSError,ValueError) as error:
             self.status.set(str(error))
 
-    def start(self,command,initial=None,workflow=False):
+    def start(self,command,initial=None,workflow=False,live_frame=None):
         if self.process:
             return
         stopper=StopEvent()
@@ -489,6 +489,7 @@ class Workbench:
         self.process,self.stop_event=process,stopper
         self.started=time.monotonic()
         self.workflow=workflow
+        self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=False
         self.timeline.delete(*self.timeline.get_children())
@@ -512,7 +513,12 @@ class Workbench:
                         event=json.loads(line[len(APPROVAL):] if approval else line)
                         if not isinstance(event,dict):
                             raise ValueError("invalid runtime frame")
-                        self.events.put(("approval" if approval else "event",event))
+                        if event.get("event") == "live_frame_ready":
+                            age = event.get("remaining_ms")
+                            expiry = time.monotonic() + age / 1000 if type(age) is int and 0 < age <= 20000 else 0
+                            self.events.put(("live_frame", (event, expiry)))
+                        else:
+                            self.events.put(("approval" if approval else "event",event))
             except (OSError,ValueError):
                 self.events.put(("fault",None))
             finally:
@@ -557,7 +563,7 @@ class Workbench:
             action=json.loads(prompt[len(prefix):])
         except ValueError:
             return False
-        return isinstance(action,dict) and action.get("type") in {"desktop_visual_model_image","desktop_visual_click"}
+        return isinstance(action,dict) and action.get("type") in {"desktop_visual_model_image","desktop_visual_click","desktop_visual_watch"}
 
     def restore_review_window(self):
         if self.waiting_for_focus:
@@ -642,7 +648,9 @@ class Workbench:
 
     def event(self,data):
         name=data.get("event","")
-        if name=="skill_library":
+        if name=="live_frame_skipped":
+            self.voice.screen_status.set("No new approved frame to send")
+        elif name=="skill_library":
             self.skills.delete(*self.skills.get_children())
             self.recipes={}
             for item in data["recipes"]:
@@ -701,7 +709,7 @@ class Workbench:
         self.restore_review_window()
         self.process.stdin.close()
         self.stop_event.close()
-        self.process=self.stop_event=self.pending=None
+        self.process=self.stop_event=self.pending=self.live_frame=None
         self.buttons()
         for button in (self.cancel_button,self.pause_button):
             button.configure(state="disabled")
@@ -737,6 +745,9 @@ class Workbench:
                 self.cancel(True)
             elif self.stopping:
                 continue
+            elif kind=="live_frame":
+                if self.live_frame and self.upload.get():
+                    self.voice.accept_frame(self.live_frame, *data)
             elif kind=="approval":
                 if self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str):
                     self.cancel(True)

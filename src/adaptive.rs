@@ -1412,8 +1412,107 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
     assert!(r.validate().is_ok());r.source="../secret".into();assert!(r.validate().is_err());
  }
 
+#[cfg(windows)]
+fn operator_live_frame(cancel: &Cancel) -> Result<()> {
+    use crate::visual_model::{ImageRequest, PerceptionFrame};
+    use std::io::BufRead;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        window: crate::skills::DesktopWindow,
+        previous_digest: Option<String>,
+        wait_for_change: bool,
+        model: String,
+    }
+
+    ensure!(cfg!(feature = "visual-ocr")
+        && std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref() == Ok("1")
+        && std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),
+        "explicit operator visual sharing is required");
+    let mut raw = Vec::new();
+    std::io::stdin().lock().take(8193).read_until(b'\n', &mut raw)?;
+    ensure!(raw.len() <= 8192 && raw.last() == Some(&b'\n'), "invalid live frame request");
+    let request: Request = serde_json::from_slice(&raw)?;
+    request.window.validate()?;
+    ensure!(matches!(request.model.as_str(), "gemini-4-live" | "gemini-3.8-live" |
+        "gemini-live-1" | "gemini-3.1-flash-live-preview"), "unsupported Live screen model");
+    ensure!(request.previous_digest.as_ref().is_none_or(|digest|
+        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())), "invalid previous digest");
+
+    ensure!(consent(&format!("Discover the exact selected visual window? {}",
+        crate::approval::display_json(&request.window)?), cancel)?, "visual scope denied");
+    let policy = Policy { mode: Mode::TrustedWorkspace, desktop: true, cloud: false, cache: false };
+    let mut worker = crate::worker::PersistentDesktop::start(policy, cancel)?;
+    let inventory = worker.action(&Action::DesktopInspect, policy, cancel)?;
+    let snapshot: crate::semantic::Snapshot = serde_json::from_value(json!({
+        "windows":inventory["windows"], "truncated":inventory["truncated"]
+    }))?;
+    snapshot.validate()?;
+    ensure!(!snapshot.truncated, "incomplete window inventory");
+    let mut matches = snapshot.windows.into_iter().filter(|window|
+        window.pid == request.window.pid && window.class == request.window.class && window.name == request.window.name);
+    let window = matches.next().context("selected window is absent")?;
+    ensure!(matches.next().is_none(), "selected window is ambiguous");
+    let identity_op = Action::DesktopWindowIdentity { window: window.clone() };
+    let identity = worker.action(&identity_op, policy, cancel)?;
+    ensure!(identity["verified"] == true && identity["window"] == json!(window), "visual identity mismatch");
+    let process_created = identity["root_process_created"].as_u64().filter(|n| *n > 0)
+        .context("missing visual process identity")?;
+    let capture = ImageRequest { window: window.clone(), process_created, region: None };
+    let consent_visual = |action: &Action| -> Result<()> {
+        ensure!(consent(&format!("Approve exact scoped visual operation? {}",
+            crate::approval::display_json(action)?), cancel)?, "visual operation denied");
+        cancel.check()
+    };
+    if request.wait_for_change {
+        let watch = Action::DesktopVisualWatch { request: crate::visual_delta::VisualWatchRequest {
+            window, process_created, duration_ms: 3000, state_events: true,
+        }};
+        consent_visual(&watch)?;
+        let delta = worker.action(&watch, policy, cancel)?;
+        ensure!(delta["verified"] == true && delta["input_dispatched"] == false, "unverified visual watch");
+        let transitions = delta["changed_transitions"].as_u64().context("missing visual transition count")?;
+        let hint = delta["state_refresh_required"].as_bool().context("missing window state hint")?;
+        if transitions == 0 && !hint {
+            println!("{}", json!({"event":"live_frame_skipped","reason":"no_change_observed"}));
+            return Ok(());
+        }
+    }
+    let action = Action::DesktopVisualModelImage { request: capture.clone() };
+    consent_visual(&action)?;
+    let frame = PerceptionFrame::from_capture(&capture, worker.action(&action, policy, cancel)?)?;
+    let captured_at = Instant::now();
+    if request.previous_digest.as_deref() == Some(frame.digest.as_str()) {
+        println!("{}", json!({"event":"live_frame_skipped","reason":"same_image"}));
+        return Ok(());
+    }
+    let description = json!({"destination":"Google Gemini Live","model":request.model,"window":frame.window,"crop":frame.region,
+        "image_sha256_base64":frame.digest,"transfer":"once","authority":"review_only"});
+    ensure!(consent(&format!("Share this exact captured window image with the active Gemini Live session? {}",
+        crate::approval::display_json(&description)?), cancel)?, "live image sharing denied");
+    cancel.check()?;
+    ensure!(captured_at.elapsed() < std::time::Duration::from_secs(20), "approved Live image expired");
+    let current = worker.action(&identity_op, policy, cancel)?;
+    ensure!(current["verified"] == true && current["window"] == json!(frame.window)
+        && current["root_process_created"].as_u64() == Some(process_created), "live window identity changed");
+    cancel.check()?;
+    println!("{}", json!({"event":"live_frame_ready","image":frame.image,"digest":frame.digest,
+        "remaining_ms":20000u128.saturating_sub(captured_at.elapsed().as_millis()),
+        "authority":"review_only","input_dispatched":false,"raw_frame_files_retained":0}));
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.len() == 1 && a[0] == "--operator-live-frame" {
+        let cancel = Cancel::default();
+        crate::engine::install_cli_signal_handler(&cancel)?;
+        #[cfg(windows)]
+        return operator_live_frame(&cancel);
+        #[cfg(not(windows))]
+        anyhow::bail!("Live window sharing requires Windows");
+    }
     if a.first().is_some_and(|x|x=="--operator-task"||x=="--operator-route"){
         use std::io::BufRead;
         ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-task WORKSPACE CACHE [--cloud]");

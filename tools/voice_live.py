@@ -27,12 +27,21 @@ class VoiceError(RuntimeError):
 class Config:
     model: str
     voice: str = ""
+    thinking: str = ""
+    compress_context: bool = False
+    task_drafts: bool = False
 
     def __post_init__(self):
         if self.model not in MODELS:
             raise ValueError("Select a supported Gemini Live model")
         if self.voice and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", self.voice):
             raise ValueError("Voice name has an invalid format")
+
+        if self.thinking and (self.model not in {"gemini-4-live", "gemini-live-1"} or
+                              self.thinking not in {"MINIMAL", "LOW", "MEDIUM", "HIGH"}):
+            raise ValueError("Select a thinking level supported by this Live model")
+        if self.transcribe and (self.compress_context or self.task_drafts):
+            raise ValueError("Select a conversational model to compress context")
 
     @property
     def transcribe(self):
@@ -52,6 +61,18 @@ class Config:
             if self.voice:
                 speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}
                 config["generationConfig"]["speechConfig"] = speech
+        if self.thinking:
+            config["generationConfig"]["thinkingConfig"] = {"thinkingLevel": self.thinking}
+        if self.compress_context:
+            config["contextWindowCompression"] = {"slidingWindow": {}}
+        if self.task_drafts:
+            config["tools"] = [{"functionDeclarations": [{
+                "name": "draft_task",
+                "description": "Offer a plain-language task for user review. Never executes anything.",
+                "parameters": {"type": "OBJECT", "required": ["intent"], "properties": {
+                    "intent": {"type": "STRING"}
+                }}
+            }]}]
         return {"setup": config}
 
 
@@ -145,6 +166,13 @@ class GeminiLive:
         if self.config.transcribe or self.active or not value or len(value)>256:
             raise VoiceError("Text feedback cannot be sent in this voice state")
         self.send({"realtimeInput":{"text":value}})
+
+    def image(self, encoded, mime="image/png"):
+        if self.config.transcribe or mime not in {"image/png", "image/jpeg"}:
+            raise VoiceError("This Live session cannot accept images")
+        if not isinstance(encoded, str) or not 1 <= len(encoded) <= 436908:
+            raise VoiceError("Image exceeds the Live transfer budget")
+        self.send({"realtimeInput": {"video": {"mimeType": mime, "data": encoded}}})
 
     def read(self, timeout=.02):
         if self.socket is None:

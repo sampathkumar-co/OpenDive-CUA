@@ -1,0 +1,151 @@
+{
+  "foreground": true,
+  "raw_frame_files_retained": 0,
+  "runs": [
+    {
+      "mode": "blocked",
+      "capture_approvals": 0,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [],
+      "qualification": false,
+      "error": "Error: explicit operator visual sharing is required",
+      "exit": 1,
+      "elapsed_ms": 48.757
+    },
+    {
+      "mode": "decline",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [],
+      "qualification": false,
+      "error": "Error: live image sharing denied",
+      "exit": 1,
+      "elapsed_ms": 365.767
+    },
+    {
+      "mode": "allowed",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 1,
+      "watch_approvals": 0,
+      "events": [
+        "live_frame_ready"
+      ],
+      "qualification": false,
+      "digest": "b2aff38ba609680e070957ae706385bb54bde1cb08b3102a0a17668874f6bbb7",
+      "dimensions": [
+        827,
+        490
+      ],
+      "exit": 0,
+      "elapsed_ms": 312.667
+    },
+    {
+      "mode": "unchanged",
+      "capture_approvals": 1,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [
+        "live_frame_skipped"
+      ],
+      "qualification": false,
+      "skip_reason": "same_image",
+      "exit": 0,
+      "elapsed_ms": 321.934
+    },
+    {
+      "mode": "watch_idle",
+      "capture_approvals": 0,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 1,
+      "events": [
+        "live_frame_skipped"
+      ],
+      "qualification": false,
+      "skip_reason": "no_change_observed",
+      "exit": 0,
+      "elapsed_ms": 3298.216
+    },
+    {
+      "mode": "watch_change",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 1,
+      "watch_approvals": 1,
+      "events": [
+        "live_frame_ready"
+      ],
+      "qualification": false,
+      "digest": "340c1955e72de577011abc3b62085226f0d26bee6682b4b071353506aace177f",
+      "dimensions": [
+        827,
+        490
+      ],
+      "exit": 0,
+      "elapsed_ms": 3379.264
+    }
+  ],
+  "qualification": false,
+  "fresh_cloud_capture": {
+    "mode": "allowed",
+    "capture_approvals": 1,
+    "upload_approvals": 1,
+    "frames_released": 1,
+    "watch_approvals": 0,
+    "events": [
+      "live_frame_ready"
+    ],
+    "qualification": false,
+    "digest": "340c1955e72de577011abc3b62085226f0d26bee6682b4b071353506aace177f",
+    "dimensions": [
+      827,
+      490
+    ],
+    "exit": 0,
+    "elapsed_ms": 336.415
+  },
+  "cloud": {
+    "first_audio_ms": 375.237,
+    "first_proposal_ms": null,
+    "proposal": null,
+    "usage": [
+      {
+        "promptTokenCount": 2949,
+        "responseTokenCount": 312,
+        "totalTokenCount": 3327,
+        "thoughtsTokenCount": 66,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 92
+          },
+          {
+            "modality": "AUDIO",
+            "tokenCount": 85
+          },
+          {
+            "modality": "IMAGE",
+            "tokenCount": 252
+          }
+        ],
+        "responseTokensDetails": [
+          {
+            "modality": "AUDIO",
+            "tokenCount": 108
+          }
+        ]
+      }
+    ],
+    "last_input_ms": 5322.79,
+    "output_transcript": "The exact phrase in the center of the window is Spectrum verified.",
+    "outcome": "complete",
+    "elapsed_ms": 9821.391,
+    "recognized_fixture_label": true
+  }
+}
