@@ -12,12 +12,14 @@ import tempfile
 from threading import Thread
 
 from product_ordered_browser import Fixture
+from autonomous_objective_cohort import ENDPOINT, MODEL
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--objective",action="store_true",help="use the authorized free Gemini planner on the owned fixture")
     args=parser.parse_args()
     server=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
     token=secrets.token_hex(10)
@@ -36,7 +38,13 @@ def main():
             environment={key:value for key,value in os.environ.items()
                          if not key.endswith("_API_KEY") and not key.startswith("OPENDIVE_OPERATOR_")}
             environment["OPENDIVE_OPERATOR_PROTOCOL"]="1"
-            with subprocess.Popen([str(args.binary.resolve(strict=True)),"adaptive","--operator-route",str(workspace),str(cache)],
+            mode="--operator-goal" if args.objective else "--operator-route"
+            cmd=[str(args.binary.resolve(strict=True)),"adaptive",mode,str(workspace),str(cache)]
+            if args.objective:
+                cmd.append("--cloud")
+                environment.update(OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,OPENDIVE_MODEL=MODEL,
+                                   OPENDIVE_OBJECTIVE_CALL_LIMIT="1",OPENDIVE_PLANNING_API_KEY=os.environ["GEMINI_API_KEY"])
+            with subprocess.Popen(cmd,
                     text=True,encoding="utf-8",errors="replace",stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=environment) as child:
                 stdout=[]
@@ -90,8 +98,9 @@ def main():
             with args.output.open("x",encoding="utf-8") as output:
                 json.dump(result,output,indent=2)
             assert changed and status!=0 and not selected["events"],result
-            assert any("source changed before browser fill" in error for error in errors),result
-            assert not any(row.get("event")=="adaptive_browser_completed" for row in events),result
+            expected_error = "approved source changed before dispatch" if args.objective else "source changed before browser fill"
+            assert any(expected_error in error for error in errors),result
+            assert not any(row.get("event") in ("adaptive_browser_completed","browser_objective_verified") for row in events),result
             print("Source changed at fill approval; broker refused before writing",flush=True)
     finally:
         server.shutdown()

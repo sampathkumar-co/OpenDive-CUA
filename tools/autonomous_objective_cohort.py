@@ -163,16 +163,24 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="opendive-objective-") as directory:
             with args.output.open("x",encoding="utf-8",newline="\n") as output:
+                consecutive_unavailable=0
                 for case in selected:
                     row=run(args.binary.resolve(strict=True),server,case,Path(directory),args.budget,args.existing)
                     output.write(json.dumps(row,ensure_ascii=False)+"\n")
                     output.flush()
                     print(case["case"],row["verified_success"],row["correct_stop"],row["model_calls"],
                           row["total_tokens"],row["host_ms"],row["provider_error"],flush=True)
-                    if row["provider_error"] is not None:
-                        raise SystemExit(f"Provider stopped the cohort with HTTP {row['provider_error']}")
+                    status=row["provider_error"]
+                    if status in (500,503):
+                        consecutive_unavailable+=1
+                        if consecutive_unavailable>=2:
+                            raise SystemExit(f"Provider stopped the cohort after consecutive HTTP {status} failures")
+                    elif status:
+                        raise SystemExit(f"Provider stopped the cohort with HTTP {status}")
+                    else:
+                        consecutive_unavailable=0
                     if case is not selected[-1]:
-                        sleep(max(0,args.interval))
+                        sleep(max(15 if consecutive_unavailable else 0,args.interval))
     finally:
         server.shutdown()
         server.server_close()
