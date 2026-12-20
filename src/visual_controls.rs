@@ -1,4 +1,4 @@
-//! Bounded proposal for flat, rectangular controls with rendered text.
+//! Bounded visual geometry proposals and strict flat-control OCR routing.
 use crate::{engine::Action, visual_grounding::{RegionInput, VisualClickRequest, VisualGroundRequest, VisualSource}, visual_model::{Image, ImageRequest}};
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -50,14 +50,23 @@ pub(crate) fn decode_capture(image:&Image)->Result<Vec<u8>>{
     Ok(rgb)
 }
 
-// Segment independently of the query. A candidate has a connected flat face
-// with a complete rectangular outside edge. Text and unknown icons may form
-// holes inside it. Non-flat, clipped and borderless controls are unsupported.
-fn discover(w:usize,h:usize,rgb:&[u8])->Result<Vec<RegionInput>>{
+// Walk each exact-color component once. Existing click-capable callers still
+// require the original complete rectangular face.
+fn discover(w: usize, h: usize, rgb: &[u8]) -> Result<Vec<RegionInput>> {
+    Ok(scan_components(w, h, rgb, false)?.0)
+}
+
+fn scan_components(
+    w: usize,
+    h: usize,
+    rgb: &[u8],
+    review: bool,
+) -> Result<(Vec<RegionInput>, bool)> {
     ensure!(w>0&&h>0&&w*h<=crate::visual_delta::MAX_PIXELS&&rgb.len()==w*h*3,"invalid discovery pixels");
     let mut visited=vec![false;w*h];
     let mut queue=Vec::new();
-    let mut candidates=Vec::new();
+    let mut faces=Vec::new();
+    let mut glyphs=Vec::new();
     let color=|n:usize|&rgb[n*3..n*3+3];
     for seed in 0..w*h{
         if visited[seed]{continue;}
@@ -84,26 +93,115 @@ fn discover(w:usize,h:usize,rgb:&[u8])->Result<Vec<RegionInput>>{
             }
         }
         let (width,height)=(right-left+1,bottom-top+1);
-        if left==0||top==0||right+1==w||bottom+1==h||
-            !(24..=480).contains(&width)||!(18..=128).contains(&height)||
-            queue.len()*5<width*height*3{continue;}
-        let horizontal=(left..=right).all(|x|color(top*w+x)==color(seed)&&color(bottom*w+x)==color(seed));
-        let vertical=(top..=bottom).all(|y|color(y*w+left)==color(seed)&&color(y*w+right)==color(seed));
-        if horizontal&&vertical{
-            ensure!(candidates.len()<128,"visual candidate budget exceeded");
-            candidates.push(RegionInput{x:left as u32,y:top as u32,width:width as u32,height:height as u32});
+        if left==0||top==0||right+1==w||bottom+1==h {
+            continue;
+        }
+        let region=RegionInput{x:left as u32,y:top as u32,width:width as u32,height:height as u32};
+        let area=width*height;
+        if (24..=480).contains(&width) && (18..=128).contains(&height) && queue.len()*5>=area*3 {
+            let horizontal=(left..=right).all(|x|color(top*w+x)==color(seed)&&color(bottom*w+x)==color(seed));
+            let vertical=(top..=bottom).all(|y|color(y*w+left)==color(seed)&&color(y*w+right)==color(seed));
+            if horizontal && vertical {
+                if !review {
+                    ensure!(faces.len()<128,"visual candidate budget exceeded");
+                }
+                faces.push(region);
+                continue;
+            }
+        }
+        if !review {
+            continue;
+        }
+        if (16..=480).contains(&width) && (16..=128).contains(&height)
+            && queue.len() >= 2*(width+height)-8
+            && rounded_face(w, region, &queue)
+        {
+            faces.push(region);
+            continue;
+        }
+        // A compact high-contrast connected mark can be a borderless icon.
+        // Geometry alone cannot distinguish it from text or decoration.
+        if (16..=64).contains(&width) && (16..=64).contains(&height)
+            && width <= 2*height && height <= 2*width
+            && queue.len()*10>=area && queue.len()*5<=area*4
+            && [(left+right)/2+top*w-w, (left+right)/2+bottom*w+w,
+                left-1+(top+bottom)/2*w, right+1+(top+bottom)/2*w]
+                .into_iter().filter(|&sample| color(seed).iter().zip(color(sample))
+                    .map(|(a,b)| usize::from(a.abs_diff(*b))).sum::<usize>()>=144).count()>=3
+        {
+            glyphs.push(region);
         }
     }
-    Ok(candidates)
+    if !review {
+        return Ok((faces, false));
+    }
+
+    // Prioritize complete faces and keep the outer boundary of a close
+    // fill/outline pair. Nested controls with appreciable padding survive.
+    faces.sort_unstable_by_key(|r| (std::cmp::Reverse(r.width*r.height), r.y, r.x));
+    let mut inventory=Vec::new();
+    for face in faces {
+        if !inventory.iter().any(|outer: &RegionInput| near_contained(*outer, face)) {
+            inventory.push(face);
+            if inventory.len()==129 {
+                inventory.truncate(128);
+                return Ok((inventory, true));
+            }
+        }
+    }
+    glyphs.sort_unstable_by_key(|r| (std::cmp::Reverse(r.width.min(r.height)), r.y, r.x));
+    for glyph in glyphs {
+        if inventory.iter().any(|outer| contains(*outer, glyph) || near_contained(*outer, glyph)) {
+            continue;
+        }
+        if inventory.len()==128 {
+            return Ok((inventory, true));
+        }
+        inventory.push(glyph);
+    }
+    Ok((inventory, false))
 }
+
+fn near_contained(outer: RegionInput, inner: RegionInput) -> bool {
+    inner.x>=outer.x && inner.y>=outer.y
+        && inner.x+inner.width<=outer.x+outer.width && inner.y+inner.height<=outer.y+outer.height
+        && u64::from(inner.width)*u64::from(inner.height)*5 >= u64::from(outer.width)*u64::from(outer.height)*4
+}
+
+fn rounded_face(stride: usize, region: RegionInput, pixels: &[usize]) -> bool {
+    let (width,height)=(region.width as usize,region.height as usize);
+    let mut rows=vec![(width,0);height];
+    let mut columns=vec![(height,0);width];
+    for &pixel in pixels {
+        let (x,y)=(pixel%stride-region.x as usize,pixel/stride-region.y as usize);
+        let row=&mut rows[y];
+        *row=(row.0.min(x),row.1.max(x));
+        let column=&mut columns[x];
+        *column=(column.0.min(y),column.1.max(y));
+    }
+    fn symmetric_spans(spans: &[(usize,usize)], cross: usize) -> bool {
+        let tolerance=(cross/30).max(2);
+        let middle=spans.len()/2;
+        let centered=spans.iter().all(|&(start,end)| start<=end && (start+end).abs_diff(cross-1)<=tolerance);
+        let almost_full=|&(start,end): &(usize,usize)| end-start+1+tolerance>=cross;
+        let tapers=spans.windows(2).enumerate().all(|(i,pair)| {
+            let a=pair[0].1-pair[0].0;
+            let b=pair[1].1-pair[1].0;
+            if i<middle { b+tolerance>=a } else { a+tolerance>=b }
+        });
+        centered && almost_full(&spans[middle]) && tapers
+    }
+    symmetric_spans(&rows,width) && symmetric_spans(&columns,height)
+}
+
 /// Shape candidates are review-only. Discovery does not use a target label.
 pub(crate) fn candidate_inventory(image: &Image) -> Result<Value> {
-    let mut regions = discover(image.width as usize, image.height as usize, &decode_capture(image)?)?;
+    let (mut regions, truncated) = scan_components(image.width as usize, image.height as usize, &decode_capture(image)?, true)?;
     regions.sort_unstable_by_key(|r| (r.y, r.x, r.width, r.height));
     let candidates: Vec<_> = regions.into_iter().enumerate().map(|(i, r)|
         json!({"id":format!("c{}", i + 1),"region":r})).collect();
     Ok(json!({"image_sha256_base64":format!("{:x}", Sha256::digest(image.png_base64.as_bytes())),
-        "width":image.width,"height":image.height,"candidates":candidates,
+        "width":image.width,"height":image.height,"candidates":candidates,"inventory_truncated":truncated,
         "authority":"review_only","input_dispatched":false}))
 }
 
@@ -246,4 +344,68 @@ fn discover_rectangles_with_unknown_marks(){
     assert_eq!(boxes,vec![RegionInput{x:31,y:19,width:60,height:28},RegionInput{x:103,y:62,width:60,height:28}]);
     assert!(contains(boxes[0],RegionInput{x:40,y:24,width:20,height:16}));
     assert!(!contains(boxes[0],RegionInput{x:28,y:24,width:20,height:16}));
+}
+
+
+#[test]
+fn review_detects_outlined_round_button_and_borderless_mark() {
+    let (width,height)=(240,120);
+    let mut rgb=vec![238;width*height*3];
+    let mut pixel=|x,y,value| {
+        let offset=(y*width+x)*3;
+        rgb[offset..offset+3].fill(value);
+    };
+    // Different colors for the outline and face. The interior is not a
+    // second click target. The arrow has no surrounding control chrome.
+    let inside=|x: usize,y: usize,w: usize,h: usize,r: usize| {
+        let dx=r.saturating_sub(x.min(w-1-x));
+        let dy=r.saturating_sub(y.min(h-1-y));
+        dx*dx+dy*dy<=r*r
+    };
+    for y in 0..40 {
+        for x in 0..88 {
+            if inside(x,y,88,40,9) {
+                let inner=(2..86).contains(&x) && (2..38).contains(&y)
+                    && inside(x-2,y-2,84,36,7);
+                pixel(x+22,y+17,if inner {91} else {32});
+            }
+        }
+    }
+    for y in 0..28 {
+        let tip=y.min(27-y);
+        for x in 0..(13+tip) {
+            if x>=10 || (10..18).contains(&y) {
+                pixel(x+150,y+61,38);
+            }
+        }
+    }
+    let (review,truncated)=scan_components(width,height,&rgb,true).unwrap();
+    assert!(!truncated);
+    assert_eq!(review,vec![
+        RegionInput{x:22,y:17,width:88,height:40},
+        RegionInput{x:150,y:61,width:26,height:28},
+    ]);
+    assert!(discover(width,height,&rgb).unwrap().is_empty());
+}
+
+#[test]
+fn review_keeps_separate_round_controls_with_same_color() {
+    let (width,height)=(150,80);
+    let mut rgb=vec![240;width*height*3];
+    for cx in [40_i32,96] {
+        for y in 12_i32..=48 {
+            for x in cx-18..=cx+18 {
+                if (x-cx).pow(2)+(y-30).pow(2)<=18_i32.pow(2) {
+                    let offset=(y as usize*width+x as usize)*3;
+                    rgb[offset..offset+3].fill(24);
+                }
+            }
+        }
+    }
+    let (review,truncated)=scan_components(width,height,&rgb,true).unwrap();
+    assert!(!truncated);
+    assert_eq!(review,vec![
+        RegionInput{x:22,y:12,width:37,height:37},
+        RegionInput{x:78,y:12,width:37,height:37},
+    ]);
 }

@@ -1,0 +1,17 @@
+{
+  "executable_sha256": "33d0a4a2f6d5985480bf35e1528d3e87c637667d67a7f2c7185fd307bec405ee",
+  "matched_inference_inventories": [
+    "f10",
+    "f11",
+    "f12",
+    "f13",
+    "f14",
+    "autocad_windows_17",
+    "blender_windows_48",
+    "eviews_windows_28",
+    "fruitloops_windows_24",
+    "illustrator_windows_11",
+    "inventor_windows_60"
+  ],
+  "network_calls": 0
+}

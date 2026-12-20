@@ -1,4 +1,5 @@
 """Protocol regressions for one-observation Gemini Live review."""
+import io
 import json
 import unittest
 
@@ -89,6 +90,27 @@ class BoundLiveTest(unittest.TestCase):
         self.assertEqual(result["rejection"], "invalid_proposal_or_protocol")
         result, _ = self.observe(lambda offer: [tool(offer, status="ambiguous", candidate="none"), terminal()])
         self.assertEqual(result["proposal"], {"status": "ambiguous", "box": None, "candidate": None})
+
+
+class CandidateAnnotationTest(unittest.TestCase):
+    def test_marker_label_does_not_cover_small_icon(self):
+        from PIL import Image
+        from benchmark_live_candidate_replay import annotate_candidates
+
+        image = Image.new("RGB", (48, 48), "#123456")
+        candidate = {"id": "c1", "region": {"x": 16, "y": 16, "width": 16, "height": 16}}
+        marked, selectable = annotate_candidates(image, [candidate])
+        self.assertEqual(selectable, [candidate])
+        with Image.open(io.BytesIO(marked)) as annotated:
+            self.assertEqual(annotated.getpixel((24, 24)), image.getpixel((24, 24)))
+
+    def test_candidate_without_room_for_label_is_not_selectable(self):
+        from PIL import Image
+        from benchmark_live_candidate_replay import annotate_candidates
+
+        candidate = {"id": "c1", "region": {"x": 1, "y": 1, "width": 18, "height": 18}}
+        _, selectable = annotate_candidates(Image.new("RGB", (20, 20)), [candidate])
+        self.assertEqual(selectable, [])
 
 
 if __name__ == "__main__":
