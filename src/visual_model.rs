@@ -156,7 +156,25 @@ impl PendingVisionClick {
             ensure!(review["candidate_frame_box"]==json!(bounds),"review box projection mismatch");
             bounds
         };
-        if target.validate(full.width,full.height).is_err()||target.width<2||target.height<2{
+        Self::issue(frame,review,target,ready)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn from_hybrid(frame:&PerceptionFrame,review:&mut Value,ready:std::time::Instant)
+        ->Result<Option<Self>>{
+        ensure!(review["authorization"]=="proposal_only"&&review["input_dispatched"]==false&&
+            review["perception"]["provider_kind"]=="local_hybrid"&&
+            review["perception"]["image_sha256_base64"]==frame.digest&&frame.region.x==0&&
+            frame.region.y==0&&frame.region.width==frame.source.width&&frame.region.height==frame.source.height,
+            "unbound hybrid review");
+        if review["proposal"]["status"]!="target"{return Ok(None);}
+        let target=serde_json::from_value(review["candidate_frame_box"].clone())?;
+        Self::issue(frame,review,target,ready)
+    }
+
+    fn issue(frame:&PerceptionFrame,review:&mut Value,target:RegionInput,ready:std::time::Instant)
+        ->Result<Option<Self>>{
+        if target.validate(frame.source.width,frame.source.height).is_err()||target.width<2||target.height<2{
             return Ok(None);
         }
         // Correlates acceptance with this issuance even when the window pixels,

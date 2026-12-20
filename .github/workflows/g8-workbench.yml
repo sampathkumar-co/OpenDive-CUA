@@ -9,6 +9,7 @@ on:
       - 'tools/voice_*.py'
       - 'tools/test_voice_live.py'
       - 'tools/test_operator_app.py'
+      - 'tools/test_workbench_visual.py'
       - 'tools/g7/workflow_graph.py'
       - 'tools/g7/workflow_checkpoint.py'
       - 'tools/package_windows.py'
@@ -34,12 +35,14 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - run: cargo fetch --locked
       - run: cargo build --release --locked --offline --all-features
-      - run: python -m pip install playwright==1.66.0 websockets==15.0.1
+      - run: python -m pip install playwright==1.66.0 websockets==15.0.1 Pillow==13.0.0
       - run: python -m playwright install chromium
       - name: Test Gemini voice transport and consent boundaries
         run: python -B tools/test_voice_live.py
       - name: Test Windows workbench with the compiled broker
         run: python -B tools/test_operator_app.py target/release/opendive.exe g8-evidence/ui
+      - name: Capture actual Workbench and broker review screens
+        run: python -B tools/test_workbench_visual.py --binary target/release/opendive.exe --out g8-evidence/screens
       - name: Test authenticated workflow graph
         if: success() || failure()
         run: python -B tools/g7/workflow_graph.py target/release/opendive.exe g8-evidence/graph

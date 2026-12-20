@@ -112,6 +112,82 @@ fn contains(outer:RegionInput,inner:RegionInput)->bool{
     inner.x+inner.width<outer.x+outer.width && inner.y+inner.height<outer.y+outer.height
 }
 
+#[cfg(any(windows,test))]
+fn associated_target(controls:&[RegionInput],labels:&[RegionInput],anchor:Option<RegionInput>)->Option<RegionInput>{
+    let mut matched=None;
+    for label in labels {
+        let mut faces=controls.iter().filter(|face| contains(**face,*label));
+        let face=*faces.next()?;
+        if faces.next().is_some(){return None;}
+        if let Some(anchor)=anchor {
+            let row=anchor.y+anchor.height/2;
+            if anchor.x+anchor.width>face.x || row<face.y || row>=face.y+face.height {continue;}
+        }
+        // Even labels in one region can represent distinct overlapping controls.
+        if matched.replace(face).is_some(){return None;}
+    }
+    matched
+}
+
+#[cfg(windows)]
+pub(crate) fn review_spatial_label(
+    frame:&crate::visual_model::PerceptionFrame,query:&str,anchor:Option<&str>,
+    execute:&mut impl FnMut(&Action)->Result<Value>,
+)->Result<Value>{
+    let mut requests=Vec::new();
+    for label in std::iter::once(query).chain(anchor) {
+        let request=VisualGroundRequest{window:frame.window.clone(),process_created:frame.process_created,
+            query:label.into(),native_target:None,region:None};
+        request.validate()?;
+        requests.push(request);
+    }
+    let expected= requests.len();
+    let mut observation=execute(&Action::DesktopVisualGroundBatch{requests})?;
+    ensure!(observation["verified"]==true&&observation["input_dispatched"]==false&&
+        observation["capture_count"]==1,"unverified hybrid OCR batch");
+    let rows=observation.get_mut("results").and_then(Value::as_array_mut).context("missing hybrid OCR rows")?;
+    ensure!(rows.len()==expected,"hybrid OCR row count differs");
+    for row in rows.iter(){
+        ensure!(row["verified"]==true&&row["input_dispatched"]==false&&
+            row["whole_frame_examined"]==true&&row["frame_sha256_base64"]==frame.digest&&
+            row["source"]==json!(frame.source),"hybrid labels and boundaries belong to different frames");
+    }
+    let bounds=|row:&mut Value|->Result<Vec<RegionInput>>{
+        let regions:Vec<RegionInput>=serde_json::from_value(row["candidates"].take())?;
+        for region in &regions {region.validate(frame.source.width,frame.source.height)?;}
+        Ok(regions)
+    };
+    let labels=bounds(&mut rows[0])?;
+    let anchor_bounds=if anchor.is_some(){
+        let values=bounds(&mut rows[1])?;
+        let [one]=values.as_slice() else {
+            return frame.review(json!({"proposal":{"status":"uncertain"},
+                "reason":"row label absent or ambiguous","candidate_frame_box":null}),"local_hybrid");
+        };
+        Some(*one)
+    }else{None};
+    let controls=discover(frame.image.width as usize,frame.image.height as usize,&decode_capture(&frame.image)?)?;
+    let target=associated_target(&controls,&labels,anchor_bounds);
+    frame.review(json!({"proposal":{"status":if target.is_some(){"target"}else if labels.is_empty(){"not_found"}else{"uncertain"}},
+        "candidate_frame_box":target,"detected_controls":controls.len(),"observed_labels":labels.len(),
+        "row_anchor":anchor_bounds,"relation":anchor.map(|_|"right_of_in_same_row"),
+        "global_uniqueness_verified":false}),"local_hybrid")
+}
+
+#[test]
+fn associates_only_one_same_row_control_and_abstains_on_unknown_geometry(){
+    let a=RegionInput{x:120,y:30,width:70,height:25};
+    let b=RegionInput{x:120,y:72,width:70,height:25};
+    let c=RegionInput{x:210,y:30,width:60,height:25};
+    let word=|x,y|RegionInput{x,y,width:22,height:10};
+    let row=RegionInput{x:12,y:36,width:38,height:12};
+    assert_eq!(associated_target(&[a,b],&[word(130,36),word(130,80)],Some(row)),Some(a));
+    assert_eq!(associated_target(&[a,b],&[word(130,36),word(130,80)],None),None);
+    assert_eq!(associated_target(&[a,c],&[word(130,36),word(222,36)],Some(row)),None);
+    // A second visible label with no detected boundary cannot be discarded.
+    assert_eq!(associated_target(&[a],&[word(130,36),word(130,80)],Some(row)),None);
+}
+
 impl Goal{
     pub fn run(&self,mut execute:impl FnMut(&Action)->Result<Value>)->Result<Value>{
         ensure!(self.capture.region.is_none(),"visual control goal requires a whole window");

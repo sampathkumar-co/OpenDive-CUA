@@ -1,0 +1,116 @@
+{
+  "success": false,
+  "qualification": false,
+  "rows": [
+    {
+      "exit": 1,
+      "ms": 892.218,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": null
+        },
+        {
+          "event": "visual_workflow_review",
+          "model_calls": 0,
+          "perception_us": 123321,
+          "review": {
+            "acceptance_candidate": {
+              "authority": "proposal_only",
+              "expires_in_ms": 20000,
+              "frame_sha256_base64": "730cdbea5e10347ccdf3979c92f9e68563a0da732fb9aa13d2ee43ec41045a22",
+              "review_id": "29e4-18f2e52c210f1a20-1",
+              "target": {
+                "height": 68,
+                "width": 209,
+                "x": 286,
+                "y": 118
+              }
+            },
+            "authorization": "proposal_only",
+            "candidate_frame_box": {
+              "height": 68,
+              "width": 209,
+              "x": 286,
+              "y": 118
+            },
+            "detected_controls": 2,
+            "executable_target": false,
+            "global_uniqueness_verified": false,
+            "input_dispatched": false,
+            "observed_labels": 2,
+            "perception": {
+              "authority": "review_only",
+              "image_sha256_base64": "730cdbea5e10347ccdf3979c92f9e68563a0da732fb9aa13d2ee43ec41045a22",
+              "input_dispatched": false,
+              "observed_region": {
+                "height": 454,
+                "width": 712,
+                "x": 0,
+                "y": 0
+              },
+              "process_created": 134422247780813155,
+              "provider_kind": "local_hybrid",
+              "source": {
+                "height": 454,
+                "width": 712,
+                "x": 58,
+                "y": 70
+              },
+              "task_outcome_verified": false,
+              "version": 1,
+              "window": {
+                "class": "TkTopLevel",
+                "handle": 2558202,
+                "name": "OpenDive Owned Calibration Console",
+                "pid": 4032
+              }
+            },
+            "proposal": {
+              "status": "target"
+            },
+            "relation": "right_of_in_same_row",
+            "row_anchor": {
+              "height": 26,
+              "width": 161,
+              "x": 69,
+              "y": 141
+            },
+            "task_outcome_verified": false
+          }
+        },
+        {
+          "automatic_replay": false,
+          "cancelled": false,
+          "completed_nodes": 0,
+          "event": "graph_stopped",
+          "node": "process",
+          "task_completed": false
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Inspect\",\"witness\":\"Review recorded\",\"provider\":\"hybrid\",\"require_skill\":false,\"row_label\":\"North lane\"}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":2558202,\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":2558202,\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"},\"process_created\":134422247780813155}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":2558202,\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"},\"process_created\":134422247780813155,\"query\":\"Inspect\"},{\"window\":{\"handle\":2558202,\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"},\"process_created\":134422247780813155,\"query\":\"North lane\"}]} [y/N]",
+        "Accept this reviewed target and outcome witness? {\"candidate\":{\"authority\":\"proposal_only\",\"expires_in_ms\":20000,\"frame_sha256_base64\":\"730cdbea5e10347ccdf3979c92f9e68563a0da732fb9aa13d2ee43ec41045a22\",\"review_id\":\"29e4-18f2e52c210f1a20-1\",\"target\":{\"height\":68,\"width\":209,\"x\":286,\"y\":118}},\"proposal\":{\"status\":\"target\"},\"query\":\"Inspect\",\"witness\":\"Review recorded\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_click\",\"request\":{\"window\":{\"handle\":2558202,\"pid\":4032,\"class\":\"TkTopLevel\",\"name\":\"OpenDive Owned Calibration Console\"},\"process_created\":134422247780813155,\"source\":{\"x\":58,\"y\":70,\"width\":712,\"height\":454},\"frame_sha256_base64\":\"730cdbea5e10347ccdf3979c92f9e68563a0da732fb9aa13d2ee43ec41045a22\",\"target\":{\"x\":286,\"y\":118,\"width\":209,\"height\":68},\"witness\":\"Review recorded\"}} [y/N]",
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "visual client click refused or outcome uncertain (scope): visual click not on approved client surface"
+      ],
+      "case": "train",
+      "observed_clicks": [],
+      "retained_pixels": 0
+    }
+  ]
+}

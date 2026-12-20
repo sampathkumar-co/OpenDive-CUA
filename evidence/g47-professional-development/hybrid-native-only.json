@@ -1,0 +1,317 @@
+{
+  "success": true,
+  "qualification": false,
+  "rows": [
+    {
+      "exit": 0,
+      "ms": 834.702,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": null
+        },
+        {
+          "event": "visual_workflow_review",
+          "model_calls": 0,
+          "perception_us": 115731,
+          "review": {
+            "acceptance_candidate": {
+              "authority": "proposal_only",
+              "expires_in_ms": 20000,
+              "frame_sha256_base64": "cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b",
+              "review_id": "5e70-18f2e532cbf5d4f0-1",
+              "target": {
+                "height": 68,
+                "width": 200,
+                "x": 276,
+                "y": 110
+              }
+            },
+            "authorization": "proposal_only",
+            "candidate_frame_box": {
+              "height": 68,
+              "width": 200,
+              "x": 276,
+              "y": 110
+            },
+            "detected_controls": 2,
+            "executable_target": false,
+            "global_uniqueness_verified": false,
+            "input_dispatched": false,
+            "observed_labels": 2,
+            "perception": {
+              "authority": "review_only",
+              "image_sha256_base64": "cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b",
+              "input_dispatched": false,
+              "observed_region": {
+                "height": 457,
+                "width": 674,
+                "x": 0,
+                "y": 0
+              },
+              "process_created": 134422248070444255,
+              "provider_kind": "local_hybrid",
+              "source": {
+                "height": 457,
+                "width": 674,
+                "x": 58,
+                "y": 70
+              },
+              "task_outcome_verified": false,
+              "version": 1,
+              "window": {
+                "class": "ODProceduralFixture",
+                "handle": 2819056,
+                "name": "UEP procedural test",
+                "pid": 6688
+              }
+            },
+            "proposal": {
+              "status": "target"
+            },
+            "relation": "right_of_in_same_row",
+            "row_anchor": {
+              "height": 22,
+              "width": 131,
+              "x": 59,
+              "y": 138
+            },
+            "task_outcome_verified": false
+          }
+        },
+        {
+          "event": "visual_workflow_verified",
+          "learned": true,
+          "model_calls": 0,
+          "result": {
+            "adapter": "scoped_window_client_click",
+            "additional_action_authorized": false,
+            "dispatch_us": 763,
+            "frame_recheck_us": 70301,
+            "input_dispatched": true,
+            "native_identity_required": false,
+            "pre_dispatch_us": 145179,
+            "raw_frame_files_retained": 0,
+            "session_action_index": 5,
+            "task_outcome_verified": false,
+            "verified": true,
+            "verify_us": 164399,
+            "visible_witness_verified": true,
+            "witness_absence_us": 74832,
+            "worker_pid": 24928
+          }
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "process",
+          "probe": null
+        },
+        {
+          "event": "workflow_graph_finished",
+          "goal_verified": false,
+          "model_calls": 0,
+          "skipped_nodes": 0,
+          "task_completed": false,
+          "verified_nodes": 1
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Inspect\",\"witness\":\"Review recorded\",\"provider\":\"hybrid\",\"require_skill\":false,\"row_label\":\"North lane\"}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":2819056,\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":2819056,\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248070444255}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":2819056,\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248070444255,\"query\":\"Inspect\"},{\"window\":{\"handle\":2819056,\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248070444255,\"query\":\"North lane\"}]} [y/N]",
+        "Accept this reviewed target and outcome witness? {\"candidate\":{\"authority\":\"proposal_only\",\"expires_in_ms\":20000,\"frame_sha256_base64\":\"cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b\",\"review_id\":\"5e70-18f2e532cbf5d4f0-1\",\"target\":{\"height\":68,\"width\":200,\"x\":276,\"y\":110}},\"proposal\":{\"status\":\"target\"},\"query\":\"Inspect\",\"witness\":\"Review recorded\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_click\",\"request\":{\"window\":{\"handle\":2819056,\"pid\":6688,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248070444255,\"source\":{\"x\":58,\"y\":70,\"width\":674,\"height\":457},\"frame_sha256_base64\":\"cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b\",\"target\":{\"x\":276,\"y\":110,\"width\":200,\"height\":68},\"witness\":\"Review recorded\"}} [y/N]",
+        "Store the verified visual click recipe with parameter slots only? [y/N]"
+      ],
+      "case": "train",
+      "observed_click_count": 1,
+      "observed_row": 1,
+      "retained_pixels": 0
+    },
+    {
+      "exit": 0,
+      "ms": 816.02,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": "517b37815d1367ff1724cd32f07776653d511c871e44273db11c16d3cd15195f"
+        },
+        {
+          "event": "visual_workflow_review",
+          "model_calls": 0,
+          "perception_us": 116579,
+          "review": {
+            "acceptance_candidate": {
+              "authority": "proposal_only",
+              "expires_in_ms": 20000,
+              "frame_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+              "review_id": "6210-18f2e532fea5d788-1",
+              "target": {
+                "height": 68,
+                "width": 200,
+                "x": 351,
+                "y": 236
+              }
+            },
+            "authorization": "proposal_only",
+            "candidate_frame_box": {
+              "height": 68,
+              "width": 200,
+              "x": 351,
+              "y": 236
+            },
+            "detected_controls": 2,
+            "executable_target": false,
+            "global_uniqueness_verified": false,
+            "input_dispatched": false,
+            "observed_labels": 2,
+            "perception": {
+              "authority": "review_only",
+              "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+              "input_dispatched": false,
+              "observed_region": {
+                "height": 457,
+                "width": 729,
+                "x": 0,
+                "y": 0
+              },
+              "process_created": 134422248079447589,
+              "provider_kind": "local_hybrid",
+              "source": {
+                "height": 457,
+                "width": 729,
+                "x": 188,
+                "y": 120
+              },
+              "task_outcome_verified": false,
+              "version": 1,
+              "window": {
+                "class": "ODProceduralFixture",
+                "handle": 2884592,
+                "name": "UEP procedural test",
+                "pid": 25228
+              }
+            },
+            "proposal": {
+              "status": "target"
+            },
+            "relation": "right_of_in_same_row",
+            "row_anchor": {
+              "height": 29,
+              "width": 134,
+              "x": 57,
+              "y": 261
+            },
+            "task_outcome_verified": false
+          }
+        },
+        {
+          "event": "visual_workflow_verified",
+          "learned": false,
+          "model_calls": 0,
+          "result": {
+            "adapter": "scoped_window_client_click",
+            "additional_action_authorized": false,
+            "dispatch_us": 773,
+            "frame_recheck_us": 70527,
+            "input_dispatched": true,
+            "native_identity_required": false,
+            "pre_dispatch_us": 149389,
+            "raw_frame_files_retained": 0,
+            "session_action_index": 5,
+            "task_outcome_verified": false,
+            "verified": true,
+            "verify_us": 172008,
+            "visible_witness_verified": true,
+            "witness_absence_us": 78843,
+            "worker_pid": 2420
+          }
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "process",
+          "probe": null
+        },
+        {
+          "event": "workflow_graph_finished",
+          "goal_verified": false,
+          "model_calls": 0,
+          "skipped_nodes": 0,
+          "task_completed": false,
+          "verified_nodes": 1
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Publish\",\"witness\":\"Transfer recorded\",\"provider\":\"hybrid\",\"require_skill\":true,\"row_label\":\"South lane\"}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":2884592,\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":2884592,\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248079447589}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":2884592,\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248079447589,\"query\":\"Publish\"},{\"window\":{\"handle\":2884592,\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248079447589,\"query\":\"South lane\"}]} [y/N]",
+        "Accept this reviewed target and outcome witness? {\"candidate\":{\"authority\":\"proposal_only\",\"expires_in_ms\":20000,\"frame_sha256_base64\":\"b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c\",\"review_id\":\"6210-18f2e532fea5d788-1\",\"target\":{\"height\":68,\"width\":200,\"x\":351,\"y\":236}},\"proposal\":{\"status\":\"target\"},\"query\":\"Publish\",\"witness\":\"Transfer recorded\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_click\",\"request\":{\"window\":{\"handle\":2884592,\"pid\":25228,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248079447589,\"source\":{\"x\":188,\"y\":120,\"width\":729,\"height\":457},\"frame_sha256_base64\":\"b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c\",\"target\":{\"x\":351,\"y\":236,\"width\":200,\"height\":68},\"witness\":\"Transfer recorded\"}} [y/N]"
+      ],
+      "case": "replay",
+      "observed_click_count": 1,
+      "observed_row": 2,
+      "retained_pixels": 0
+    },
+    {
+      "exit": 1,
+      "ms": 472.347,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": "517b37815d1367ff1724cd32f07776653d511c871e44273db11c16d3cd15195f"
+        },
+        {
+          "automatic_replay": false,
+          "cancelled": false,
+          "completed_nodes": 0,
+          "event": "graph_stopped",
+          "node": "process",
+          "task_completed": false
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Publish\",\"witness\":\"Transfer recorded\",\"provider\":\"hybrid\",\"require_skill\":false}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":8024,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":1049194,\"pid\":8024,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":1049194,\"pid\":8024,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248088221154}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":1049194,\"pid\":8024,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422248088221154,\"query\":\"Publish\"}]} [y/N]",
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "no eligible visual review candidate"
+      ],
+      "case": "ambiguous",
+      "observed_click_count": 0,
+      "observed_row": 0,
+      "retained_pixels": 0
+    }
+  ]
+}

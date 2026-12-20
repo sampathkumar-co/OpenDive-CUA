@@ -345,6 +345,7 @@ class VoicePanel:
         ttk.Label(status, text="Session", style="Section.TLabel").pack(side="left", padx=(0, 8))
         ttk.Label(status, textvariable=self.state).pack(side="left")
         ttk.Label(pane, textvariable=self.usage, style="Muted.TLabel", wraplength=645).pack(anchor="w")
+        ttk.Label(pane, textvariable=self.screen_status, wraplength=645).pack(anchor="w")
         ttk.Separator(pane).pack(fill="x", pady=12)
         ttk.Label(pane, text="Conversation", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
         conversation = ttk.Frame(pane)
@@ -366,7 +367,6 @@ class VoicePanel:
         self.proposal_button = ttk.Button(draft_row, text="Review model proposal", command=self.use_proposal,
                                           state="disabled")
         self.proposal_button.pack(side="left", padx=8)
-        ttk.Label(pane, text="Drafts require review in Task before execution.", style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
         ttk.Separator(pane).pack(fill="x", pady=14)
         ttk.Label(pane, text="Screen sharing", style="Section.TLabel").pack(anchor="w")
         vision = ttk.Frame(pane)
@@ -374,7 +374,6 @@ class VoicePanel:
         ttk.Checkbutton(vision, text="Enable screen review", variable=self.screen_mode).pack(side="left")
         ttk.Button(vision, text="Share window", command=lambda: self.share_window(False)).pack(side="left", padx=6)
         ttk.Button(vision, text="Share on change", command=lambda: self.share_window(True)).pack(side="left")
-        ttk.Label(pane, textvariable=self.screen_status, wraplength=645).pack(anchor="w")
         self.screen_mode.trace_add("write", self.refresh_sharing)
         app.upload.trace_add("write", self.refresh_sharing)
         ttk.Separator(pane).pack(fill="x", pady=14)

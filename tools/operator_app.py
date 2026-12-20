@@ -269,7 +269,6 @@ class Workbench:
         return content
 
     def task_panel(self,pane):
-        ttk.Label(pane, text="Task", style="Heading.TLabel").pack(anchor="w", pady=(0, 12))
         scope = ttk.Frame(pane)
         scope.pack(fill="x")
         scope.columnconfigure(1, weight=1)
@@ -278,7 +277,7 @@ class Workbench:
         ttk.Button(scope,text="Browse…",command=self.pick_workspace).grid(row=0,column=2,padx=(8,0))
         ttk.Label(scope,text="Scope",style="Section.TLabel").grid(row=1,column=0,sticky="w",pady=(9,0))
         ttk.Button(scope,textvariable=self.target,command=self.choose_scope).grid(row=1,column=1,sticky="w",pady=(9,0))
-        ttk.Separator(pane).pack(fill="x",pady=14)
+        ttk.Separator(pane).pack(fill="x",pady=8)
         ttk.Label(pane,text="Task instruction",style="Section.TLabel").pack(anchor="w",pady=(0,6))
         row=ttk.Frame(pane)
         row.pack(fill="x")
@@ -288,15 +287,12 @@ class Workbench:
         self.run_button.pack(side="left",padx=(8,0))
         ttk.Button(row,text="Open workflow…",command=self.pick_graph).pack(side="left",padx=(8,0))
         row=ttk.Frame(pane)
-        row.pack(fill="x",pady=(8,0))
-        ttk.Checkbutton(row,text="Allow model fallback",variable=self.cloud).pack(side="left")
-        ttk.Checkbutton(row,text="Offer verified skill storage",variable=self.learn).pack(side="left",padx=(10,0))
-        actions=ttk.Frame(pane)
-        actions.pack(fill="x",pady=(4,14))
-        ttk.Label(actions,text="Run task  ·  Ctrl+Enter",style="Muted.TLabel").pack(side="left")
-        self.cancel_button=ttk.Button(actions,text="Cancel",command=self.cancel,state="disabled")
+        row.pack(fill="x",pady=(8,12))
+        ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
+        ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
+        self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
-        self.pause_button=ttk.Button(actions,text="Pause at review",command=self.pause,state="disabled")
+        self.pause_button=ttk.Button(row,text="Pause at review",command=self.pause,state="disabled")
         self.pause_button.pack(side="right",padx=6)
         body=ttk.Panedwindow(pane,orient="horizontal")
         body.pack(fill="both",expand=True)
@@ -312,7 +308,13 @@ class Workbench:
         self.allow.pack(side="left")
         self.deny=ttk.Button(controls,text="Decline",command=lambda:self.reply(False),state="disabled")
         self.deny.pack(side="left",padx=6)
-        ttk.Button(controls,text="JSON batch…",command=self.legacy).pack(side="right")
+        diagnostic_batch=ttk.Button(controls,text="JSON batch…",command=self.legacy)
+        def toggle_batch(*_):
+            if self.diagnostics.get():
+                diagnostic_batch.pack(side="right")
+            else:
+                diagnostic_batch.pack_forget()
+        self.diagnostics.trace_add("write",toggle_batch)
         self.review=tk.Text(review,bg=FIELD,fg=FG,wrap="word",relief="flat",font=("Consolas",10),
                             height=8,padx=14,pady=12,state="disabled",highlightthickness=1,
                             highlightbackground=BORDER,selectbackground=PRESSED,insertbackground=FG)
@@ -320,7 +322,7 @@ class Workbench:
         rail.pack(side="right",fill="y")
         self.review.configure(yscrollcommand=rail.set)
         self.review.pack(fill="both",expand=True)
-        self.show("No approval pending. Review requests will appear here before any action is allowed.")
+        self.show("No approval pending.")
 
     def model_panel(self,pane):
         pane.columnconfigure(1,weight=1)
@@ -658,7 +660,7 @@ class Workbench:
             action=json.loads(prompt[len(prefix):])
         except ValueError:
             return False
-        return isinstance(action,dict) and action.get("type") in {"desktop_visual_model_image","desktop_visual_click","desktop_visual_watch"}
+        return isinstance(action,dict) and action.get("type") in {"desktop_visual_model_image","desktop_visual_click","desktop_visual_watch","desktop_visual_ground_batch"}
 
     def restore_review_window(self):
         if self.waiting_for_focus:

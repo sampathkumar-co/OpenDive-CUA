@@ -58,7 +58,46 @@ void paint_watch(HWND w,HDC dc){
  HBRUSH brush=CreateSolidBrush(watch_changed?RGB(20,70,180):RGB(180,70,20));
  FillRect(dc,&tile,brush);DeleteObject(brush);
 }
+static bool hybrid_mode=false,hybrid_moved=false,hybrid_down=false;
+static int hybrid_clicked=0,hybrid_count=0;
+static RECT hybrid_face(int row){
+    const int x=hybrid_moved?350:275, y=(hybrid_moved?90:72)+row*108;
+    return {x,y,x+200,y+68};
+}
+static const wchar_t* hybrid_target(){return hybrid_moved?L"Publish":L"Inspect";}
+static const wchar_t* hybrid_witness(){return hybrid_moved?L"Transfer recorded":L"Review recorded";}
+static void paint_hybrid(HWND window,HDC dc){
+    RECT client{};GetClientRect(window,&client);
+    FillRect(dc,&client,reinterpret_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    auto previous=SelectObject(dc,grounding_font);
+    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(18,29,40));
+    for(int row=0;row<2;++row){
+        auto box=hybrid_face(row);
+        auto brush=CreateSolidBrush(RGB(229,238,245));
+        FillRect(dc,&box,brush);DeleteObject(brush);
+        auto label=row==0?L"North lane":L"South lane";
+        TextOutW(dc,55,box.top+18,label,int(wcslen(label)));
+        DrawTextW(dc,hybrid_target(),-1,&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    }
+    const auto status=hybrid_clicked?hybrid_witness():L"Waiting";
+    TextOutW(dc,55,330,status,int(wcslen(status)));
+    SelectObject(dc,previous);
+}
+
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(hybrid_mode){
+    if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_hybrid(w,dc);EndPaint(w,&ps);return 0;}
+    if(m==WM_APP+90)return hybrid_count*10+hybrid_clicked;
+    if(m==WM_LBUTTONDOWN||m==WM_LBUTTONUP){
+        POINT point{short(LOWORD(l)),short(HIWORD(l))};
+        int selected=0;
+        for(int row=0;row<2;++row){auto box=hybrid_face(row);if(PtInRect(&box,point)) selected=row+1;}
+        if(m==WM_LBUTTONDOWN){hybrid_down=selected!=0;return 0;}
+        if(hybrid_down&&selected){hybrid_clicked=selected;++hybrid_count;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);}
+        hybrid_down=false;return 0;
+    }
+ }
+
  if(reference_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_reference(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_watch(w,dc);EndPaint(w,&ps);return 0;}
  if(watch_mode&&m==WM_APP+85){watch_changed=!watch_changed;++watch_updates;InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return watch_updates;}
@@ -94,6 +133,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR cmd,int){
  reference_mode=std::wstring(cmd).find(L"visualreference")!=std::wstring::npos;
  HWND root=CreateWindowExW((grounding_mode||watch_mode||reference_mode)?WS_EX_APPWINDOW:0,c.lpszClassName,L"UEP procedural test",(grounding_mode||watch_mode||reference_mode)?WS_POPUP|WS_CLIPCHILDREN:WS_OVERLAPPEDWINDOW,40,40,(watch_mode||reference_mode)?960:grounding_mode?900:980,(watch_mode||reference_mode)?544:grounding_mode?520:620,nullptr,nullptr,instance,nullptr);
  if(!root)return 2;
+ if(std::wstring(cmd).find(L"hybrid")!=std::wstring::npos){
+    hybrid_mode=true;hybrid_moved=std::wstring(cmd).find(L"moved")!=std::wstring::npos;
+    grounding_font=CreateFontW(-29,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    if(!grounding_font)return 11;
+    SetWindowPos(root,nullptr,hybrid_moved?180:50,hybrid_moved?120:70,hybrid_moved?745:690,465,
+                 SWP_NOZORDER|SWP_NOACTIVATE);
+    ShowWindow(root,SW_SHOW);UpdateWindow(root);
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    DeleteObject(grounding_font);return 0;
+ }
  if(reference_mode){
     reference_seed=seed;
     reference_duplicate=std::wstring(cmd).find(L"duplicate")!=std::wstring::npos;

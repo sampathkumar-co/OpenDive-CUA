@@ -938,12 +938,13 @@ enum GraphStep{
     Stage{stage:LocalStage},
     Browser{action:crate::browser::Action},
     FileToBrowser{source:String,selector:String},
-    VisualClick{query:String,witness:String,provider:VisualProvider,#[serde(default)] require_skill:bool},
+    VisualClick{query:String,witness:String,provider:VisualProvider,#[serde(default)] require_skill:bool,
+        #[serde(default,skip_serializing_if="Option::is_none")] row_label:Option<String>},
 }
 
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum VisualProvider{Local,Remote}
+enum VisualProvider{Local,Remote,Hybrid}
 
 fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Vec<usize>,bool)>{
     use crate::browser::Action as B;
@@ -965,11 +966,17 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
                 browser=true;
             }
             GraphStep::FileToBrowser{source,selector}=>{transfer_stage(r,source,selector)?;browser=true;}
-            GraphStep::VisualClick{query,witness,..}=>{
+            GraphStep::VisualClick{query,witness,provider,row_label,..}=>{
                 ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"visual click requires selected Windows scope and visual support");
                 crate::visual_model::validate_query(query)?;
                 validate_locate_query(witness)?;
                 ensure!(query!=witness,"visual outcome witness must differ from target query");
+                if *provider==VisualProvider::Hybrid{validate_locate_query(query)?;}
+                if let Some(label)=row_label{
+                    ensure!(*provider==VisualProvider::Hybrid&&label!=query&&label!=witness,
+                        "row label requires a distinct local hybrid anchor");
+                    validate_locate_query(label)?;
+                }
             }
         }
     }
@@ -1107,9 +1114,9 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
             let probe=if matches!(action,B::ProbeText{..}) {Some(reply["matched"].as_bool().context("missing independently observed probe result")?)}else{None};
             Ok((0,probe))
         }
-        GraphStep::VisualClick{query,witness,provider,require_skill}=>{
+        GraphStep::VisualClick{query,witness,provider,require_skill,row_label}=>{
             #[cfg(windows)]
-            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,cancel).map(|calls|(calls,None));
+            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),cancel).map(|calls|(calls,None));
             #[cfg(not(windows))]
             anyhow::bail!("visual input unavailable on this platform");
         }
@@ -1139,7 +1146,7 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
 
 #[cfg(windows)]
 fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witness:&str,
-    provider:VisualProvider,require_skill:bool,cancel:&Cancel)->Result<usize>{
+    provider:VisualProvider,require_skill:bool,row_label:Option<&str>,cancel:&Cancel)->Result<usize>{
     use crate::visual_model::{GroundRequest,ImageRequest,PerceptionFrame,PendingVisionClick,VisionAcceptance};
     let selected=&r.desktop.as_ref().context("missing visual scope")?.window;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:provider==VisualProvider::Remote,cache:false};
@@ -1172,7 +1179,9 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
     let request=GroundRequest{capture:ImageRequest{window,process_created:created,region:None},query:query.into()};
     request.validate()?;
     let frame=PerceptionFrame::from_capture(&request.capture,execute(&Action::DesktopVisualModelImage{request:request.capture.clone()})?)?;
+    let perception_start=Instant::now();
     let (mut review,calls)=match provider{
+        VisualProvider::Hybrid=>(crate::visual_controls::review_spatial_label(&frame,query,row_label,&mut execute)?,0),
         VisualProvider::Local=>{
             let mut local=crate::visual_local::Session::configured()?;
             let raw=local.ground(&request,frame.source,frame.region,&frame.image,None,cancel)?;
@@ -1188,11 +1197,15 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
             (review,calls)
         }
     };
-    let pending=PendingVisionClick::from_review(&frame,&mut review,provider==VisualProvider::Local,Instant::now())?
-        .context("no eligible visual review candidate")?;
+    let perception_us=perception_start.elapsed().as_micros();
+    let pending=if provider==VisualProvider::Hybrid{
+        PendingVisionClick::from_hybrid(&frame,&mut review,Instant::now())?
+    }else{
+        PendingVisionClick::from_review(&frame,&mut review,provider==VisualProvider::Local,Instant::now())?
+    }.context("no eligible visual review candidate")?;
     let mut acceptance=review["acceptance_candidate"].clone();
     let proposal=json!({"query":query,"proposal":review["proposal"],"candidate":acceptance,"witness":witness});
-    println!("{}",json!({"event":"visual_workflow_review","model_calls":calls,"review":review}));
+    println!("{}",json!({"event":"visual_workflow_review","model_calls":calls,"perception_us":perception_us,"review":review}));
     ensure!(consent(&format!("Accept this reviewed target and outcome witness? {}",crate::approval::display_json(&proposal)?),cancel)?,
         "visual proposal declined");
     acceptance.as_object_mut().context("missing acceptance candidate")?.retain(|key,_|matches!(key.as_str(),"review_id"|"frame_sha256_base64"|"target"));
