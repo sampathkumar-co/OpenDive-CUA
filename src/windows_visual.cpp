@@ -765,8 +765,14 @@ extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32
                 if(token_count){
                     const auto text=word.Text();
                     for(uint32_t i=0;i<token_count;++i){
-                        if(text.size()==tokens[i].length&&std::memcmp(text.c_str(),tokens[i].units,
-                            tokens[i].length*sizeof(uint16_t))==0)mask|=1u<<i;
+                        if(text.size()==tokens[i].length){
+                            if(std::memcmp(text.c_str(),tokens[i].units,tokens[i].length*sizeof(uint16_t))==0){
+                                mask|=1u<<i;
+                            }else if(CompareStringOrdinal(text.c_str(),int(text.size()),
+                                reinterpret_cast<const wchar_t*>(tokens[i].units),int(tokens[i].length),TRUE)==CSTR_EQUAL){
+                                mask|=1u<<(i+8);
+                            }
+                        }
                     }
                 }
                 output[(*count)++]={line_index,x,y,right-x,bottom-y,mask};

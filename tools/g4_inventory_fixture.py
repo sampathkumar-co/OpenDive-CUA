@@ -21,6 +21,8 @@ def main():
     parser.add_argument("output",type=Path)
     parser.add_argument("--query",default="Inspect")
     parser.add_argument("--expect-query-matches",type=int)
+    parser.add_argument("--expect-shortlist-status")
+    parser.add_argument("--expect-control-row",type=int,choices=(0,1))
     parser.add_argument("--batch-count",type=int,choices=range(1,9),default=1)
     args=parser.parse_args()
     user=bind_user32()
@@ -95,8 +97,12 @@ def main():
                     process.wait()
                 thread.join(timeout=3)
         clicks=fixture_message(user,hwnd,90)
+        expected_box=None
+        if args.expect_control_row is not None:
+            assert owned(user,hwnd,fixture.pid)
+            expected_box=[fixture_message(user,hwnd,91,args.expect_control_row,axis) for axis in range(4)]
         with args.output.open("x",encoding="utf-8",newline="\n") as output:
-            json.dump({"exit":status,"approvals":approvals,"events":results,"diagnostics":details,"observed_clicks":clicks},output,indent=2)
+            json.dump({"exit":status,"approvals":approvals,"events":results,"diagnostics":details,"observed_clicks":clicks,"expected_box":expected_box},output,indent=2)
             output.write("\n")
         assert status==0 and clicks==0,details
         reviews=[r for r in results if r.get("route")=="visual_inventory"]
@@ -110,7 +116,16 @@ def main():
             if args.expect_query_matches is not None:
                 assert event["query_match_count"]==args.expect_query_matches,event
                 assert event["shape_scope_complete"] is (args.expect_query_matches!=1),event
-            print(json.dumps({"query_match_count":event.get("query_match_count"),
+            if args.expect_shortlist_status is not None:
+                assert event["shortlist_status"]==args.expect_shortlist_status,event["shortlist_status"]
+            if expected_box is not None:
+                entry,=event["shortlist"]
+                label=entry["label_region"]
+                source=event["perception"]["source"]
+                center=(source["x"]+label["x"]+label["width"]/2,source["y"]+label["y"]+label["height"]/2)
+                left,top,right,bottom=expected_box
+                assert left<=center[0]<right and top<=center[1]<bottom,(center,expected_box)
+            print(json.dumps({"shortlist_status":event.get("shortlist_status"),"query_match_count":event.get("query_match_count"),
                 "shape_region":event.get("shape_region"),"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
                 "capture_us":event["capture_us"],"perception_us":event["timings_us"]["total"],
                 "elapsed_us":event["elapsed_us"],"outside_input":clicks,"model_calls":event["model_calls"]}))

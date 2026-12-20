@@ -7,6 +7,7 @@ use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 
 const LIMIT: usize = 384;
+const SHORTLIST_LIMIT:usize = 16;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -188,10 +189,13 @@ fn recognize(_:u32,_:u32,_:&[u8],_:&[&str]) -> (Vec<TextRegion>,&'static str) {
     (Vec::new(),"unavailable")
 }
 
-fn matching_regions(words:&[TextRegion],count:usize,w:u32,h:u32)->Vec<RegionInput>{
+fn matching_regions(words:&[TextRegion],start:usize,count:usize,w:u32,h:u32)->Vec<RegionInput>{
     if count==0 {return Vec::new();}
     words.windows(count).filter_map(|span|{
-        if !span.iter().enumerate().all(|(index,word)|word.matching_tokens&(1<<index)!=0)
+        if !span.iter().enumerate().all(|(index,word)|{
+            let bit=start+index;
+            word.matching_tokens&((1<<bit)|(1<<(bit+8)))!=0
+        })
             || !span.windows(2).all(|pair|{
                 let (a,b)=(pair[0],pair[1]);
                 let overlap=(a.y+a.h).min(b.y+b.h).saturating_sub(a.y.max(b.y));
@@ -202,6 +206,62 @@ fn matching_regions(words:&[TextRegion],count:usize,w:u32,h:u32)->Vec<RegionInpu
             .reduce(union)?;
         region.validate(w,h).ok()?;
         Some(region)
+    }).collect()
+}
+
+fn query_matches(words:&[TextRegion],tokens:&[&str],w:u32,h:u32)->(Vec<RegionInput>,usize,&'static str){
+    let matches=matching_regions(words,0,tokens.len(),w,h);
+    if !matches.is_empty(){
+        let count=matches.len();
+        return (matches,count,"label");
+    }
+    let mut start=0;
+    if tokens.first().is_some_and(|word|["click","press","select","choose","activate","tap"]
+        .iter().any(|verb|word.eq_ignore_ascii_case(verb))){
+        start=1;
+        for prefix in ["on","the"]{
+            if tokens.get(start).is_some_and(|word|word.eq_ignore_ascii_case(prefix)){start+=1;}
+        }
+    }
+    if let Some(relation)=tokens.windows(2).position(|words|words[0].eq_ignore_ascii_case("right")
+        && words[1].eq_ignore_ascii_case("of")){
+        if relation>start&&relation+2<tokens.len(){
+            let targets=matching_regions(words,start,relation-start,w,h);
+            let anchors=matching_regions(words,relation+2,tokens.len()-relation-2,w,h);
+            let count=targets.len();
+            let [anchor]=anchors.as_slice() else {return (Vec::new(),count,"context_unresolved");};
+            let selected:Vec<_>=targets.into_iter().filter(|target|{
+                let overlap=(target.y+target.height).min(anchor.y+anchor.height)
+                    .saturating_sub(target.y.max(anchor.y));
+                target.x>=anchor.x+anchor.width&&overlap*2>=target.height.min(anchor.height)
+            }).collect();
+            let relation=if selected.is_empty(){"context_unresolved"}else{"right_of"};
+            return (selected,count,relation);
+        }
+    }
+    let targets=matching_regions(words,start,tokens.len()-start,w,h);
+    let count=targets.len();
+    (targets,count,if start==0{"label"}else{"action_label"})
+}
+
+fn shortlist(inventory:&[Candidate],labels:&[RegionInput])->Vec<Value>{
+    if labels.len()>SHORTLIST_LIMIT{return Vec::new();}
+    labels.iter().map(|label|{
+        let mut surfaces=inventory.iter().enumerate().filter(|(_,candidate)|{
+            let shape=candidate.region;
+            candidate.sources.contains(&Source::Surface)
+                && shape.x<=label.x&&shape.y<=label.y
+                && shape.x+shape.width>=label.x+label.width
+                && shape.y+shape.height>=label.y+label.height
+                && shape.width<=label.width.saturating_mul(4).max(64)
+                && shape.height<=label.height.saturating_mul(4).max(32)
+        });
+        let one=surfaces.next().filter(|_|surfaces.next().is_none());
+        match one{
+            Some((idx,surface))=>json!({"candidate_id":format!("c{}",idx+1),"region":surface.region,
+                "label_region":label,"evidence":"enclosing_surface"}),
+            None=>json!({"candidate_id":null,"region":label,"label_region":label,"evidence":"text_anchor_only"}),
+        }
     }).collect()
 }
 
@@ -217,7 +277,7 @@ pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
     let decode_us=start.elapsed().as_micros();
     let (words,ocr_status)=recognize(image.width,image.height,&rgb,&tokens);
     let (singles,groups)=geometry(&words,image.width,image.height);
-    let matches=matching_regions(&words,tokens.len(),image.width,image.height);
+    let (matches,unfiltered_matches,query_relation)=query_matches(&words,&tokens,image.width,image.height);
     let ocr_us=start.elapsed().as_micros()-decode_us;
     let full=RegionInput{x:0,y:0,width:image.width,height:image.height};
     // Retain global OCR to classify duplicates. Use native pixels around a
@@ -246,17 +306,28 @@ pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
     let mut inventory=Vec::new();
     let match_count=matches.len();
     let truncated=face_limit
-        | fuse(&mut inventory,matches,Source::QueryText)
+        | fuse(&mut inventory,matches.iter().copied(),Source::QueryText)
         | fuse(&mut inventory,faces.into_iter().map(reposition),Source::Surface)
         | fuse(&mut inventory,singles,Source::TextWord)
         | fuse(&mut inventory,edges.into_iter().map(reposition),Source::ContrastEdge)
         | fuse(&mut inventory,groups,Source::TextGroup);
+    let short=if ocr_status=="complete"{shortlist(&inventory,&matches)}else{Vec::new()};
+    let shortlist_status=match (tokens.is_empty(),ocr_status,matches.len(),query_relation){
+        (true,_,_,_)=>"no_query",
+        (false,"complete",0,"context_unresolved")=>"context_unresolved",
+        (false,"complete",0,_)=>"needs_direct_grounding",
+        (false,"complete",1,_)=>"one_label_requires_review",
+        (false,"complete",_,_)=>"ambiguous_labels",
+        _=>"ocr_incomplete",
+    };
     let candidates:Vec<_>=inventory.into_iter().enumerate().map(|(i,candidate)|
         json!({"id":format!("c{}",i+1),"region":candidate.region,"sources":candidate.sources})).collect();
     Ok(json!({"image_sha256_base64":format!("{:x}",Sha256::digest(image.png_base64.as_bytes())),
         "width":image.width,"height":image.height,"authority":"review_only","input_dispatched":false,
         "inventory_truncated":truncated||ocr_status=="truncated","ocr_status":ocr_status,
-        "query_match_count":match_count,"shape_region":region,"shape_scope_complete":region==full,
+        "query_match_count":match_count,"unfiltered_label_matches":unfiltered_matches,
+        "query_relation":query_relation,"shortlist_status":shortlist_status,"shortlist":short,
+        "shape_region":region,"shape_scope_complete":region==full,
         "candidates":candidates,"timings_us":{"decode":decode_us,"shape":shape_us,"ocr":ocr_us,
         "total":start.elapsed().as_micros()}}))
 }
@@ -287,9 +358,27 @@ fn query_matching_preserves_duplicates_and_rejects_cross_line_spans() {
     let second=TextRegion{x:32,matching_tokens:2,..first};
     let duplicate=[first,second,
         TextRegion{line:1,y:45,..first},TextRegion{line:1,y:45,..second}];
-    assert_eq!(matching_regions(&duplicate,2,100,100),vec![
+    assert_eq!(matching_regions(&duplicate,0,2,100,100),vec![
         RegionInput{x:10,y:20,width:42,height:10},
         RegionInput{x:10,y:45,width:42,height:10}]);
-    assert!(matching_regions(&[first,TextRegion{line:1,..second}],2,100,100).is_empty());
-    assert!(matching_regions(&[first,TextRegion{x:80,..second}],2,100,100).is_empty());
+    assert!(matching_regions(&[first,TextRegion{line:1,..second}],0,2,100,100).is_empty());
+    assert!(matching_regions(&[first,TextRegion{x:80,..second}],0,2,100,100).is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn contextual_query_requires_a_unique_anchor_and_keeps_duplicates_visible() {
+    let word=|x,y,line,token|TextRegion{x,y,w:20,h:10,line,matching_tokens:1<<token};
+    let inspect=word(60,15,0,9);
+    let second=word(60,45,1,9);
+    let south=word(4,45,1,12);
+    let lane=word(25,45,1,13);
+    let query=["click","inspect","right","of","south","lane"];
+    let (selected,count,relation)=query_matches(&[inspect,south,lane,second],&query,100,100);
+    assert_eq!((count,relation),(2,"right_of"));
+    assert_eq!(selected,vec![RegionInput{x:60,y:45,width:20,height:10}]);
+    let (selected,count,relation)=query_matches(&[south,lane,second,
+        word(4,70,2,12),word(25,70,2,13)],&query,100,100);
+    assert!(selected.is_empty());
+    assert_eq!((count,relation),(1,"context_unresolved"));
 }

@@ -154,7 +154,7 @@ impl Plan {
                 },
                 Action::DesktopSelectionObserve{window,role,name}=>{
                     crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;
-                    ensure!(matches!(*role,50007|50013|50019|50024|50029)&&!name.trim().is_empty()&&name.encode_utf16().count()<=256&&!name.chars().any(char::is_control),"invalid exact selection query");
+                    ensure!(matches!(*role,0|50007|50013|50019|50024|50029)&&!name.trim().is_empty()&&name.encode_utf16().count()<=256&&!name.chars().any(char::is_control),"invalid exact selection query");
                 },
                 Action::DesktopLegacyObserve{window,role,name}=>crate::semantic::LegacySelectionTarget::query(window,*role,name)?,
                 Action::DesktopLegacySelect{target}=>target.validate()?,

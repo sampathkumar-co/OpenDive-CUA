@@ -48,7 +48,7 @@ def identity_oracle(w, role, label):
     return data
 
 
-def run(binary, fixture, kind, baseline, property_probe):
+def run(binary, fixture, kind, baseline, property_probe, negotiate_role):
     title = "Development-" + uuid.uuid4().hex
     label = "Second-" + uuid.uuid4().hex[:6]
     child = subprocess.Popen([fixture, title, str(kind), label, "Third", "32", "318", "unicode"])
@@ -112,7 +112,15 @@ def run(binary, fixture, kind, baseline, property_probe):
                 assert source and item["target"]["runtime"] == identity[source]
                 print(json.dumps(dict(strict_source=source)),flush=True)
         with Session(binary) as s:
-            proposal = s.act(dict(type="desktop_selection_observe",window=w,role=role,name=label))
+            proposal = s.act(dict(type="desktop_selection_observe",window=w,role=0 if negotiate_role else role,name=label))
+            if negotiate_role:
+                assert proposal["resolved_role"] == role and proposal["role_negotiated"] is True
+                try:
+                    s.act(dict(type="desktop_selection_observe",window=w,role=0,name="Absent-"+uuid.uuid4().hex))
+                except RuntimeError as error:
+                    assert "absent" in str(error)
+                else:
+                    raise AssertionError("an absent label yielded a proposal")
             op = proposal["action"]
             t = op["target"]
             assert proposal["input_dispatched"] is False and proposal["authorization"] == "proposal_only"
@@ -126,7 +134,9 @@ def run(binary, fixture, kind, baseline, property_probe):
             assert index() == 0
             result = s.act(op)
             assert result["verified"] and index() == 1
-            print(json.dumps(dict(route=op["type"],role=role,index=1,dispatch_us=result["dispatch_us"])),flush=True)
+            print(json.dumps(dict(route=op["type"],role=role,index=1,dispatch_us=result["dispatch_us"],negotiated=negotiate_role,
+                discovery_us=proposal.get("discovery_us"),provider_preparation_us=proposal.get("provider_preparation_us"),
+                revalidate_us=proposal.get("revalidate_us"))),flush=True)
     finally:
         if child.poll() is None:
             child.terminate()
@@ -139,12 +149,13 @@ if __name__ == "__main__":
     parser.add_argument("fixture")
     parser.add_argument("--baseline",action="store_true")
     parser.add_argument("--property-probe")
+    parser.add_argument("--negotiate-role",action="store_true")
     args = parser.parse_args()
     print(hashlib.sha256(pathlib.Path(args.binary).read_bytes()).hexdigest(),flush=True)
     failed = False
     for kind in range(2 if args.baseline else 3):
         try:
-            run(args.binary,args.fixture,kind,args.baseline,args.property_probe)
+            run(args.binary,args.fixture,kind,args.baseline,args.property_probe,args.negotiate_role)
         except Exception:
             import traceback
             traceback.print_exc()

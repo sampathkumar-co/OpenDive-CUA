@@ -1684,6 +1684,47 @@ extern "C" const char* od_legacy_select(uintptr_t h,uint32_t pid,const uint16_t*
 }
 
 
+// Exact label negotiation is explicit when no role was specified. Refuse
+// multiple eligible controls even when they report different provider roles.
+extern "C" const char* od_selection_role(uintptr_t h,uint32_t pid,const uint16_t* label,int32_t* selected_role) noexcept{
+    try{
+        need(selected_role!=nullptr,"selection role output missing");
+        *selected_role=0;
+        auto root=reinterpret_cast<HWND>(h);auto top=path_element(root,pid,nullptr,0);auto& u=session().uia;
+        VARIANT nv{};Bstr text;text.p=SysAllocString(reinterpret_cast<const wchar_t*>(label));
+        need(text.p!=nullptr,"selection label allocation");
+        nv.vt=VT_BSTR;nv.bstrVal=text.p;
+        ComPtr<IUIAutomationCondition> condition;
+        hr(u->CreatePropertyCondition(UIA_NamePropertyId,nv,condition.GetAddressOf()),"selection name filter");
+        ComPtr<IUIAutomationElementArray> hits;hr(top->FindAll(TreeScope_Descendants,condition.Get(),hits.GetAddressOf()),"selection enumeration");
+        need(bool(hits),"selection result missing");
+        int count=0;hr(hits->get_Length(&count),"selection count");
+        need(count>=0&&count<=64,"selection enumeration incomplete");
+        int32_t match=0;
+        for(int i=0;i<count;++i){
+            ComPtr<IUIAutomationElement> element;hr(hits->GetElement(i,element.GetAddressOf()),"selection candidate");
+            need(bool(element),"selection candidate unavailable");
+            int owner=0;hr(element->get_CurrentProcessId(&owner),"selection candidate PID");
+            if(DWORD(owner)!=pid)continue;
+            BOOL password=TRUE,offscreen=TRUE,enabled=FALSE;
+            hr(element->get_CurrentIsPassword(&password),"selection candidate privacy");
+            if(password)continue;
+            CONTROLTYPEID role=0;hr(element->get_CurrentControlType(&role),"selection candidate role");
+            if(role!=50007&&role!=50013&&role!=50019&&role!=50024&&role!=50029)continue;
+            hr(element->get_CurrentIsOffscreen(&offscreen),"selection candidate visibility");
+            hr(element->get_CurrentIsEnabled(&enabled),"selection candidate state");
+            if(offscreen||!enabled)continue;
+            need(within_root(root,pid,element.Get()),"selection outside root");
+            need(match==0,"selection exact label ambiguous across roles");
+            match=role;
+        }
+        need(match!=0,"selection exact label absent from visible supported roles");
+        *selected_role=match;
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"selection discovery refused: %.180s",e.what());return msg;}
+    catch(...){return "selection discovery refused";}
+}
+
 // Check exact global uniqueness before choosing a provider. A failed
 // observation is not permission to switch to another mutation adapter.
 extern "C" const char* od_selection_unique(uintptr_t h,uint32_t pid,int role,const uint16_t* label) noexcept{
@@ -1698,7 +1739,8 @@ extern "C" const char* od_selection_unique(uintptr_t h,uint32_t pid,int role,con
         hr(u->CreateAndCondition(rc.Get(),nc.Get(),both.GetAddressOf()),"selection filter");
         ComPtr<IUIAutomationElementArray> hits;hr(top->FindAll(TreeScope_Descendants,both.Get(),hits.GetAddressOf()),"selection enumeration");
         need(bool(hits),"selection result missing");int count=0;hr(hits->get_Length(&count),"selection count");
-        need(count==1,"selection target absent or ambiguous");
+        need(count!=0,"selection exact role and label absent");
+        need(count==1,"selection exact role and label ambiguous");
         ComPtr<IUIAutomationElement> el;hr(hits->GetElement(0,el.GetAddressOf()),"selection candidate");
         need(el&&within_root(root,pid,el.Get()),"selection outside root");
         return nullptr;

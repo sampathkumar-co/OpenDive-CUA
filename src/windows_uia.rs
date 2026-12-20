@@ -939,7 +939,10 @@ pub fn legacy_select(t:&crate::semantic::LegacySelectionTarget)->Result<Value>{
 }
 
 
-extern "C"{fn od_selection_unique(root:usize,pid:u32,role:i32,label:*const u16)->*const c_char;}
+extern "C"{
+    fn od_selection_unique(root:usize,pid:u32,role:i32,label:*const u16)->*const c_char;
+    fn od_selection_role(root:usize,pid:u32,label:*const u16,role:*mut i32)->*const c_char;
+}
 /// Read-only provider negotiation. A proposed mutation requires its own
 /// ordinary broker approval; no write is executed by this function.
 pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
@@ -947,9 +950,21 @@ pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
     use anyhow::Context;
     let query=Action::DesktopSelectionObserve{window:root.clone(),role,name:name.into()};
     Plan{version:1,steps:vec![query]}.validate()?;
+    let start=std::time::Instant::now();
     root_check(root)?;let(p,created)=process(root.pid)?;let label=wide(name);
-    let unique=||check(unsafe{od_selection_unique(hwnd(root.handle)? as usize,root.pid,role,label.as_ptr())});
+    let native=hwnd(root.handle)? as usize;
+    let discover_role=||->Result<i32>{
+        let mut candidate=0;
+        check(unsafe{od_selection_role(native,root.pid,label.as_ptr(),&mut candidate)})?;
+        ensure!(matches!(candidate,50007|50013|50019|50024|50029),"invalid resolved selection role");
+        Ok(candidate)
+    };
+    let negotiated=role==0;
+    let role=if negotiated{discover_role()?}else{role};
+    let unique=||check(unsafe{od_selection_unique(native,root.pid,role,label.as_ptr())});
     unique()?;
+    let discovery_us=start.elapsed().as_micros();
+    let provider_start=std::time::Instant::now();
     let action=match observe_named(root,role,name){
         Ok(obs)=>{
             let controls=obs["controls"].as_array().context("selection candidates missing")?;
@@ -977,8 +992,13 @@ pub fn selection_observe(root:&Window,role:i32,name:&str)->Result<Value>{
         ensure!(target.root==*root&&target.role==role&&target.name==name&&target.process_created==created,"legacy selection identity mismatch");
     }
     Plan{version:1,steps:vec![action.clone()]}.validate()?;
+    let provider_us=provider_start.elapsed().as_micros();
+    let revalidate_start=std::time::Instant::now();
+    if negotiated{ensure!(discover_role()?==role,"selection candidate role changed");}
     unique()?;root_check(root)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"selection process exited");
-    Ok(json!({"verified":true,"authorization":"proposal_only","task_outcome_verified":false,"input_dispatched":false,"action":action}))
+    Ok(json!({"verified":true,"authorization":"proposal_only","task_outcome_verified":false,
+        "input_dispatched":false,"action":action,"resolved_role":role,"role_negotiated":negotiated,
+        "discovery_us":discovery_us,"provider_preparation_us":provider_us,"revalidate_us":revalidate_start.elapsed().as_micros()}))
 }
 
 
