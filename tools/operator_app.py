@@ -142,6 +142,7 @@ class Workbench:
         self.data.mkdir(parents=True, exist_ok=True)
         self.vault = Vault()
         self.process = self.stop_event = self.pending = None
+        self.waiting_for_focus = False
         self.events = queue.Queue(maxsize=1024)
         self.paused = self.stopping = self.closing = False
         self.recipes = {}
@@ -543,8 +544,27 @@ class Workbench:
         self.review.insert("end",text)
         self.review.configure(state="disabled")
 
+    @staticmethod
+    def needs_foreground(request):
+        prefix="Approve exact scoped visual operation? "
+        prompt=request["prompt"]
+        if not prompt.startswith(prefix):
+            return False
+        try:
+            action=json.loads(prompt[len(prefix):])
+        except ValueError:
+            return False
+        return isinstance(action,dict) and action.get("type") in {"desktop_visual_model_image","desktop_visual_click"}
+
+    def restore_review_window(self):
+        if self.waiting_for_focus:
+            self.waiting_for_focus=False
+            self.root.deiconify()
+
     def buttons(self):
-        self.allow.configure(state="normal" if self.pending and not self.paused and not self.stopping else "disabled")
+        foreground=self.pending and self.needs_foreground(self.pending)
+        label="Approve and return to target" if foreground else "Approve once"
+        self.allow.configure(text=label,state="normal" if self.pending and not self.paused and not self.stopping else "disabled")
         self.deny.configure(state="normal" if self.pending and not self.stopping else "disabled")
 
     def reply(self,allow):
@@ -554,8 +574,26 @@ class Workbench:
         self.pending=None
         self.buttons()
         self.show("")
+        response={"id":request["id"],"allow":allow}
+        if allow and self.needs_foreground(request):
+            process=self.process
+            self.waiting_for_focus=True
+            self.status.set("Return to the selected window")
+            self.root.iconify()
+
+            def release():
+                if self.process is process and not self.stopping:
+                    if self.paused:
+                        self.cancel()
+                    else:
+                        self.send(response)
+
+            # Leave foreground selection to the operator and the broker's
+            # existing window, frame and witness checks.
+            self.root.after(3500,release)
+            return
         self.status.set("Executing approved operation" if allow else "Declined")
-        self.send({"id":request["id"],"allow":allow})
+        self.send(response)
 
     def pause(self):
         if self.process and not self.stopping:
@@ -654,6 +692,7 @@ class Workbench:
                 self.status.set(str(error))
 
     def finish(self,code):
+        self.restore_review_window()
         self.process.stdin.close()
         self.stop_event.close()
         self.process=self.stop_event=self.pending=None
@@ -694,8 +733,10 @@ class Workbench:
                 if self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str):
                     self.cancel(True)
                     continue
+                self.restore_review_window()
                 self.pending=data
-                self.show(data["prompt"])
+                self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
+                                           if self.needs_foreground(data) else ""))
                 self.tabs.select(0)
                 self.status.set("Paused at consent" if self.paused else "Review required")
                 self.buttons()

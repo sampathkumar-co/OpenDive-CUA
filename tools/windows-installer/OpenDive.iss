@@ -41,6 +41,8 @@ Source: "{#StageDir}\voice\live.py"; DestDir: "{app}\voice"; Flags: ignoreversio
 Source: "{#StageDir}\voice\bridge.py"; DestDir: "{app}\voice"; Flags: ignoreversion
 Source: "{#StageDir}\voice\voice_pipeline.py"; DestDir: "{app}\voice"; Flags: ignoreversion
 Source: "{#StageDir}\voice\client.html"; DestDir: "{app}\voice"; Flags: ignoreversion
+[InstallDelete]
+Type: files; Name: "{group}\OpenDive Development.lnk"
 [Icons]
 Name: "{group}\OpenDive"; Filename: "{code:PythonWindowedPath}"; Parameters: """{app}\operator_app.py"" ""{app}\opendive.exe"""; WorkingDir: "{app}"
 Name: "{group}\Read first"; Filename: "{app}\START-HERE.txt"
