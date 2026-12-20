@@ -1,0 +1,196 @@
+"""A bounded Gemini Live transport. Audio and model output carry no action authority."""
+from dataclasses import dataclass
+import base64
+import json
+import re
+import time
+import unicodedata
+
+
+MODELS = ("gemini-4-live", "gemini-3.8-live", "gemini-transcribe-live-1", "gemini-live-1",
+          "gemini-3.1-flash-live-preview")
+ASR = "gemini-transcribe-live-1"
+ENDPOINT = ("wss://generativelanguage.googleapis.com/ws/"
+            "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
+INPUT_RATE = 16000
+OUTPUT_RATE = 24000
+MAX_SESSION_SECONDS = 300
+STOP_WORDS = frozenset(("stop", "stop now", "stop opendive", "cancel task", "cancel opendive",
+                        "ఆపు", "ఆపండి", "ఆపేయి", "స్టాప్"))
+
+
+class VoiceError(RuntimeError):
+    """A safe diagnostic without provider message bodies or credentials."""
+
+
+@dataclass(frozen=True)
+class Config:
+    model: str
+    voice: str = ""
+
+    def __post_init__(self):
+        if self.model not in MODELS:
+            raise ValueError("Select a supported Gemini Live model")
+        if self.voice and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", self.voice):
+            raise ValueError("Voice name has an invalid format")
+
+    @property
+    def transcribe(self):
+        return self.model == ASR
+
+    def setup(self, handle=None, system=None):
+        config = {"model": f"models/{self.model}", "inputAudioTranscription": {},
+                  "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
+                  "sessionResumption": {"handle": handle} if handle else {}}
+        if self.transcribe:
+            config["generationConfig"] = {"responseModalities": ["TEXT"]}
+        else:
+            config["generationConfig"] = {"responseModalities": ["AUDIO"], "maxOutputTokens": 512}
+            config["outputAudioTranscription"] = {}
+            if system is not None:
+                config["systemInstruction"] = {"parts": [{"text": system}]}
+            if self.voice:
+                speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}
+                config["generationConfig"]["speechConfig"] = speech
+        return {"setup": config}
+
+
+def clean_text(value, bound=2048):
+    if not isinstance(value,str):
+        return ""
+    return "".join(c for c in value if c in "\t\n" or unicodedata.category(c) not in {"Cc", "Cf", "Cs"})[:bound]
+
+
+def stop_requested(value):
+    return " ".join(value.casefold().split()).rstrip(".!?") in STOP_WORDS
+
+
+def usage_fields(usage):
+    if not isinstance(usage,dict):
+        return {}
+    result={}
+    for field in ("promptTokenCount","responseTokenCount","candidatesTokenCount","totalTokenCount",
+                  "thoughtsTokenCount","cachedContentTokenCount"):
+        value=usage.get(field)
+        if type(value) is int and 0<=value<=10_000_000:
+            result[field]=value
+    for field in ("promptTokensDetails","responseTokensDetails","candidatesTokensDetails"):
+        items=usage.get(field)
+        if isinstance(items,list):
+            result[field]=[{"modality":item["modality"],"tokenCount":item["tokenCount"]}
+                for item in items[:8] if isinstance(item,dict) and item.get("modality") in ("TEXT","AUDIO","IMAGE","VIDEO")
+                and type(item.get("tokenCount")) is int and 0<=item["tokenCount"]<=10_000_000]
+    return result
+
+
+class GeminiLive:
+    def __init__(self, config, key, *, connector=None, system=None):
+        if not isinstance(key,str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,200}",key):
+            raise VoiceError("Gemini credential missing or invalid")
+        self.config,self.key=config,key
+        self.system=system
+        self.connector=connector
+        self.socket=None
+        self.handle=None
+        self.active=False
+
+    def connect(self, *, resume=False):
+        from websockets.sync.client import connect
+        from websockets.exceptions import InvalidStatus
+        self.close()
+        try:
+            # No proxy, no redirected credential and no transport debug log.
+            self.socket=(self.connector or connect)(ENDPOINT, additional_headers={"x-goog-api-key":self.key},
+                proxy=None,compression=None,open_timeout=8,close_timeout=.35,max_size=1<<20,max_queue=8)
+            self.send(self.config.setup(self.handle if resume else None,self.system))
+            deadline=time.monotonic()+8
+            while time.monotonic()<deadline:
+                reply=self.read(deadline-time.monotonic())
+                if reply is not None and "setupComplete" in reply:
+                    return
+        except InvalidStatus as error:
+            self.close()
+            raise VoiceError(f"Gemini Live handshake HTTP {error.response.status_code}") from None
+        except VoiceError:
+            self.close()
+            raise
+        except Exception as error:
+            self.close()
+            raise VoiceError(f"Gemini Live setup failed ({type(error).__name__})") from None
+        self.close()
+        raise VoiceError("Gemini Live setup timed out")
+
+    def send(self,value):
+        if self.socket is None:
+            raise VoiceError("Live connection is closed")
+        self.socket.send(json.dumps(value,separators=(",",":")))
+
+    def begin(self):
+        if not self.active:
+            self.send({"realtimeInput":{"activityStart":{}}})
+            self.active=True
+
+    def audio(self, pcm):
+        if not self.active or not pcm or len(pcm)>6400 or len(pcm)%2:
+            raise VoiceError("Invalid or unapproved voice audio frame")
+        self.send({"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000",
+            "data":base64.b64encode(pcm).decode("ascii")}}})
+
+    def end(self):
+        if self.active:
+            self.send({"realtimeInput":{"activityEnd":{}}})
+            self.active=False
+
+    def text(self,value):
+        if self.config.transcribe or self.active or not value or len(value)>256:
+            raise VoiceError("Text feedback cannot be sent in this voice state")
+        self.send({"realtimeInput":{"text":value}})
+
+    def read(self, timeout=.02):
+        if self.socket is None:
+            raise VoiceError("Live connection is closed")
+        try:
+            raw=self.socket.recv(timeout=max(timeout,.001))
+        except TimeoutError:
+            return None
+        reply=json.loads(raw)
+        if not isinstance(reply,dict):
+            raise VoiceError("Invalid Live API message")
+        if "error" in reply:
+            error=reply["error"]
+            code=error.get("code") if isinstance(error,dict) else None
+            raise VoiceError(f"Gemini Live rejected the session ({code if type(code) is int else 'protocol error'})")
+        update=reply.get("sessionResumptionUpdate")
+        if isinstance(update,dict):
+            if update.get("resumable") is False:
+                self.handle=None
+            handle=update.get("newHandle")
+            if update.get("resumable") is True and isinstance(handle,str) and len(handle)<=8192:
+                self.handle=handle
+        return reply
+
+    def close(self):
+        socket,self.socket=self.socket,None
+        self.active=False
+        if socket is not None:
+            try:
+                socket.close()
+            except Exception:
+                pass
+
+
+def decode_audio(part):
+    audio=part.get("inlineData")
+    if not isinstance(audio,dict):
+        return b""
+    mime=audio.get("mimeType")
+    mime=mime.replace(" ","").lower() if isinstance(mime,str) else ""
+    if not mime.startswith("audio/pcm;") or "rate=24000" not in mime.split(";"):
+        raise VoiceError("Unexpected voice playback sample format")
+    data=audio.get("data")
+    if not isinstance(data,str) or len(data)>524288:
+        raise VoiceError("Voice output frame exceeds its buffer")
+    pcm=base64.b64decode(data,validate=True)
+    if len(pcm)%2:
+        raise VoiceError("Voice output contains an incomplete sample")
+    return pcm

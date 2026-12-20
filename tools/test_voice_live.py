@@ -1,0 +1,186 @@
+"""Deterministic tests for voice safety, transport and Windows audio framing."""
+import base64
+import ctypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import threading
+import unittest
+from unittest.mock import Mock
+
+from operator_voice import Controls, Conversation
+from voice_audio import Activity, FRAME_BYTES, WaveFormat, WaveHeader
+from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, stop_requested, usage_fields
+from voice_text import ChatConfig, answer
+
+
+class VoiceTests(unittest.TestCase):
+    def test_transport_uses_explicit_audio_activity_and_no_tools(self):
+        socket = Mock()
+        socket.recv.return_value = '{"setupComplete":{}}'
+        connector = Mock(return_value=socket)
+        client = GeminiLive(Config("gemini-4-live"), "local-test-key-1234567890", connector=connector)
+        client.connect()
+        with self.assertRaises(VoiceError):
+            client.audio(bytes(640))
+        client.begin()
+        client.audio(bytes(640))
+        client.end()
+        client.end()
+        client.close()
+        frames = [json.loads(call.args[0]) for call in socket.send.call_args_list]
+        self.assertEqual(len(frames), 4)
+        setup = frames[0]["setup"]
+        self.assertNotIn("tools", setup)
+        self.assertEqual(setup["generationConfig"]["responseModalities"], ["AUDIO"])
+        self.assertTrue(setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"])
+        self.assertIn("activityStart", frames[1]["realtimeInput"])
+        msg = frames[2]["realtimeInput"]["audio"]
+        self.assertEqual(msg["mimeType"], "audio/pcm;rate=16000")
+        self.assertEqual(base64.b64decode(msg["data"]), bytes(640))
+        self.assertIn("activityEnd", frames[3]["realtimeInput"])
+        self.assertIsNone(connector.call_args.kwargs["proxy"])
+
+    def test_transcribe_setup_does_not_request_audio(self):
+        cfg = Config(ASR)
+        self.assertEqual(cfg.setup(system="ignored")["setup"]["generationConfig"],
+                         {"responseModalities": ["TEXT"]})
+        self.assertNotIn("systemInstruction", cfg.setup()["setup"])
+        self.assertNotIn("outputAudioTranscription", cfg.setup()["setup"])
+
+    def test_resume_handle_is_used_only_explicitly(self):
+        socket = Mock()
+        socket.recv.side_effect = ['{"setupComplete":{}}',
+                                   '{"sessionResumptionUpdate":{"resumable":true,"newHandle":"opaque"}}',
+                                   '{"setupComplete":{}}', '{"setupComplete":{}}']
+        client = GeminiLive(Config("gemini-4-live"), "local-test-key-1234567890",
+                            connector=Mock(return_value=socket))
+        client.connect()
+        client.read()
+        client.connect(resume=True)
+        client.connect()
+        configs = [json.loads(call.args[0])["setup"] for call in socket.send.call_args_list]
+        self.assertEqual([config["sessionResumption"] for config in configs],
+                         [{}, {"handle": "opaque"}, {}])
+
+    def test_pcm_validation(self):
+        good = {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}
+        self.assertEqual(decode_audio(good), b"\0\0")
+        good["inlineData"]["mimeType"] = "audio/pcm;rate=16000"
+        with self.assertRaises(VoiceError):
+            decode_audio(good)
+        self.assertEqual(decode_audio({"text": "hello"}), b"")
+        if os.name == "nt":
+            self.assertEqual(ctypes.sizeof(WaveFormat), 18)
+            self.assertEqual(ctypes.sizeof(WaveHeader), 48 if ctypes.sizeof(ctypes.c_void_p) == 8 else 32)
+
+    def test_usage_and_untrusted_transcript(self):
+        self.assertEqual(clean_text("abc\u202e\x00def"), "abcdef")
+        self.assertTrue(stop_requested("  Stop Now!  "))
+        self.assertFalse(stop_requested("Do not stop now"))
+        self.assertEqual(usage_fields({"totalTokenCount": True, "promptTokenCount": 9,
+                                      "invalid": "token"}), {"promptTokenCount": 9})
+
+    def test_vad_silence_preroll_and_hangover(self):
+        silence = bytes(FRAME_BYTES)
+        voice = b"\xff\x0f" * (FRAME_BYTES // 2)
+        vad = Activity()
+        for _ in range(10):
+            self.assertEqual(vad.feed(silence), (False, (), False))
+        for _ in range(2):
+            self.assertEqual(vad.feed(voice), (False, (), False))
+        start, captured, end = vad.feed(voice)
+        self.assertTrue(start)
+        self.assertEqual(len(captured), 9)
+        self.assertFalse(end)
+        for _ in range(24):
+            self.assertFalse(vad.feed(silence)[2])
+        self.assertTrue(vad.feed(silence)[2])
+        self.assertFalse(vad.active)
+
+    def test_model_output_has_no_action_authority(self):
+        events = Mock()
+        worker = Conversation(Mock(active=False), Controls(), events)
+        worker.waiting = True
+        worker.incoming({"toolCall": {"functionCalls": [{"name": "execute"}]},
+                         "serverContent": {"outputTranscription": {"text": "Stop now."},
+                                           "turnComplete": True}})
+        events.assert_called_once_with("reply", "Stop now.")
+        self.assertFalse(worker.controls.closed.is_set())
+
+    def test_only_final_input_transcript_can_stop(self):
+        events = Mock()
+        worker = Conversation(Mock(active=False), Controls(), events)
+        worker.waiting = True
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "Stop"}}})
+        self.assertFalse(worker.controls.closed.is_set())
+        worker.incoming({"serverContent": {"inputTranscription": {"text": " now.", "finished": True}}})
+        self.assertTrue(worker.controls.closed.is_set())
+        events.assert_called_once_with("stop", None)
+
+    def test_mute_drops_capture_and_speaker_mode_gates_echo(self):
+        devices = Mock()
+        worker = Conversation(Mock(active=False), Controls(), Mock(), automatic=True, devices=devices)
+        worker.capture(1, playing=True)
+        worker.controls.muted.set()
+        worker.capture(2, playing=False)
+        devices.assert_not_called()
+        worker.client.audio.assert_not_called()
+
+    def test_transcription_reasoning_sends_no_tools_and_blocks_redirect(self):
+        calls = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append((self.path, self.headers.get("Authorization"), data))
+                if self.path.startswith("/redirect/"):
+                    self.send_response(307)
+                    self.send_header("Location", "/v1/chat/completions")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'{"choices":[{"message":{"content":"Teal.", "tool_calls":[{}]}}],'
+                                     b'"usage":{"total_tokens":20}}')
+
+            def log_message(self, format, *args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_port}"
+                stop = threading.Event()
+                reply, usage = answer(ChatConfig(base + "/v1/chat/completions", "test-model"),
+                                      "What is teal?", stop)
+                self.assertEqual((reply, usage), ("Teal.", {"total_tokens": 20}))
+                self.assertEqual(calls[0][2]["messages"][-1]["content"], "What is teal?")
+                self.assertNotIn("tools", calls[0][2])
+                with self.assertRaisesRegex(VoiceError, "HTTP 307"):
+                    answer(ChatConfig(base + "/redirect/chat/completions", "test-model", "fixture"),
+                           "Do not redirect", stop)
+                self.assertEqual(len(calls), 2)
+                stop.set()
+                self.assertEqual(answer(ChatConfig(base + "/v1/chat/completions", "test-model"),
+                                        "Do not send", stop), ("", {}))
+                self.assertEqual(len(calls), 2)
+            finally:
+                server.shutdown()
+                worker.join()
+
+    def test_asr_final_text_becomes_draft_and_interim_does_not(self):
+        events = Mock()
+        transport = Mock(active=False, config=Config(ASR))
+        worker = Conversation(transport, Controls(), events)
+        worker.waiting = True
+        worker.incoming({"serverContent": {"interimInputTranscription": {"text": "Stop now."}}})
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "Open reports."}}})
+        events.assert_not_called()
+        worker.incoming({"serverContent": {"generationComplete": True}})
+        events.assert_called_once_with("draft", "Open reports.")
+
+
+if __name__ == "__main__":
+    unittest.main()

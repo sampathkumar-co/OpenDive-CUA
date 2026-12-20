@@ -1,0 +1,499 @@
+"""Workbench voice input, playback and consent. No tool declarations or execution path."""
+from dataclasses import dataclass, field
+import os
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from voice_audio import Activity, PcmDevice
+from voice_live import Config, GeminiLive, MAX_SESSION_SECONDS, MODELS, VoiceError
+from voice_live import clean_text, decode_audio, stop_requested, usage_fields
+from voice_text import ChatConfig, answer, speak
+
+VOICE_KEY = "OPENDIVE_GEMINI_VOICE_API_KEY"
+SYSTEM = ("You are OpenDive's conversational assistant. Reply briefly and naturally in the user's "
+          "language. You can discuss requests, but you cannot do tasks or observe applications. "
+          "The user can review their spoken transcript and submit it in OpenDive separately.")
+
+
+@dataclass
+class Controls:
+    closed: threading.Event = field(default_factory=threading.Event)
+    held: threading.Event = field(default_factory=threading.Event)
+    muted: threading.Event = field(default_factory=threading.Event)
+    interrupt: threading.Event = field(default_factory=threading.Event)
+    local_audio: threading.Event = field(default_factory=threading.Event)
+
+
+class Conversation:
+    def __init__(self, client, controls, publish, *, automatic=False, headset=False, devices=PcmDevice):
+        self.client, self.controls, self.publish = client, controls, publish
+        self.automatic, self.headset, self.devices = automatic, headset, devices
+        self.vad = Activity()
+        self.mic = self.speaker = None
+        self.waiting = False
+        self.input_text = self.output_text = ""
+        self.listen_until = self.last_audio = 0
+        self.state = ""
+        self.resume_attempts = 0
+
+    def set_state(self, state):
+        if self.state != state:
+            self.state = state
+            self.publish("state", state)
+
+    def abandon(self):
+        self.waiting = False
+        self.input_text = self.output_text = ""
+        self.vad.reset()
+        self.publish("clear", None)
+
+    def disconnect(self):
+        if self.speaker:
+            self.speaker.clear()
+        self.client.close()
+        self.abandon()
+
+    def reconnect(self, *, resume):
+        if resume:
+            self.resume_attempts += 1
+            if self.resume_attempts > 2:
+                raise VoiceError("Voice reconnection limit reached")
+        self.set_state("Connecting")
+        self.client.connect(resume=resume)
+        self.set_state("Ready")
+
+    def turn(self, complete):
+        phrase = self.input_text.strip()
+        if stop_requested(phrase):
+            # A transcript may only inhibit actions. The physical stop stays independent.
+            self.controls.closed.set()
+            self.publish("stop", None)
+        elif complete:
+            if phrase:
+                self.publish("draft", phrase)
+            if self.output_text:
+                self.publish("reply", self.output_text)
+        if complete:
+            self.waiting = False
+            self.input_text = self.output_text = ""
+
+    def incoming(self, response):
+        if usage := usage_fields(response.get("usageMetadata")):
+            self.publish("usage", usage)
+        if "goAway" in response:
+            if self.waiting or self.client.active:
+                raise VoiceError("Provider ended an active turn. Reconnect and speak again.")
+            if not self.client.handle:
+                raise VoiceError("Voice session expired without a resumable handle")
+            self.reconnect(resume=True)
+            return
+        content = response.get("serverContent")
+        if not isinstance(content, dict) or not (self.waiting or self.client.active):
+            return
+        source = content.get("inputTranscription", {})
+        self.input_text = (self.input_text + clean_text(source.get("text")))[:2048]
+        if source.get("finished"):
+            self.turn(False)
+            if self.controls.closed.is_set():
+                return
+        self.output_text = (self.output_text + clean_text(content.get("outputTranscription", {}).get("text")))[:2048]
+        if self.speaker and not self.controls.muted.is_set():
+            for part in content.get("modelTurn", {}).get("parts", []):
+                if pcm := decode_audio(part):
+                    self.speaker.write(pcm)
+                    self.last_audio = time.monotonic()
+        if content.get("turnComplete") or (self.client.config.transcribe and content.get("generationComplete")):
+            self.turn(True)
+
+    def capture(self, now, playing):
+        armed = self.automatic or self.controls.held.is_set()
+        # Default speaker mode uses a local echo guard, including an acoustic tail.
+        echo_guard = (playing or now < self.last_audio + .25) and not self.headset
+        barge_in = self.headset and self.automatic and playing and self.waiting
+        permitted = armed and not echo_guard and (not self.waiting or barge_in) and not self.controls.muted.is_set()
+        if permitted and not self.mic:
+            self.mic = self.devices(True)
+        if not permitted and self.mic:
+            self.mic.close()
+            self.mic = None
+            self.vad.reset()
+        if permitted and self.mic:
+            for pcm in self.mic.read():
+                if self.controls.closed.is_set() or self.controls.muted.is_set():
+                    return
+                if not self.automatic and not self.controls.held.is_set():
+                    break
+                start, frames, end = self.vad.feed(pcm) if self.automatic else (not self.client.active, (pcm,), False)
+                if start:
+                    if barge_in:
+                        # Drop the superseded conversation before sending new speech.
+                        # Locally silence playback before doing any network work.
+                        self.interrupt_session()
+                        if self.controls.closed.is_set() or self.controls.muted.is_set():
+                            return
+                        self.vad.active = True
+                    self.client.begin()
+                    self.listen_until = now + 15
+                    self.publish("clear", None)
+                for frame in frames:
+                    if self.controls.closed.is_set() or self.controls.muted.is_set():
+                        return
+                    self.client.audio(frame)
+                if end:
+                    self.end(now)
+                    break
+        if self.client.active and (not permitted or now >= self.listen_until):
+            self.end(now)
+
+    def interrupt_session(self):
+        self.disconnect()
+        self.client.handle = None
+        self.reconnect(resume=False)
+
+    def end(self, now):
+        self.client.end()
+        self.waiting = True
+        self.listen_until = now + 20
+        self.vad.reset()
+
+    def run(self):
+        expiration = time.monotonic() + MAX_SESSION_SECONDS
+        try:
+            self.reconnect(resume=False)
+            if not self.client.config.transcribe and not self.controls.closed.is_set():
+                self.speaker = self.devices(False)
+            from websockets.exceptions import ConnectionClosed
+            while not self.controls.closed.is_set() and time.monotonic() < expiration:
+                if self.controls.muted.is_set():
+                    self.disconnect()
+                    if self.mic:
+                        self.mic.close()
+                        self.mic = None
+                    self.set_state("Muted")
+                    # Muting clears both buffered speech and remote turn context.
+                    self.client.handle = None
+                    while self.controls.muted.is_set() and not self.controls.closed.wait(.02):
+                        pass
+                    if not self.controls.closed.is_set():
+                        self.reconnect(resume=False)
+                    continue
+                if self.controls.interrupt.is_set():
+                    self.controls.interrupt.clear()
+                    if self.waiting or self.client.active or (self.speaker and self.speaker.queued_bytes):
+                        self.interrupt_session()
+                if self.speaker:
+                    self.speaker.reap()
+                playing = bool(self.speaker and self.speaker.queued_bytes) or self.controls.local_audio.is_set()
+                now = time.monotonic()
+                if playing:
+                    self.last_audio = now
+                self.capture(now, playing)
+                if self.waiting and now >= self.listen_until:
+                    raise VoiceError("Voice turn timed out. Start a new session and speak again.")
+                self.set_state("Speaking" if playing else "Processing" if self.waiting else
+                               "Listening" if self.mic else "Ready")
+                try:
+                    response = self.client.read(.012)
+                    if response is not None:
+                        self.incoming(response)
+                except ConnectionClosed:
+                    if self.waiting or self.client.active or not self.client.handle:
+                        raise VoiceError("Connection closed. No audio was replayed.")
+                    self.reconnect(resume=True)
+        except Exception as error:
+            if not self.controls.closed.is_set():
+                self.publish("error", str(error) if isinstance(error, VoiceError) else type(error).__name__)
+        finally:
+            for device in (self.mic, self.speaker):
+                if device:
+                    try:
+                        device.close()
+                    except VoiceError as error:
+                        self.publish("error", str(error))
+            self.client.close()
+            self.controls.closed.set()
+            self.publish("done", None)
+
+
+class VoicePanel:
+    def __init__(self, app, pane):
+        self.app = app
+        self.controls = self.worker = None
+        self.events = queue.Queue(maxsize=96)
+        self.stop_pending = threading.Event()
+        self.worker_done = threading.Event()
+        self.local_speech = None
+        self.chat_cfg = self.chat_thread = None
+        self.chat_cancel = threading.Event()
+        self.generation = 0
+        self.local_voice = tk.StringVar()
+        self.text_reasoning = tk.BooleanVar()
+        self.spoken_progress = tk.BooleanVar()
+        self.automatic_mode = False
+        self.model, self.voice = tk.StringVar(), tk.StringVar()
+        self.auto, self.headset, self.env_key = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.state = tk.StringVar(value="Stopped")
+        self.transcript, self.response, self.usage = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.input = self.output = 0
+        ttk.Label(pane, text="Voice", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(pane, text="Live speech with optional task drafts. Review every draft in the Task tab.",
+                  wraplength=690).pack(anchor="w", pady=(4, 16))
+        config = ttk.Frame(pane)
+        config.pack(fill="x")
+        ttk.Label(config, text="Model").pack(side="left", padx=(0, 8))
+        ttk.Combobox(config, textvariable=self.model, values=MODELS,
+                     state="readonly", width=32).pack(side="left")
+        ttk.Label(config, text="Voice name (optional)").pack(side="left", padx=(18, 8))
+        ttk.Entry(config, textvariable=self.voice, width=16).pack(side="left")
+        ttk.Checkbutton(pane, text="Use GEMINI_API_KEY from this process instead of Credential Manager",
+                        variable=self.env_key).pack(anchor="w", pady=(9, 0))
+        ttk.Checkbutton(pane, text="Automatic listening (send detected speech while the session is open)",
+                        variable=self.auto).pack(anchor="w")
+        ttk.Checkbutton(pane, text="Headset connected (allow listening during playback)",
+                        variable=self.headset).pack(anchor="w")
+        ttk.Checkbutton(pane, text="Speak verified task completion using the Windows voice",
+                        variable=self.spoken_progress).pack(anchor="w")
+        speech_row = ttk.Frame(pane)
+        speech_row.pack(fill="x")
+        ttk.Checkbutton(speech_row, text="Pair Transcribe Live with the configured reasoning endpoint",
+                        variable=self.text_reasoning).pack(side="left")
+        ttk.Label(speech_row, text="Windows voice").pack(side="left", padx=(12, 5))
+        ttk.Entry(speech_row, textvariable=self.local_voice, width=16).pack(side="left")
+        actions = ttk.Frame(pane)
+        actions.pack(fill="x", pady=12)
+        ttk.Button(actions, text="Connect", command=self.start).pack(side="left")
+        self.hold = ttk.Button(actions, text="Hold to talk", state="disabled")
+        self.hold.pack(side="left", padx=6)
+        self.hold.bind("<ButtonPress-1>", self.press)
+        self.hold.bind("<ButtonRelease-1>", self.release)
+        self.hold.bind("<KeyPress-space>", self.press)
+        self.hold.bind("<KeyRelease-space>", self.release)
+        self.hold.bind("<Leave>", self.release)
+        self.hold.bind("<FocusOut>", self.release)
+        self.mute_button = ttk.Button(actions, text="Mute", command=self.mute, state="disabled")
+        self.mute_button.pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Interrupt reply", command=self.interrupt).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text="Disconnect", command=self.stop).pack(side="left")
+        ttk.Label(actions, textvariable=self.state).pack(side="left", padx=14)
+        ttk.Label(pane, textvariable=self.usage).pack(anchor="w")
+        ttk.Label(pane, text="Your transcript").pack(anchor="w", pady=(14, 3))
+        ttk.Label(pane, textvariable=self.transcript, wraplength=685).pack(anchor="w")
+        self.draft = ttk.Button(pane, text="Review as task draft", command=self.use_draft, state="disabled")
+        self.draft.pack(anchor="w", pady=(6, 13))
+        ttk.Label(pane, text="Spoken response").pack(anchor="w", pady=(0, 3))
+        ttk.Label(pane, textvariable=self.response, wraplength=685).pack(anchor="w")
+        app.root.after(30, self.poll)
+
+    def start(self):
+        if self.controls or self.stop_pending.is_set() or (self.worker and self.worker.is_alive()):
+            return
+        try:
+            cfg = Config(self.model.get(), self.voice.get().strip())
+            from websockets.sync.client import connect
+            key = (os.environ.get("GEMINI_API_KEY") if self.env_key.get() else
+                   self.app.vault.read(self.app.vault.target(VOICE_KEY, {})))
+            client = GeminiLive(cfg, key, system=SYSTEM)
+            reasoning = None
+            if cfg.transcribe and self.text_reasoning.get():
+                profile = self.app.validated_profile()
+                slot = "OPENDIVE_PLANNING_API_KEY"
+                reasoning = ChatConfig(profile.get("OPENDIVE_PLANNING_ENDPOINT", ""),
+                                       profile.get("OPENDIVE_MODEL", ""),
+                                       self.app.vault.read(self.app.vault.target(slot, profile)) or "")
+        except ImportError:
+            messagebox.showerror("Voice dependency", "Install websockets==15.0.1 in this Python environment.")
+            return
+        except (ValueError, VoiceError, OSError) as error:
+            self.state.set(str(error))
+            return
+        mode = "detected microphone speech" if self.auto.get() else "microphone audio while you hold Talk"
+        feedback = (f" Final transcripts will also be sent for conversation to {reasoning.endpoint}."
+                    if reasoning else "")
+        if not messagebox.askyesno("Allow Gemini voice for this session?",
+                f"OpenDive will send {mode} to Google for up to five minutes. "
+                "Google may use data sent on the Free tier to improve its products. "
+                "Usage limits and any charges depend on your project. Audio is not stored by OpenDive." + feedback,
+                parent=self.app.root):
+            return
+        self.stop_local_speech()
+        self.clear()
+        self.controls = Controls()
+        self.worker_done.clear()
+        self.chat_cfg = reasoning
+        self.input = self.output = 0
+        self.usage.set("Waiting for provider usage")
+        self.state.set("Connecting")
+        self.automatic_mode = self.auto.get()
+        session = Conversation(client, self.controls, self.publish, automatic=self.automatic_mode,
+                               headset=self.headset.get())
+        self.worker = threading.Thread(target=session.run, daemon=True)
+        self.worker.start()
+        self.hold.configure(state="disabled" if self.auto.get() else "normal")
+        self.mute_button.configure(state="normal", text="Mute")
+
+    def press(self, event):
+        self.stop_local_speech()
+        if (self.controls and not self.controls.held.is_set() and
+                not self.controls.closed.is_set() and not self.controls.muted.is_set() and
+                str(self.hold["state"]) != "disabled"):
+            self.controls.held.set()
+            self.controls.interrupt.set()
+        return "break"
+
+    def release(self, event):
+        if self.controls:
+            self.controls.held.clear()
+        return "break"
+
+    def mute(self):
+        if self.controls and not self.controls.closed.is_set():
+            if self.controls.muted.is_set():
+                self.controls.muted.clear()
+                self.mute_button.configure(text="Mute")
+            else:
+                self.controls.held.clear()
+                self.controls.muted.set()
+                self.stop_local_speech()
+                self.mute_button.configure(text="Unmute")
+                self.clear()
+
+    def interrupt(self):
+        self.stop_local_speech()
+        self.chat_cancel.set()
+        if self.controls:
+            self.controls.interrupt.set()
+
+    def stop_local_speech(self):
+        if self.local_speech and self.local_speech.poll() is None:
+            self.local_speech.terminate()
+        self.local_speech = None
+        if self.controls:
+            self.controls.local_audio.clear()
+
+    def local_reply(self, phrase):
+        self.stop_local_speech()
+        if self.controls:
+            self.controls.local_audio.set()
+        try:
+            self.local_speech = speak(phrase, self.local_voice.get().strip())
+        except OSError:
+            if self.controls:
+                self.controls.local_audio.clear()
+            self.usage.set("Windows speech could not start")
+
+    def progress(self):
+        # The broker supplied the verification event. Speak a fixed local message
+        # without talking over the user or sending application data to a provider.
+        if not self.spoken_progress.get() or (self.controls and
+                (self.automatic_mode or self.state.get() != "Ready")):
+            return
+        self.local_reply("OpenDive verified the task outcome.")
+
+    def request_reply(self, draft):
+        if not self.chat_cfg or (self.chat_thread and self.chat_thread.is_alive()):
+            return
+        self.chat_cancel = threading.Event()
+        config, cancel, generation = self.chat_cfg, self.chat_cancel, self.generation
+
+        def run():
+            try:
+                text, usage = answer(config, draft, cancel)
+                if not cancel.is_set():
+                    self.publish("chat", (generation, text, usage))
+            except VoiceError as error:
+                if not cancel.is_set():
+                    self.publish("chat_error", (generation, str(error)))
+            except Exception:
+                if not cancel.is_set():
+                    self.publish("chat_error", (generation, "Voice reasoning transport failed"))
+
+        self.chat_thread = threading.Thread(target=run, daemon=True)
+        self.chat_thread.start()
+
+    def clear(self):
+        self.generation += 1
+        self.chat_cancel.set()
+        self.transcript.set("")
+        self.response.set("")
+        self.draft.configure(state="disabled")
+
+    def stop(self):
+        self.stop_local_speech()
+        if self.controls:
+            self.controls.held.clear()
+            self.controls.closed.set()
+            self.state.set("Stopping")
+        self.clear()
+
+    def use_draft(self):
+        value = self.transcript.get().strip()
+        if value and len(value.encode()) <= 4096 and not stop_requested(value):
+            self.app.task.set(value)
+            self.app.tabs.select(0)
+
+    def publish(self, kind, value):
+        if kind == "stop":
+            self.stop_pending.set()
+        elif kind == "done":
+            self.worker_done.set()
+        else:
+            try:
+                self.events.put_nowait((kind, value))
+            except queue.Full:
+                if self.controls:
+                    self.controls.closed.set()
+
+    def poll(self):
+        if self.local_speech and self.local_speech.poll() is not None:
+            if self.local_speech.returncode:
+                self.usage.set("Windows speech failed. Check the installed voice name.")
+            self.stop_local_speech()
+        if self.stop_pending.is_set():
+            self.stop_pending.clear()
+            self.app.cancel(True)
+        for _ in range(96):
+            try:
+                kind, value = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "error":
+                self.state.set("Stopped with error")
+                self.usage.set(value)
+            elif self.controls and not self.controls.closed.is_set():
+                if kind == "state":
+                    self.state.set(value)
+                elif kind == "clear":
+                    self.stop_local_speech()
+                    self.clear()
+                elif kind == "draft" and not self.controls.muted.is_set():
+                    self.transcript.set(value)
+                    self.draft.configure(state="normal")
+                    self.request_reply(value)
+                elif kind == "chat" and value[0] == self.generation and not self.controls.muted.is_set():
+                    _, reply, usage = value
+                    self.response.set(reply)
+                    if usage:
+                        self.usage.set(f"Reasoning endpoint reported {usage.get('total_tokens', 'unknown')} tokens.")
+                    self.local_reply(reply)
+                elif kind == "chat_error" and value[0] == self.generation:
+                    self.usage.set(value[1])
+                elif kind == "reply" and not self.controls.muted.is_set():
+                    self.response.set(value)
+                elif kind == "usage":
+                    self.input = value.get("promptTokenCount", self.input)
+                    self.output += value.get("responseTokenCount", value.get("candidatesTokenCount", 0))
+                    self.usage.set(f"Latest reported context: {self.input} input tokens. "
+                                   f"Reported response tokens: {self.output}.")
+        if self.worker_done.is_set():
+            self.worker_done.clear()
+            self.clear()
+            self.stop_local_speech()
+            self.controls = self.chat_cfg = None
+            self.hold.configure(state="disabled")
+            self.mute_button.configure(state="disabled")
+            if self.state.get() != "Stopped with error":
+                self.state.set("Stopped")
+        self.app.root.after(30, self.poll)

@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = {
     "operator_app.py": "tools/operator_app.py",
     "operator_console.py": "tools/operator_console.py",
+    "operator_voice.py": "tools/operator_voice.py",
+    "voice_audio.py": "tools/voice_audio.py",
+    "voice_live.py": "tools/voice_live.py",
+    "voice_text.py": "tools/voice_text.py",
     "README.md": "README.md",
     "gate-contract.json": "gates/contract-v1.json",
     "voice/live.py": "tools/pipecat-g5/live.py",
@@ -53,7 +57,7 @@ def package(exe, output, revision, *, source=ROOT):
         "Use a trusted 64-bit Python environment with Tk and Playwright installed.\n"
         "Chromium must already be installed for that environment.\n"
         "Run: python operator_app.py opendive.exe\n"
-        "Voice needs separate local dependencies and model assets; not auto-installed.\n"
+        "Gemini voice: install websockets==15.0.1 into your Python environment. Dependencies are not auto-installed.\n"
         "No permission, network access, microphone, or visual action is enabled by installation.\n"
     ).encode()
     manifest = {"build_revision_reported_by_caller": revision,

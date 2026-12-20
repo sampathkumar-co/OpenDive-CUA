@@ -19,6 +19,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from operator_console import Console
+from operator_voice import VOICE_KEY, VoicePanel
 
 BG, PANEL, FIELD = "#101922", "#182633", "#243646"
 FG, MUTED, BLUE = "#edf6fb", "#a9bece", "#80d3e9"
@@ -31,7 +32,7 @@ PROFILES = {
 KEYS = {
     "Planning gateway": "OPENDIVE_PLANNING_API_KEY", "OpenAI": "OPENDIVE_API_KEY",
     "Anthropic vision": "OPENDIVE_ANTHROPIC_API_KEY", "Gemini vision": "OPENDIVE_GEMINI_API_KEY",
-    "Compatible vision": "OPENDIVE_VISION_COMPATIBLE_API_KEY",
+    "Compatible vision": "OPENDIVE_VISION_COMPATIBLE_API_KEY", "Gemini voice": VOICE_KEY,
     "Compatible vision fallback": "OPENDIVE_VISION_FALLBACK_COMPATIBLE_API_KEY",
 }
 
@@ -63,7 +64,7 @@ class Vault:
     @staticmethod
     def target(key, profile):
         binding = (profile.get("OPENDIVE_PLANNING_ENDPOINT", "") if key == "OPENDIVE_PLANNING_API_KEY"
-                   else "" if key == "OPENDIVE_API_KEY" else profile.get("OPENDIVE_VISION_CONFIG", ""))
+                   else "" if key in {"OPENDIVE_API_KEY", VOICE_KEY} else profile.get("OPENDIVE_VISION_CONFIG", ""))
         return f'OpenDive/{key}/{hashlib.sha256(binding.encode("utf-8")).hexdigest()}'
 
     def read(self, target):
@@ -186,7 +187,7 @@ class Workbench:
         self.tabs=ttk.Notebook(self.root)
         self.tabs.pack(fill="both",expand=True,padx=22,pady=(0,18))
         panes=[]
-        for name in ("Task","Models & privacy","Learned workflows","History"):
+        for name in ("Task","Models & privacy","Learned workflows","History","Voice"):
             pane=ttk.Frame(self.tabs,padding=16)
             panes.append(pane)
             self.tabs.add(pane,text=name)
@@ -194,6 +195,7 @@ class Workbench:
         self.model_panel(panes[1])
         self.skills_panel(panes[2])
         self.history_panel(panes[3])
+        self.voice = VoicePanel(self, panes[4])
 
     def task_panel(self,pane):
         row=ttk.Frame(pane)
@@ -417,14 +419,15 @@ class Workbench:
 
     def environment(self,models,stopper):
         reserved=set(PROFILES.values())|set(KEYS.values())|{"OPENAI_API_KEY","OPENDIVE_VISION_MODEL",
-            "OPENDIVE_OPERATOR_PROTOCOL","OPENDIVE_OPERATOR_CANCEL_EVENT","OPENDIVE_BLOCK_VISUAL_UPLOAD"}
+            "OPENDIVE_OPERATOR_PROTOCOL","OPENDIVE_OPERATOR_CANCEL_EVENT","OPENDIVE_BLOCK_VISUAL_UPLOAD",
+            "GEMINI_API_KEY","GOOGLE_API_KEY"}
         env={key:value for key,value in os.environ.items() if key.upper() not in reserved}
         profile=self.validated_profile()
         env.update(profile,OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_OPERATOR_CANCEL_EVENT=stopper.name)
         if not self.upload.get():
             env["OPENDIVE_BLOCK_VISUAL_UPLOAD"]="1"
         if models:
-            for key in KEYS.values():
+            for key in set(KEYS.values()) - {VOICE_KEY}:
                 value=self.vault.read(self.vault.target(key,profile))
                 if value:
                     env[key]=value
@@ -603,6 +606,8 @@ class Workbench:
             self.buttons()
 
     def cancel(self,emergency=False):
+        if emergency:
+            self.voice.stop()
         process=self.process
         if not process:
             return
@@ -621,6 +626,7 @@ class Workbench:
             self.root.after(2500,terminate)
 
     def close(self):
+        self.voice.stop()
         self.closing=True
         if self.process:
             self.cancel()
@@ -702,6 +708,8 @@ class Workbench:
         self.run_button.configure(state="normal")
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
         self.status.set(state)
+        if self.final_verified and not self.stopping and not code and not self.closing:
+            self.voice.progress()
         self.line("Runtime",f"Process exit {code}")
         if self.workflow and self.retain.get():
             self.history.append({"utc":datetime.now(timezone.utc).isoformat(timespec="seconds"),

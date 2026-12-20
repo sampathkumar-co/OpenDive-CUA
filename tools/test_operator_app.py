@@ -11,7 +11,10 @@ import time
 import tkinter as tk
 import uuid
 
+from unittest.mock import patch
+
 from operator_app import Workbench
+from operator_voice import Controls, Conversation, VOICE_KEY
 
 
 def wait(root,predicate):
@@ -54,6 +57,23 @@ def main():
         root.withdraw()
         app=Workbench(root,args.binary.resolve(strict=True),data)
         app.workspace.set(str(workspace))
+        app.voice.model.set("gemini-4-live")
+        app.voice.env_key.set(True)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-01"}), \
+             patch("operator_voice.messagebox.askyesno", return_value=False), \
+             patch("operator_voice.GeminiLive.connect") as connect:
+            app.voice.start()
+            assert app.voice.controls is None
+            connect.assert_not_called()
+        rows.append("declined Gemini consent creates no voice session")
+        app.voice.controls = Controls()
+        app.voice.publish("draft", "Check if north.txt exists")
+        wait(root, lambda: app.voice.transcript.get() == "Check if north.txt exists")
+        app.voice.use_draft()
+        assert app.task.get() == "Check if north.txt exists"
+        assert app.process is None and app.pending is None
+        app.voice.stop()
+        rows.append("voice transcript fills draft without starting execution")
         app.learn.set(True)
         app.retain.set(True)
         app.task.set("Check if north.txt exists")
@@ -98,10 +118,18 @@ def main():
 
         app.run_button.invoke()
         wait(root,lambda:app.pending is not None)
-        app.cancel(True)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-02", VOICE_KEY: "synthetic"}):
+            env = app.environment(True, app.stop_event)
+            assert "GEMINI_API_KEY" not in env and VOICE_KEY not in env
+        with patch("operator_voice.GeminiLive") as live:
+            app.voice.controls = Controls()
+            conversation = Conversation(live, app.voice.controls, app.voice.publish)
+            conversation.waiting = True
+            conversation.incoming({"serverContent": {
+                "inputTranscription": {"text": "Stop now."}, "turnComplete": True}})
         wait(root,lambda:app.process is None)
         assert not app.final_verified and app.status.get()=="Stopped"
-        rows.append("emergency stop during consent")
+        rows.append("final voice stop cancels the actual broker during consent")
 
         history=(data/"history.json").read_text(encoding="utf-8")
         assert "north.txt" not in history and "west.txt" not in history and "fixture content" not in history
