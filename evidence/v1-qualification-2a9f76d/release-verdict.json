@@ -1,0 +1,328 @@
+{
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "qualification": {
+    "G0": "CRITERIA_MET",
+    "G1": "BLOCKED",
+    "G2": "BLOCKED",
+    "G3": "BLOCKED",
+    "G4": "BLOCKED",
+    "G5": "BLOCKED",
+    "G6": "BLOCKED",
+    "G7": "BLOCKED",
+    "G8": "FAIL",
+    "G9": "BLOCKED"
+  },
+  "calculator": {
+    "planned": 6,
+    "attempted": 6,
+    "verified": 6,
+    "distinct_verified": 6,
+    "dispatch_p95_us": 13109,
+    "scope": "test-owned packaged Calculator, production hosted UIA actions; not production activation"
+  },
+  "local_browser_live": {
+    "planned": 12,
+    "verified": 12,
+    "qualification": false
+  },
+  "navigation_baseline_integration_revision": "fa1eaab99b3f44f0c05f8ef96abe9d28749f89fa",
+  "browser_navigation": {
+    "proxy_direct": {
+      "summary": {
+        "transport": "proxy_direct",
+        "selectors": "dom",
+        "distinct_fixture_goals": 30,
+        "trials": 150,
+        "verified": 150,
+        "success_pct": 100.0,
+        "completed_operations": 630,
+        "dispatch_p95_us": 38648,
+        "verified_p95_us": 57172,
+        "broker_p95_us": 110403,
+        "task_p95_us": 298396,
+        "outside_server_requests": 0,
+        "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+        "cold_task_p95_us": 1024508,
+        "warm_task_p95_us": 281880,
+        "browser_batches": 5
+      },
+      "navigation_samples": 150,
+      "navigation_all_ms": {
+        "dispatch": {
+          "p50": 30.853,
+          "p95": 43.214,
+          "p99": 47.358
+        },
+        "route_callback": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "verified": {
+          "p50": 46.475,
+          "p95": 60.591,
+          "p99": 65.931
+        }
+      },
+      "navigation_dispatch_cold_ms": {
+        "p50": 30.404,
+        "p95": 52.385,
+        "p99": 52.385
+      },
+      "navigation_dispatch_warm_ms": {
+        "p50": 30.896,
+        "p95": 42.338,
+        "p99": 45.613
+      },
+      "browser_start_cold_ms": {
+        "p50": 369.474,
+        "p95": 380.226,
+        "p99": 380.226
+      },
+      "context_start_ms": {
+        "p50": 53.995,
+        "p95": 64.948,
+        "p99": 114.064
+      },
+      "note": "Intervals from route callbacks overlap adapter dispatch. Application fixture traffic was confined to loopback."
+    },
+    "local_http": {
+      "summary": {
+        "transport": "local_http",
+        "selectors": "dom",
+        "distinct_fixture_goals": 30,
+        "trials": 150,
+        "verified": 150,
+        "success_pct": 100.0,
+        "completed_operations": 630,
+        "dispatch_p95_us": 15544,
+        "verified_p95_us": 44320,
+        "broker_p95_us": 78843,
+        "task_p95_us": 212719,
+        "outside_server_requests": 0,
+        "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+        "cold_task_p95_us": 864938,
+        "warm_task_p95_us": 205356,
+        "browser_batches": 5
+      },
+      "navigation_samples": 150,
+      "navigation_all_ms": {
+        "dispatch": {
+          "p50": 14.709,
+          "p95": 18.585,
+          "p99": 30.235
+        },
+        "route_callback": {
+          "p50": 3.795,
+          "p95": 6.239,
+          "p99": 14.617
+        },
+        "verified": {
+          "p50": 28.541,
+          "p95": 33.551,
+          "p99": 54.37
+        }
+      },
+      "navigation_dispatch_cold_ms": {
+        "p50": 23.72,
+        "p95": 42.048,
+        "p99": 42.048
+      },
+      "navigation_dispatch_warm_ms": {
+        "p50": 14.688,
+        "p95": 17.353,
+        "p99": 18.612
+      },
+      "browser_start_cold_ms": {
+        "p50": 312.298,
+        "p95": 323.168,
+        "p99": 323.168
+      },
+      "context_start_ms": {
+        "p50": 47.138,
+        "p95": 54.652,
+        "p99": 97.474
+      },
+      "note": "Intervals from route callbacks overlap adapter dispatch. Application fixture traffic was confined to loopback."
+    }
+  },
+  "hosted_windows_browser_development": {
+    "transport": "local_http",
+    "selectors": "dom",
+    "distinct_fixture_goals": 30,
+    "trials": 150,
+    "verified": 150,
+    "success_pct": 100.0,
+    "completed_operations": 630,
+    "dispatch_p95_us": 18503,
+    "verified_p95_us": 49132,
+    "broker_p95_us": 79564,
+    "task_p95_us": 238810,
+    "outside_server_requests": 0,
+    "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+    "cold_task_p95_us": 766970,
+    "warm_task_p95_us": 229598,
+    "browser_batches": 5
+  },
+  "visual_candidate_review": {
+    "duplicate": {
+      "ocr_matches": 2,
+      "shape_region": {
+        "height": 457,
+        "width": 674,
+        "x": 0,
+        "y": 0
+      },
+      "candidates": 60,
+      "capture_ms": 253.095,
+      "inventory_ms": 27.15,
+      "locator_ms": 358.051,
+      "model_calls": 0,
+      "input_dispatched": false,
+      "independent_fixture_clicks": 0
+    },
+    "label": {
+      "ocr_matches": 1,
+      "shape_region": {
+        "height": 134,
+        "width": 269,
+        "x": 0,
+        "y": 190
+      },
+      "candidates": 24,
+      "capture_ms": 287.484,
+      "inventory_ms": 21.145,
+      "locator_ms": 392.339,
+      "model_calls": 0,
+      "input_dispatched": false,
+      "independent_fixture_clicks": 0
+    },
+    "missing": {
+      "ocr_matches": 0,
+      "shape_region": {
+        "height": 457,
+        "width": 674,
+        "x": 0,
+        "y": 0
+      },
+      "candidates": 60,
+      "capture_ms": 257.773,
+      "inventory_ms": 35.895,
+      "locator_ms": 376.563,
+      "model_calls": 0,
+      "input_dispatched": false,
+      "independent_fixture_clicks": 0
+    }
+  },
+  "workflow_graph": {
+    "cases": 5,
+    "passed": 5,
+    "outside_requests": 0,
+    "session_isolation": true,
+    "qualification": false
+  },
+  "workflow_checkpoint": {
+    "cases": 8,
+    "passed": 8,
+    "observed_mutations": 1,
+    "outside_requests": 0,
+    "qualification": false
+  },
+  "installer_lifecycle": {
+    "installed": true,
+    "upgraded": true,
+    "uninstalled": true,
+    "qualification": false
+  },
+  "authenticode": "NotSigned",
+  "ci": [
+    {
+      "conclusion": "success",
+      "databaseId": 50619116541,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116541",
+      "workflowName": "Windows G1 AppContainer evidence"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116605,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116605",
+      "workflowName": "Linux G1 evidence"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116565,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116565",
+      "workflowName": "Linux G2 accessibility fixture"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116597,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116597",
+      "workflowName": "G3 local browser and API fixture"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116633,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116633",
+      "workflowName": "Integrated G6 G7 development regression"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116549,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116549",
+      "workflowName": "OpenDive Windows workbench and installer"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116608,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116608",
+      "workflowName": "Windows G2 native UIA fixture"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116545,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116545",
+      "workflowName": "Recovery G2 G3 G4 combined build"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116591,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116591",
+      "workflowName": "Rust verification"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50619116596,
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116596",
+      "workflowName": "Gate checker"
+    }
+  ],
+  "soak": {
+    "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+    "soak_started": true,
+    "last_sample_seconds": 3545.904,
+    "eight_hours_observed": false,
+    "idle_max_working_mib": 43.5859375,
+    "idle_mean_one_core_cpu_pct": 0.993369116950663,
+    "cycles_finished": 12,
+    "cycles_failed": 0,
+    "qualification": false
+  },
+  "artifact_sha256": {
+    "opendive.exe": "8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1",
+    "OpenDive-V1-Windows-x64.zip": "d50d25a8c1d24c2e56b3e1792238acf903c64f991ee32ec41632d775b9209f1b",
+    "hosted-release/opendive.exe": "7d3aa600075db177a14f4d98c30edaf846af2ba940518fc2489f3a1ca5bddcb8",
+    "hosted-release/OpenDive.zip": "70a041bb8ccd54f2bade297af62fb8094a94cf5335a359bae02cf5dd946c9177",
+    "hosted-release/OpenDive-Setup-Unsigned.exe": "53e142886489fb02073f365d12cedc5e21edf6b19877415369480aed5975a77e"
+  }
+}

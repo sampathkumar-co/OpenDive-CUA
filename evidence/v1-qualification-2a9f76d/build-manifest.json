@@ -1,0 +1,42 @@
+{
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "local_windows": "Windows-11-10.0.26300-SP0",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: x86_64-pc-windows-msvc\nrelease: 1.98.1\nLLVM version: 22.1.8",
+  "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+  "windows_sdk": "10.0.22621.0",
+  "cargo_lock_sha256": "9fa4ad3606cd1062205e66fb710d7a455afab991b4e5a6a87bbe552901b44976",
+  "frozen_contract_file_sha256": "ab67d0bee594334869ab4103893f61b1de39625d6cba7ada9afd67a627d250f3",
+  "frozen_contract_content_sha256": "457028305a54408be9ff977dee597a0cc50bbaccb43bfc08e77fb9885e9905b0",
+  "runtime_python": "3.13.15",
+  "runtime_packages": {
+    "playwright": "1.66.0",
+    "websockets": "15.0.1",
+    "Pillow": "13.0.0"
+  },
+  "build_args": [
+    "build",
+    "--release",
+    "--target",
+    "x86_64-pc-windows-msvc",
+    "--all-features",
+    "--locked",
+    "--offline"
+  ],
+  "signed": false,
+  "qualified": false,
+  "artifacts": {
+    "opendive.exe": "8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1",
+    "OpenDive-V1-Windows-x64.zip": "d50d25a8c1d24c2e56b3e1792238acf903c64f991ee32ec41632d775b9209f1b"
+  },
+  "hosted_artifacts": {
+    "hosted-release/opendive.exe": "7d3aa600075db177a14f4d98c30edaf846af2ba940518fc2489f3a1ca5bddcb8",
+    "hosted-release/OpenDive.zip": "70a041bb8ccd54f2bade297af62fb8094a94cf5335a359bae02cf5dd946c9177",
+    "hosted-release/OpenDive-Setup-Unsigned.exe": "53e142886489fb02073f365d12cedc5e21edf6b19877415369480aed5975a77e"
+  },
+  "hosted_workbench_run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50619116549",
+  "hosted_toolchain": {
+    "rust": "1.100.1",
+    "runner": "windows-2022",
+    "package_python": "3.12"
+  }
+}

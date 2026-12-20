@@ -1,0 +1,11 @@
+{
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "soak_started": true,
+  "last_sample_seconds": 3545.904,
+  "eight_hours_observed": false,
+  "idle_max_working_mib": 43.5859375,
+  "idle_mean_one_core_cpu_pct": 0.993369116950663,
+  "cycles_finished": 12,
+  "cycles_failed": 0,
+  "qualification": false
+}

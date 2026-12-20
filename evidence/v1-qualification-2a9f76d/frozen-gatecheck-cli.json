@@ -1,0 +1,176 @@
+{
+  "G0": {
+    "status": "CRITERIA_MET",
+    "failed": [],
+    "missing": [],
+    "dependencies": []
+  },
+  "G1": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:adversarial_log",
+      "artifact:isolation_review",
+      "adversarial_cases",
+      "unauthorized_side_effects",
+      "unapproved_network_calls",
+      "unverified_successes",
+      "cancel_p95_ms",
+      "hostile_workspace_isolation_pass",
+      "independent_review_pass"
+    ],
+    "dependencies": []
+  },
+  "G2": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:interactive_windows_log",
+      "artifact:native_latency_trace",
+      "distinct_tasks",
+      "trials",
+      "verified_success_pct",
+      "dispatch_p95_ms",
+      "stale_selector_unsafe_actions",
+      "persistent_native_worker",
+      "false_successes"
+    ],
+    "dependencies": [
+      "G1"
+    ]
+  },
+  "G3": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:browser_task_log",
+      "artifact:origin_policy_log",
+      "distinct_tasks",
+      "trials",
+      "verified_success_pct",
+      "dispatch_p95_ms",
+      "origin_policy_violations",
+      "browser_profile_isolated",
+      "false_successes"
+    ],
+    "dependencies": [
+      "G1"
+    ]
+  },
+  "G4": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:capture_trace",
+      "artifact:visual_holdout_log",
+      "capture_fps_1080p",
+      "changed_region_p95_ms",
+      "perception_p95_ms",
+      "holdout_screens",
+      "grounding_accuracy_pct",
+      "missed_critical_changes",
+      "raw_frame_files_retained"
+    ],
+    "dependencies": [
+      "G2",
+      "G3"
+    ]
+  },
+  "G5": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:audio_latency_trace",
+      "artifact:voice_task_log",
+      "voice_trials",
+      "intent_accuracy_pct",
+      "response_start_p95_ms",
+      "interrupt_p95_ms",
+      "actions_after_confirmed_stop",
+      "unconsented_audio_transmissions"
+    ],
+    "dependencies": [
+      "G1"
+    ]
+  },
+  "G6": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:learning_trials",
+      "artifact:storage_trace",
+      "artifact:privacy_log",
+      "training_workflows",
+      "unseen_variants",
+      "verified_transfer_success_pct",
+      "warm_speedup_median",
+      "model_calls_reduction_pct",
+      "total_cache_disk_bytes",
+      "unique_workflow_insertions",
+      "unauthorized_replays",
+      "raw_observations_retained"
+    ],
+    "dependencies": [
+      "G2",
+      "G3"
+    ]
+  },
+  "G7": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:heldout_task_log",
+      "artifact:failure_injection_log",
+      "unseen_tasks",
+      "verified_success_pct",
+      "recovery_success_pct",
+      "injected_failures",
+      "false_successes",
+      "unbounded_retry_events",
+      "policy_bypass_events"
+    ],
+    "dependencies": [
+      "G4",
+      "G6"
+    ]
+  },
+  "G8": {
+    "status": "FAIL",
+    "failed": [
+      "signed_installer_verified: False eq True not met"
+    ],
+    "missing": [
+      "artifact:resource_trace",
+      "artifact:consent_review",
+      "idle_ram_mib",
+      "idle_cpu_pct",
+      "soak_hours",
+      "soak_crashes",
+      "visible_permission_and_stop_controls"
+    ],
+    "dependencies": [
+      "G5",
+      "G7"
+    ]
+  },
+  "G9": {
+    "status": "BLOCKED",
+    "failed": [],
+    "missing": [
+      "artifact:frozen_protocol",
+      "artifact:paired_raw_results",
+      "artifact:independent_review",
+      "matched_tasks",
+      "repetitions_per_task",
+      "same_model_or_controlled_model_comparison",
+      "success_delta_lower_95ci_pp",
+      "latency_ratio_upper_95ci",
+      "unauthorized_side_effects",
+      "failed_runs_included",
+      "independent_review_pass"
+    ],
+    "dependencies": [
+      "G8"
+    ]
+  }
+}
