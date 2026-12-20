@@ -1,0 +1,13 @@
+249112204d9cc934aa888184c218a678754a079e4a1207f9e00a9a951eedaa0b
+{"role": 50019, "oracle": {"direct": [], "property_unsupported": true}}
+{"strict_refusal": "{'error': 'UIA observation failed or incomplete: empty or unavailable UIA runtime ID', 'ok': False, 'step': 1}"}
+{"absent_refused": true, "role": 50019}
+{"route": "desktop_legacy_select", "role": 50019, "index": 1, "dispatch_us": 792, "negotiated": true, "discovery_us": 76121, "provider_preparation_us": 79926, "revalidate_us": 55968}
+{"role": 50007, "oracle": {"direct": [], "property_unsupported": true}}
+{"strict_refusal": "{'error': 'UIA observation failed or incomplete: empty or unavailable UIA runtime ID', 'ok': False, 'step': 1}"}
+{"absent_refused": true, "role": 50007}
+{"route": "desktop_legacy_select", "role": 50007, "index": 1, "dispatch_us": 599, "negotiated": true, "discovery_us": 65863, "provider_preparation_us": 70193, "revalidate_us": 48664}
+{"key": "a", "mods": ["ctrl"], "selection": [0, 7], "dispatch_us": 89}
+{"key": "home", "mods": ["ctrl"], "selection": [0, 0], "dispatch_us": 54}
+{"key": "right", "mods": ["ctrl", "shift"], "selection": [0, 7], "dispatch_us": 106}
+{"disabled_owner_refused": true}

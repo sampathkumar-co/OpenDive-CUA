@@ -1,0 +1,15 @@
+{
+  "completed_summary_present": false,
+  "executable_sha256": "8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1",
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "last_sample": {
+    "event": "sample",
+    "elapsed_s": 10225.351,
+    "gap_s": 15.035,
+    "working_mib": 29.71484375,
+    "one_core_cpu_pct_sampled": 0.7274589954725973,
+    "observed_processes": 1,
+    "missing": 0,
+    "idle": false
+  }
+}

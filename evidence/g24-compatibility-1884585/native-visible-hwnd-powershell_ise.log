@@ -1,0 +1,1 @@
+{"app": "powershell_ise", "roots": [{"class": "HwndWrapper[powershell_ise.exe;;01dc4aab-81db-4099-bb19-e6ee5a2854b6]", "root_is_descendant_process": false, "owned_child_classes": {}, "visible_enabled_classes": {}, "visible_branches": [], "foreign_children": 0}]}

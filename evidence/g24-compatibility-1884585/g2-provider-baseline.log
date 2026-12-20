@@ -1,0 +1,7 @@
+8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1
+{"role": 50019, "oracle": {"direct": [], "property_unsupported": true}}
+{"strict_refusal": "{'error': 'UIA observation failed or incomplete: empty or unavailable UIA runtime ID', 'ok': False, 'step': 1}"}
+{"route": "desktop_legacy_select", "role": 50019, "index": 1, "dispatch_us": 3157, "negotiated": false, "discovery_us": null, "provider_preparation_us": null, "revalidate_us": null}
+{"role": 50007, "oracle": {"direct": [], "property_unsupported": true}}
+{"strict_refusal": "{'error': 'UIA observation failed or incomplete: empty or unavailable UIA runtime ID', 'ok': False, 'step': 1}"}
+{"route": "desktop_legacy_select", "role": 50007, "index": 1, "dispatch_us": 1201, "negotiated": false, "discovery_us": null, "provider_preparation_us": null, "revalidate_us": null}
