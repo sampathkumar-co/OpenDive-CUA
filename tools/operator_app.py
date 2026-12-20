@@ -21,8 +21,9 @@ from urllib.parse import urlsplit
 from operator_console import Console
 from operator_voice import VOICE_KEY, VoicePanel
 
-BG, PANEL, FIELD = "#101922", "#182633", "#243646"
-FG, MUTED, BLUE = "#edf6fb", "#a9bece", "#80d3e9"
+BG, PANEL, FIELD = "#111318", "#1a1d24", "#22262f"
+FG, MUTED, BLUE = "#f1f3f7", "#a9b2c1", "#91a9ff"
+BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
@@ -157,8 +158,8 @@ class Workbench:
         previous = load(self.data / "providers.json", {})
         self.fields = {key: tk.StringVar(value=previous.get(key, "")) for key in PROFILES.values()}
         root.title("OpenDive")
-        root.geometry("1090x740")
-        root.minsize(790, 625)
+        root.geometry("1180x790")
+        root.minsize(820, 660)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", lambda _:self.cancel(True))
@@ -169,82 +170,154 @@ class Workbench:
     def layout(self):
         style = ttk.Style(self.root)
         style.theme_use("clam")
-        style.configure(".", font=("Segoe UI", 10), background=PANEL, foreground=FG, fieldbackground=FIELD)
-        style.configure("TButton", padding=(11, 6), background=FIELD)
-        style.configure("Primary.TButton", background=BLUE, foreground=BG)
-        style.configure("Heading.TLabel", font=("Segoe UI Semibold", 14))
-        style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 2, 0, 8))
-        style.configure("TNotebook.Tab", padding=(17, 8), background=BG)
-        style.map("TNotebook.Tab", background=[("selected", PANEL)], foreground=[("selected", BLUE)])
-        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG, rowheight=29)
-        style.configure("Treeview.Heading", background=FIELD, foreground=MUTED)
-        header = tk.Frame(self.root, bg=BG, padx=22, pady=14)
+        style.configure(".", font=("Segoe UI", 10), background=PANEL, foreground=FG,
+                        fieldbackground=FIELD, bordercolor=BORDER, lightcolor=BORDER,
+                        darkcolor=BORDER, focuscolor=BLUE, troughcolor=BG)
+        style.configure("TFrame", background=PANEL)
+        style.configure("TLabel", background=PANEL, foreground=FG)
+        style.configure("Muted.TLabel", foreground=MUTED)
+        style.configure("Heading.TLabel", font=("Segoe UI Semibold", 16), foreground=FG)
+        style.configure("Section.TLabel", font=("Segoe UI Semibold", 11), foreground=FG)
+        style.configure("TButton", padding=(13, 8), background=FIELD, borderwidth=1)
+        style.map("TButton", background=[("disabled", PANEL), ("pressed", PRESSED), ("active", HOVER)],
+                  foreground=[("disabled", "#788393")])
+        style.configure("Primary.TButton", background=BLUE, foreground=BG, font=("Segoe UI Semibold", 10))
+        style.map("Primary.TButton", background=[("disabled", FIELD), ("pressed", "#728ce7"), ("active", "#b0c1ff")],
+                  foreground=[("disabled", "#788393"), ("!disabled", BG)])
+        style.configure("Danger.TButton", background="#382329", foreground="#ffb9be", bordercolor="#70404a")
+        style.map("Danger.TButton", background=[("pressed", "#62323c"), ("active", "#4c2b34")])
+        style.configure("TCheckbutton", padding=(3, 4), background=PANEL)
+        style.map("TCheckbutton", background=[("active", PANEL)], indicatorcolor=[("selected", BLUE)])
+        style.configure("TEntry", padding=(9, 7), insertcolor=FG)
+        style.configure("TCombobox", padding=(8, 6), arrowcolor=MUTED)
+        style.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)])
+        style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
+        style.configure("TNotebook.Tab", padding=(17, 11), background=BG, foreground=MUTED,
+                        borderwidth=0, font=("Segoe UI Semibold", 10))
+        style.map("TNotebook.Tab", background=[("selected", PANEL), ("active", FIELD)],
+                  foreground=[("selected", FG), ("active", FG)])
+        style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=FG,
+                        rowheight=32, borderwidth=0)
+        style.map("Treeview", background=[("selected", PRESSED)], foreground=[("selected", FG)])
+        style.configure("Treeview.Heading", background=PANEL, foreground=MUTED,
+                        font=("Segoe UI Semibold", 10), padding=(8, 8), borderwidth=0)
+        style.configure("TPanedwindow", background=PANEL)
+        style.configure("Sash", sashthickness=7)
+        style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=PANEL, arrowcolor=MUTED)
+        # Keep the emergency stop in the application chrome, outside navigation.
+        header = tk.Frame(self.root, bg=BG, padx=24, pady=15)
         header.pack(fill="x")
-        tk.Label(header, text="OpenDive", font=("Segoe UI Semibold",25), bg=BG, fg=FG).pack(side="left")
-        tk.Label(header, textvariable=self.status, bg=BG, fg=BLUE, font=("Segoe UI",11)).pack(side="left", padx=20)
-        tk.Button(header,text="Emergency stop  Esc",command=lambda:self.cancel(True),
-                  bg="#a93040",fg="white",relief="flat",padx=12,pady=6).pack(side="right")
-        self.tabs=ttk.Notebook(self.root)
-        self.tabs.pack(fill="both",expand=True,padx=22,pady=(0,18))
+        tk.Label(header, text="OpenDive", font=("Segoe UI Semibold", 21), bg=BG, fg=FG).pack(side="left")
+        tk.Label(header, text="Workbench", font=("Segoe UI", 10), bg=BG, fg=MUTED).pack(side="left", padx=(12, 0))
+        ttk.Button(header, text="Emergency stop  ·  Esc", style="Danger.TButton",
+                   command=lambda: self.cancel(True)).pack(side="right")
+        self.tabs = ttk.Notebook(self.root, takefocus=True)
+        self.tabs.pack(fill="both", expand=True, padx=24, pady=(0, 0))
         panes=[]
-        for name in ("Task","Models & privacy","Learned workflows","History","Voice"):
-            pane=ttk.Frame(self.tabs,padding=16)
+        for name in ("Task", "Models & privacy", "Learned workflows", "History", "Voice"):
+            pane=ttk.Frame(self.tabs, padding=20)
             panes.append(pane)
-            self.tabs.add(pane,text=name)
+            self.tabs.add(pane, text=name)
         self.task_panel(panes[0])
-        self.model_panel(panes[1])
+        self.model_panel(self.scroll_pane(panes[1]))
         self.skills_panel(panes[2])
         self.history_panel(panes[3])
-        self.voice = VoicePanel(self, panes[4])
+        self.voice = VoicePanel(self, self.scroll_pane(panes[4]))
+        footer = tk.Frame(self.root, bg=BG, padx=24, pady=10)
+        footer.pack(fill="x")
+        footer.columnconfigure(0, weight=1)
+        footer.columnconfigure(1, weight=2)
+        status_label = tk.Label(footer, textvariable=self.status, bg=BG, fg=BLUE,
+                                font=("Segoe UI Semibold", 10), anchor="w", justify="left")
+        status_label.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        meter_label = tk.Label(footer, textvariable=self.meter, bg=BG, fg=MUTED,
+                               font=("Segoe UI", 9), anchor="e", justify="right")
+        meter_label.grid(row=0, column=1, sticky="ew")
+        footer.bind("<Configure>", lambda e: (status_label.configure(wraplength=max(130,e.width//3-30)),
+                                               meter_label.configure(wraplength=max(260,e.width*2//3-35))))
+
+    @staticmethod
+    def scroll_pane(pane):
+        """Keep settings reachable on short / high-DPI windows without hiding consent."""
+        canvas = tk.Canvas(pane, background=PANEL, highlightthickness=0, borderwidth=0)
+        rail = ttk.Scrollbar(pane, orient="vertical", command=canvas.yview)
+        content = ttk.Frame(canvas)
+        window = canvas.create_window((0, 0), window=content, anchor="nw")
+        canvas.configure(yscrollcommand=rail.set)
+        canvas.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        content.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+        # Scope wheel events to this page, not the whole application.
+        def wheel(event):
+            if event.delta:
+                canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        def bind_wheel(widget):
+            if not isinstance(widget, (ttk.Combobox, ttk.Entry, tk.Entry, tk.Text)):
+                widget.bind("<MouseWheel>", wheel, add="+")
+            for child in widget.winfo_children():
+                bind_wheel(child)
+        content.after_idle(lambda: bind_wheel(content) if content.winfo_exists() else None)
+        rail.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        return content
 
     def task_panel(self,pane):
+        ttk.Label(pane, text="Task", style="Heading.TLabel").pack(anchor="w", pady=(0, 12))
+        scope = ttk.Frame(pane)
+        scope.pack(fill="x")
+        scope.columnconfigure(1, weight=1)
+        ttk.Label(scope, text="Workspace", style="Section.TLabel").grid(row=0,column=0,sticky="w",padx=(0,12))
+        ttk.Entry(scope,textvariable=self.workspace).grid(row=0,column=1,sticky="ew")
+        ttk.Button(scope,text="Browse…",command=self.pick_workspace).grid(row=0,column=2,padx=(8,0))
+        ttk.Label(scope,text="Scope",style="Section.TLabel").grid(row=1,column=0,sticky="w",pady=(9,0))
+        ttk.Button(scope,textvariable=self.target,command=self.choose_scope).grid(row=1,column=1,sticky="w",pady=(9,0))
+        ttk.Separator(pane).pack(fill="x",pady=14)
+        ttk.Label(pane,text="Task instruction",style="Section.TLabel").pack(anchor="w",pady=(0,6))
         row=ttk.Frame(pane)
         row.pack(fill="x")
-        ttk.Label(row,text="Workspace").pack(side="left",padx=(0,10))
-        ttk.Entry(row,textvariable=self.workspace).pack(side="left",fill="x",expand=True)
-        ttk.Button(row,text="Browse",command=self.pick_workspace).pack(side="left",padx=(8,0))
-        ttk.Label(pane,text="Task instruction",style="Heading.TLabel").pack(anchor="w",pady=(13,4))
-        row=ttk.Frame(pane)
-        row.pack(fill="x")
-        ttk.Entry(row,textvariable=self.task).pack(side="left",fill="x",expand=True,ipady=4)
+        self.task_input=ttk.Entry(row,textvariable=self.task)
+        self.task_input.pack(side="left",fill="x",expand=True)
         self.run_button=ttk.Button(row,text="Run task",style="Primary.TButton",command=self.run_task)
-        self.run_button.pack(side="left",padx=8)
-        ttk.Button(row,text="Open workflow",command=self.pick_graph).pack(side="left")
+        self.run_button.pack(side="left",padx=(8,0))
+        ttk.Button(row,text="Open workflow…",command=self.pick_graph).pack(side="left",padx=(8,0))
         row=ttk.Frame(pane)
-        row.pack(fill="x",pady=7)
-        ttk.Button(row,textvariable=self.target,command=self.choose_scope).pack(side="left",padx=(0,10))
+        row.pack(fill="x",pady=(8,0))
         ttk.Checkbutton(row,text="Allow model fallback",variable=self.cloud).pack(side="left")
-        ttk.Checkbutton(row,text="Offer skill storage after verification",variable=self.learn).pack(side="left",padx=12)
-        self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
+        ttk.Checkbutton(row,text="Offer verified skill storage",variable=self.learn).pack(side="left",padx=(10,0))
+        actions=ttk.Frame(pane)
+        actions.pack(fill="x",pady=(4,14))
+        ttk.Label(actions,text="Run task  ·  Ctrl+Enter",style="Muted.TLabel").pack(side="left")
+        self.cancel_button=ttk.Button(actions,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
-        self.pause_button=ttk.Button(row,text="Pause at review",command=self.pause,state="disabled")
+        self.pause_button=ttk.Button(actions,text="Pause at review",command=self.pause,state="disabled")
         self.pause_button.pack(side="right",padx=6)
-        ttk.Label(pane,textvariable=self.meter,foreground=MUTED).pack(anchor="w",pady=(2,8))
         body=ttk.Panedwindow(pane,orient="horizontal")
         body.pack(fill="both",expand=True)
-        timeline, review=ttk.Frame(body,padding=(0,0,9,0)), ttk.Frame(body,padding=(9,0,0,0))
+        timeline, review=ttk.Frame(body,padding=(0,0,10,0)), ttk.Frame(body,padding=(10,0,0,0))
         body.add(timeline,weight=2)
         body.add(review,weight=3)
-        ttk.Label(timeline,text="Timeline",style="Heading.TLabel").pack(anchor="w",pady=(0,6))
-        self.timeline=self.table(timeline,("Elapsed","Route","Event"),(70,75,228))
-        ttk.Label(review,text="Consent & inspection",style="Heading.TLabel").pack(anchor="w",pady=(0,6))
+        ttk.Label(timeline,text="Activity",style="Section.TLabel").pack(anchor="w",pady=(0,8))
+        self.timeline=self.table(timeline,("Elapsed","Route","Event"),(65,77,200))
+        ttk.Label(review,text="Consent & inspection",style="Section.TLabel").pack(anchor="w",pady=(0,8))
         controls=ttk.Frame(review)
-        controls.pack(side="bottom",fill="x",pady=(8,0))
+        controls.pack(side="bottom",fill="x",pady=(10,0))
         self.allow=ttk.Button(controls,text="Approve once",style="Primary.TButton",command=lambda:self.reply(True),state="disabled")
         self.allow.pack(side="left")
         self.deny=ttk.Button(controls,text="Decline",command=lambda:self.reply(False),state="disabled")
         self.deny.pack(side="left",padx=6)
-        ttk.Button(controls,text="Local JSON batch",command=self.legacy).pack(side="right")
+        ttk.Button(controls,text="JSON batch…",command=self.legacy).pack(side="right")
         self.review=tk.Text(review,bg=FIELD,fg=FG,wrap="word",relief="flat",font=("Consolas",10),
-                            height=8,padx=10,pady=8,state="disabled")
+                            height=8,padx=14,pady=12,state="disabled",highlightthickness=1,
+                            highlightbackground=BORDER,selectbackground=PRESSED,insertbackground=FG)
         rail=ttk.Scrollbar(review,command=self.review.yview)
         rail.pack(side="right",fill="y")
         self.review.configure(yscrollcommand=rail.set)
         self.review.pack(fill="both",expand=True)
+        self.show("No approval pending. Review requests will appear here before any action is allowed.")
 
     def model_panel(self,pane):
         pane.columnconfigure(1,weight=1)
-        ttk.Label(pane,text="Provider configuration",style="Heading.TLabel").grid(row=0,column=0,sticky="w",pady=(0,12))
+        ttk.Label(pane,text="Models & privacy",style="Heading.TLabel").grid(row=0,column=0,sticky="w",pady=(0,12))
         for i,(label,key) in enumerate(PROFILES.items(),1):
             ttk.Label(pane,text=label).grid(row=i,column=0,sticky="w",padx=(0,12),pady=4)
             ttk.Entry(pane,textvariable=self.fields[key]).grid(row=i,column=1,sticky="ew",pady=4)
@@ -252,7 +325,7 @@ class Workbench:
         buttons.grid(row=6,column=1,sticky="w",pady=(8,14))
         ttk.Button(buttons,text="Save configuration",command=self.save_profile).pack(side="left")
         ttk.Button(buttons,text="Inspect perception configuration",command=lambda:self.start(["vision-providers"])).pack(side="left",padx=8)
-        ttk.Label(pane,text="Credential Manager",style="Heading.TLabel").grid(row=7,column=0,sticky="w",pady=(0,6))
+        ttk.Label(pane,text="Credentials",style="Section.TLabel").grid(row=7,column=0,sticky="w",pady=(0,6))
         self.key_slot=tk.StringVar(value="Planning gateway")
         ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=8,column=0,sticky="ew",padx=(0,12))
         row=ttk.Frame(pane)
@@ -290,10 +363,14 @@ class Workbench:
         for title,width in zip(headings,widths):
             tree.heading(title,text=title)
             tree.column(title,width=width,stretch=title==headings[-1])
+        row.columnconfigure(0, weight=1)
+        row.rowconfigure(0, weight=1)
         scrollbar=ttk.Scrollbar(row,command=tree.yview)
-        scrollbar.pack(side="right",fill="y")
-        tree.configure(yscrollcommand=scrollbar.set)
-        tree.pack(side="left",fill="both",expand=True)
+        scrollbar.grid(row=0,column=1,sticky="ns")
+        horizontal=ttk.Scrollbar(row,orient="horizontal",command=tree.xview)
+        horizontal.grid(row=1,column=0,sticky="ew")
+        tree.configure(yscrollcommand=scrollbar.set,xscrollcommand=horizontal.set)
+        tree.grid(row=0,column=0,sticky="nsew")
         return tree
     def pick_workspace(self):
         path=filedialog.askdirectory(mustexist=True,parent=self.root)
@@ -781,3 +858,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
