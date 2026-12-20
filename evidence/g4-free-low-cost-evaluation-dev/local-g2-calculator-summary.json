@@ -1,0 +1,8 @@
+{
+  "planned": 6,
+  "attempted": 6,
+  "verified": 6,
+  "distinct_verified": 6,
+  "dispatch_p95_us": 11699,
+  "scope": "test-owned packaged Calculator, production hosted UIA actions; not production activation"
+}

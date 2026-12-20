@@ -1,0 +1,711 @@
+{
+  "source": "likaixin/ScreenSpot-Pro",
+  "revision": "210e78d3844251110bff86c95835ebd37a6930fa",
+  "seed": 20261220,
+  "cases": [
+    {
+      "img_filename": "autocad_windows/screenshot_2024-12-05_10-47-31.png",
+      "bbox": [
+        238,
+        95,
+        323,
+        118
+      ],
+      "instruction": "Edit Block",
+      "instruction_cn": "\u7f16\u8f91\u5757",
+      "id": "autocad_windows_29",
+      "application": "autocad",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "text",
+      "group": "CAD",
+      "image_file": "autocad_windows_29.png",
+      "sha256": "98586279eed326eb0bb26e84f6f0e92f8afa20effbfac4d674548fb5f4277b95"
+    },
+    {
+      "img_filename": "autocad_windows/screenshot_2024-12-05_09-05-59.png",
+      "bbox": [
+        206,
+        122,
+        247,
+        141
+      ],
+      "instruction": "Fill",
+      "instruction_cn": "\u586b\u5145",
+      "id": "autocad_windows_17",
+      "application": "autocad",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "CAD",
+      "image_file": "autocad_windows_17.png",
+      "sha256": "2ea9a35f94db169a73630910c7c55d9df0f66a90b6c3c1acd38e989e4e7fb75b"
+    },
+    {
+      "img_filename": "blender_windows/screenshot_2024-11-27_17-02-58.png",
+      "bbox": [
+        1905,
+        946,
+        1920,
+        963
+      ],
+      "instruction": "expand the subsurface panel",
+      "instruction_cn": "\u5c55\u5f00\u6b21\u8868\u9762\u9762\u677f",
+      "id": "blender_windows_48",
+      "application": "blender",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "blender_windows_48.png",
+      "sha256": "c13e339493b76a76b8b368267dbd195e4e9306b1a01a66953f1a60e620442dd1"
+    },
+    {
+      "img_filename": "blender_windows/screenshot_2024-11-27_16-58-01.png",
+      "bbox": [
+        2382,
+        557,
+        2420,
+        594
+      ],
+      "instruction": "Change the base color to white.",
+      "instruction_cn": "\u5c06\u57fa\u8272\u66f4\u6539\u4e3a\u767d\u8272\u3002",
+      "id": "blender_windows_13",
+      "application": "blender",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "blender_windows_13.png",
+      "sha256": "7791eabe1a9a2eae15ee075119a3e7e98864d91bd0932af2cc9df71df91d5788"
+    },
+    {
+      "img_filename": "eviews_windows/screenshot_2024-12-05_21-48-56.png",
+      "bbox": [
+        1366,
+        972,
+        1446,
+        1003
+      ],
+      "instruction": "close",
+      "instruction_cn": "\u5173\u95ed",
+      "id": "eviews_windows_28",
+      "application": "eviews",
+      "platform": "windows",
+      "img_size": [
+        2160,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Scientific",
+      "image_file": "eviews_windows_28.png",
+      "sha256": "2033da8adf5e8ed1906dc4ea8a06bf7f4dd4489a0f676a2a518810616c323bf4"
+    },
+    {
+      "img_filename": "eviews_windows/screenshot_2024-12-05_22-05-39.png",
+      "bbox": [
+        972,
+        620,
+        1062,
+        646
+      ],
+      "instruction": "choose shade",
+      "instruction_cn": "\u9009\u62e9\u9634\u5f71",
+      "id": "eviews_windows_35",
+      "application": "eviews",
+      "platform": "windows",
+      "img_size": [
+        2160,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Scientific",
+      "image_file": "eviews_windows_35.png",
+      "sha256": "5bd3feb5f1de2c9f6a20c55178f0af23bd796c852d9cd37af70a110951af05ad"
+    },
+    {
+      "img_filename": "fruitloops_windows/screenshot_2024-11-18_13-03-18.png",
+      "bbox": [
+        1011,
+        722,
+        1045,
+        756
+      ],
+      "instruction": "adjust attack time",
+      "instruction_cn": "\u8c03\u6574attack\u65f6\u95f4",
+      "id": "fruitloops_windows_43",
+      "application": "fruitloops",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "fruitloops_windows_43.png",
+      "sha256": "96ddf5ef5120a653ce74c497f2b913bf3dc320e3737d1a112c61eaedf849ee10"
+    },
+    {
+      "img_filename": "fruitloops_windows/screenshot_2024-11-18_13-00-57.png",
+      "bbox": [
+        1365,
+        490,
+        1382,
+        519
+      ],
+      "instruction": "adjust wet level",
+      "instruction_cn": "\u8c03\u6574\u6e7f\u5ea6\u7ea7\u522b",
+      "id": "fruitloops_windows_24",
+      "application": "fruitloops",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "fruitloops_windows_24.png",
+      "sha256": "b53952ffcfe852b673ecb23057ad24f20e7e37dbb6ad339aa55f0b5ac2425d8a"
+    },
+    {
+      "img_filename": "illustrator_windows/screenshot_2024-11-29_17-17-09.png",
+      "bbox": [
+        2576,
+        127,
+        2662,
+        167
+      ],
+      "instruction": "create a new file in AI",
+      "instruction_cn": "\u5728AI\u4e2d\u521b\u5efa\u4e00\u4e2a\u65b0\u6587\u4ef6",
+      "id": "illustrator_windows_11",
+      "application": "illustrator",
+      "platform": "windows",
+      "img_size": [
+        5120,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "illustrator_windows_11.png",
+      "sha256": "4868abbd58fb39902588e927ad2544e098de45ec28385c17a07f1cba576f65cb"
+    },
+    {
+      "img_filename": "illustrator_windows/screenshot_2024-11-29_17-19-22.png",
+      "bbox": [
+        4216,
+        551,
+        4256,
+        584
+      ],
+      "instruction": "Change orientation to landscape",
+      "instruction_cn": "\u5c06\u65b9\u5411\u66f4\u6539\u4e3a\u6a2a\u5411",
+      "id": "illustrator_windows_8",
+      "application": "illustrator",
+      "platform": "windows",
+      "img_size": [
+        5120,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "illustrator_windows_8.png",
+      "sha256": "7ad6075876868c7fc80882bbcb2fbb61b2198962c0f40ae03992ca81ff7d71fb"
+    },
+    {
+      "img_filename": "inventor_windows/screenshot_2024-11-24_11-58-26.png",
+      "bbox": [
+        1014,
+        48,
+        1076,
+        107
+      ],
+      "instruction": "Complete the sketch.",
+      "instruction_cn": "\u5b8c\u6210\u8349\u56fe",
+      "id": "inventor_windows_33",
+      "application": "inventor",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "text",
+      "group": "CAD",
+      "image_file": "inventor_windows_33.png",
+      "sha256": "34afc290921e471d69915bf78515160489bb87635641bcfb664c64d4e7a8afd5"
+    },
+    {
+      "img_filename": "inventor_windows/screenshot_2024-11-24_11-36-37.png",
+      "bbox": [
+        135,
+        -1,
+        151,
+        19
+      ],
+      "instruction": "redo to a specific history point",
+      "instruction_cn": "\u64a4\u9500\u64cd\u4f5c\u5230\u67d0\u4e00\u5386\u53f2\u8bb0\u5f55",
+      "id": "inventor_windows_60",
+      "application": "inventor",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "CAD",
+      "image_file": "inventor_windows_60.png",
+      "sha256": "b30cc195518cb0b587fa132f6d7d8802162f2b6e908f30ff1e4d52cdd9da1ed7"
+    },
+    {
+      "img_filename": "origin_windows/screenshot_2024-12-05_13-07-05.png",
+      "bbox": [
+        165,
+        164,
+        232,
+        183
+      ],
+      "instruction": "enter the name of x axis",
+      "instruction_cn": "\u8bf7\u8f93\u5165 x \u8f74\u7684\u540d\u79f0",
+      "id": "origin_windows_10",
+      "application": "origin",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "text",
+      "group": "Scientific",
+      "image_file": "origin_windows_10.png",
+      "sha256": "0ff5e91fa186efcbb4cc93ffca315735f6e9328abfe3e3bbbd383ece58b10454"
+    },
+    {
+      "img_filename": "origin_windows/screenshot_2024-12-05_13-36-12.png",
+      "bbox": [
+        3220,
+        752,
+        3252,
+        772
+      ],
+      "instruction": "close the graph3",
+      "instruction_cn": "\u5173\u95edgraph3",
+      "id": "origin_windows_59",
+      "application": "origin",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "icon",
+      "group": "Scientific",
+      "image_file": "origin_windows_59.png",
+      "sha256": "42fc43aa67a0a901a7e25b554b29c1bdcd4506183379cee640dd01a46dcf63b6"
+    },
+    {
+      "img_filename": "photoshop_windows/screenshot_2024-12-05_12-47-20.png",
+      "bbox": [
+        29,
+        262,
+        301,
+        285
+      ],
+      "instruction": "save image in a specific format",
+      "instruction_cn": "\u4ee5\u7279\u5b9a\u683c\u5f0f\u4fdd\u5b58\u56fe\u7247",
+      "id": "photoshop_windows_16",
+      "application": "photoshop",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "photoshop_windows_16.png",
+      "sha256": "970da8861f811407e621a9099ffabea7b7a9f5ff8e0ea67778e4431d65cde906"
+    },
+    {
+      "img_filename": "photoshop_windows/screenshot_2024-12-05_11-21-17.png",
+      "bbox": [
+        5,
+        141,
+        38,
+        166
+      ],
+      "instruction": "lasso",
+      "instruction_cn": "\u9009\u62e9\u201c\u5957\u7d22\u5de5\u5177\u201d\u6309\u94ae",
+      "id": "photoshop_windows_40",
+      "application": "photoshop",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "photoshop_windows_40.png",
+      "sha256": "6d82e0eb694032a55666b76ea3eda96a27448a1f8fa1592a299e45971da6bd11"
+    },
+    {
+      "img_filename": "ppt_windows/screenshot_2024-10-27_21-41-10.png",
+      "bbox": [
+        1000,
+        567,
+        1181,
+        589
+      ],
+      "instruction": "Flip vertical",
+      "instruction_cn": "\u5782\u76f4\u7ffb\u8f6c",
+      "id": "powerpoint_windows_11",
+      "application": "powerpoint",
+      "platform": "windows",
+      "img_size": [
+        2880,
+        1800
+      ],
+      "ui_type": "text",
+      "group": "Office",
+      "image_file": "powerpoint_windows_11.png",
+      "sha256": "5d2c617286b45099ba92e79fa5fcdbea4589581eec2932ee22a42c3e246e58cf"
+    },
+    {
+      "img_filename": "ppt_windows/screenshot_2024-10-25_10-42-06.png",
+      "bbox": [
+        37,
+        160,
+        72,
+        191
+      ],
+      "instruction": "Paste and keep source formatting",
+      "instruction_cn": "\u7c98\u8d34\u5e76\u4fdd\u7559\u6e90\u683c\u5f0f",
+      "id": "powerpoint_windows_73",
+      "application": "powerpoint",
+      "platform": "windows",
+      "img_size": [
+        2880,
+        1800
+      ],
+      "ui_type": "icon",
+      "group": "Office",
+      "image_file": "powerpoint_windows_73.png",
+      "sha256": "7aa9670936ba3dfe6970defc190f526d7578bb6ea4dfe34c8ea83a89704df2fb"
+    },
+    {
+      "img_filename": "premiere_windows/screenshot_2024-12-07_23-06-27.png",
+      "bbox": [
+        2332,
+        301,
+        2532,
+        322
+      ],
+      "instruction": "change the font",
+      "instruction_cn": "\u66f4\u6539\u5b57\u4f53",
+      "id": "premiere_windows_24",
+      "application": "premiere",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "premiere_windows_24.png",
+      "sha256": "1d46fe3ed6eb38e4023f29040c37cbc8c5ed55735de7a75bbad5cd5742624477"
+    },
+    {
+      "img_filename": "premiere_windows/screenshot_2024-12-07_22-45-20.png",
+      "bbox": [
+        253,
+        120,
+        274,
+        138
+      ],
+      "instruction": "hide timeline view in effect controls",
+      "instruction_cn": "\u5728\u6548\u679c\u63a7\u4ef6\u4e2d\u9690\u85cf\u65f6\u95f4\u8f74\u89c6\u56fe",
+      "id": "premiere_windows_23",
+      "application": "premiere",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "premiere_windows_23.png",
+      "sha256": "0bf7bd41cd787f2674d4b75c40867f1f5d8ec2141646b6b2b1e35bb2bd11f98a"
+    },
+    {
+      "img_filename": "quartus_windows/screenshot_2024-12-06_17-33-35.png",
+      "bbox": [
+        1248,
+        270,
+        1365,
+        289
+      ],
+      "instruction": "select the SM1.smf file in Quartus window",
+      "instruction_cn": "\u5728 Quartus \u7a97\u53e3\u4e2d\u9009\u62e9 SM1.smf \u6587\u4ef6",
+      "id": "quartus_windows_26",
+      "application": "quartus",
+      "platform": "windows",
+      "img_size": [
+        1920,
+        1080
+      ],
+      "ui_type": "text",
+      "group": "Dev",
+      "image_file": "quartus_windows_26.png",
+      "sha256": "e139aeceb41e99eabe9a6ebe2e9139cac0d8a62131bb6ef02f6d8ea26fefa27c"
+    },
+    {
+      "img_filename": "quartus_windows/screenshot_2024-12-06_17-27-15.png",
+      "bbox": [
+        1114,
+        449,
+        1143,
+        474
+      ],
+      "instruction": "Find something from the project in Quartus",
+      "instruction_cn": "\u5728 Quartus \u9879\u76ee\u4e2d\u67e5\u627e",
+      "id": "quartus_windows_7",
+      "application": "quartus",
+      "platform": "windows",
+      "img_size": [
+        1920,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "Dev",
+      "image_file": "quartus_windows_7.png",
+      "sha256": "5c0d00cc06565876c52b3c714f4220c5b8ad4f68d2d6787f4d0316964d228777"
+    },
+    {
+      "img_filename": "solidworks_windows/screenshot_2024-11-24_21-32-27.png",
+      "bbox": [
+        516,
+        34,
+        564,
+        113
+      ],
+      "instruction": "Copy Entity",
+      "instruction_cn": "\u590d\u5236\u5b9e\u4f53",
+      "id": "solidworks_windows_44",
+      "application": "solidworks",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "text",
+      "group": "CAD",
+      "image_file": "solidworks_windows_44.png",
+      "sha256": "4f47e09a2e60a46019328dc12bc8b87c4a746ebc8a2d7e8156b513d69268e0b6"
+    },
+    {
+      "img_filename": "solidworks_windows/screenshot_2024-12-01_20-52-01.png",
+      "bbox": [
+        38,
+        280,
+        77,
+        305
+      ],
+      "instruction": "Set the leader",
+      "instruction_cn": "\u8bbe\u7f6e\u5f15\u7ebf",
+      "id": "solidworks_windows_75",
+      "application": "solidworks",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "CAD",
+      "image_file": "solidworks_windows_75.png",
+      "sha256": "5c0b7ba18dad6bb59104a7f0c2d77e7c8df9ab6441c719656544bd1b8fb12d63"
+    },
+    {
+      "img_filename": "stata_windows/screenshot_2024-12-05_21-22-07.png",
+      "bbox": [
+        1915,
+        234,
+        2034,
+        248
+      ],
+      "instruction": "select double type",
+      "instruction_cn": "\u9009\u62e9\u53cc\u7cbe\u5ea6\u6d6e\u70b9\u7c7b\u578b",
+      "id": "stata_windows_35",
+      "application": "stata",
+      "platform": "windows",
+      "img_size": [
+        2160,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Scientific",
+      "image_file": "stata_windows_35.png",
+      "sha256": "8bf809ff057781b4da9040af2ae8e3a0dc29781c25a5fb065e05525a889cd6c8"
+    },
+    {
+      "img_filename": "stata_windows/screenshot_2024-12-05_21-17-34.png",
+      "bbox": [
+        882,
+        153,
+        897,
+        172
+      ],
+      "instruction": "execute file",
+      "instruction_cn": "\u6267\u884c\u6587\u4ef6",
+      "id": "stata_windows_23",
+      "application": "stata",
+      "platform": "windows",
+      "img_size": [
+        2160,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Scientific",
+      "image_file": "stata_windows_23.png",
+      "sha256": "e7db89714efc34063898cf498041b0db24d1774ac762526186d4aba39bb897a5"
+    },
+    {
+      "img_filename": "unreal_engine_windows/screenshot_2024-12-15_23-58-06.png",
+      "bbox": [
+        876,
+        369,
+        1234,
+        387
+      ],
+      "instruction": "package project",
+      "instruction_cn": "\u6253\u5305\u9879\u76ee",
+      "id": "unreal_engine_windows_15",
+      "application": "unreal_engine",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "image_file": "unreal_engine_windows_15.png",
+      "sha256": "293c8aa439c0d35c2d726a2df5efab45ec6a58dc6673907a9bca0dabb8c86cb3"
+    },
+    {
+      "img_filename": "unreal_engine_windows/screenshot_2024-12-15_23-57-18.png",
+      "bbox": [
+        531,
+        64,
+        557,
+        91
+      ],
+      "instruction": "stop level demo",
+      "instruction_cn": "\u6682\u505c\u5173\u5361\u6f14\u793a",
+      "id": "unreal_engine_windows_2",
+      "application": "unreal_engine",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "image_file": "unreal_engine_windows_2.png",
+      "sha256": "4b8d326c5a36ca76d5e8c419c34a99a69a7de4f2e3c4a74cd92f45e411a2ed20"
+    },
+    {
+      "img_filename": "vivado_windows/screenshot_2024-12-09_22-11-47.png",
+      "bbox": [
+        535,
+        411,
+        725,
+        438
+      ],
+      "instruction": "add sources in vivado",
+      "instruction_cn": "\u5728 Vivado \u4e2d\u6dfb\u52a0\u6765\u6e90",
+      "id": "vivado_windows_13",
+      "application": "vivado",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "CAD",
+      "image_file": "vivado_windows_13.png",
+      "sha256": "d10eb0780887d35009977adaff95dbb0eae5623d6d0dbffc98b71221b5798afa"
+    },
+    {
+      "img_filename": "vivado_windows/screenshot_2024-12-10_00-26-13.png",
+      "bbox": [
+        2079,
+        316,
+        2101,
+        341
+      ],
+      "instruction": "float 1.xdc in a new windows in vivado",
+      "instruction_cn": "\u5728 Vivado \u4e2d\u5728\u4e00\u4e2a\u65b0\u7a97\u53e3\u4e2d\u6d6e\u52a8 1.xdc",
+      "id": "vivado_windows_47",
+      "application": "vivado",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "CAD",
+      "image_file": "vivado_windows_47.png",
+      "sha256": "0c32cb5b33737636fefb9b77b7517a971bf33b963bba268a47219ef90b182adc"
+    },
+    {
+      "img_filename": "common_windows/screenshot_2024-11-06_21-37-16.png",
+      "bbox": [
+        108,
+        118,
+        1144,
+        149
+      ],
+      "instruction": "open chatgpt in browser",
+      "instruction_cn": "\u5728\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00ChatGPT",
+      "id": "windows_common_windows_28",
+      "application": "windows_common",
+      "platform": "windows",
+      "img_size": [
+        5120,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "OS",
+      "image_file": "windows_common_windows_28.png",
+      "sha256": "f062bfb7eb3ddf184eb34053533b9ea282b481e92cc18a0c92be055af7349a30"
+    },
+    {
+      "img_filename": "common_windows/screenshot_2024-12-10_13-09-28.png",
+      "bbox": [
+        2147,
+        2047,
+        2186,
+        2086
+      ],
+      "instruction": "show power options",
+      "instruction_cn": "\u663e\u793a\u7535\u6e90\u9009\u9879",
+      "id": "windows_common_windows_9",
+      "application": "windows_common",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "icon",
+      "group": "OS",
+      "image_file": "windows_common_windows_9.png",
+      "sha256": "e67af469fa2f12c7e769d46c9c358d28486764cbd19bfc10396a03f3618582ee"
+    }
+  ]
+}

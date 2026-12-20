@@ -1,0 +1,18 @@
+Task:     opendive-screenspot-pro-windows-pilot
+Version:  2
+Status:   Completed
+Created:  2026-12-20 08:14:50
+Public:   False
+Task URL: https://www.kaggle.com/benchmarks/tasks/sampathk150/opendive-screenspot-pro-windows-pilot/2
+
+Datasets: sampathk150/opendive-screenspot-pro-windows-pilot-20261220
+Model                Status          Started             Ended
+──────────────────── ─────────────── ─────────────────── ───────────────────
+gemini-4-hydrogen    Completed       2026-12-20 09:40:49 2026-12-20 09:46:15
+gemini-4-neon        Running
+gpt-6-luna           Completed       2026-12-20 09:35:55 2026-12-20 09:37:31
+gemini-4-argon       Completed       2026-12-20 08:24:02 2026-12-20 08:26:45
+gpt-6.2-sol          Completed       2026-12-20 08:23:53 2026-12-20 08:24:46
+gemini-3.8-flash     Completed       2026-12-20 08:15:10 2026-12-20 08:21:41
+
+View logs: kaggle b t log opendive-screenspot-pro-windows-pilot [-m <model>]

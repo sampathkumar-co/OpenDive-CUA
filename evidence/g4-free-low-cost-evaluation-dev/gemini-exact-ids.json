@@ -1,0 +1,81 @@
+[
+  {
+    "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+    "http": 200,
+    "displayName": "Gemini 2.5 Flash Native Audio Preview 12-2025",
+    "supportedGenerationMethods": [
+      "countTokens",
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-2.5-flash-native-audio-preview-09-2025",
+    "http": 200,
+    "displayName": "Gemini 2.5 Flash Native Audio Preview 09-2025",
+    "supportedGenerationMethods": [
+      "countTokens",
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-2.5-flash-native-audio-latest",
+    "http": 200,
+    "displayName": "Gemini 2.5 Flash Native Audio Latest",
+    "supportedGenerationMethods": [
+      "countTokens",
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-3-flash-live",
+    "http": 404
+  },
+  {
+    "id": "gemini-3.1-flash-live-preview",
+    "http": 200,
+    "displayName": "Gemini 3.1 Flash Live Preview",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-helium",
+    "http": 200,
+    "displayName": "Gemini Helium",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-4-helium",
+    "http": 200,
+    "displayName": "Gemini 4 Helium",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-4-hydrogen",
+    "http": 200,
+    "displayName": "Gemini 4 Hydrogen",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ]
+  },
+  {
+    "id": "gemini-4-neon",
+    "http": 200,
+    "displayName": "Gemini 4 Neon",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ]
+  }
+]
