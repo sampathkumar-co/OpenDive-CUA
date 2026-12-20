@@ -111,16 +111,19 @@ def run(binary, fixture, kind, baseline, property_probe, negotiate_role):
                 source = item.get("runtime_source", "direct" if baseline else None)
                 assert source and item["target"]["runtime"] == identity[source]
                 print(json.dumps(dict(strict_source=source)),flush=True)
+        if negotiate_role:
+            with Session(binary) as absent_session:
+                try:
+                    absent_session.act(dict(type="desktop_selection_observe",window=w,role=0,name="Absent-"+uuid.uuid4().hex))
+                except RuntimeError as error:
+                    assert "absent" in str(error)
+                    print(json.dumps(dict(absent_refused=True,role=role)),flush=True)
+                else:
+                    raise AssertionError("an absent label yielded a proposal")
         with Session(binary) as s:
             proposal = s.act(dict(type="desktop_selection_observe",window=w,role=0 if negotiate_role else role,name=label))
             if negotiate_role:
                 assert proposal["resolved_role"] == role and proposal["role_negotiated"] is True
-                try:
-                    s.act(dict(type="desktop_selection_observe",window=w,role=0,name="Absent-"+uuid.uuid4().hex))
-                except RuntimeError as error:
-                    assert "absent" in str(error)
-                else:
-                    raise AssertionError("an absent label yielded a proposal")
             op = proposal["action"]
             t = op["target"]
             assert proposal["input_dispatched"] is False and proposal["authorization"] == "proposal_only"
