@@ -232,6 +232,30 @@ impl Default for Cancel{
 static CLI_INTERRUPTED:AtomicBool=AtomicBool::new(false);
 #[cfg(target_os="linux")]
 extern "C" fn cli_interrupt(_:libc::c_int){CLI_INTERRUPTED.store(true,Ordering::SeqCst);}
+#[cfg(windows)]
+fn listen_operator_cancel(cancel:&Cancel)->Result<()>{
+    use std::os::windows::{ffi::OsStrExt,io::{AsRawHandle,FromRawHandle,OwnedHandle}};
+    let Some(name)=std::env::var_os("OPENDIVE_OPERATOR_CANCEL_EVENT") else{return Ok(())};
+    let name=name.to_str().ok_or_else(||anyhow::anyhow!("invalid operator event encoding"))?;
+    let nonce=name.strip_prefix(r"Local\OpenDiveOperator-").ok_or_else(||anyhow::anyhow!("invalid operator event name"))?;
+    ensure!(nonce.len()==32&&nonce.bytes().all(|b|b.is_ascii_hexdigit()),"invalid operator event identifier");
+    #[link(name="kernel32")]
+    extern "system"{
+        fn OpenEventW(access:u32,inherit:i32,name:*const u16)->*mut std::ffi::c_void;
+        fn WaitForSingleObject(handle:*mut std::ffi::c_void,ms:u32)->u32;
+    }
+    let wide:Vec<_>=std::ffi::OsStr::new(name).encode_wide().chain(Some(0)).collect();
+    let raw=unsafe{OpenEventW(0x00100000,0,wide.as_ptr())};
+    ensure!(!raw.is_null(),"operator cancellation event unavailable");
+    let event=unsafe{OwnedHandle::from_raw_handle(raw)};
+    let cancel=cancel.clone();
+    std::thread::Builder::new().name("operator-stop".into()).spawn(move||{
+        let signal=unsafe{WaitForSingleObject(event.as_raw_handle(),u32::MAX)};
+        if signal==0{cancel.stop();}
+    })?;
+    Ok(())
+}
+
 pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
     #[cfg(target_os="linux")]
     {
@@ -244,6 +268,8 @@ pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
     }
     #[cfg(not(target_os="linux"))]
     {let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;}
+    #[cfg(windows)]
+    listen_operator_cancel(cancel)?;
     Ok(())
 }
 impl Cancel {

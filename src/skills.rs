@@ -46,7 +46,13 @@ pub struct Skill{
     browser_steps:Option<Vec<BrowserStep>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     desktop_steps:Option<Vec<DesktopStep>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    visual_click:Option<VisualClickRecipe>,
 }
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+struct VisualClickRecipe{query:String,witness:String}
+
 impl Skill{
     // Only exact whole-field binding. No text substitution and no inferred
     // aliases. Ambiguous training examples must be redesigned, not guessed.
@@ -64,13 +70,18 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None};
         ensure!(s.instantiate(b)?==*plan,"training plan round-trip mismatch");
         Ok(s)
     }
     fn validate(&self)->Result<BTreeSet<&str>>{
         ensure!(self.version==1&&hex(&self.scope),"invalid skill schema/scope");
         let mut names=BTreeSet::new();
+        if let Some(recipe)=&self.visual_click{
+            ensure!(self.steps.is_empty()&&self.desktop_steps.is_none()&&self.browser_steps.is_none()&&
+                recipe.query=="query"&&recipe.witness=="witness","invalid visual recipe");
+            return Ok([recipe.query.as_str(),recipe.witness.as_str()].into_iter().collect());
+        }
         if let Some(steps)=&self.desktop_steps{
             ensure!(self.steps.is_empty()&&self.browser_steps.is_none()&&(1..=15).contains(&steps.len()),"invalid desktop recipe structure");
             for s in steps{for name in [&s.selector,&s.expected,&s.value]{ensure!(label(name),"invalid desktop slot");names.insert(name.as_str());}}
@@ -88,7 +99,7 @@ impl Skill{
         Ok(names)
     }
     pub fn instantiate(&self,b:&Bindings)->Result<Plan>{
-        ensure!(self.browser_steps.is_none()&&self.desktop_steps.is_none(),"not a filesystem skill");
+        ensure!(self.browser_steps.is_none()&&self.desktop_steps.is_none()&&self.visual_click.is_none(),"not a filesystem skill");
         check_bindings(b)?;
         let names=self.validate()?;
         ensure!(names==b.keys().map(String::as_str).collect(),"missing or extra parameters");
@@ -182,7 +193,7 @@ impl Skill{
             steps.push(DesktopStep{kind,selector:slot("selector",serde_json::to_string(selector)?),
                 expected:slot("expected",expected),value:slot("value",value)});
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:None,desktop_steps:Some(steps)};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:None,desktop_steps:Some(steps),visual_click:None};
         ensure!(s.instantiate_desktop(&b)?==requests,"desktop induction round-trip mismatch");
         Ok((s,b))
     }
@@ -426,7 +437,7 @@ impl Skill{
                 _=>anyhow::bail!("unsupported browser skill action"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None};
         ensure!(s.instantiate_browser(b,origin)?==*plan,"browser training round-trip mismatch");
         Ok(s)
     }
@@ -572,6 +583,22 @@ impl Store{
         ensure!(self.recipes.get(&k)==Some(&rec.skill),"skill changed after validated open");
         Ok(Some(rec.skill))
     }
+    fn remove(&mut self,key:&str)->Result<()>{
+        ensure!(hex(key)&&self.entries.contains_key(key),"unknown skill record");
+        let stored=self.recipes.get(key).context("missing skill record")?;
+        let rec:Record=serde_json::from_str(&self.root.read(&format!("{key}.skill"))?)?;
+        rec.validate(key)?;
+        ensure!(&rec.skill==stored,"skill record changed");
+        let index=(stored.scope.clone(),stored.handle()?);
+        let keys=self.handles.get_mut(&index).context("missing recipe index")?;
+        ensure!(keys.contains(key),"missing indexed recipe key");
+        fs::remove_file(self.root.root().join(format!("{key}.skill")))?;
+        keys.remove(key);
+        if keys.is_empty(){self.handles.remove(&index);}
+        self.recipes.remove(key);
+        self.entries.remove(key);
+        Ok(())
+    }
     fn insert_verified(&mut self,id:&str,s:Skill)->Result<bool>{
         let k=key(id,&s.scope)?;
         if let Some(old)=self.load(id,&s.scope)?{
@@ -584,14 +611,7 @@ impl Store{
         // before writing. A partial write/crash is rejected on next open.
         if self.entries.len()>=MAX_ENTRIES{
             let oldest=self.entries.iter().min_by(|a,b|a.1.0.cmp(&b.1.0).then(a.0.cmp(b.0))).unwrap().0.clone();
-            fs::remove_file(self.root.root().join(format!("{oldest}.skill")))?;
-            self.entries.remove(&oldest);
-            if let Some(old)=self.recipes.remove(&oldest){
-                let index=(old.scope.clone(),old.handle()?);
-                let keys=self.handles.get_mut(&index).context("missing evicted recipe index")?;
-                ensure!(keys.remove(&oldest),"missing evicted recipe key");
-                if keys.is_empty(){self.handles.remove(&index);}
-            }
+            self.remove(&oldest)?;
         }
         let p=self.root.root().join(format!("{k}.skill"));
         let mut f=OpenOptions::new().write(true).create_new(true).open(&p)?;
@@ -613,7 +633,7 @@ impl Store{
 /// current workspace/origin, not authorization tokens.
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum Operation{List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate,BrowserClickTransition,BrowserDragTransition}
+enum Operation{VisualReviewClick,List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate,BrowserClickTransition,BrowserDragTransition}
 #[derive(Clone,Debug,Serialize,PartialEq,Eq)]
 struct Descriptor{
     handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
@@ -636,7 +656,11 @@ impl Skill{
         let mut slots:BTreeMap<String,BTreeSet<&'static str>>=BTreeMap::new();
         let mut operations=Vec::new();
         let mut add=|name:&str,kind:&'static str|{slots.entry(name.to_owned()).or_default().insert(kind);};
-        let (route,recipe)=if let Some(steps)=&self.desktop_steps{
+        let (route,recipe)=if let Some(visual)=&self.visual_click{
+            operations.push(Operation::VisualReviewClick);
+            add(&visual.query,"visual_query");add(&visual.witness,"independent_visible_witness");
+            ("visual",serde_json::to_value(visual)?)
+        }else if let Some(steps)=&self.desktop_steps{
             for s in steps{
                 operations.push(match s.kind{DesktopKind::SetValue=>Operation::DesktopSetValue,DesktopKind::Toggle=>Operation::DesktopToggle});
                 add(&s.selector,"uia_selector_json");
@@ -681,7 +705,7 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None};
         ensure!(s.instantiate(&b)?==*p,"induction round-trip mismatch");
         Ok((s,b))
     }
@@ -711,7 +735,7 @@ impl Skill{
                 _=>anyhow::bail!("unsupported browser induction action"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None};
         ensure!(s.instantiate_browser(&b,origin)?==*p,"browser induction round-trip mismatch");
         Ok((s,b))
     }
@@ -807,7 +831,7 @@ pub(crate) struct SkillCandidate{
 }
 impl SkillCandidate{
     fn from_skill(s:&Skill)->Result<Option<Self>>{
-        if s.desktop_steps.is_some()||s.browser_steps.is_some(){return Ok(None);}
+        if s.desktop_steps.is_some()||s.browser_steps.is_some()||s.visual_click.is_some(){return Ok(None);}
         let mut operations=Vec::new();let mut slots=Vec::new();
         for (i,step) in s.steps.iter().enumerate(){
             operations.push(match step.kind{Kind::List=>"list",Kind::Exists=>"exists"}.to_owned());
@@ -1061,6 +1085,29 @@ impl SkillSession{
         let id=format!("auto-{}",&s.handle()?[..40]);
         self.store.insert_verified(&id,s)
     }
+    #[cfg(windows)]
+    pub(crate) fn open_visual(path:&Path,w:&Workspace,window:&DesktopWindow)->Result<Self>{
+        Ok(Self{store:Store::open(path,w)?,scope:digest(serde_json::to_vec(&("visual_review_click",desktop_scope(w,window)?))?.as_slice())})
+    }
+    #[cfg(windows)]
+    fn visual_recipe(&self)->Skill{
+        Skill{version:1,scope:self.scope.clone(),steps:vec![],browser_steps:None,desktop_steps:None,
+            visual_click:Some(VisualClickRecipe{query:"query".into(),witness:"witness".into()})}
+    }
+    #[cfg(windows)]
+    pub(crate) fn visual_handle(&self)->Result<Option<String>>{
+        let candidate=self.visual_recipe();
+        let handle=candidate.handle()?;
+        let Some(stored)=self.store.load_handle(&handle,&self.scope)? else{return Ok(None)};
+        ensure!(stored==candidate,"visual recipe differs from reviewed click structure");
+        Ok(Some(handle))
+    }
+    #[cfg(windows)]
+    pub(crate) fn learn_verified_visual(&mut self,_proof:crate::visual_model::VerifiedReviewClick)->Result<bool>{
+        let recipe=self.visual_recipe();
+        let id=format!("auto-{}",&recipe.handle()?[..40]);
+        self.store.insert_verified(&id,recipe)
+    }
     pub(crate) fn open_browser(path:&Path,w:&Workspace,origin:&str)->Result<Self>{
         Ok(Self{store:Store::open(path,w)?,scope:browser_scope(w,origin)?})
     }
@@ -1108,8 +1155,33 @@ fn read_json<T:serde::de::DeserializeOwned>(p:&Path)->Result<T>{
 }
 // CLI intentionally requires explicit training plan, names, fresh bindings and
 // a trusted local workspace. G7 can later supply model-proposed candidates.
+fn library_cli(a:&[std::ffi::OsString])->Result<()>{
+    ensure!((a.len()==4&&a[1]=="list")||(a.len()==5&&a[1]=="delete"),
+        "usage: opendive skill library list WORKSPACE CACHE or library delete WORKSPACE CACHE KEY");
+    let cancel=Cancel::default();
+    crate::engine::install_cli_signal_handler(&cancel)?;
+    let workspace=Workspace::open(Path::new(&a[2]))?;
+    let cache=Path::new(&a[3]);
+    ensure!(consent(&format!("Open this exact trusted skill library? {}",crate::approval::display_json(cache)?),&cancel)?,"skill library declined");
+    let mut store=Store::open(cache,&workspace)?;
+    if a[1]=="delete"{
+        let key=a[4].to_str().context("invalid skill key encoding")?;
+        ensure!(hex(key),"invalid skill record key");
+        let recipe=store.recipes.get(key).context("skill record missing")?.descriptor()?;
+        ensure!(consent(&format!("Delete this exact skill record? {}",crate::approval::display_json(&serde_json::json!({"key":key,"recipe":recipe}))?),&cancel)?,"skill deletion declined");
+        cancel.check()?;
+        store.remove(key)?;
+        println!("{}",serde_json::json!({"event":"skill_deleted","key":key}));
+    }else{
+        let recipes=store.recipes.iter().map(|(key,recipe)|Ok(serde_json::json!({"key":key,"descriptor":recipe.descriptor()?}))).collect::<Result<Vec<_>>>()?;
+        println!("{}",serde_json::json!({"event":"skill_library","recipes":recipes,"stats":store.stats()}));
+    }
+    Ok(())
+}
+
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|arg|arg=="library"){return library_cli(&a);}
     if a.get(1).is_some_and(|x|x=="agent"){
         ensure!(a.first().is_some_and(|x|x=="--trusted-workspace"),"explicit trusted workspace required");
         return agent_cli(&a);

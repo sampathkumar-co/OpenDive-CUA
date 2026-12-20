@@ -177,6 +177,20 @@ impl PendingVisionClick {
     }
 }
 
+#[cfg(windows)]
+pub(crate) struct VerifiedReviewClick(());
+
+#[cfg(windows)]
+pub(crate) fn execute_review_click(
+    pending:PendingVisionClick,approval:VisionAcceptance,execute:&mut impl FnMut(&crate::engine::Action)->Result<Value>,
+)->Result<(Value,VerifiedReviewClick)>{
+    let request=pending.accept(approval,std::time::Instant::now())?;
+    let result=execute(&crate::engine::Action::DesktopVisualClick{request})?;
+    ensure!(result["verified"]==true&&result["input_dispatched"]==true&&result["visible_witness_verified"]==true,
+        "accepted visual click outcome uncertain");
+    Ok((result,VerifiedReviewClick(())))
+}
+
 pub(crate) const REVIEW_CACHE_TTL:std::time::Duration=std::time::Duration::from_secs(2);
 
 /// One short-lived provider review. Matching requires a new approved capture;

@@ -207,10 +207,7 @@ pub fn cli()->Result<()>{
                 ensure!(visual_input&&cfg!(feature="visual-ocr"),"explicit visual input session required");
                 let proposal:crate::visual_model::PendingVisionClick=pending_vision.take()
                     .context("no pending visual proposal")?;
-                let request=proposal.accept(approval,Instant::now())?;
-                let result=execute(&Action::DesktopVisualClick{request})?;
-                ensure!(result["verified"]==true&&result["input_dispatched"]==true&&
-                    result["visible_witness_verified"]==true,"accepted visual click outcome uncertain");
+                let (result,_)=crate::visual_model::execute_review_click(proposal,approval,&mut execute)?;
                 Ok(serde_json::json!({"route":"G4","accepted_model_review":true,"action_consumed":true,
                     "model_calls":0,"result":result}))
             })(),

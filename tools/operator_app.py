@@ -1,0 +1,722 @@
+"""OpenDive's Windows workbench. All task effects run in the Rust broker."""
+import argparse
+import ctypes
+from ctypes import wintypes as W
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+import uuid
+from urllib.parse import urlsplit
+
+from operator_console import Console
+
+BG, PANEL, FIELD = "#101922", "#182633", "#243646"
+FG, MUTED, BLUE = "#edf6fb", "#a9bece", "#80d3e9"
+APPROVAL = b"OPENDIVE_APPROVAL "
+PROFILES = {
+    "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
+    "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
+    "Local vision model": "OPENDIVE_LOCAL_MODEL",
+}
+KEYS = {
+    "Planning gateway": "OPENDIVE_PLANNING_API_KEY", "OpenAI": "OPENDIVE_API_KEY",
+    "Anthropic vision": "OPENDIVE_ANTHROPIC_API_KEY", "Gemini vision": "OPENDIVE_GEMINI_API_KEY",
+    "Compatible vision": "OPENDIVE_VISION_COMPATIBLE_API_KEY",
+    "Compatible vision fallback": "OPENDIVE_VISION_FALLBACK_COMPATIBLE_API_KEY",
+}
+
+
+def function(dll, name, args, result):
+    call = getattr(dll, name)
+    call.argtypes = args
+    call.restype = result
+    return call
+
+
+class Credential(ctypes.Structure):
+    _fields_ = [
+        ("flags", W.DWORD), ("kind", W.DWORD), ("target", W.LPWSTR), ("comment", W.LPWSTR),
+        ("written", W.FILETIME), ("size", W.DWORD), ("blob", ctypes.c_void_p), ("persist", W.DWORD),
+        ("attributes_count", W.DWORD), ("attributes", ctypes.c_void_p), ("alias", W.LPWSTR), ("user", W.LPWSTR),
+    ]
+
+
+class Vault:
+    def __init__(self):
+        dll = ctypes.WinDLL("advapi32", use_last_error=True)
+        ptr = ctypes.POINTER(Credential)
+        self.read_entry = function(dll, "CredReadW", [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.POINTER(ptr)], W.BOOL)
+        self.write_entry = function(dll, "CredWriteW", [ptr, W.DWORD], W.BOOL)
+        self.delete_entry = function(dll, "CredDeleteW", [W.LPCWSTR, W.DWORD, W.DWORD], W.BOOL)
+        self.free = function(dll, "CredFree", [ctypes.c_void_p], None)
+
+    @staticmethod
+    def target(key, profile):
+        binding = (profile.get("OPENDIVE_PLANNING_ENDPOINT", "") if key == "OPENDIVE_PLANNING_API_KEY"
+                   else "" if key == "OPENDIVE_API_KEY" else profile.get("OPENDIVE_VISION_CONFIG", ""))
+        return f'OpenDive/{key}/{hashlib.sha256(binding.encode("utf-8")).hexdigest()}'
+
+    def read(self, target):
+        entry = ctypes.POINTER(Credential)()
+        if not self.read_entry(target, 1, 0, ctypes.byref(entry)):
+            if ctypes.get_last_error() == 1168:
+                return None
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.string_at(entry.contents.blob, entry.contents.size).decode("utf-8")
+        finally:
+            self.free(entry)
+
+    def write(self, target, key):
+        raw = key.encode("utf-8")
+        if not 1 <= len(raw) <= 1024 or any(ord(char) < 33 or ord(char) == 127 for char in key):
+            raise ValueError("Use a key of up to 1024 bytes without spaces or control characters")
+        buffer = ctypes.create_string_buffer(raw)
+        entry = Credential(kind=1, target=target, size=len(raw), blob=ctypes.addressof(buffer),
+                           persist=2, user="OpenDive")
+        try:
+            if not self.write_entry(ctypes.byref(entry), 0):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            ctypes.memset(buffer, 0, ctypes.sizeof(buffer))
+
+    def delete(self, target):
+        if not self.delete_entry(target, 1, 0) and ctypes.get_last_error() != 1168:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+class StopEvent:
+    def __init__(self):
+        dll = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = function(dll, "CreateEventW", [ctypes.c_void_p, W.BOOL, W.BOOL, W.LPCWSTR], W.HANDLE)
+        self.signal = function(dll, "SetEvent", [W.HANDLE], W.BOOL)
+        self.close_handle = function(dll, "CloseHandle", [W.HANDLE], W.BOOL)
+        self.name = "Local\\OpenDiveOperator-" + uuid.uuid4().hex
+        self.handle = create(None, True, False, self.name)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def close(self):
+        self.close_handle(self.handle)
+
+
+def load(path, default):
+    try:
+        with path.open("rb") as source:
+            raw = source.read(262145)
+        obj = json.loads(raw) if len(raw) <= 262144 else default
+        return obj if isinstance(obj, type(default)) else default
+    except (OSError, ValueError, RecursionError):
+        return default
+
+
+def save(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            json.dump(value, stream, ensure_ascii=True)
+        except BaseException:
+            stream.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+class Workbench:
+    def __init__(self, root, binary, data=None):
+        self.root, self.binary = root, binary
+        self.data = data or Path(os.environ["LOCALAPPDATA"]) / "OpenDive"
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.vault = Vault()
+        self.process = self.stop_event = self.pending = None
+        self.events = queue.Queue(maxsize=1024)
+        self.paused = self.stopping = self.closing = False
+        self.recipes = {}
+        self.history = load(self.data / "history.json", [])
+        self.workspace, self.task = tk.StringVar(), tk.StringVar()
+        self.target = tk.StringVar(value="Workspace files")
+        self.route_offer = None
+        self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
+        self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
+        previous = load(self.data / "providers.json", {})
+        self.fields = {key: tk.StringVar(value=previous.get(key, "")) for key in PROFILES.values()}
+        root.title("OpenDive")
+        root.geometry("1090x740")
+        root.minsize(790, 625)
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.bind("<Escape>", lambda _:self.cancel(True))
+        root.bind("<Control-Return>", lambda _:self.run_task())
+        self.layout()
+        self.render_history()
+        root.after(35, self.poll)
+
+    def layout(self):
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure(".", font=("Segoe UI", 10), background=PANEL, foreground=FG, fieldbackground=FIELD)
+        style.configure("TButton", padding=(11, 6), background=FIELD)
+        style.configure("Primary.TButton", background=BLUE, foreground=BG)
+        style.configure("Heading.TLabel", font=("Segoe UI Semibold", 14))
+        style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 2, 0, 8))
+        style.configure("TNotebook.Tab", padding=(17, 8), background=BG)
+        style.map("TNotebook.Tab", background=[("selected", PANEL)], foreground=[("selected", BLUE)])
+        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG, rowheight=29)
+        style.configure("Treeview.Heading", background=FIELD, foreground=MUTED)
+        header = tk.Frame(self.root, bg=BG, padx=22, pady=14)
+        header.pack(fill="x")
+        tk.Label(header, text="OpenDive", font=("Segoe UI Semibold",25), bg=BG, fg=FG).pack(side="left")
+        tk.Label(header, textvariable=self.status, bg=BG, fg=BLUE, font=("Segoe UI",11)).pack(side="left", padx=20)
+        tk.Button(header,text="Emergency stop  Esc",command=lambda:self.cancel(True),
+                  bg="#a93040",fg="white",relief="flat",padx=12,pady=6).pack(side="right")
+        self.tabs=ttk.Notebook(self.root)
+        self.tabs.pack(fill="both",expand=True,padx=22,pady=(0,18))
+        panes=[]
+        for name in ("Task","Models & privacy","Learned workflows","History"):
+            pane=ttk.Frame(self.tabs,padding=16)
+            panes.append(pane)
+            self.tabs.add(pane,text=name)
+        self.task_panel(panes[0])
+        self.model_panel(panes[1])
+        self.skills_panel(panes[2])
+        self.history_panel(panes[3])
+
+    def task_panel(self,pane):
+        row=ttk.Frame(pane)
+        row.pack(fill="x")
+        ttk.Label(row,text="Workspace").pack(side="left",padx=(0,10))
+        ttk.Entry(row,textvariable=self.workspace).pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Browse",command=self.pick_workspace).pack(side="left",padx=(8,0))
+        ttk.Label(pane,text="Task instruction",style="Heading.TLabel").pack(anchor="w",pady=(13,4))
+        row=ttk.Frame(pane)
+        row.pack(fill="x")
+        ttk.Entry(row,textvariable=self.task).pack(side="left",fill="x",expand=True,ipady=4)
+        self.run_button=ttk.Button(row,text="Run task",style="Primary.TButton",command=self.run_task)
+        self.run_button.pack(side="left",padx=8)
+        ttk.Button(row,text="Open workflow",command=self.pick_graph).pack(side="left")
+        row=ttk.Frame(pane)
+        row.pack(fill="x",pady=7)
+        ttk.Button(row,textvariable=self.target,command=self.choose_scope).pack(side="left",padx=(0,10))
+        ttk.Checkbutton(row,text="Allow model fallback",variable=self.cloud).pack(side="left")
+        ttk.Checkbutton(row,text="Offer skill storage after verification",variable=self.learn).pack(side="left",padx=12)
+        self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
+        self.cancel_button.pack(side="right")
+        self.pause_button=ttk.Button(row,text="Pause at review",command=self.pause,state="disabled")
+        self.pause_button.pack(side="right",padx=6)
+        ttk.Label(pane,textvariable=self.meter,foreground=MUTED).pack(anchor="w",pady=(2,8))
+        body=ttk.Panedwindow(pane,orient="horizontal")
+        body.pack(fill="both",expand=True)
+        timeline, review=ttk.Frame(body,padding=(0,0,9,0)), ttk.Frame(body,padding=(9,0,0,0))
+        body.add(timeline,weight=2)
+        body.add(review,weight=3)
+        ttk.Label(timeline,text="Timeline",style="Heading.TLabel").pack(anchor="w",pady=(0,6))
+        self.timeline=self.table(timeline,("Elapsed","Route","Event"),(70,75,228))
+        ttk.Label(review,text="Consent & inspection",style="Heading.TLabel").pack(anchor="w",pady=(0,6))
+        controls=ttk.Frame(review)
+        controls.pack(side="bottom",fill="x",pady=(8,0))
+        self.allow=ttk.Button(controls,text="Approve once",style="Primary.TButton",command=lambda:self.reply(True),state="disabled")
+        self.allow.pack(side="left")
+        self.deny=ttk.Button(controls,text="Decline",command=lambda:self.reply(False),state="disabled")
+        self.deny.pack(side="left",padx=6)
+        ttk.Button(controls,text="Local JSON batch",command=self.legacy).pack(side="right")
+        self.review=tk.Text(review,bg=FIELD,fg=FG,wrap="word",relief="flat",font=("Consolas",10),
+                            height=8,padx=10,pady=8,state="disabled")
+        rail=ttk.Scrollbar(review,command=self.review.yview)
+        rail.pack(side="right",fill="y")
+        self.review.configure(yscrollcommand=rail.set)
+        self.review.pack(fill="both",expand=True)
+
+    def model_panel(self,pane):
+        pane.columnconfigure(1,weight=1)
+        ttk.Label(pane,text="Provider configuration",style="Heading.TLabel").grid(row=0,column=0,sticky="w",pady=(0,12))
+        for i,(label,key) in enumerate(PROFILES.items(),1):
+            ttk.Label(pane,text=label).grid(row=i,column=0,sticky="w",padx=(0,12),pady=4)
+            ttk.Entry(pane,textvariable=self.fields[key]).grid(row=i,column=1,sticky="ew",pady=4)
+        buttons=ttk.Frame(pane)
+        buttons.grid(row=6,column=1,sticky="w",pady=(8,14))
+        ttk.Button(buttons,text="Save configuration",command=self.save_profile).pack(side="left")
+        ttk.Button(buttons,text="Inspect perception configuration",command=lambda:self.start(["vision-providers"])).pack(side="left",padx=8)
+        ttk.Label(pane,text="Credential Manager",style="Heading.TLabel").grid(row=7,column=0,sticky="w",pady=(0,6))
+        self.key_slot=tk.StringVar(value="Planning gateway")
+        ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=8,column=0,sticky="ew",padx=(0,12))
+        row=ttk.Frame(pane)
+        row.grid(row=8,column=1,sticky="ew")
+        self.key_entry=ttk.Entry(row,show="•")
+        self.key_entry.pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Save key",command=lambda:self.credential(False)).pack(side="left",padx=6)
+        ttk.Button(row,text="Remove key",command=lambda:self.credential(True)).pack(side="left")
+        for i,(label,flag) in enumerate([
+            ("Permit screenshot uploads after exact consent",self.upload),
+            ("Save timing and verification summaries",self.retain),
+            ("Show runtime diagnostics during this session",self.diagnostics),
+        ],10):
+            ttk.Checkbutton(pane,text=label,variable=flag).grid(row=i,column=0,columnspan=2,sticky="w",pady=4)
+
+    def skills_panel(self,pane):
+        ttk.Label(pane,text="Recipes in the selected workspace cache",style="Heading.TLabel").pack(anchor="w",pady=(0,8))
+        row=ttk.Frame(pane)
+        row.pack(fill="x",pady=(0,8))
+        for label,action in (("Load library",lambda:self.skill(False)),("Inspect selected",self.inspect_skill),
+                             ("Delete selected",lambda:self.skill(True))):
+            ttk.Button(row,text=label,command=action).pack(side="left",padx=(0,6))
+        self.skills=self.table(pane,("Route","Operations","Parameter slots"),(105,300,450))
+
+    def history_panel(self,pane):
+        ttk.Label(pane,text="Local execution summaries",style="Heading.TLabel").pack(anchor="w",pady=(0,8))
+        ttk.Button(pane,text="Clear history",command=self.clear_history).pack(anchor="w",pady=(0,8))
+        self.history_table=self.table(pane,("UTC","Result","Verification events","Elapsed"),(230,170,145,150))
+
+    @staticmethod
+    def table(pane,headings,widths):
+        row=ttk.Frame(pane)
+        row.pack(fill="both",expand=True)
+        tree=ttk.Treeview(row,columns=headings,show="headings",selectmode="browse")
+        for title,width in zip(headings,widths):
+            tree.heading(title,text=title)
+            tree.column(title,width=width,stretch=title==headings[-1])
+        scrollbar=ttk.Scrollbar(row,command=tree.yview)
+        scrollbar.pack(side="right",fill="y")
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side="left",fill="both",expand=True)
+        return tree
+    def pick_workspace(self):
+        path=filedialog.askdirectory(mustexist=True,parent=self.root)
+        if path:
+            self.workspace.set(path)
+
+    def choose_scope(self):
+        if self.process:
+            return
+        dialog=tk.Toplevel(self.root)
+        dialog.title("Task scope")
+        dialog.transient(self.root)
+        dialog.resizable(False,False)
+        pane=ttk.Frame(dialog,padding=18)
+        pane.pack(fill="both",expand=True)
+        ttk.Label(pane,text="Choose an execution scope",style="Heading.TLabel").pack(anchor="w",pady=(0,8))
+
+        def use_files():
+            self.route_offer=None
+            self.target.set("Workspace files")
+            dialog.destroy()
+
+        def use_browser():
+            url=simpledialog.askstring("Local browser","Exact loopback page URL",parent=dialog)
+            if not url:
+                return
+            title=simpledialog.askstring("Local browser","Expected page title",parent=dialog)
+            if not title:
+                return
+            try:
+                parts=urlsplit(url)
+            except ValueError:
+                self.status.set("Enter a valid loopback HTTP URL")
+                return
+            if parts.scheme!="http" or parts.hostname!="127.0.0.1" or parts.username or parts.password:
+                self.status.set("Select a loopback HTTP page")
+                return
+            python=str(Path(sys.executable).with_name("python.exe"))
+            self.route_offer={"browser":{"label":"Selected browser page","origin":f"http://{parts.netloc}",
+                                        "url":url,"expected_title":title,"python":python}}
+            self.target.set("Local browser")
+            dialog.destroy()
+
+        def use_native():
+            pid=simpledialog.askinteger("Windows window","Live process ID",minvalue=1,maxvalue=2**32-1,parent=dialog)
+            if not pid:
+                return
+            window_class=simpledialog.askstring("Windows window","Exact window class",parent=dialog)
+            title=simpledialog.askstring("Windows window","Exact window title",parent=dialog) if window_class else None
+            if not title:
+                return
+            self.route_offer={"desktop":{"label":"Selected native window",
+                                         "window":{"pid":pid,"class":window_class,"name":title}}}
+            self.target.set("Windows window")
+            dialog.destroy()
+
+        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Windows window",use_native)):
+            ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
+
+    def scope(self):
+        if not self.workspace.get().strip():
+            raise ValueError("Choose a workspace directory")
+        workspace=Path(self.workspace.get()).resolve(strict=True)
+        if not workspace.is_dir():
+            raise ValueError("The workspace must be a directory")
+        fingerprint=hashlib.sha256(os.path.normcase(str(workspace)).encode()).hexdigest()
+        cache=self.data/"skills"/fingerprint
+        if cache.is_relative_to(workspace) or workspace.is_relative_to(cache):
+            raise ValueError("Choose a workspace separate from OpenDive data")
+        cache.mkdir(parents=True,exist_ok=True)
+        return [str(workspace),str(cache)]
+
+    def profile(self):
+        return {key:field.get().strip() for key,field in self.fields.items() if field.get().strip()}
+
+    def validated_profile(self):
+        profile=self.profile()
+        def check_endpoint(value):
+            parts=urlsplit(value)
+            if parts.username or parts.password or parts.query or parts.fragment:
+                raise ValueError("Enter an endpoint without credentials, a query or a fragment")
+        if "OPENDIVE_PLANNING_ENDPOINT" in profile:
+            check_endpoint(profile["OPENDIVE_PLANNING_ENDPOINT"])
+        if "OPENDIVE_VISION_CONFIG" in profile:
+            settings=json.loads(profile["OPENDIVE_VISION_CONFIG"])
+            fields={"provider","model","endpoint","timeout_ms","max_image_side","effort","detail","structured_schema","streaming"}
+            if not isinstance(settings,dict) or "primary" not in settings or settings.keys()-{"primary","fallback"}:
+                raise ValueError("Enter a primary vision profile and an optional fallback")
+            for name,value in settings.items():
+                if name=="fallback" and value is None:
+                    continue
+                if (not isinstance(value,dict) or value.keys()-fields or
+                        any(isinstance(field,(dict,list)) for field in value.values())):
+                    raise ValueError("Use the vision profile fields. Save API keys in Credential Manager.")
+                if value.get("endpoint") is not None:
+                    if not isinstance(value["endpoint"],str):
+                        raise ValueError("Enter the vision endpoint as a URL")
+                    check_endpoint(value["endpoint"])
+        return profile
+
+    def save_profile(self):
+        try:
+            profile=self.validated_profile()
+            save(self.data/"providers.json",profile)
+            self.status.set("Provider settings saved")
+        except (OSError,ValueError) as error:
+            self.status.set(str(error))
+
+    def credential(self,delete):
+        target=self.vault.target(KEYS[self.key_slot.get()],self.profile())
+        try:
+            if delete:
+                if not messagebox.askyesno("Remove key","Remove the selected provider credential?",parent=self.root):
+                    return
+                self.vault.delete(target)
+            else:
+                self.vault.write(target,self.key_entry.get())
+            self.status.set("Credential Manager updated")
+        except (OSError,ValueError) as error:
+            self.status.set(str(error))
+        finally:
+            self.key_entry.delete(0,"end")
+
+    def environment(self,models,stopper):
+        reserved=set(PROFILES.values())|set(KEYS.values())|{"OPENAI_API_KEY","OPENDIVE_VISION_MODEL",
+            "OPENDIVE_OPERATOR_PROTOCOL","OPENDIVE_OPERATOR_CANCEL_EVENT","OPENDIVE_BLOCK_VISUAL_UPLOAD"}
+        env={key:value for key,value in os.environ.items() if key.upper() not in reserved}
+        profile=self.validated_profile()
+        env.update(profile,OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_OPERATOR_CANCEL_EVENT=stopper.name)
+        if not self.upload.get():
+            env["OPENDIVE_BLOCK_VISUAL_UPLOAD"]="1"
+        if models:
+            for key in KEYS.values():
+                value=self.vault.read(self.vault.target(key,profile))
+                if value:
+                    env[key]=value
+        return env
+
+    def run_task(self):
+        instruction=self.task.get().strip()
+        if not instruction or len(instruction.encode())>4096:
+            self.status.set("Enter an instruction of 1 to 4096 bytes")
+            return
+        request={"intent":instruction,"learn":self.learn.get()}
+        if self.route_offer:
+            self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
+        else:
+            self.scoped_start(["adaptive","--operator-task"],initial={"kind":"natural",**request},workflow=True)
+
+    def pick_graph(self):
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[("Workflow JSON","*.json")])
+        if path:
+            self.scoped_start(["adaptive","--workflow"],tail=[path],workflow=True)
+
+    def legacy(self):
+        if not self.process:
+            Console(tk.Toplevel(self.root),self.binary)
+
+    def skill(self,delete):
+        selected=self.skills.selection()
+        if delete and not selected:
+            self.status.set("Select a recipe first")
+            return
+        self.scoped_start(["skill","library","delete" if delete else "list"],tail=list(selected) if delete else ())
+
+    def inspect_skill(self):
+        selected=self.skills.selection()
+        if selected:
+            self.show(json.dumps(self.recipes[selected[0]],indent=2,ensure_ascii=True))
+            self.tabs.select(0)
+
+    def scoped_start(self,command,tail=(),**options):
+        try:
+            self.start([*command,*self.scope(),*tail],**options)
+        except (OSError,ValueError) as error:
+            self.status.set(str(error))
+
+    def start(self,command,initial=None,workflow=False):
+        if self.process:
+            return
+        stopper=StopEvent()
+        models=workflow and self.cloud.get()
+        if models:
+            command=[*command,"--cloud"]
+        try:
+            process=subprocess.Popen([str(self.binary),*command],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                     creationflags=subprocess.CREATE_NO_WINDOW,env=self.environment(models,stopper))
+        except (OSError,ValueError) as error:
+            stopper.close()
+            self.status.set(str(error))
+            return
+        self.process,self.stop_event=process,stopper
+        self.started=time.monotonic()
+        self.workflow=workflow
+        self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
+        self.paused=self.stopping=self.final_verified=False
+        self.timeline.delete(*self.timeline.get_children())
+        self.show("")
+        self.meter.set("Awaiting runtime events")
+        self.status.set("Running")
+        self.tabs.select(0)
+        self.run_button.configure(state="disabled")
+        self.pause_button.configure(state="normal",text="Pause at review")
+        self.cancel_button.configure(state="normal")
+
+        def pump(stream,is_error):
+            try:
+                while line := stream.readline(4*1024*1024):
+                    if not line.endswith(b"\n"):
+                        raise ValueError("incomplete runtime frame")
+                    approval=is_error and line.startswith(APPROVAL)
+                    if is_error and not approval:
+                        self.events.put(("diagnostic",line.decode("utf-8","replace").strip()))
+                    else:
+                        event=json.loads(line[len(APPROVAL):] if approval else line)
+                        if not isinstance(event,dict):
+                            raise ValueError("invalid runtime frame")
+                        self.events.put(("approval" if approval else "event",event))
+            except (OSError,ValueError):
+                self.events.put(("fault",None))
+            finally:
+                stream.close()
+
+        readers=[]
+        for stream,is_error in ((process.stdout,False),(process.stderr,True)):
+            thread=threading.Thread(target=pump,args=(stream,is_error),daemon=True)
+            thread.start()
+            readers.append(thread)
+
+        def collect():
+            code=process.wait()
+            for reader in readers:
+                reader.join()
+            self.events.put(("exit",code))
+        threading.Thread(target=collect,daemon=True).start()
+        if initial is not None:
+            self.send(initial)
+
+    def send(self,value):
+        try:
+            self.process.stdin.write((json.dumps(value,separators=(",",":"))+"\n").encode("ascii"))
+            self.process.stdin.flush()
+        except (OSError,ValueError):
+            self.cancel(True)
+
+    def show(self,text):
+        self.review.configure(state="normal")
+        self.review.delete("1.0","end")
+        self.review.insert("end",text)
+        self.review.configure(state="disabled")
+
+    def buttons(self):
+        self.allow.configure(state="normal" if self.pending and not self.paused and not self.stopping else "disabled")
+        self.deny.configure(state="normal" if self.pending and not self.stopping else "disabled")
+
+    def reply(self,allow):
+        if not self.pending or self.stopping or (allow and self.paused):
+            return
+        request=self.pending
+        self.pending=None
+        self.buttons()
+        self.show("")
+        self.status.set("Executing approved operation" if allow else "Declined")
+        self.send({"id":request["id"],"allow":allow})
+
+    def pause(self):
+        if self.process and not self.stopping:
+            self.paused=not self.paused
+            self.pause_button.configure(text="Resume reviews" if self.paused else "Pause at review")
+            self.status.set(("Paused at consent" if self.pending else "Pausing at next consent") if self.paused else "Running")
+            self.buttons()
+
+    def cancel(self,emergency=False):
+        process=self.process
+        if not process:
+            return
+        self.stopping=True
+        self.pending=None
+        self.buttons()
+        self.show("")
+        self.status.set("Stopping. Check any in-flight effects.")
+        self.stop_event.signal(self.stop_event.handle)
+        def terminate():
+            if process.poll() is None:
+                process.terminate()
+        if emergency:
+            terminate()
+        else:
+            self.root.after(2500,terminate)
+
+    def close(self):
+        self.closing=True
+        if self.process:
+            self.cancel()
+        else:
+            self.root.destroy()
+
+    def line(self,route,text):
+        children=self.timeline.get_children()
+        if len(children)>=300:
+            self.timeline.delete(children[0])
+        entry=self.timeline.insert("","end",values=(f"{time.monotonic()-self.started:.2f}s",route,text))
+        self.timeline.see(entry)
+
+    def event(self,data):
+        name=data.get("event","")
+        if name=="skill_library":
+            self.skills.delete(*self.skills.get_children())
+            self.recipes={}
+            for item in data["recipes"]:
+                key,recipe=item["key"],item["descriptor"]
+                self.recipes[key]=recipe
+                self.skills.insert("","end",iid=key,values=(recipe["route"],", ".join(recipe["operations"]),", ".join(recipe["slots"])))
+            self.tabs.select(2)
+        elif name=="skill_deleted":
+            key=data["key"]
+            if self.skills.exists(key):
+                self.skills.delete(key)
+            self.recipes.pop(key,None)
+            self.tabs.select(2)
+        elif name=="planning_model_response":
+            self.calls+=data["calls"]
+            self.bytes+=data["request_body_bytes"]+data["response_body_bytes"]
+            self.tokens+=data["total_tokens"] or 0
+            self.usage_reports+=int(data["total_tokens"] is not None)
+            cost=data.get("cost")
+            self.line("Model",f'{data["elapsed_us"]/1000:.0f} ms · Cost {cost if cost is not None else "unavailable"}')
+        elif name=="visual_workflow_review":
+            self.calls+=data["model_calls"]
+            self.line("Visual","Fresh frame proposal")
+        elif name=="route_selected":
+            self.line(data["route"].title(),"Selected scope")
+        elif name in {"verified_step","graph_node_verified","workflow_stage_verified","visual_workflow_verified"}:
+            self.checks+=1
+            self.line("Workflow",name.replace("_"," "))
+        elif name in {"graph_node_started","graph_node_skipped","graph_stopped","workflow_stage_start","workflow_stopped"}:
+            self.line("Workflow",f'{name.replace("_"," ")} · {data.get("node",data.get("stage",""))}')
+        elif data.get("route")=="browser" and data.get("ok"):
+            self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
+        elif "primary" in data and not self.workflow:
+            self.show(json.dumps(data,indent=2,ensure_ascii=True))
+        if name in {"completed","adaptive_browser_completed","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
+            self.final_verified=True
+        usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
+        self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
+
+    def render_history(self):
+        self.history_table.delete(*self.history_table.get_children())
+        for row in reversed(self.history):
+            if isinstance(row,dict):
+                self.history_table.insert("","end",values=(row.get("utc"),row.get("result"),row.get("checks"),f'{row.get("ms",0)} ms'))
+
+    def clear_history(self):
+        if messagebox.askyesno("Clear history","Remove OpenDive's local execution summaries?",parent=self.root):
+            try:
+                (self.data/"history.json").unlink(missing_ok=True)
+                self.history=[]
+                self.render_history()
+            except OSError as error:
+                self.status.set(str(error))
+
+    def finish(self,code):
+        self.process.stdin.close()
+        self.stop_event.close()
+        self.process=self.stop_event=self.pending=None
+        self.buttons()
+        for button in (self.cancel_button,self.pause_button):
+            button.configure(state="disabled")
+        self.run_button.configure(state="normal")
+        state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
+        self.status.set(state)
+        self.line("Runtime",f"Process exit {code}")
+        if self.workflow and self.retain.get():
+            self.history.append({"utc":datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "result":state,"checks":self.checks,"ms":round(1000*(time.monotonic()-self.started)),"metered_calls":self.calls})
+            self.history=self.history[-200:]
+            try:
+                save(self.data/"history.json",self.history)
+                self.render_history()
+            except OSError:
+                self.status.set("Local history could not be saved")
+        if self.closing:
+            self.root.destroy()
+
+    def poll(self):
+        for _ in range(96):
+            try:
+                kind,data=self.events.get_nowait()
+            except queue.Empty:
+                break
+            if kind=="exit":
+                self.finish(data)
+                if self.closing:
+                    return
+            elif kind=="fault":
+                self.cancel(True)
+            elif self.stopping:
+                continue
+            elif kind=="approval":
+                if self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str):
+                    self.cancel(True)
+                    continue
+                self.pending=data
+                self.show(data["prompt"])
+                self.tabs.select(0)
+                self.status.set("Paused at consent" if self.paused else "Review required")
+                self.buttons()
+            elif kind=="diagnostic":
+                if self.diagnostics.get():
+                    self.line("Diagnostics",ascii(data)[:390])
+            else:
+                self.event(data)
+        self.root.after(35,self.poll)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("binary",type=Path)
+    args=parser.parse_args()
+    if sys.platform!="win32":
+        raise SystemExit("Windows required")
+    root=tk.Tk()
+    Workbench(root,args.binary.resolve(strict=True))
+    root.mainloop()
+
+
+if __name__=="__main__":
+    main()

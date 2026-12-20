@@ -800,6 +800,7 @@ pub fn review_remote(
     mut approve: impl FnMut(Value) -> Result<()>,
 ) -> Result<Value> {
     use sha2::{Digest, Sha256};
+    ensure!(std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),"visual transmission disabled by operator");
     let mut inference_calls = 0u8;
     let mut attempt = |profile: &Profile, fallback: bool| -> Result<Value> {
         cancel.check()?;

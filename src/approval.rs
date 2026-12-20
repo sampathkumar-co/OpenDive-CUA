@@ -18,10 +18,42 @@ pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Durat
         }
     }
 }
+struct Prompt{machine_id:Option<u64>}
+
+impl Prompt{
+    fn emit(prompt:&str)->Result<Self>{
+        use std::sync::atomic::{AtomicU64,Ordering};
+        static NEXT:AtomicU64=AtomicU64::new(1);
+        let machine_id=if std::env::var_os("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Some(std::ffi::OsStr::new("1")){
+            let id=NEXT.fetch_add(1,Ordering::Relaxed);
+            eprintln!("OPENDIVE_APPROVAL {}",serde_json::json!({"id":id,"prompt":prompt}));
+            Some(id)
+        }else{
+            eprintln!("{prompt} [y/N]");
+            None
+        };
+        io::stderr().flush()?;
+        Ok(Self{machine_id})
+    }
+
+    fn answer(self,line:&[u8])->Result<bool>{
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Reply{id:u64,allow:bool}
+        if let Some(id)=self.machine_id{
+            let reply:Reply=serde_json::from_slice(line)?;
+            ensure!(reply.id==id,"stale operator approval response");
+            Ok(reply.allow)
+        }else{
+            Ok(std::str::from_utf8(line)?.trim()=="y")
+        }
+    }
+}
+
 #[cfg(target_os="linux")]
 pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
-    eprintln!("{prompt} [y/N]");io::stderr().flush()?;
+    let prompt=Prompt::emit(prompt)?;
     let start=Instant::now();let mut line=Vec::with_capacity(128);
     // The one-shot CLI exclusively owns stdin. Poll and read at most one
     // byte at a time: no speculative read of a later action's approval.
@@ -49,14 +81,14 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
         }
         ensure!(n==1,"approval input incomplete or too long");
         line.push(byte);
-        if byte==b'\n'{cancel.check()?;return Ok(std::str::from_utf8(&line)?.trim()=="y");}
+        if byte==b'\n'{cancel.check()?;return prompt.answer(&line);}
     }
     anyhow::bail!("approval input incomplete or too long")
 }
 #[cfg(not(target_os="linux"))]
 pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
-    eprintln!("{prompt} [y/N]");io::stderr().flush()?;
+    let prompt=Prompt::emit(prompt)?;
     let (tx,rx)=mpsc::sync_channel(1);
     let reader=std::thread::Builder::new().name("approval-reader".into()).spawn(move||{
         let result=(||->Result<bool>{
@@ -66,7 +98,7 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
             reader.read_until(b'\n',&mut line)?;
             // Never accept a truncated or unterminated confirmation.
             ensure!(line.last()==Some(&b'\n'),"approval input incomplete or too long");
-            Ok(std::str::from_utf8(&line)?.trim()=="y")
+            prompt.answer(&line)
         })();
         let _=tx.send(result);
     })?;
@@ -124,6 +156,12 @@ pub fn consent_action(action:&crate::engine::Action,cancel:&Cancel)->Result<bool
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn machine_approval_is_exact_and_single_request(){
+        assert!(Prompt{machine_id:Some(4)}.answer(br#"{"id":4,"allow":true}"#).unwrap());
+        assert!(Prompt{machine_id:Some(4)}.answer(br#"{"id":3,"allow":true}"#).is_err());
+        assert!(Prompt{machine_id:Some(4)}.answer(b"y\n").is_err());
+    }
     #[test]
     fn terminal_json_escapes_controls_without_changing_value(){
         let s="a\u{202e}\u{0085}\u{001b}\nతెలుగు";

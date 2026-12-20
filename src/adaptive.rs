@@ -682,6 +682,7 @@ struct RoutedRequest{
     #[serde(default)] browser:Option<BrowserOffer>,
     #[serde(default)] desktop:Option<DesktopOffer>,
     #[serde(default)] stages:Option<Vec<LocalStage>>,
+    #[serde(default)] graph:Option<Vec<GraphNode>>,
 }
 impl RoutedRequest{
     fn query(&self)->Result<RouteQuery>{
@@ -707,7 +708,7 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"routing request budget");
     let r:RoutedRequest=serde_json::from_slice(&bytes)?;
-    ensure!(r.stages.is_none(),"ordered stages require --workflow");
+    ensure!(r.stages.is_none()&&r.graph.is_none(),"workflow stages require --workflow");
     let q=r.query()?;
     let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
@@ -807,9 +808,7 @@ fn transfer_stage(r:&RoutedRequest,source:&str,selector:&str)->Result<TransferRe
     Ok(transfer)
 }
 
-fn validate_local_workflow(r:&RoutedRequest,q:&RouteQuery,stages:&[LocalStage])->Result<()>{
-    ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
-    for stage in stages {
+fn validate_stage(r:&RoutedRequest,q:&RouteQuery,stage:&LocalStage)->Result<()>{
         match stage{
             LocalStage::Intent{route,intent}=>{
                 ensure!(q.offers.iter().any(|offer|offer.route==*route),"unoffered workflow scope");
@@ -821,7 +820,6 @@ fn validate_local_workflow(r:&RoutedRequest,q:&RouteQuery,stages:&[LocalStage])-
                 validate_locate_query(query)?;
             }
         }
-    }
     Ok(())
 }
 
@@ -838,6 +836,10 @@ fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
     let cancel=Cancel::default();
     crate::engine::install_cli_signal_handler(&cancel)?;
     let start=Instant::now();
+    if let Some(graph)=r.graph.take(){
+        ensure!(r.stages.is_none(),"choose graph or ordered stages");
+        return run_graph(Path::new(&a[1]),Path::new(&a[2]),&r,&q,&graph,&cancel,cloud);
+    }
     let (stages,decomposition_calls)=if let Some(stages)=r.stages.take(){
         (stages,0)
     }else{
@@ -849,7 +851,8 @@ fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
         let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
         (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1)
     };
-    validate_local_workflow(&r,&q,&stages)?;
+    ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
+    for stage in &stages{validate_stage(&r,&q,stage)?;}
     ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
     let mut model_calls=decomposition_calls;
     let workspace=Path::new(&a[1]);
@@ -911,6 +914,250 @@ fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,
             anyhow::bail!("visual locate unavailable");
         }
     }
+}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphNode{
+    id:String,
+    #[serde(default)]
+    depends_on:Vec<String>,
+    when:Option<GraphCondition>,
+    step:GraphStep,
+}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphCondition{probe:String,equals:bool}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+enum GraphStep{
+    Stage{stage:LocalStage},
+    Browser{action:crate::browser::Action},
+    FileToBrowser{source:String,selector:String},
+    VisualClick{query:String,witness:String,provider:VisualProvider,#[serde(default)] require_skill:bool},
+}
+
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum VisualProvider{Local,Remote}
+
+fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Vec<usize>,bool)>{
+    use crate::browser::Action as B;
+    use std::collections::BTreeMap;
+    ensure!((1..=8).contains(&nodes.len()),"workflow graph node budget");
+    let mut ids=BTreeMap::new();
+    let mut browser=false;
+    for (i,node) in nodes.iter().enumerate(){
+        ensure!(!node.id.is_empty()&&node.id.len()<=32&&
+            node.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')&&
+            ids.insert(node.id.as_str(),i).is_none(),"invalid or duplicate graph node ID");
+        match &node.step{
+            GraphStep::Stage{stage}=>validate_stage(r,q,stage)?,
+            GraphStep::Browser{action}=>{
+                let b=r.browser.as_ref().context("graph browser scope missing")?;
+                ensure!(!matches!(action,B::Finish|B::PublicPost{..}|B::PublicPopup{..}|B::InspectControls{}|
+                    B::InspectSelectors{..}|B::InspectRoute{..}),"action unavailable in graph browser session");
+                crate::browser::Plan{version:1,steps:vec![action.clone()]}.validate(&b.origin)?;
+                browser=true;
+            }
+            GraphStep::FileToBrowser{source,selector}=>{transfer_stage(r,source,selector)?;browser=true;}
+            GraphStep::VisualClick{query,witness,..}=>{
+                ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"visual click requires selected Windows scope and visual support");
+                crate::visual_model::validate_query(query)?;
+                validate_locate_query(witness)?;
+                ensure!(query!=witness,"visual outcome witness must differ from target query");
+            }
+        }
+    }
+    for node in nodes{
+        let dependencies=node.depends_on.iter().collect::<BTreeSet<_>>();
+        ensure!(node.depends_on.len()<=4&&dependencies.len()==node.depends_on.len()&&
+            dependencies.iter().all(|dep|dep.as_str()!=node.id&&ids.contains_key(dep.as_str())),"invalid graph dependencies");
+        if let Some(condition)=&node.when{
+            ensure!(dependencies.contains(&condition.probe),"condition must depend on its probe");
+            let probe=&nodes[ids[condition.probe.as_str()]];
+            ensure!(probe.when.is_none()&&matches!(probe.step,GraphStep::Browser{action:B::ProbeText{..}}),
+                "condition requires an unconditional browser probe");
+        }
+    }
+    let mut order=Vec::with_capacity(nodes.len());
+    let mut scheduled=BTreeSet::new();
+    while order.len()<nodes.len(){
+        let (i,node)=nodes.iter().enumerate().find(|(_,node)|!scheduled.contains(node.id.as_str())&&
+            node.depends_on.iter().all(|dep|scheduled.contains(dep.as_str()))).context("workflow graph cycle")?;
+        scheduled.insert(node.id.as_str());
+        order.push(i);
+    }
+    Ok((order,browser))
+}
+
+fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode],cancel:&Cancel,cloud:bool)->Result<()>{
+    let (order,browser)=validate_graph(r,q,nodes)?;
+    ensure!(cloud||!nodes.iter().any(|node|matches!(node.step,GraphStep::VisualClick{provider:VisualProvider::Remote,..})),
+        "remote visual graph step requires explicit --cloud");
+    ensure!(consent(&format!("Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. {}",
+        crate::approval::display_json(nodes)?),cancel)?,"workflow graph denied");
+    let run=|dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>|{
+        use std::collections::BTreeMap;
+        let mut completed=BTreeMap::new();
+        let (mut skipped,mut calls)=(0usize,0usize);
+        for i in &order{
+            cancel.check()?;
+            let node=&nodes[*i];
+            if node.depends_on.iter().any(|id|!completed.contains_key(id))||
+                node.when.as_ref().is_some_and(|c|completed.get(&c.probe)!=Some(&Some(c.equals))){
+                skipped+=1;
+                println!("{}",json!({"event":"graph_node_skipped","node":node.id}));
+                continue;
+            }
+            println!("{}",json!({"event":"graph_node_started","node":node.id,"completed_nodes":completed.len()}));
+            let result=execute_graph_step(workspace,cache,r,&node.step,dispatch,cancel,cloud).and_then(|v|{cancel.check()?;Ok(v)});
+            let (model_calls,probe)=match result{
+                Ok(v)=>v,
+                Err(e)=>{
+                    println!("{}",json!({"event":"graph_stopped","node":node.id,"completed_nodes":completed.len(),
+                        "task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()}));
+                    return Err(e.context("graph stopped; prior effects may persist"));
+                }
+            };
+            calls+=model_calls;
+            completed.insert(node.id.clone(),probe);
+            println!("{}",json!({"event":"graph_node_verified","node":node.id,"probe":probe,"model_calls":model_calls}));
+        }
+        Ok((completed.len(),skipped,calls))
+    };
+    let (verified,skipped,model_calls)=if browser{
+        #[cfg(any(target_os="linux",windows))]
+        {
+            let b=r.browser.as_ref().context("missing graph browser offer")?;
+            ensure!(consent(&format!("Open a disposable browser session for this workflow at {}?",b.origin),cancel)?,"browser session denied");
+            let mut result=None;
+            crate::browser::workflow_session(&b.python,&b.origin,cancel,&mut |dispatch|{result=Some(run(dispatch)?);Ok(())})?;
+            result.context("missing graph outcome")?
+        }
+        #[cfg(not(any(target_os="linux",windows)))]
+        anyhow::bail!("graph browser session unavailable");
+    }else{
+        run(&mut |_|anyhow::bail!("graph browser session unavailable"))?
+    };
+    println!("{}",json!({"event":"workflow_graph_finished","verified_nodes":verified,"skipped_nodes":skipped,
+        "task_completed":false,"goal_verified":false,"model_calls":model_calls}));
+    Ok(())
+}
+
+fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphStep,
+    dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>,cancel:&Cancel,cloud:bool)->Result<(usize,Option<bool>)>{
+    use crate::browser::Action as B;
+    match step{
+        GraphStep::Stage{stage}=>Ok((execute_stage(workspace,cache,r,stage,cancel,cloud)?,None)),
+        GraphStep::Browser{action}=>{
+            ensure!(consent(&format!("Approve exact browser workflow action? {}",crate::approval::display_json(action)?),cancel)?,"graph browser action denied");
+            let reply=dispatch(action)?;
+            let probe=if matches!(action,B::ProbeText{..}) {Some(reply["matched"].as_bool().context("missing independently observed probe result")?)}else{None};
+            Ok((0,probe))
+        }
+        GraphStep::VisualClick{query,witness,provider,require_skill}=>{
+            #[cfg(windows)]
+            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,cancel).map(|calls|(calls,None));
+            #[cfg(not(windows))]
+            anyhow::bail!("visual input unavailable on this platform");
+        }
+        GraphStep::FileToBrowser{source,selector}=>{
+            let transfer=transfer_stage(r,source,selector)?;
+            let w=Workspace::open(workspace)?;
+            let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+            let read=Action::Read{path:transfer.source};
+            ensure!(consent(&format!("Read exact workspace file for typed browser input? {}",crate::approval::display_json(&read)?),cancel)?,"graph file read denied");
+            let first=worker::action(&w,policy,&read,cancel)?;
+            let value=first["text"].as_str().context("missing transfer text")?;
+            transfer_value(value)?;
+            let inspect=B::InspectControls{};
+            ensure!(consent("Inspect live controls in the selected browser document?",cancel)?,"graph browser inspection denied");
+            let observation=dispatch(&inspect)?;
+            let q=BrowserQuery{intent:"Transfer approved local text literally".into(),origin:transfer.destination.origin,
+                controls:serde_json::from_value(observation["controls"].clone())?};
+            let fill=B::Fill{id:transfer.destination.selector,value:value.into()};
+            validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("missing graph destination")?;
+            ensure!(consent(&format!("Approve exact browser fill in the pinned document? {}",crate::approval::display_json(&fill)?),cancel)?,"graph transfer denied");
+            ensure!(worker::action(&w,policy,&read,cancel)?["text"].as_str()==Some(value),"graph transfer source changed");
+            dispatch(&fill)?;
+            Ok((0,None))
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witness:&str,
+    provider:VisualProvider,require_skill:bool,cancel:&Cancel)->Result<usize>{
+    use crate::visual_model::{GroundRequest,ImageRequest,PerceptionFrame,PendingVisionClick,VisionAcceptance};
+    let selected=&r.desktop.as_ref().context("missing visual scope")?.window;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:provider==VisualProvider::Remote,cache:false};
+    let mut session=if r.learn||r.use_skills||require_skill{
+        ensure!(consent("Open the selected window's trusted visual skill cache?",cancel)?,"visual skill cache denied");
+        Some(SkillSession::open_visual(cache,&Workspace::open(workspace)?,selected)?)
+    }else{None};
+    let handle=session.as_ref().map(SkillSession::visual_handle).transpose()?.flatten();
+    ensure!(!require_skill||handle.is_some(),"no verified visual recipe in the selected scope");
+    if r.use_skills||require_skill{
+        println!("{}",json!({"event":"visual_skill_resolved","handle":handle,"authorization":"proposal_only"}));
+    }
+    ensure!(consent(&format!("Discover the exact selected visual window? {}",crate::approval::display_json(selected)?),cancel)?,"visual scope denied");
+    let mut worker=crate::worker::PersistentDesktop::start(policy,cancel)?;
+    let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
+    let inventory:crate::semantic::Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
+    inventory.validate()?;
+    ensure!(!inventory.truncated,"incomplete window inventory");
+    let matching=inventory.windows.into_iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name).collect::<Vec<_>>();
+    ensure!(matching.len()==1,"visual window absent or ambiguous");
+    let window=matching.into_iter().next().context("missing selected window")?;
+    let mut execute=|action:&Action|->Result<Value>{
+        ensure!(consent(&format!("Approve exact scoped visual operation? {}",crate::approval::display_json(action)?),cancel)?,"visual operation denied");
+        cancel.check()?;
+        worker.action(action,policy,cancel)
+    };
+    let identity=execute(&Action::DesktopWindowIdentity{window:window.clone()})?;
+    let created=identity["root_process_created"].as_u64().filter(|n|*n>0).context("missing visual process identity")?;
+    ensure!(identity["verified"]==true&&identity["window"]==json!(window),"visual identity mismatch");
+    let request=GroundRequest{capture:ImageRequest{window,process_created:created,region:None},query:query.into()};
+    request.validate()?;
+    let frame=PerceptionFrame::from_capture(&request.capture,execute(&Action::DesktopVisualModelImage{request:request.capture.clone()})?)?;
+    let (mut review,calls)=match provider{
+        VisualProvider::Local=>{
+            let mut local=crate::visual_local::Session::configured()?;
+            let raw=local.ground(&request,frame.source,frame.region,&frame.image,None,cancel)?;
+            (frame.review(raw,"local")?,1)
+        }
+        VisualProvider::Remote=>{
+            let settings=crate::perception_provider::Settings::configured()?;
+            let review=crate::perception_provider::review_remote(&settings,&frame,query,policy,cancel,|details|{
+                ensure!(consent(&format!("Upload this exact approved window image for a proposal? {}",crate::approval::display_json(&details)?),cancel)?,
+                    "visual upload denied");Ok(())
+            })?;
+            let calls=review["inference_calls"].as_u64().context("missing perception call count")? as usize;
+            (review,calls)
+        }
+    };
+    let pending=PendingVisionClick::from_review(&frame,&mut review,provider==VisualProvider::Local,Instant::now())?
+        .context("no eligible visual review candidate")?;
+    let mut acceptance=review["acceptance_candidate"].clone();
+    let proposal=json!({"query":query,"proposal":review["proposal"],"candidate":acceptance,"witness":witness});
+    println!("{}",json!({"event":"visual_workflow_review","model_calls":calls,"review":review}));
+    ensure!(consent(&format!("Accept this reviewed target and outcome witness? {}",crate::approval::display_json(&proposal)?),cancel)?,
+        "visual proposal declined");
+    acceptance.as_object_mut().context("missing acceptance candidate")?.retain(|key,_|key=="frame_sha256_base64"||key=="target");
+    acceptance["witness"]=json!(witness);
+    let approval:VisionAcceptance=serde_json::from_value(acceptance)?;
+    let (result,proof)=crate::visual_model::execute_review_click(pending,approval,&mut execute)?;
+    cancel.check()?;
+    let mut learned=false;
+    if r.learn&&consent("Store the verified visual click recipe with parameter slots only?",cancel)?{
+        cancel.check()?;
+        learned=session.as_mut().context("visual skill cache missing")?.learn_verified_visual(proof)?;
+    }
+    println!("{}",json!({"event":"visual_workflow_verified","result":result,"model_calls":calls,"learned":learned}));
+    Ok(calls)
 }
 
 /// Semantic-first locate request. No mutation is supported here. A visual
@@ -1118,6 +1365,29 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
 
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.first().is_some_and(|x|x=="--operator-task"||x=="--operator-route"){
+        use std::io::BufRead;
+        ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-task WORKSPACE CACHE [--cloud]");
+        let cancel=Cancel::default();
+        crate::engine::install_cli_signal_handler(&cancel)?;
+        let mut raw=Vec::new();
+        std::io::stdin().lock().take(16385).read_until(b'\n',&mut raw)?;
+        ensure!(raw.len()<=16384&&raw.last()==Some(&b'\n'),"invalid operator task frame");
+        let workspace=Path::new(&a[1]);
+        let cache=Path::new(&a[2]);
+        let cloud=a.len()==4;
+        if a[0]=="--operator-route"{
+            let request:RoutedRequest=serde_json::from_slice(&raw)?;
+            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),
+                "operator route requires one bounded intent");
+            let route=request.query()?.local_route()?.context("operator route requires one selected scope")?;
+            ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
+            return execute_route(workspace,cache,request,route,&cancel,0,cloud).map(|_|());
+        }
+        let request:Request=serde_json::from_slice(&raw)?;
+        ensure!(matches!(request,Request::Natural{initial_plan:None,model_recovery:false,..}),"operator task requires a natural intent");
+        return run_workspace(workspace,cache,request,cloud,&cancel,0).map(|_|());
+    }
     if a.first().is_some_and(|x|x=="--visual-locate"){
         #[cfg(windows)]
         return locate_cli(&a);

@@ -13,6 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
+    "operator_app.py": "tools/operator_app.py",
     "operator_console.py": "tools/operator_console.py",
     "README.md": "README.md",
     "gate-contract.json": "gates/contract-v1.json",
@@ -51,7 +52,7 @@ def package(exe, output, revision, *, source=ROOT):
         "Unsigned OpenDive development package. Not production-qualified.\n"
         "Use a trusted 64-bit Python environment with Tk and Playwright installed.\n"
         "Chromium must already be installed for that environment.\n"
-        "Run: python operator_console.py opendive.exe\n"
+        "Run: python operator_app.py opendive.exe\n"
         "Voice needs separate local dependencies and model assets; not auto-installed.\n"
         "No permission, network access, microphone, or visual action is enabled by installation.\n"
     ).encode()

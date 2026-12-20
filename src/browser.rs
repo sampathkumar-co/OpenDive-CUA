@@ -281,7 +281,7 @@ pub fn cli()->Result<()>{
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,&cancel,interactive,permissions,unified,headed,visual_batch,public.enabled.then_some(&public)).map(|_|())}
+    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,None,&cancel,interactive,permissions,unified,headed,visual_batch,public.enabled.then_some(&public)).map(|_|())}
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
 // One bounded, cancellation-aware input frame. Only one reader at a
@@ -326,12 +326,12 @@ fn browser_scope(action:&Action,origin:&str)->Option<crate::permissions::Scope>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    run_inner(python,origin,transport,batch,None,None,cancel,false,false,false,false,false,None).map(|_|())
+    run_inner(python,origin,transport,batch,None,None,None,cancel,false,false,false,false,false,None).map(|_|())
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
     validate_adaptive(plan,alternatives,origin)?;
-    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,cancel,false,false,false,false,false,None)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,None,cancel,false,false,false,false,false,None)?;
     ensure!(done.len()==1,"adaptive browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -352,7 +352,7 @@ where F:FnMut(Value)->Result<Vec<Action>>,G:FnMut(&Action)->Result<()>{
     let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
     plan.validate(origin)?;
     let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(ObservedCallbacks{propose:Some(&mut propose),before_dispatch:&mut before_dispatch}),
-        cancel,false,false,false,false,false,None)?;
+        None,cancel,false,false,false,false,false,None)?;
     ensure!(done.len()==1,"observed browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -363,7 +363,16 @@ struct ObservedCallbacks<'a>{
 }
 
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
+type WorkflowDriver<'a> = dyn FnMut(&mut dyn FnMut(&Action)->Result<Value>)->Result<()> + 'a;
+
+#[cfg(any(target_os="linux",windows))]
+pub(crate) fn workflow_session(python:&std::path::Path,origin:&str,cancel:&Cancel,driver:&mut WorkflowDriver<'_>)->Result<()>{
+    validate_origin(origin)?;
+    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,None).map(|_|())
+}
+
+#[cfg(any(target_os="linux",windows))]
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,driver:Option<&mut WorkflowDriver<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
     if let Some(grant)=public{grant.approve(cancel)?;}
     let source_url=std::cell::RefCell::new(String::from("about:blank"));
     let mut grants=crate::permissions::Session::default();
@@ -510,6 +519,25 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         std::io::stdout().flush()?;
         Ok(reply["observation"].clone())
     };
+    if let Some(driver)=driver{
+        let mut sequence=0;
+        let mut terminal=false;
+        let mut run=|action:&Action|->Result<Value>{
+            ensure!(!terminal&&sequence+1<MAX_STEPS,"browser workflow session ended or exhausted");
+            ensure!(!matches!(action,Action::Finish),"workflow driver owns session close");
+            Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
+            terminal=true;
+            let reply=dispatch(action,0,sequence,false,PinMode::Exact)?;
+            sequence+=1;
+            terminal=false;
+            Ok(reply)
+        };
+        driver(&mut run)?;
+        cancel.check()?;
+        ensure!(!terminal,"uncertain browser outcome");
+        if sequence>0{dispatch(&Action::Finish,0,sequence,true,PinMode::Exact)?;}
+        return Ok(vec![]);
+    }
     #[cfg(windows)]
     if unified{return batch::execute(origin,cancel,permissions,visual_batch,public.map(|g|(g,&source_url)),&mut dispatch).map(|_|vec![]);}
     if !interactive {
