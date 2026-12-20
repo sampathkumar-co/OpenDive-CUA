@@ -137,7 +137,7 @@ impl Settings {
                 {"provider":"anthropic","protocol":"messages","reasoning_effort":["low","medium","high"],
                     "structured_schema":false,"streaming":true},
                 {"provider":"gemini","protocol":"generate_content","reasoning_effort":["low","medium","high"],
-                    "structured_schema":false,"streaming":false},
+                    "structured_schema":true,"streaming":false},
                 {"provider":"compatible","protocol":"chat_completions","reasoning_effort":[],
                     "structured_schema":false,"streaming":false} ],
 
@@ -186,7 +186,7 @@ impl Profile {
             "reasoning effort is unsupported by this adapter"
         );
         ensure!(
-            !self.structured_schema || self.provider == Provider::Openai,
+            !self.structured_schema || matches!(self.provider,Provider::Openai|Provider::Gemini),
             "strict schema is unsupported by this adapter"
         );
         ensure!(
@@ -267,10 +267,7 @@ impl Profile {
                 }
                 if self.structured_schema {
                     body["text"] = json!({"format":{"type":"json_schema","name":SCHEMA_NAME,"strict":true,
-                        "schema":{"type":"object","additionalProperties":false,
-                            "properties":{"status":{"type":"string","enum":["target","not_found","ambiguous","uncertain"]},
-                            "box":{"anyOf":[{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},{"type":"null"}]},
-                            "identity":{"type":["string","null"]}},"required":["status","box","identity"]}}});
+                        "schema":proposal_schema()}});
                 }
                 body
             }
@@ -291,6 +288,9 @@ impl Profile {
                 let mut body = json!({"systemInstruction":{"parts":[{"text":PROMPT}]},
                     "contents":[{"role":"user","parts":[{"text":query},{"inlineData":{"mimeType":"image/png","data":image.png_base64}}]}],
                     "generationConfig":{"maxOutputTokens":1024,"responseMimeType":"application/json"}});
+                if self.structured_schema {
+                    body["generationConfig"]["responseJsonSchema"] = proposal_schema();
+                }
                 if let Some(effort) = self.effort {
                     body["generationConfig"]["thinkingConfig"] =
                         json!({"thinkingLevel":effort.value().to_ascii_uppercase()});
@@ -303,6 +303,15 @@ impl Profile {
         };
         Ok(body)
     }
+}
+
+#[cfg(any(feature = "model", test))]
+fn proposal_schema() -> Value {
+    json!({"type":"object","additionalProperties":false,
+        "properties":{"status":{"type":"string","enum":["target","not_found","ambiguous","uncertain"]},
+            "box":{"anyOf":[{"type":"array","items":{"type":"integer"},"minItems":4,"maxItems":4},{"type":"null"}]},
+            "identity":{"type":["string","null"]}},
+        "required":["status","box","identity"]})
 }
 
 #[cfg(feature = "model")]
@@ -918,6 +927,13 @@ mod tests {
             gem["contents"][0]["parts"][1]["inlineData"]["mimeType"],
             "image/png"
         );
+        assert!(gem["generationConfig"].get("responseJsonSchema").is_none());
+        let mut structured = profile(Provider::Gemini);
+        structured.structured_schema = true;
+        let body = structured.payload("Find preview", &image).unwrap();
+        assert_eq!(body["generationConfig"]["responseMimeType"], "application/json");
+        assert_eq!(body["generationConfig"]["responseJsonSchema"], proposal_schema());
+        assert!(body.get("tools").is_none());
         let mut bad = profile(Provider::Gemini);
         bad.detail = Some(Detail::Auto);
         assert!(bad.validate().is_err());

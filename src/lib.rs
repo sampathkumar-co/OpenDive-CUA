@@ -61,3 +61,5 @@ pub mod app_identity;
 
 pub mod skills;
 pub mod adaptive;
+
+mod workflow_checkpoint;

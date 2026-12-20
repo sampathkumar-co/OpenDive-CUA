@@ -824,8 +824,8 @@ fn validate_stage(r:&RoutedRequest,q:&RouteQuery,stage:&LocalStage)->Result<()>{
 }
 
 fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==4||(a.len()==5&&a[4]=="--cloud"),"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST [--cloud]");
-    let cloud=a.len()==5;
+    ensure!(a.len()>=4,"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST [--cloud] [--pause-before NODE CHECKPOINT | --resume CHECKPOINT]");
+    let (cloud,checkpoint)=crate::workflow_checkpoint::parse(&a[4..])?;
     ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
     let mut bytes=Vec::new();
     std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
@@ -838,8 +838,10 @@ fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
     let start=Instant::now();
     if let Some(graph)=r.graph.take(){
         ensure!(r.stages.is_none(),"choose graph or ordered stages");
-        return run_graph(Path::new(&a[1]),Path::new(&a[2]),&r,&q,&graph,&cancel,cloud);
+        return run_graph(Path::new(&a[1]),Path::new(&a[2]),&r,&q,&graph,&cancel,cloud,
+            checkpoint, &crate::workflow_checkpoint::workflow_digest(&bytes));
     }
+    ensure!(checkpoint.is_none(),"checkpointing requires an explicit dependency graph");
     let (stages,decomposition_calls)=if let Some(stages)=r.stages.take(){
         (stages,0)
     }else{
@@ -993,17 +995,55 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
     Ok((order,browser))
 }
 
-fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode],cancel:&Cancel,cloud:bool)->Result<()>{
+fn checkpoint_prefix(nodes:&[GraphNode],order:&[usize],boundary:&str)->Result<usize>{
+    let index=order.iter().position(|i|nodes[*i].id==boundary).context("unknown workflow checkpoint boundary")?;
+    ensure!(index>0,"checkpoint requires a verified read-only prefix");
+    for i in &order[..index]{
+        let node=&nodes[*i];
+        ensure!(node.when.is_none()&&matches!(node.step,GraphStep::Stage{stage:LocalStage::Intent{route:Route::Filesystem,..}}),
+            "checkpoint prefix must use unconditional read-only workspace stages");
+    }
+    Ok(index)
+}
+
+fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode],cancel:&Cancel,cloud:bool,
+    control:Option<crate::workflow_checkpoint::Mode>,digest:&str)->Result<()>{
+    use crate::workflow_checkpoint::{self,Checkpoint,Mode};
     let (order,browser)=validate_graph(r,q,nodes)?;
+    let mut pause=None;
+    let mut resume=None;
+    if let Some(control)=control{
+        let scope=Checkpoint::for_scope(digest,workspace,cache)?;
+        match control{
+            Mode::PauseBefore{node,path}=>{
+                let end=checkpoint_prefix(nodes,&order,&node)?;
+                pause=Some((end,node,path,scope));
+            }
+            Mode::Resume{path}=>{
+                let saved=Checkpoint::read(&path,&scope)?;
+                let end=checkpoint_prefix(nodes,&order,saved.boundary())?;
+                resume=Some((end,path));
+            }
+        }
+    }
     ensure!(cloud||!nodes.iter().any(|node|matches!(node.step,GraphStep::VisualClick{provider:VisualProvider::Remote,..})),
         "remote visual graph step requires explicit --cloud");
     ensure!(consent(&format!("Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. {}",
         crate::approval::display_json(nodes)?),cancel)?,"workflow graph denied");
+    if let Some((_,ref path))=resume{
+        ensure!(consent(&format!("Consume this checkpoint and revalidate its read-only prefix? {}",crate::approval::display_json(path)?),cancel)?,
+            "workflow resume denied");
+        workflow_checkpoint::claim(path,cancel)?;
+    }
+    let prefix_len=pause.as_ref().map(|(end,..)|*end).or_else(||resume.as_ref().map(|(end,_)|*end)).unwrap_or(0);
+    let mut read_only=r.clone();
+    read_only.learn=false;
+    let stop_at=pause.as_ref().map_or(order.len(),|(index,..)|*index);
     let run=|dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>|{
         use std::collections::BTreeMap;
         let mut completed=BTreeMap::new();
         let (mut skipped,mut calls)=(0usize,0usize);
-        for i in &order{
+        for (offset,i) in order[..stop_at].iter().enumerate(){
             cancel.check()?;
             let node=&nodes[*i];
             if node.depends_on.iter().any(|id|!completed.contains_key(id))||
@@ -1013,7 +1053,8 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
                 continue;
             }
             println!("{}",json!({"event":"graph_node_started","node":node.id,"completed_nodes":completed.len()}));
-            let result=execute_graph_step(workspace,cache,r,&node.step,dispatch,cancel,cloud).and_then(|v|{cancel.check()?;Ok(v)});
+            let (request,allow_cloud)=if offset<prefix_len{(&read_only,false)}else{(r,cloud)};
+            let result=execute_graph_step(workspace,cache,request,&node.step,dispatch,cancel,allow_cloud).and_then(|v|{cancel.check()?;Ok(v)});
             let (model_calls,probe)=match result{
                 Ok(v)=>v,
                 Err(e)=>{
@@ -1028,6 +1069,14 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
         }
         Ok((completed.len(),skipped,calls))
     };
+    if let Some((_,node,path,checkpoint))=pause.take(){
+        let (verified,skipped,calls)=run(&mut |_|anyhow::bail!("browser is unavailable before checkpoint"))?;
+        ensure!(verified==prefix_len&&skipped==0&&calls==0,"checkpoint prefix did not revalidate read-only");
+        checkpoint.write(&path,&node,cancel)?;
+        println!("{}",json!({"event":"workflow_graph_paused","before":node,"verified_read_nodes":verified,
+            "task_completed":false,"effects_pending":false}));
+        return Ok(());
+    }
     let (verified,skipped,model_calls)=if browser{
         #[cfg(any(target_os="linux",windows))]
         {

@@ -7,6 +7,7 @@ on:
       - 'tools/operator_app.py'
       - 'tools/test_operator_app.py'
       - 'tools/g7/workflow_graph.py'
+      - 'tools/g7/workflow_checkpoint.py'
       - 'tools/package_windows.py'
       - 'tools/windows-installer/**'
       - '.github/workflows/g8-workbench.yml'
@@ -37,6 +38,9 @@ jobs:
       - name: Test authenticated workflow graph
         if: success() || failure()
         run: python -B tools/g7/workflow_graph.py target/release/opendive.exe g8-evidence/graph
+      - name: Test interrupted workflow checkpoint and single-use resumption
+        if: success() || failure()
+        run: python -B tools/g7/workflow_checkpoint.py target/release/opendive.exe g8-evidence/checkpoint
       - name: Prepare and verify release package
         if: success() || failure()
         shell: pwsh

@@ -164,7 +164,6 @@ class Workbench:
         root.bind("<Control-Return>", lambda _:self.run_task())
         self.layout()
         self.render_history()
-        root.after(35, self.poll)
 
     def layout(self):
         style = ttk.Style(self.root)
@@ -528,6 +527,7 @@ class Workbench:
                 reader.join()
             self.events.put(("exit",code))
         threading.Thread(target=collect,daemon=True).start()
+        self.root.after(35,self.poll)
         if initial is not None:
             self.send(initial)
 
@@ -745,7 +745,8 @@ class Workbench:
                     self.line("Diagnostics",ascii(data)[:390])
             else:
                 self.event(data)
-        self.root.after(35,self.poll)
+        if self.process is not None:
+            self.root.after(35,self.poll)
 
 
 def main():
