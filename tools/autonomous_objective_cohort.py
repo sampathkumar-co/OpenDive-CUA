@@ -151,7 +151,7 @@ def main():
     parser.add_argument("output",type=Path)
     parser.add_argument("--case",action="append")
     parser.add_argument("--existing",action="store_true")
-    parser.add_argument("--budget",type=int,choices=(0,1),default=1)
+    parser.add_argument("--budget",type=int,choices=(0,1,2),default=2)
     parser.add_argument("--interval",type=float,default=6)
     args=parser.parse_args()
     cases=json.loads(args.cases.read_text(encoding="utf-8"))

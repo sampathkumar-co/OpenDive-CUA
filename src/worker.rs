@@ -19,7 +19,7 @@ enum Request{
     SkillCloud{query:crate::skills::SkillQuery},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery},
     BrowserCloud{query:crate::adaptive::BrowserQuery},
-    BrowserObjectiveCloud{query:crate::adaptive::BrowserQuery},
+    BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
@@ -242,7 +242,7 @@ pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)
     crate::adaptive::validate_browser_proposal(query,&proposal)?;
     Ok(proposal)
 }
-pub(crate) fn browser_objective_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)->Result<crate::adaptive::goal_agent::BrowserObjective>{
+pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::ObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::goal_agent::BrowserObjective>{
     query.validate()?;
     let proposal:crate::adaptive::goal_agent::BrowserObjective=planning_reply(&Request::BrowserObjectiveCloud{query:query.clone()},cancel)?;
     proposal.validate()?;

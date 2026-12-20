@@ -6,8 +6,24 @@ use std::{cell::Cell,time::Duration};
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum BrowserObjective{
-    Form{goals:Vec<FieldGoal>},
+    Form{goals:Vec<FieldGoal>,follow_up:bool},
+    Satisfied{},
     Abstain{},
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ObjectiveQuery{
+    observation:BrowserQuery,
+    verified_requirements:Vec<FieldGoal>,
+}
+
+impl ObjectiveQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        self.observation.validate()?;
+        ensure!(self.verified_requirements.len()<=4,"verified requirement budget");
+        Ok(())
+    }
 }
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -45,7 +61,7 @@ impl FieldGoal{
 
 impl BrowserObjective{
     pub(crate) fn validate(&self)->Result<()>{
-        let Self::Form{goals}=self else{return Ok(())};
+        let Self::Form{goals,..}=self else{return Ok(())};
         ensure!((1..=4).contains(&goals.len()),"browser objective field budget");
         let mut seen=BTreeSet::new();
         for goal in goals{
@@ -75,7 +91,7 @@ fn limiter()->Result<u8>{
             ensure!(limit<=3,"objective planning budget exceeds three calls");
             Ok(limit)
         }
-        Err(std::env::VarError::NotPresent)=>Ok(1),
+        Err(std::env::VarError::NotPresent)=>Ok(2),
         Err(error)=>Err(error.into()),
     }
 }
@@ -120,7 +136,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         approve(&format!("Open this exact isolated page for the objective? {}",crate::approval::display_json(&navigate)?))?;
         dispatch(&navigate)?;
         approve(&format!("Inspect live controls locally for this browser objective? {}",
-            crate::approval::display_json(&json!({"origin":browser.origin,"maximum_observations":12}))?))?;
+            crate::approval::display_json(&json!({"origin":browser.origin,"maximum_observations":16}))?))?;
         let query_from=|value:&Value|->Result<BrowserQuery>{
             let query=BrowserQuery{intent:request.intent.clone(),origin:browser.origin.clone(),
                 controls:serde_json::from_value(value["controls"].clone())?};
@@ -128,94 +144,110 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
             Ok(query)
         };
         let mut query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-        let goals=loop{
-            ensure!(model_calls<budget,"browser objective planning budget exhausted");
-            approve(&format!("Send the instruction and current control metadata to {}? {}",
-                crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+        let mut verified=Vec::new();
+        let mut witness_values=Vec::new();
+        loop{
+            ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
+            let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone()};
+            approve(&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
+                crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
             println!("{}",json!({"event":"model_call_attempt","phase":"browser_objective","call":model_calls}));
-            let proposal=worker::browser_objective_cloud(&query,cancel)?;
+            let proposal=worker::browser_objective_cloud(&planning,cancel)?;
             within_budget()?;
-            if let BrowserObjective::Form{goals}=proposal{
-                goals[0].resolve(&query.controls)?;
-                for goal in &goals{
-                    if query.controls.iter().any(|control|control.label==goal.label()){
-                        goal.resolve(&query.controls)?;
-                    }
+            let (goals,follow_up)=match proposal{
+                BrowserObjective::Form{goals,follow_up}=>(goals,follow_up),
+                BrowserObjective::Satisfied{} if !verified.is_empty()=>{
+                    approve("The planner found no remaining supported requirements. Check the already-approved outcomes and finish?")?;
+                    break;
                 }
-                break goals;
-            }
-            ensure!(model_calls<budget,"planner abstained; objective unsupported or ambiguous");
-            let replacement=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-            ensure!(serde_json::to_value(&replacement.controls)?!=serde_json::to_value(&query.controls)?,
-                "planner abstained and the browser controls are unchanged");
-            query=replacement;
-        };
-        approve(&format!("Approve these exact outcome requirements for the original instruction? Each mutation and source file still needs approval. {}",
-            crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals}))?))?;
-        let mut witness_values=Vec::new();
-        for goal in &goals{
-            within_budget()?;
-            let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-            let control=goal.resolve(&current.controls)?;
-            let id=control.selector.clone();
-            let mut source=None;
-            let (value,action)=match goal{
-                FieldGoal::Fill{value,..}=>(Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value:value.clone()})),
-                FieldGoal::FillFromFile{path,..}=>{
-                    let scope=Workspace::open(workspace)?;
-                    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
-                    let read=Action::Read{path:path.clone()};
-                    approve(&format!("Read this exact workspace file for the approved browser field? {}",
-                        crate::approval::display_json(&json!({"workspace":scope.root(),"action":read,"field":goal.label()}))?))?;
-                    let observed=worker::action(&scope,policy,&read,cancel)?;
-                    let value=observed["text"].as_str().context("missing approved source text")?.to_owned();
-                    transfer_value(&value)?;
-                    source=Some((scope,policy,read));
-                    (Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value}))
-                }
-                FieldGoal::Select{value,..}=>(Some(value.clone()),Some(BrowserAction::Select{id:id.clone(),value:value.clone()})),
-                FieldGoal::Checkbox{checked,..}=>(None,Some(if *checked{BrowserAction::Check{id:id.clone()}}
-                    else{BrowserAction::Uncheck{id:id.clone()}})),
-                FieldGoal::Read{..}=>(Some(control.text.clone()),None),
+                _=>anyhow::bail!("planner abstained; objective unsupported or ambiguous"),
             };
-            let matched=match goal{
-                FieldGoal::Checkbox{checked,..}=>control.checked==Some(*checked),
-                FieldGoal::Read{..}=>false,
-                _=>dispatch(&BrowserAction::ProbeValue{id:id.clone(),expected:value.clone().context("missing value witness")?})?["matched"]==true,
-            };
-            if !matched{
-                if let Some(action)=action{
-                    approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
-                    let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-                    let fresh_control=goal.resolve(&fresh.controls)?;
-                    ensure!(fresh_control.selector==id,"approved browser target changed before dispatch");
-                    if let Some((scope,policy,read))=&source{
-                        let latest=worker::action(scope,*policy,read,cancel)?;
-                        ensure!(latest["text"].as_str()==value.as_deref(),"approved source changed before dispatch");
-                    }
-                    within_budget()?;
-                    let now_matched=match goal{
-                        FieldGoal::Checkbox{checked,..}=>fresh_control.checked==Some(*checked),
-                        _=>dispatch(&BrowserAction::ProbeValue{id:id.clone(),expected:value.clone()
-                            .context("missing pre-dispatch value witness")?})?["matched"]==true,
-                    };
-                    if !now_matched{
-                        dispatch(&action)?;
-                        verified_actions+=1;
-                    }
-                }else{
-                    dispatch(&BrowserAction::Read{id:id.clone(),expected:value.clone().context("missing read witness")?})?;
-                    reads.push(json!({"label":goal.label(),"text":value}));
+            ensure!(verified.len()+goals.len()<=4,"total browser objective field budget");
+            goals[0].resolve(&query.controls)?;
+            for goal in &goals{
+                ensure!(!verified.iter().any(|prior|prior.label()==goal.label()),"planner repeated a verified target");
+                if query.controls.iter().any(|control|control.label==goal.label()){
+                    goal.resolve(&query.controls)?;
                 }
-                first_useful.get_or_insert_with(||start.elapsed().as_micros());
             }
-            witness_values.push(value);
-            println!("{}",json!({"event":"browser_objective_step_checked","requirements_checked":witness_values.len(),
-                "verified_actions":verified_actions}));
+            approve(&format!("Approve these exact outcome requirements for the original instruction? Each mutation and source file still needs approval. {}",
+                crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals,"follow_up":follow_up}))?))?;
+            for goal in &goals{
+                within_budget()?;
+                let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+                let control=goal.resolve(&current.controls)?;
+                let id=control.selector.clone();
+                let mut source=None;
+                let (value,action)=match goal{
+                    FieldGoal::Fill{value,..}=>(Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value:value.clone()})),
+                    FieldGoal::FillFromFile{path,..}=>{
+                        let scope=Workspace::open(workspace)?;
+                        let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+                        let read=Action::Read{path:path.clone()};
+                        approve(&format!("Read this exact workspace file for the approved browser field? {}",
+                            crate::approval::display_json(&json!({"workspace":scope.root(),"action":read,"field":goal.label()}))?))?;
+                        let observed=worker::action(&scope,policy,&read,cancel)?;
+                        let value=observed["text"].as_str().context("missing approved source text")?.to_owned();
+                        transfer_value(&value)?;
+                        source=Some((scope,policy,read));
+                        (Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value}))
+                    }
+                    FieldGoal::Select{value,..}=>(Some(value.clone()),Some(BrowserAction::Select{id:id.clone(),value:value.clone()})),
+                    FieldGoal::Checkbox{checked,..}=>(None,Some(if *checked{BrowserAction::Check{id:id.clone()}}
+                        else{BrowserAction::Uncheck{id:id.clone()}})),
+                    FieldGoal::Read{..}=>(Some(control.text.clone()),None),
+                };
+                let matched=match goal{
+                    FieldGoal::Checkbox{checked,..}=>control.checked==Some(*checked),
+                    FieldGoal::Read{..}=>false,
+                    _=>dispatch(&BrowserAction::ProbeValue{id:id.clone(),expected:value.clone().context("missing value witness")?})?["matched"]==true,
+                };
+                if !matched{
+                    if let Some(action)=action{
+                        approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
+                        let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+                        let fresh_control=goal.resolve(&fresh.controls)?;
+                        ensure!(fresh_control.selector==id,"approved browser target changed before dispatch");
+                        if let Some((scope,policy,read))=&source{
+                            let latest=worker::action(scope,*policy,read,cancel)?;
+                            ensure!(latest["text"].as_str()==value.as_deref(),"approved source changed before dispatch");
+                        }
+                        within_budget()?;
+                        let now_matched=match goal{
+                            FieldGoal::Checkbox{checked,..}=>fresh_control.checked==Some(*checked),
+                            _=>dispatch(&BrowserAction::ProbeValue{id:id.clone(),expected:value.clone()
+                                .context("missing pre-dispatch value witness")?})?["matched"]==true,
+                        };
+                        if !now_matched{
+                            dispatch(&action)?;
+                            verified_actions+=1;
+                        }
+                    }else{
+                        dispatch(&BrowserAction::Read{id:id.clone(),expected:value.clone().context("missing read witness")?})?;
+                        reads.push(json!({"label":goal.label(),"text":value}));
+                    }
+                    first_useful.get_or_insert_with(||start.elapsed().as_micros());
+                }
+                witness_values.push(value);
+                verified.push(goal.clone());
+                println!("{}",json!({"event":"browser_objective_step_checked","requirements_checked":witness_values.len(),
+                    "verified_actions":verified_actions}));
+            }
+            let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+            let revealed=fresh.controls.iter().any(|control|{
+                !matches!(control.kind,ControlKind::Text)
+                    &&!control.label.is_empty()
+                    &&!query.controls.iter().any(|prior|prior.label==control.label)
+                    &&!verified.iter().any(|goal|goal.label()==control.label)
+            });
+            query=fresh;
+            if !revealed&&!follow_up{break;}
+            println!("{}",json!({"event":"browser_objective_replan","newly_visible_controls":revealed,
+                "verified_requirements":verified.len()}));
         }
         let final_state=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-        for (goal,value) in goals.iter().zip(witness_values){
+        for (goal,value) in verified.iter().zip(witness_values){
             within_budget()?;
             let field=goal.resolve(&final_state.controls)?;
             match goal{
@@ -248,7 +280,7 @@ mod tests{
 
     #[test]
     fn objective_requires_bounded_distinct_labels_and_literal_root_sources(){
-        let valid:BrowserObjective=serde_json::from_value(json!({"kind":"form","goals":[
+        let valid:BrowserObjective=serde_json::from_value(json!({"kind":"form","follow_up":false,"goals":[
             {"kind":"fill_from_file","label":"Description","path":"note.txt"},
             {"kind":"checkbox","label":"Ready","checked":true}
         ]})).unwrap();
@@ -258,10 +290,10 @@ mod tests{
             json!([{"kind":"fill","label":"Description","value":"ok"},{"kind":"read","label":"Description"}]),
             json!([]),
         ]{
-            let objective:BrowserObjective=serde_json::from_value(json!({"kind":"form","goals":goals})).unwrap();
+            let objective:BrowserObjective=serde_json::from_value(json!({"kind":"form","follow_up":false,"goals":goals})).unwrap();
             assert!(objective.validate().is_err());
         }
-        assert!(serde_json::from_value::<BrowserObjective>(json!({"kind":"form","goals":[
+        assert!(serde_json::from_value::<BrowserObjective>(json!({"kind":"form","follow_up":false,"goals":[
             {"kind":"read","label":"Description","selector":"invented"}
         ]})).is_err());
     }

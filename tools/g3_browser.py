@@ -951,6 +951,7 @@ class Browser:
             loc=self.locator(a["id"])
             self.revalidate(loc,a["id"])
             if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe value probe")
+            start=perf_counter_ns()
             matched=loc.evaluate("""(el, expected) => {
                 const allowed = el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' && !el.multiple ||
                     el.tagName === 'INPUT' && ['text','search','number','email','tel','url'].includes(el.type);
@@ -958,8 +959,8 @@ class Browser:
                     throw Error('unsupported value probe');
                 return el.value === expected;
             }""",a["expected"])
+            dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
-            dispatch=0
             details={"matched":matched,"input_dispatched":False,"task_outcome_verified":False}
         elif kind=="fill":
             loc=self.locator(a["id"])
