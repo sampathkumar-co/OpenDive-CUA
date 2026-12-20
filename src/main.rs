@@ -5,6 +5,15 @@ use opendive::approval::consent;
 mod workspace_grants;
 
 fn main()->Result<()>{
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("windows-aec")){
+        extern "C" { fn od_aec_capture(probe: i32) -> i32; }
+        let args = env::args().skip(2).collect::<Vec<_>>();
+        ensure!(args==["--probe"] || args==["--consented-capture"], "select --probe or explicitly consented capture");
+        let result=unsafe {od_aec_capture(i32::from(args==["--probe"]))};
+        ensure!(result==0,"Windows communications AEC unavailable");
+        return Ok(());
+    }
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("adaptive")){return opendive::adaptive::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("skill")){return opendive::skills::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-action-worker")){return opendive::worker::entry();}

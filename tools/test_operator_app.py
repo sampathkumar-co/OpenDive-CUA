@@ -43,6 +43,7 @@ def main():
     args.evidence.mkdir(parents=True,exist_ok=False)
     assert os.name=="nt"
     rows=[]
+    verified_timings=[]
     with tempfile.TemporaryDirectory(prefix="opendive-workbench-") as temp:
         base=Path(temp)
         workspace,data=base/"workspace",base/"app-data"
@@ -87,6 +88,7 @@ def main():
         app.pause_button.invoke()
         approve_all(app)
         assert app.final_verified and app.calls==0 and app.checks==1
+        verified_timings.append(app.last_verified_timing)
         rows.append("paused consent, approved execution and stored skill")
 
         app.learn.set(False)
@@ -94,6 +96,7 @@ def main():
         app.run_button.invoke()
         approve_all(app)
         assert app.final_verified and app.calls==0 and app.checks==1
+        verified_timings.append(app.last_verified_timing)
         rows.append("verified new local binding")
 
         app.skill(False)
@@ -152,7 +155,8 @@ def main():
         assert "fixture" in profile and "example.test" in profile,profile
         rows.append("perception configuration from production runtime")
         app.close()
-    summary={"cases":len(rows),"passed":len(rows),"verified":rows,"qualification":False}
+    assert all(row and row["submission_to_verified_ms"]>0 for row in verified_timings)
+    summary={"cases":len(rows),"passed":len(rows),"verified":rows,"verified_timings":verified_timings,"qualification":False}
     (args.evidence/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     print(json.dumps(summary))
 

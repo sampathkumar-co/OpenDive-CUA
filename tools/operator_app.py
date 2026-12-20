@@ -151,6 +151,8 @@ class Workbench:
         self.workspace, self.task = tk.StringVar(), tk.StringVar()
         self.target = tk.StringVar(value="Workspace files")
         self.route_offer = None
+        self.voice_draft_origin = None
+        self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
@@ -433,6 +435,11 @@ class Workbench:
                     env[key]=value
         return env
 
+    def set_voice_draft(self, instruction, timestamp):
+        self.task.set(instruction)
+        self.voice_draft_origin = (instruction, timestamp) if timestamp is not None else None
+        self.tabs.select(0)
+
     def run_task(self):
         instruction=self.task.get().strip()
         if not instruction or len(instruction.encode())>4096:
@@ -488,6 +495,12 @@ class Workbench:
             return
         self.process,self.stop_event=process,stopper
         self.started=time.monotonic()
+        self.instruction_started = None
+        if workflow and isinstance(initial,dict) and initial.get("intent"):
+            origin,self.voice_draft_origin=self.voice_draft_origin,None
+            if origin and origin[0]==initial["intent"] and 0<=self.started-origin[1]<=300:
+                self.instruction_started=origin[1]
+        self.last_verified_timing=None
         self.workflow=workflow
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
@@ -716,12 +729,21 @@ class Workbench:
         self.run_button.configure(state="normal")
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
         self.status.set(state)
-        if self.final_verified and not self.stopping and not code and not self.closing:
-            self.voice.progress()
+        if self.final_verified and not self.stopping and not code:
+            finished=time.monotonic()
+            span={"submission_to_verified_ms":round((finished-self.started)*1000,3)}
+            if self.instruction_started is not None:
+                span["first_audio_submission_to_verified_ms"]=round((finished-self.instruction_started)*1000,3)
+            self.last_verified_timing=span
+            label="Voice submission to verification" if self.instruction_started is not None else "Task submission to verification"
+            self.line("Runtime",f"{label} · {list(span.values())[-1]:.1f} ms")
+            if not self.closing:
+                self.voice.progress()
         self.line("Runtime",f"Process exit {code}")
         if self.workflow and self.retain.get():
             self.history.append({"utc":datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "result":state,"checks":self.checks,"ms":round(1000*(time.monotonic()-self.started)),"metered_calls":self.calls})
+                "result":state,"checks":self.checks,"ms":round(1000*(time.monotonic()-self.started)),"metered_calls":self.calls,
+                **(self.last_verified_timing or {})})
             self.history=self.history[-200:]
             try:
                 save(self.data/"history.json",self.history)

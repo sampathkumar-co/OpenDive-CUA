@@ -1195,7 +1195,7 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
     println!("{}",json!({"event":"visual_workflow_review","model_calls":calls,"review":review}));
     ensure!(consent(&format!("Accept this reviewed target and outcome witness? {}",crate::approval::display_json(&proposal)?),cancel)?,
         "visual proposal declined");
-    acceptance.as_object_mut().context("missing acceptance candidate")?.retain(|key,_|key=="frame_sha256_base64"||key=="target");
+    acceptance.as_object_mut().context("missing acceptance candidate")?.retain(|key,_|matches!(key.as_str(),"review_id"|"frame_sha256_base64"|"target"));
     acceptance["witness"]=json!(witness);
     let approval:VisionAcceptance=serde_json::from_value(acceptance)?;
     let (result,proof)=crate::visual_model::execute_review_click(pending,approval,&mut execute)?;
@@ -1497,7 +1497,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
     ensure!(current["verified"] == true && current["window"] == json!(frame.window)
         && current["root_process_created"].as_u64() == Some(process_created), "live window identity changed");
     cancel.check()?;
-    println!("{}", json!({"event":"live_frame_ready","image":frame.image,"digest":frame.digest,
+    println!("{}", json!({"event":"live_frame_ready","image":frame.image,"digest":frame.digest,"source":frame.source,
         "remaining_ms":20000u128.saturating_sub(captured_at.elapsed().as_millis()),
         "authority":"review_only","input_dispatched":false,"raw_frame_files_retained":0}));
     Ok(())
@@ -1505,6 +1505,15 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
 
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
+    if a.len() == 1 && a[0] == "--local-visual-candidates" {
+        use std::io::BufRead;
+        let mut raw = Vec::new();
+        std::io::stdin().lock().take(438_001).read_until(b'\n', &mut raw)?;
+        ensure!(raw.len() <= 438_000 && raw.last() == Some(&b'\n'), "invalid candidate image request");
+        let image: crate::visual_model::Image = serde_json::from_slice(&raw)?;
+        println!("{}", crate::visual_controls::candidate_inventory(&image)?);
+        return Ok(());
+    }
     if a.len() == 1 && a[0] == "--operator-live-frame" {
         let cancel = Cancel::default();
         crate::engine::install_cli_signal_handler(&cancel)?;

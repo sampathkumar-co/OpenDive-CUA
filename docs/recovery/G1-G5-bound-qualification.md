@@ -1,0 +1,46 @@
+# Bound visual reviews and qualification evidence
+
+## Grounding findings
+
+The archived persistent Gemini Live response repeated the same wrong frame identifier on three successive screens. Several later calls arrived within 0.065–0.090 ms of submitting the next question. The returned frame IDs and candidate payloads could not establish that these were responses to the current observation. Cold sockets also produced incorrect frame IDs, so removing persistent history alone did not fix the grounding errors. The original strict scores remain unchanged.
+
+Two target-present standalone Flash replies used y values greater than the 510-pixel image height despite the pixel-coordinate prompt. Interpreting every coordinate as normalized cannot explain both boxes reliably. The structured Gemini route now names the four normalized edges explicitly and validates the representation before projecting to the approved crop. An old positional array is refused in that mode. The existing unstructured and other provider adapters retain their contracts. No alternate axes or coordinate units are tried on a failed production answer. [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
+
+Each executable visual review now carries an opaque host-issued review ID in addition to the exact approved frame hash and target. Desktop-session clients pass the ID from the current acceptance candidate in the approval envelope. A previous acceptance fails against a later review even when the image, window and bounding box are identical. The broker still obtains exact action consent, checks the frame again before dispatch and independently verifies the witness after dispatch. Live conversational proposals remain review-only.
+
+For visual-only full-window OCR, the existing bounded 2× recognition pass now cross-checks a single first-pass hit on the same capture buffer. It keeps primary matches, deduplicates corroborating geometry one-to-one, and preserves additional occurrences as ambiguity. It does not rerun the capture or add a model call. Native identity-backed hits retain their existing scale policy. A bounded second pass improves the observed duplicate case and does not prove global uniqueness.
+
+## Fresh development observations
+
+The study used an owned foreground Windows panel with independently known widget geometry. Candidate discovery ran on captured pixels without the query or the reference boxes. It found four of four flat custom controls at IoU 1.0. On the expanded panel UIA found the real Win32 **Native calibration** control and returned no exact names for the opaque Canvas controls. The shape detector did not supply an eligible enclosing flat candidate for the native control. Local OCR matched both unique labels and correctly abstained on the absent label. Before cross-checking, it offered one **Inspect** candidate. After the change, the native-augmented panel produced both separately detected **Inspect** candidates on the same image hash and returned **ambiguous**. These are development cases and include applications with known renderer characteristics.
+
+A targeted Live experiment used one fresh socket and one approved image per observation, checked for pre-query output, and required the exact host-issued one-use function name, a function response ID, a terminal response and evidence of image tokens. No provider frame string was accepted as identity. In the first run, the target matched candidate c1 and a contradictory ambiguity response with c2 was refused. In the stricter follow-up, the unique target and the duplicate abstention were both accepted as review observations. A valid candidate borrows the host detector’s box. The two cases do not establish accuracy or safe Live execution. The original persistent results remain failures.
+
+Standalone Flash operations on the new fixture returned HTTP 503 or hit the bounded deadline in both the named-box and candidate-ID variants. They remain failures in the fresh series. Schema validation and geometry tests were run locally, and fresh hosted accuracy for the named Gemini contract was not established. Historical specialist comparisons remain available. No new model weight downloads, billing changes or retries on model access failures were used.
+
+## Physical and end-to-end evidence
+
+The unattended console-session run used an owned 1920 × 1080 foreground pulse fixture and retained no raw frames. WGC measured 131.951 FPS and changed-region p95 of 1.395 ms. Eight persistent critical tiles were captured. One 1.872 ms produced transient had zero observed WGC edges. Both DXGI duplication APIs rejected the matched adapter and 144 Hz output with 0x887A0004 on console session 1. This result rules out an RDC-only explanation for that run. It does not establish whether the missing transient was presented. Raw producer markers, WGC samples and the independent observer error are preserved. [DXGI duplication requirements](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutput1-duplicateoutput)
+
+Windows communications AEC is now an optional endpoint. It verifies a common default playback reference, configures a communications capture stream and requires an OS-reported active echo effect. The capability probe starts no capture and returned E_NOINTERFACE for capture echo-reference control on this host. Headset and playback-guard modes remain available. The acoustic launcher measures a consented local tone’s speaker-to-microphone pickup and reset behavior in memory. It does not measure physical human speech onset or model response onset, and it saves no microphone samples. [Windows echo-reference control](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iacousticechocancellationcontrol-setechocancellationrenderendpoint)
+
+The Workbench now reports task submission through verified broker completion. Approved voice drafts can additionally carry the first audio submission timestamp into the verified timing record. The measure includes the review and execution interval, and starts at local audio submission rather than acoustic onset. The two verified local Workbench examples took 338.106 ms and 295.046 ms from submission through verified completion. They are a small text-driven fixture. No synthetic speech run was substituted for the missing attended voice or simultaneous physical cross-application run.
+
+## Requirements and release evidence
+
+| Gate | Evidence and disposition |
+| --- | --- |
+| G1 | The original Linux adversarial and Windows AppContainer workflows run against the release source. Exact-run logs and observed failures are recorded with the delivery. Independent sign-off and all required isolation/cancellation evidence are necessary before formal closure. |
+| G2 | The original native, persistent-worker, system-application, procedural fixture and compatibility workflows run against the release source. Fixture and replay workloads remain separate from the required 30 distinct real tasks across 150 trials. Unsupported identities and missing observations cannot count as success. |
+| G3 | The original 30 × 5 workflows, independent fixture oracles, origin checks and process-isolation runs provide exact-revision measurements. The delivery records verified outcome and dispatch metrics separately from complete task elapsed time. Formal closure still depends on G1. |
+| G4 | Host-bound acceptance and same-buffer ambiguity checks are implemented. The small study remains development evidence. The frozen 200-screen holdout, 250 ms perception threshold and independent presentation requirement remain open. |
+| G5 | Native AEC availability checks, timing instrumentation and attended launchers are implemented. Acoustic timing, echo performance, multilingual speakers, confirmed-stop behavior and simultaneous attended cross-application execution remain unverified on this setup. |
+
+The release evidence archive contains the exact-revision CI manifest and raw G1–G3 outcomes. The frozen contract, holdouts and archived failures are unchanged. G10 is tracked separately as a future milestone.
+
+## Attended checklist
+
+1. Use a console session with the intended display, a physical microphone and speakers. Use a disposable workspace and loopback browser fixture. Confirm the release hashes before starting.
+2. Run the attended **Audio** launcher first. Type the consent marker after confirming the room is clear and volume is comfortable. Preserve the aggregate JSON and endpoint availability result. Audio remains in memory.
+3. Run the attended **Presentation** launcher with the supplied DXGI observer. Keep the displayed owned fixture in front. Preserve the producer, WGC and DXGI logs, including unsupported results. A separate hardware recorder is needed if compositor observation remains unavailable.
+4. Run the attended **Workbench** launcher. Consent to the microphone and, separately, to any scoped image transmission. Use non-sensitive speaker instructions across the frozen conditions. Enable local history for verified timings. Correlate speech and speaker onset with a consented external acoustic measurement. Record Escape and spoken-stop trials against an independent action log. Keep failed and interrupted trials.

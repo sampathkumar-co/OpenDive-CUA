@@ -26,6 +26,31 @@ pub struct Grounding{
     pub input_dispatched:bool,
     pub observation_only:bool,
 }
+#[cfg(any(all(windows,feature="visual-ocr"),test))]
+pub(crate) fn extend_ocr_observation(primary:&mut Grounding, secondary:Grounding) {
+    // First lock corroborated occurrences to their primary boxes, then
+    // append every distinct second-pass occurrence. Never discard primary
+    // evidence or merge separate alternate detections with one another.
+    let primary_count=primary.candidates.len();
+    let mut corroborated=vec![false;primary_count];
+    for candidate in secondary.candidates {
+        let same=primary.candidates[..primary_count].iter().enumerate().find(|(i, prior)| {
+            if corroborated[*i] { return false; }
+            let w=(prior.x+prior.width).min(candidate.x+candidate.width).saturating_sub(prior.x.max(candidate.x));
+            let h=(prior.y+prior.height).min(candidate.y+candidate.height).saturating_sub(prior.y.max(candidate.y));
+            let overlap=u64::from(w)*u64::from(h);
+            let combined=u64::from(prior.width)*u64::from(prior.height)
+                +u64::from(candidate.width)*u64::from(candidate.height)-overlap;
+            overlap*2>=combined
+        });
+        if let Some((i,_))=same { corroborated[i]=true; }
+        else { primary.candidates.push(candidate); }
+    }
+    primary.status=match primary.candidates.len(){
+        0=>"not_found_in_observed_text",1=>"unique_proposal_requires_review",_=>"ambiguous",
+    };
+}
+
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VisualGroundRequest{
@@ -416,4 +441,21 @@ fn label_goals_compile_all_visual_operations_and_reject_stale_drag(){
             assert_eq!(writes,usize::from(!(i==3&&stale)));
         }
     }
+}
+
+#[test]
+fn alternate_ocr_keeps_unmatched_duplicates_and_primary_ambiguity() {
+    use crate::visual_delta::Region;
+    let first=Region{x:40,y:30,width:60,height:24};
+    let same=Region{x:41,y:31,width:59,height:24};
+    let second=Region{x:215,y:60,width:62,height:22};
+    let make=|candidates| Grounding{status:"unique_proposal_requires_review",candidates,
+        authorization:"proposal_only",input_dispatched:false,observation_only:true};
+    let mut observed=make(vec![first]);
+    extend_ocr_observation(&mut observed,make(vec![same,second]));
+    assert_eq!(observed.candidates,vec![first,second]);
+    assert_eq!(observed.status,"ambiguous");
+    extend_ocr_observation(&mut observed,make(vec![same]));
+    assert_eq!(observed.candidates,vec![first,second]);
+    assert_eq!(observed.status,"ambiguous");
 }

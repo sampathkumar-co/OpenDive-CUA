@@ -360,7 +360,8 @@ fn visual_ground_many(requests:&[crate::visual_grounding::VisualGroundRequest],b
             let mut missing=false;
             for request in requests{
                 let Ok(grounding)=decode(w,h,words,&request.query) else{return -1};
-                missing=missing||grounding.candidates.is_empty();
+                missing=missing||grounding.candidates.is_empty()||
+                    (grounding.candidates.len()==1&&request.native_target.is_none());
             }
             i32::from(missing)
         })).unwrap_or(-1)
@@ -397,17 +398,23 @@ fn visual_ground_many(requests:&[crate::visual_grounding::VisualGroundRequest],b
         let mut grounding=decode(info.w,info.h,&raw[..info.count as usize],&req.query)?;
         let mut scale=1;
         let mut angle=info.text_angle;
-        // Never resolve an ambiguous primary observation by discarding candidates.
+        let cross_check=extra_count>0 && !grounding.candidates.is_empty() && req.native_target.is_none();
         if grounding.candidates.is_empty() && extra_count>0 {
             ensure!(extra_count as usize<=extra.len(),"scaled word budget");
             grounding=decode(info.w,info.h,&extra[..extra_count as usize],&req.query)?;
             angle=extra_angle;
             scale=2;
         }
-        // Match phrases in the OCR coordinate system, then map the final boxes
-        // into the original screenshot before exposing any executable proposal.
         for candidate in &mut grounding.candidates{
             *candidate=crate::visual_grounding::ocr_box_to_frame(*candidate,observed_region,angle)?;
+        }
+        if cross_check {
+            ensure!(extra_count as usize<=extra.len(),"scaled word budget");
+            let mut secondary=decode(info.w,info.h,&extra[..extra_count as usize],&req.query)?;
+            for candidate in &mut secondary.candidates {
+                *candidate=crate::visual_grounding::ocr_box_to_frame(*candidate,observed_region,extra_angle)?;
+            }
+            crate::visual_grounding::extend_ocr_observation(&mut grounding,secondary);
         }
         let grounding_us=begin.elapsed().as_micros();
         // Never emit full recognized text. All visual-only boxes remain proposals.
@@ -430,7 +437,7 @@ fn visual_ground_many(requests:&[crate::visual_grounding::VisualGroundRequest],b
         scope_check(&req.window,None)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"visual process exited");
         results.push(json!({"verified":true,"adapter":"wgc_local_ocr","authorization":"proposal_only","status":if !whole_frame&&grounding.candidates.len()==1{"unique_in_region_requires_review"}else{grounding.status},
             "candidates":grounding.candidates,"physical_point":point,"native_hit_verified":fused,"selection_label_verified":property==1,"frame_sha256_base64":frame_digest,
-            "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":angle,"ocr_scale":scale,
+            "source":{"x":info.x,"y":info.y,"width":info.w,"height":info.h},"coordinate_space":"frame_pixels","ocr_text_angle_deg":angle,"ocr_scale":scale,"scaled_cross_check":cross_check,
             "capture_us":info.capture_us,"perception_us":info.ocr_us+grounding_us as u64,"observation_us":start.elapsed().as_micros(),
             "graphics_reused":info.graphics_reused==1,"ocr_reused":info.ocr_reused==1,
             "observed_region":observed_region,"whole_frame_examined":whole_frame,"global_uniqueness_verified":false,

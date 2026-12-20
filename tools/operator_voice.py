@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from voice_audio import Activity, PcmDevice
+from voice_audio import Activity, PcmDevice, WasapiAecCapture
 from voice_live import Config, GeminiLive, MAX_SESSION_SECONDS, MODELS, VoiceError
 from voice_live import clean_text, decode_audio, stop_requested, usage_fields
 from voice_text import ChatConfig, answer, speak
@@ -45,6 +45,7 @@ class Conversation:
         self.state = ""
         self.resume_attempts = 0
         self.proposed_task = ""
+        self.utterance_started = None
         self.last_image = 0
         self.screen_ready_at = 0
 
@@ -56,6 +57,7 @@ class Conversation:
     def abandon(self):
         self.waiting = False
         self.input_text = self.output_text = self.proposed_task = ""
+        self.utterance_started = None
         self.vad.reset()
         self.publish("clear", None)
 
@@ -82,6 +84,8 @@ class Conversation:
             self.controls.closed.set()
             self.publish("stop", None)
         elif complete:
+            if self.utterance_started is not None:
+                self.publish("utterance_clock", self.utterance_started)
             if phrase:
                 self.publish("draft", phrase)
             if self.output_text:
@@ -89,6 +93,7 @@ class Conversation:
             if self.proposed_task:
                 self.publish("proposal", self.proposed_task)
         if complete:
+            self.utterance_started = None
             self.waiting = False
             self.input_text = self.output_text = self.proposed_task = ""
 
@@ -182,6 +187,7 @@ class Conversation:
                             return
                         self.vad.active = True
                     self.client.begin()
+                    self.utterance_started = time.monotonic()
                     self.listen_until = now + 15
                     self.publish("clear", None)
                 for frame in frames:
@@ -297,7 +303,9 @@ class VoicePanel:
         self.multimodal = False
         self.session_model = ""
         self.proposal = ""
+        self.draft_clock = None
         self.auto, self.headset, self.env_key = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.windows_aec = tk.BooleanVar()
         self.state = tk.StringVar(value="Stopped")
         self.transcript, self.response, self.usage = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.input = self.output = 0
@@ -317,6 +325,8 @@ class VoicePanel:
                         variable=self.auto).pack(anchor="w")
         ttk.Checkbutton(pane, text="Headset connected (allow listening during playback)",
                         variable=self.headset).pack(anchor="w")
+        ttk.Checkbutton(pane, text="Windows communications AEC (requires an active endpoint effect)",
+                        variable=self.windows_aec).pack(anchor="w")
         ttk.Checkbutton(pane, text="Speak verified task completion using the Windows voice",
                         variable=self.spoken_progress).pack(anchor="w")
         speech_row = ttk.Frame(pane)
@@ -411,8 +421,13 @@ class VoicePanel:
         self.usage.set("Waiting for provider usage")
         self.state.set("Connecting")
         self.automatic_mode = self.auto.get()
+        use_aec = self.windows_aec.get()
+
+        def device(capture):
+            return WasapiAecCapture(self.app.binary) if capture and use_aec else PcmDevice(capture)
+
         session = Conversation(client, self.controls, self.publish, automatic=self.automatic_mode,
-                               headset=self.headset.get())
+                               headset=self.headset.get() or use_aec, devices=device)
         self.worker = threading.Thread(target=session.run, daemon=True)
         self.worker.start()
         self.hold.configure(state="disabled" if self.auto.get() else "normal")
@@ -469,8 +484,7 @@ class VoicePanel:
 
     def use_proposal(self):
         if self.proposal:
-            self.app.task.set(self.proposal)
-            self.app.tabs.select(0)
+            self.app.set_voice_draft(self.proposal, self.draft_clock)
 
     def press(self, event):
         self.stop_local_speech()
@@ -558,6 +572,7 @@ class VoicePanel:
         self.response.set("")
         self.draft.configure(state="disabled")
         self.proposal = ""
+        self.draft_clock = None
         self.proposal_button.configure(state="disabled")
 
     def stop(self):
@@ -571,8 +586,7 @@ class VoicePanel:
     def use_draft(self):
         value = self.transcript.get().strip()
         if value and len(value.encode()) <= 4096 and not stop_requested(value):
-            self.app.task.set(value)
-            self.app.tabs.select(0)
+            self.app.set_voice_draft(value, self.draft_clock)
 
     def publish(self, kind, value):
         if kind == "stop":
@@ -608,6 +622,8 @@ class VoicePanel:
                 elif kind == "clear":
                     self.stop_local_speech()
                     self.clear()
+                elif kind == "utterance_clock":
+                    self.draft_clock = value
                 elif kind == "draft" and not self.controls.muted.is_set():
                     self.transcript.set(value)
                     self.draft.configure(state="normal")

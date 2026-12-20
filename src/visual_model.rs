@@ -114,6 +114,7 @@ impl PerceptionFrame {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VisionAcceptance {
+    pub review_id:String,
     pub frame_sha256_base64:String,
     pub target:RegionInput,
     pub witness:String,
@@ -125,6 +126,7 @@ pub(crate) struct PendingVisionClick {
     window:Window,
     process_created:u64,
     digest:String,
+    review_id:String,
     target:RegionInput,
     ready:std::time::Instant,
 }
@@ -157,17 +159,24 @@ impl PendingVisionClick {
         if target.validate(full.width,full.height).is_err()||target.width<2||target.height<2{
             return Ok(None);
         }
-        review["acceptance_candidate"]=json!({"frame_sha256_base64":frame.digest,"target":target,
+        // Correlates acceptance with this issuance even when the window pixels,
+        // target geometry and query are identical to a previous review.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_REVIEW: AtomicU64 = AtomicU64::new(1);
+        let issued = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+        let review_id = format!("{:x}-{:x}-{:x}", std::process::id(), issued,
+            NEXT_REVIEW.fetch_add(1, Ordering::Relaxed));
+        review["acceptance_candidate"]=json!({"review_id":review_id,"frame_sha256_base64":frame.digest,"target":target,
             "authority":"proposal_only","expires_in_ms":20000});
         Ok(Some(Self{source:frame.source,window:frame.window.clone(),
-            process_created:frame.process_created,digest:frame.digest.clone(),target,ready}))
+            process_created:frame.process_created,digest:frame.digest.clone(),review_id,target,ready}))
     }
 
     pub(crate) fn accept(self,approval:VisionAcceptance,now:std::time::Instant)
         ->Result<crate::visual_grounding::VisualClickRequest>{
         ensure!(now.saturating_duration_since(self.ready)<=std::time::Duration::from_secs(20),
             "visual review expired");
-        ensure!(approval.frame_sha256_base64==self.digest&&approval.target==self.target,
+        ensure!(approval.review_id==self.review_id&&approval.frame_sha256_base64==self.digest&&approval.target==self.target,
             "visual acceptance does not match the reviewed frame and target");
         let request=crate::visual_grounding::VisualClickRequest{foreground_pointer:false,window:self.window,
             process_created:self.process_created,source:self.source,frame_sha256_base64:self.digest,
@@ -420,8 +429,22 @@ mod acceptance_tests {
             "proposal":{"status":"target","identity":"stacked squares","box":[200,200,500,600]}}),
             "authorized_remote").unwrap()
     }
+    #[test]
+    fn previous_acceptance_cannot_authorize_an_identical_later_review(){
+        let frame=frame();
+        let now=std::time::Instant::now();
+        let mut first=review(&frame);
+        let _first=PendingVisionClick::from_review(&frame,&mut first,false,now).unwrap().unwrap();
+        let old=approval(&frame,&first);
+        let mut second=review(&frame);
+        let pending=PendingVisionClick::from_review(&frame,&mut second,false,now).unwrap().unwrap();
+        assert_ne!(first["acceptance_candidate"]["review_id"],second["acceptance_candidate"]["review_id"]);
+        assert!(pending.accept(old,now).is_err());
+    }
+
     fn approval(frame:&PerceptionFrame,review:&Value)->VisionAcceptance{
-        VisionAcceptance{frame_sha256_base64:frame.digest.clone(),
+        VisionAcceptance{review_id:review["acceptance_candidate"]["review_id"].as_str().unwrap().into(),
+            frame_sha256_base64:frame.digest.clone(),
             target:serde_json::from_value(review["acceptance_candidate"]["target"].clone()).unwrap(),
             witness:"Panel opened".into()}
     }

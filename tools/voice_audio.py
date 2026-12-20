@@ -3,6 +3,10 @@ from array import array
 import ctypes as C
 from ctypes import wintypes as W
 import math
+import os
+import queue
+import subprocess
+import threading
 
 from voice_live import INPUT_RATE, OUTPUT_RATE, VoiceError
 
@@ -111,6 +115,68 @@ class PcmDevice:
             self.clear()
             self.control("Close")
             self.handle = None
+
+
+class WasapiAecCapture:
+    """Private bounded PCM stream from the broker's Windows communications endpoint."""
+    def __init__(self, binary):
+        self.overflow = threading.Event()
+        self.frames = queue.Queue(maxsize=12)
+        self.proc = subprocess.Popen([str(binary), "windows-aec", "--consented-capture"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            env={key:value for key,value in os.environ.items() if key.upper() in
+                 {"SYSTEMROOT", "WINDIR", "TEMP", "TMP"}})
+        status = queue.Queue(maxsize=1)
+        self.readers = []
+        ready = threading.Thread(target=lambda: status.put(self.proc.stderr.readline(384)), daemon=True)
+        ready.start()
+        self.readers.append(ready)
+        try:
+            message = status.get(timeout=4)
+            if message != b"AEC_READY\r\n" and message != b"AEC_READY\n":
+                detail = message.decode("utf-8", "replace").strip()
+                raise VoiceError(detail if detail.startswith("AEC_UNAVAILABLE ") else
+                                 "Windows AEC capture could not start")
+        except queue.Empty:
+            self.close()
+            raise VoiceError("Windows AEC capture did not become ready")
+        except Exception:
+            self.close()
+            raise
+
+        def receive():
+            try:
+                while frame := self.proc.stdout.read(FRAME_BYTES):
+                    if len(frame) != FRAME_BYTES:
+                        break
+                    self.frames.put_nowait(frame)
+            except (OSError, ValueError, queue.Full):
+                self.overflow.set()
+
+        reader = threading.Thread(target=receive, daemon=True)
+        reader.start()
+        self.readers.append(reader)
+
+    def read(self):
+        if self.overflow.is_set() or self.proc.poll() is not None:
+            raise VoiceError("Windows AEC capture stopped or exceeded the input buffer")
+        samples = []
+        for _ in range(12):
+            try:
+                samples.append(self.frames.get_nowait())
+            except queue.Empty:
+                break
+        return samples
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            self.proc.wait(timeout=2)
+        for reader in self.readers:
+            reader.join(timeout=.25)
+        self.proc.stdout.close()
+        self.proc.stderr.close()
 
 
 def energy(pcm):

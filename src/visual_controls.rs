@@ -96,6 +96,17 @@ fn discover(w:usize,h:usize,rgb:&[u8])->Result<Vec<RegionInput>>{
     }
     Ok(candidates)
 }
+/// Shape candidates are review-only. Discovery does not use a target label.
+pub(crate) fn candidate_inventory(image: &Image) -> Result<Value> {
+    let mut regions = discover(image.width as usize, image.height as usize, &decode_capture(image)?)?;
+    regions.sort_unstable_by_key(|r| (r.y, r.x, r.width, r.height));
+    let candidates: Vec<_> = regions.into_iter().enumerate().map(|(i, r)|
+        json!({"id":format!("c{}", i + 1),"region":r})).collect();
+    Ok(json!({"image_sha256_base64":format!("{:x}", Sha256::digest(image.png_base64.as_bytes())),
+        "width":image.width,"height":image.height,"candidates":candidates,
+        "authority":"review_only","input_dispatched":false}))
+}
+
 fn contains(outer:RegionInput,inner:RegionInput)->bool{
     inner.x>outer.x && inner.y>outer.y &&
     inner.x+inner.width<outer.x+outer.width && inner.y+inner.height<outer.y+outer.height

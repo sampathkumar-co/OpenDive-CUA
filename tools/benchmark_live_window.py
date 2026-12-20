@@ -85,7 +85,7 @@ def exercise(root, label, binary, window, mode, previous=None, on_frame=None):
                     assert base64.b64decode(pixels,validate=True).startswith(b"\x89PNG\r\n\x1a\n")
                     if on_frame and mode=="allowed":
                         on_frame(base64.b64decode(pixels,validate=True))
-                    result.update(digest=digest,dimensions=[data["image"]["width"],data["image"]["height"]],
+                    result.update(digest=digest,source=data.get("source"),dimensions=[data["image"]["width"],data["image"]["height"]],
                                   frames_released=result["frames_released"]+1)
                 elif data.get("event")=="live_frame_skipped":
                     result["skip_reason"]=data["reason"]
