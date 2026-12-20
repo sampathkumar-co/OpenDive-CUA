@@ -193,8 +193,9 @@ class Workbench:
         style.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)])
         style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
         style.configure("TNotebook.Tab", padding=(17, 11), background=BG, foreground=MUTED,
-                        borderwidth=0, font=("Segoe UI Semibold", 10))
-        style.map("TNotebook.Tab", background=[("selected", PANEL), ("active", FIELD)],
+                        borderwidth=0, lightcolor=BORDER, darkcolor=BORDER, bordercolor=BORDER,
+                        font=("Segoe UI Semibold", 10))
+        style.map("TNotebook.Tab", expand=[("selected", (0, 0, 0, 0))], background=[("selected", PANEL), ("active", FIELD)],
                   foreground=[("selected", FG), ("active", FG)])
         style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=FG,
                         rowheight=32, borderwidth=0)
@@ -203,7 +204,11 @@ class Workbench:
                         font=("Segoe UI Semibold", 10), padding=(8, 8), borderwidth=0)
         style.configure("TPanedwindow", background=PANEL)
         style.configure("Sash", sashthickness=7)
-        style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=PANEL, arrowcolor=MUTED)
+        for orientation in ("Vertical", "Horizontal"):
+            scrollbar = orientation + ".TScrollbar"
+            style.configure(scrollbar, background=BORDER, troughcolor=PANEL, arrowcolor=MUTED,
+                            bordercolor=PANEL, lightcolor=BORDER, darkcolor=BORDER)
+            style.map(scrollbar, background=[("active", "#555f70"), ("pressed", MUTED)])
         # Keep the emergency stop in the application chrome, outside navigation.
         header = tk.Frame(self.root, bg=BG, padx=24, pady=15)
         header.pack(fill="x")
@@ -224,7 +229,7 @@ class Workbench:
         self.history_panel(panes[3])
         self.voice = VoicePanel(self, self.scroll_pane(panes[4]))
         footer = tk.Frame(self.root, bg=BG, padx=24, pady=10)
-        footer.pack(fill="x")
+        footer.pack(fill="x", side="bottom", before=self.tabs)
         footer.columnconfigure(0, weight=1)
         footer.columnconfigure(1, weight=2)
         status_label = tk.Label(footer, textvariable=self.status, bg=BG, fg=BLUE,
