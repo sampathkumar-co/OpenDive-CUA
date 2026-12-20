@@ -1,26 +1,34 @@
 # OpenDive
 
-A Rust-first hybrid computer-use runtime. The objective is lower latency, predictable execution, bounded memory, and verifiable outcomes, not copying a screenshot-clicking interface.
+OpenDive is a Windows-first computer-use assistant. Its Rust broker runs scoped filesystem, native desktop and browser actions. The Workbench shows approvals, progress and independent verification results. It can reuse learned workflows, observe Windows applications locally and ask a configured vision model to propose a target when a local route cannot identify it.
 
-## Run
-Install stable Rust. Use an existing test directory, never a sensitive folder.
+## Run on Windows
 
-    cargo test --all-targets
-    cargo run -- ./sandbox --intent "list"
-    cargo run -- ./sandbox --execute --trusted-workspace --intent "list"
-    cargo run -- ./sandbox --execute --intent "mkdir notes"
-    cargo run -- ./sandbox --execute --trusted-workspace --desktop --intent "inspect desktop"
+Use a trusted 64-bit Python environment with Tk. Extract the portable package and run this command from the extracted directory. The unsigned installer can create Start menu shortcuts using the same Python environment.
 
-Dry run is default. Interactive confirmation is the default. See [optional session permissions](docs/session-permissions.md) for reviewed exceptions. Execution requires either --isolated (Linux Landlock ABI 4+ with seccomp, no cloud/desktop/cache or nested mutations) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
+```powershell
+python operator_app.py opendive.exe
+```
 
-## Implemented in source
-- Typed action schema, strict preflight, deterministic routing, per-step verification and fail-stop execution.
-- Workspace list/read/exists/create/mkdir, no overwrites, path restrictions and bounded reads.
-- Windows UI Automation inspection and allowlisted application launch; process creation is verified, window readiness is not.
-- Optional model-to-plan adapter and offline intent planner.
-- Scope-specific, single-writer cache with a 1 MiB payload budget, 500-entry and 16 KiB entry limits. Stores successful list/exists plans only.
-- CLI actions run in supervised workers with deadlines and cancellation; an interrupted operation may have already changed state. Direct library execution remains synchronous.
-- Regression tests and comparative local microbenchmark.
+Browser workflows also need the Playwright and Chromium installations associated with that Python. Gemini Live voice needs `websockets==15.0.1`. The packages use the runtime you select and do not install those dependencies automatically. On the first run, choose a dedicated test workspace. Try a read-only task such as “Check if notes.txt exists” and review what the broker asks to access.
 
-## Evidence and limits
-This is an early implementation, not a certified Skydive replacement. Linux and Windows CI must pass. No interactive Windows desktop, live visual model, browser engine, voice, continuous autonomous planning, or installer is implemented here. See docs/architecture.md, docs/benchmark.md and docs/g1-security.md. The workspace checks are not a hostile-process sandbox; use a dedicated directory and do not share it with untrusted writers. No automatic rollback, concurrent cache writers, or background agent.
+## Models and permissions
+
+Workflows start with local capabilities and stored skills. Enable cloud planning only for tasks that need it. Gemini 4 Live is the default selection in the Voice panel. Connecting requires a Gemini credential and session consent. Runtime voice controls govern microphone input and any approved screen transmission.
+
+GPT-6.2 Sol is the default remote grounding profile. Remote grounding requires a configured credential, permission to use the remote route, and review of the exact screenshot transfer. The Workbench defaults to two remote visual attempts per task. Set the limit to zero to prevent visual inference uploads from that broker, or use a different limit and provider profile in **Models & privacy**. OpenAI, Anthropic, Gemini and compatible endpoints remain configurable. The visual limit counts attempted requests, including an authorized fallback. It does not meter planning or voice usage. Store keys in Windows Credential Manager.
+
+Visual predictions are proposals. The broker validates the target against the approved frame, checks freshness before input, and verifies the outcome independently. Use the emergency stop in the Workbench or press Escape. If an effect was already attempted, interruption does not imply rollback or permission to replay it. See [session permissions](docs/session-permissions.md).
+
+## Build from source
+
+```powershell
+cargo build --release --all-features --locked --offline
+cargo test --all-targets --all-features --locked --offline
+```
+
+Windows builds use x64 MSVC and the installed Windows SDK. Populate the locked Cargo dependency cache before running the offline commands. Use [the Windows packaging guide](docs/windows-setup.md) to build and verify a portable package or installer.
+
+## Status
+
+This is an unsigned engineering release. Native and browser fixtures verify specific actions and workflows. General visual grounding, attended voice, production readiness and competitive performance depend on separate qualification evidence. Review the [completion report](docs/recovery/OpenDive-V1-completion.md), [frozen contract](gates/contract-v1.json), and [G4 research evidence](docs/recovery/G4-architectural-recovery.md) before interpreting development results.

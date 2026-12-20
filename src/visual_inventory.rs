@@ -15,6 +15,7 @@ enum Source {
     TextWord,
     TextGroup,
     ContrastEdge,
+    QueryText,
 }
 
 #[derive(Debug,Serialize)]
@@ -133,6 +134,7 @@ struct TextRegion {
     y: u32,
     w: u32,
     h: u32,
+    matching_tokens: u32,
 }
 
 fn geometry(words: &[TextRegion], width:u32, height:u32) -> (Vec<RegionInput>,Vec<RegionInput>) {
@@ -157,10 +159,14 @@ fn geometry(words: &[TextRegion], width:u32, height:u32) -> (Vec<RegionInput>,Ve
 }
 
 #[cfg(all(windows,feature="visual-ocr"))]
-fn recognize(width:u32,height:u32,rgb:&[u8]) -> (Vec<TextRegion>,&'static str) {
+fn recognize(width:u32,height:u32,rgb:&[u8],query:&[&str]) -> (Vec<TextRegion>,&'static str) {
+    #[repr(C)]
+    struct Token { units:*const u16, length:usize }
+    let words:Vec<Vec<u16>>=query.iter().map(|word|word.encode_utf16().collect()).collect();
+    let tokens:Vec<Token>=words.iter().map(|word|Token{units:word.as_ptr(),length:word.len()}).collect();
     extern "C" {
         fn od_review_text_regions(data:*const u8,size:usize,w:u32,h:u32,
-            output:*mut TextRegion,cap:u32,count:*mut u32) -> i32;
+            tokens:*const Token,token_count:u32,output:*mut TextRegion,cap:u32,count:*mut u32) -> i32;
     }
     let mut pixels=Vec::with_capacity(width as usize*height as usize*4);
     for p in rgb.chunks_exact(3) {
@@ -169,7 +175,7 @@ fn recognize(width:u32,height:u32,rgb:&[u8]) -> (Vec<TextRegion>,&'static str) {
     let mut records=vec![TextRegion::default();512];
     let mut count=0;
     let status=unsafe {od_review_text_regions(pixels.as_ptr(),pixels.len(),width,height,
-        records.as_mut_ptr(),records.len() as u32,&mut count)};
+        tokens.as_ptr(),tokens.len() as u32,records.as_mut_ptr(),records.len() as u32,&mut count)};
     if status<0 || count as usize>records.len() {
         return (Vec::new(),"unavailable");
     }
@@ -178,31 +184,79 @@ fn recognize(width:u32,height:u32,rgb:&[u8]) -> (Vec<TextRegion>,&'static str) {
 }
 
 #[cfg(not(all(windows,feature="visual-ocr")))]
-fn recognize(_:u32,_:u32,_:&[u8]) -> (Vec<TextRegion>,&'static str) {
+fn recognize(_:u32,_:u32,_:&[u8],_:&[&str]) -> (Vec<TextRegion>,&'static str) {
     (Vec::new(),"unavailable")
 }
 
+fn matching_regions(words:&[TextRegion],count:usize,w:u32,h:u32)->Vec<RegionInput>{
+    if count==0 {return Vec::new();}
+    words.windows(count).filter_map(|span|{
+        if !span.iter().enumerate().all(|(index,word)|word.matching_tokens&(1<<index)!=0)
+            || !span.windows(2).all(|pair|{
+                let (a,b)=(pair[0],pair[1]);
+                let overlap=(a.y+a.h).min(b.y+b.h).saturating_sub(a.y.max(b.y));
+                a.line==b.line&&b.x>=a.x&&b.x.saturating_sub(a.x+a.w)<=a.h.max(b.h)
+                    &&overlap*2>=a.h.min(b.h)
+            }) {return None;}
+        let region=span.iter().map(|word|RegionInput{x:word.x,y:word.y,width:word.w,height:word.h})
+            .reduce(union)?;
+        region.validate(w,h).ok()?;
+        Some(region)
+    }).collect()
+}
+
 pub(crate) fn review(image: &Image) -> Result<Value> {
+    review_query(image,None)
+}
+
+pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
     let start=std::time::Instant::now();
+    let tokens:Vec<_>=query.unwrap_or_default().split_whitespace().collect();
+    anyhow::ensure!(tokens.len()<=8,"review query token budget");
     let rgb=crate::visual_controls::decode_capture(image)?;
     let decode_us=start.elapsed().as_micros();
-    let (faces,face_limit)=crate::visual_controls::scan_components(image.width as usize,image.height as usize,&rgb,true)?;
-    let edges=contrast_regions(image.width as usize,image.height as usize,&rgb);
-    let shape_us=start.elapsed().as_micros()-decode_us;
-    let (words,ocr_status)=recognize(image.width,image.height,&rgb);
+    let (words,ocr_status)=recognize(image.width,image.height,&rgb,&tokens);
     let (singles,groups)=geometry(&words,image.width,image.height);
-    let ocr_us=start.elapsed().as_micros()-decode_us-shape_us;
+    let matches=matching_regions(&words,tokens.len(),image.width,image.height);
+    let ocr_us=start.elapsed().as_micros()-decode_us;
+    let full=RegionInput{x:0,y:0,width:image.width,height:image.height};
+    // Retain global OCR to classify duplicates. Use native pixels around a
+    // unique exact label for surrounding geometry, with no execution authority.
+    let region=match (&matches[..],ocr_status) {
+        ([hit],"complete")=>{
+            let x=hit.x.saturating_sub(80);
+            let y=hit.y.saturating_sub(56);
+            RegionInput{x,y,width:(hit.x+hit.width+80).min(image.width)-x,
+                height:(hit.y+hit.height+56).min(image.height)-y}
+        }
+        _=>full,
+    };
+    let crop;
+    let pixels=if region==full {&rgb[..]} else {
+        let start=region.x as usize*3;
+        let end=start+region.width as usize*3;
+        crop=rgb.chunks_exact(image.width as usize*3).skip(region.y as usize)
+            .take(region.height as usize).flat_map(|row|row[start..end].iter().copied()).collect::<Vec<_>>();
+        &crop
+    };
+    let (faces,face_limit)=crate::visual_controls::scan_components(region.width as usize,region.height as usize,pixels,true)?;
+    let edges=contrast_regions(region.width as usize,region.height as usize,pixels);
+    let reposition=|rect:RegionInput|RegionInput{x:rect.x+region.x,y:rect.y+region.y,..rect};
+    let shape_us=start.elapsed().as_micros()-decode_us-ocr_us;
     let mut inventory=Vec::new();
+    let match_count=matches.len();
     let truncated=face_limit
-        | fuse(&mut inventory,faces,Source::Surface)
+        | fuse(&mut inventory,matches,Source::QueryText)
+        | fuse(&mut inventory,faces.into_iter().map(reposition),Source::Surface)
         | fuse(&mut inventory,singles,Source::TextWord)
-        | fuse(&mut inventory,edges,Source::ContrastEdge)
+        | fuse(&mut inventory,edges.into_iter().map(reposition),Source::ContrastEdge)
         | fuse(&mut inventory,groups,Source::TextGroup);
     let candidates:Vec<_>=inventory.into_iter().enumerate().map(|(i,candidate)|
         json!({"id":format!("c{}",i+1),"region":candidate.region,"sources":candidate.sources})).collect();
     Ok(json!({"image_sha256_base64":format!("{:x}",Sha256::digest(image.png_base64.as_bytes())),
         "width":image.width,"height":image.height,"authority":"review_only","input_dispatched":false,
         "inventory_truncated":truncated||ocr_status=="truncated","ocr_status":ocr_status,
+        "query_match_count":match_count,"shape_region":region,"shape_scope_complete":region==full,
         "candidates":candidates,"timings_us":{"decode":decode_us,"shape":shape_us,"ocr":ocr_us,
         "total":start.elapsed().as_micros()}}))
 }
@@ -220,9 +274,22 @@ fn fusion_keeps_distinct_adjacent_controls_and_merges_sources() {
 
 #[test]
 fn word_groups_respect_lines_and_control_spacing() {
-    let a=TextRegion{line:0,x:10,y:20,w:20,h:10};
+    let a=TextRegion{line:0,x:10,y:20,w:20,h:10,matching_tokens:0};
     let words=[a,TextRegion{x:32,..a},TextRegion{x:90,..a},TextRegion{x:112,line:1,..a}];
     let (single,group)=geometry(&words,200,100);
     assert_eq!(single.len(),4);
     assert_eq!(group,vec![RegionInput{x:10,y:20,width:42,height:10}]);
+}
+
+#[test]
+fn query_matching_preserves_duplicates_and_rejects_cross_line_spans() {
+    let first=TextRegion{line:0,x:10,y:20,w:20,h:10,matching_tokens:1};
+    let second=TextRegion{x:32,matching_tokens:2,..first};
+    let duplicate=[first,second,
+        TextRegion{line:1,y:45,..first},TextRegion{line:1,y:45,..second}];
+    assert_eq!(matching_regions(&duplicate,2,100,100),vec![
+        RegionInput{x:10,y:20,width:42,height:10},
+        RegionInput{x:10,y:45,width:42,height:10}]);
+    assert!(matching_regions(&[first,TextRegion{line:1,..second}],2,100,100).is_empty());
+    assert!(matching_regions(&[first,TextRegion{x:80,..second}],2,100,100).is_empty());
 }

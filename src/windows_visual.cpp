@@ -710,13 +710,16 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
 
 
 extern "C" {
-struct OdReviewTextRegion {uint32_t line,x,y,w,h;};
+struct OdReviewTextRegion {uint32_t line,x,y,w,h,matching_tokens;};
+struct OdReviewTextToken {const uint16_t* units; size_t length;};
 }
 
 extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32_t w,uint32_t h,
+    const OdReviewTextToken* tokens,uint32_t token_count,
     OdReviewTextRegion* output,uint32_t cap,uint32_t* count) noexcept{
     try{
-        need(data&&output&&count&&cap>0&&cap<=512,"review OCR output budget");
+        need(data&&output&&count&&cap>0&&cap<=512&&token_count<=8&&
+            (token_count==0||tokens),"review OCR output budget");
         *count=0;
         need(w>0&&h>0&&w<=OcrEngine::MaxImageDimension()&&h<=OcrEngine::MaxImageDimension()&&
             uint64_t(w)*h<=1920*1080&&size==uint64_t(w)*h*4,"review OCR pixel budget");
@@ -741,7 +744,15 @@ extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32
                 const auto x=uint32_t(std::floor(rect.X)),y=uint32_t(std::floor(rect.Y));
                 const auto right=uint32_t(std::ceil(double(rect.X)+rect.Width));
                 const auto bottom=uint32_t(std::ceil(double(rect.Y)+rect.Height));
-                output[(*count)++]={line_index,x,y,right-x,bottom-y};
+                uint32_t mask=0;
+                if(token_count){
+                    const auto text=word.Text();
+                    for(uint32_t i=0;i<token_count;++i){
+                        if(text.size()==tokens[i].length&&std::memcmp(text.c_str(),tokens[i].units,
+                            tokens[i].length*sizeof(uint16_t))==0)mask|=1u<<i;
+                    }
+                }
+                output[(*count)++]={line_index,x,y,right-x,bottom-y,mask};
             }
             ++line_index;
         }

@@ -130,6 +130,7 @@ impl Settings {
         Ok(json!({"primary":self.primary.describe(false)?,
             "fallback":self.fallback.as_ref().map(|p|p.describe(true)).transpose()?,
             "fallback_requires_separate_approval":true,"account_model_capabilities_verified":false,
+            "configured_visual_call_limit":call_limit()?,
             "remote_available_in_build":cfg!(feature="model"),
             "adapters":[
                 {"provider":"openai","protocol":"responses","reasoning_effort":["none","low","medium","high"],
@@ -839,6 +840,42 @@ pub fn worker_timeout(profile: &Profile) -> Duration {
     Duration::from_millis(u64::from(profile.timeout_ms) + 5000)
 }
 
+const REMOTE_CALL_LIMIT: &str = "OPENDIVE_VISION_CALL_LIMIT";
+static REMOTE_ATTEMPTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn call_limit() -> Result<Option<u32>> {
+    match std::env::var(REMOTE_CALL_LIMIT) {
+        Ok(raw) => Ok(Some(raw.parse::<u32>().ok().filter(|n| *n <= 100)
+            .ok_or_else(|| anyhow::anyhow!("visual call limit must be an integer from 0 to 100"))?)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(_) => bail!("invalid visual call limit encoding"),
+    }
+}
+
+fn check_call_budget(counter: &std::sync::atomic::AtomicU32, limit: Option<u32>, charge: bool) -> Result<()> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if let Some(limit) = limit {
+        if charge {
+            counter.fetch_update(Relaxed, Relaxed, |attempts| (attempts < limit).then(|| attempts + 1))
+                .map_err(|_| anyhow::anyhow!("visual provider call limit reached"))?;
+        } else {
+            ensure!(counter.load(Relaxed) < limit, "visual provider call limit reached");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn visual_budget_counts_attempts_and_stops_at_zero_or_exhaustion() {
+    let counter = std::sync::atomic::AtomicU32::new(0);
+    assert!(check_call_budget(&counter, Some(0), false).is_err());
+    assert!(check_call_budget(&counter, Some(0), true).is_err());
+    check_call_budget(&counter, Some(1), false).unwrap();
+    check_call_budget(&counter, Some(1), true).unwrap();
+    assert!(check_call_budget(&counter, Some(1), false).is_err());
+    assert!(check_call_budget(&counter, Some(1), true).is_err());
+}
+
 /// Upload consent covers one concrete provider and one transmitted image.
 /// A fallback gets a new prompt and never follows an invalid model answer.
 pub fn review_remote(
@@ -851,9 +888,11 @@ pub fn review_remote(
 ) -> Result<Value> {
     use sha2::{Digest, Sha256};
     ensure!(std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),"visual transmission disabled by operator");
+    let limit = call_limit()?;
     let mut inference_calls = 0u8;
     let mut attempt = |profile: &Profile, fallback: bool| -> Result<Value> {
         cancel.check()?;
+        check_call_budget(&REMOTE_ATTEMPTS, limit, false)?;
         let image = resize(&frame.image, profile.max_image_side)?;
         let transmitted_digest = format!("{:x}", Sha256::digest(image.png_base64.as_bytes()));
         let destination = profile.describe(fallback)?;
@@ -865,6 +904,7 @@ pub fn review_remote(
             "transmitted_width":image.width,"transmitted_height":image.height,"authority":"review_only"}),
         )?;
         cancel.check()?;
+        check_call_budget(&REMOTE_ATTEMPTS, limit, true)?;
         inference_calls += 1;
         let mut result =
             crate::worker::visual_model(profile, fallback, query, image, policy, cancel)?;

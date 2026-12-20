@@ -5,7 +5,7 @@ use base64::{Engine as _,engine::general_purpose::STANDARD};
 use serde::{Serialize,Deserialize};
 use serde_json::{json,Value};
 use crate::{semantic::{Window,Snapshot},visual_grounding::RegionInput,visual_delta::{Region,MAX_PIXELS}};
-pub const DEFAULT_MODEL:&str="gpt-6-luna";
+pub const DEFAULT_MODEL:&str="gpt-6.2-sol";
 const MAX_PNG:usize=320*1024;
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -58,7 +58,8 @@ def main():
         root.withdraw()
         app=Workbench(root,args.binary.resolve(strict=True),data)
         app.workspace.set(str(workspace))
-        app.voice.model.set("gemini-4-live")
+        assert app.voice.model.get() == "gemini-4-live"
+        assert app.validated_profile()["OPENDIVE_VISION_CALL_LIMIT"] == "2"
         app.voice.env_key.set(True)
         with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-01"}), \
              patch("operator_voice.messagebox.askyesno", return_value=False), \
@@ -148,11 +149,12 @@ def main():
         assert app.vault.read(target) is None
         rows.append("Windows Credential Manager round trip and deletion")
 
+        app.fields["OPENDIVE_VISION_CALL_LIMIT"].set("0")
         app.fields["OPENDIVE_VISION_CONFIG"].set('{"primary":{"provider":"compatible","model":"fixture","endpoint":"https://example.test/v1/chat/completions"}}')
         app.start(["vision-providers"])
         wait(root,lambda:app.process is None)
         profile=app.review.get("1.0","end")
-        assert "fixture" in profile and "example.test" in profile,profile
+        assert "fixture" in profile and "example.test" in profile and '"configured_visual_call_limit": 0' in profile,profile
         rows.append("perception configuration from production runtime")
         app.close()
     assert all(row and row["submission_to_verified_ms"]>0 for row in verified_timings)

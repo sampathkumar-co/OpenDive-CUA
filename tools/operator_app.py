@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
+    "Remote vision calls per task (0–100)": "OPENDIVE_VISION_CALL_LIMIT",
 }
 KEYS = {
     "Planning gateway": "OPENDIVE_PLANNING_API_KEY", "OpenAI": "OPENDIVE_API_KEY",
@@ -158,7 +160,8 @@ class Workbench:
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
         previous = load(self.data / "providers.json", {})
-        self.fields = {key: tk.StringVar(value=previous.get(key, "")) for key in PROFILES.values()}
+        self.fields = {key: tk.StringVar(value=previous.get(key, "2" if key == "OPENDIVE_VISION_CALL_LIMIT" else ""))
+                       for key in PROFILES.values()}
         root.title("OpenDive")
         root.geometry("1180x790")
         root.minsize(820, 660)
@@ -331,14 +334,14 @@ class Workbench:
             ttk.Label(pane,text=label).grid(row=i,column=0,sticky="w",padx=(0,12),pady=4)
             ttk.Entry(pane,textvariable=self.fields[key]).grid(row=i,column=1,sticky="ew",pady=4)
         buttons=ttk.Frame(pane)
-        buttons.grid(row=6,column=1,sticky="w",pady=(8,14))
+        buttons.grid(row=7,column=1,sticky="w",pady=(8,14))
         ttk.Button(buttons,text="Save configuration",command=self.save_profile).pack(side="left")
         ttk.Button(buttons,text="Inspect perception configuration",command=lambda:self.start(["vision-providers"])).pack(side="left",padx=8)
-        ttk.Label(pane,text="Credentials",style="Section.TLabel").grid(row=7,column=0,sticky="w",pady=(0,6))
+        ttk.Label(pane,text="Credentials",style="Section.TLabel").grid(row=8,column=0,sticky="w",pady=(0,6))
         self.key_slot=tk.StringVar(value="Planning gateway")
-        ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=8,column=0,sticky="ew",padx=(0,12))
+        ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=9,column=0,sticky="ew",padx=(0,12))
         row=ttk.Frame(pane)
-        row.grid(row=8,column=1,sticky="ew")
+        row.grid(row=9,column=1,sticky="ew")
         self.key_entry=ttk.Entry(row,show="•")
         self.key_entry.pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Save key",command=lambda:self.credential(False)).pack(side="left",padx=6)
@@ -461,6 +464,9 @@ class Workbench:
             parts=urlsplit(value)
             if parts.username or parts.password or parts.query or parts.fragment:
                 raise ValueError("Enter an endpoint without credentials, a query or a fragment")
+        limit = profile.setdefault("OPENDIVE_VISION_CALL_LIMIT", "2")
+        if not re.fullmatch(r"[0-9]{1,3}", limit) or int(limit) > 100:
+            raise ValueError("Remote vision calls per task must be between 0 and 100")
         if "OPENDIVE_PLANNING_ENDPOINT" in profile:
             check_endpoint(profile["OPENDIVE_PLANNING_ENDPOINT"])
         if "OPENDIVE_VISION_CONFIG" in profile:

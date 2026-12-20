@@ -19,6 +19,8 @@ def main():
     parser.add_argument("binary",type=Path)
     parser.add_argument("fixture",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--query",default="Inspect")
+    parser.add_argument("--expect-query-matches",type=int)
     args=parser.parse_args()
     user=bind_user32()
     if user.FindWindowW(WINDOW_CLASS,WINDOW_TITLE):
@@ -38,7 +40,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="od-inventory-") as folder:
             request=Path(folder)/"review.json"
             request.write_text(json.dumps({"window":{"pid":fixture.pid,"class":WINDOW_CLASS,"name":WINDOW_TITLE},
-                "query":"Inspect","visual_fallback":True,"inventory_review":True}),encoding="utf-8")
+                "query":args.query,"visual_fallback":True,"inventory_review":True}),encoding="utf-8")
             env={k:v for k,v in os.environ.items() if not k.endswith("_API_KEY")}
             env.update(OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1")
             process=subprocess.Popen([str(args.binary.resolve(strict=True)),"adaptive","--visual-locate",str(request)],
@@ -100,7 +102,11 @@ def main():
         assert event["perception"]["window"]["pid"]==fixture.pid and event["model_calls"]==0
         assert event["authority"]=="review_only" and event["input_dispatched"] is False
         assert event["executable_target"] is False and event["task_completed"] is False
-        print(json.dumps({"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
+        if args.expect_query_matches is not None:
+            assert event["query_match_count"]==args.expect_query_matches,event
+            assert event["shape_scope_complete"] is (args.expect_query_matches!=1),event
+        print(json.dumps({"query_match_count":event.get("query_match_count"),
+            "shape_region":event.get("shape_region"),"candidates":len(event["candidates"]),"ocr_status":event["ocr_status"],
             "capture_us":event["capture_us"],"perception_us":event["timings_us"]["total"],
             "elapsed_us":event["elapsed_us"],"outside_input":clicks,"model_calls":event["model_calls"]}))
     finally:

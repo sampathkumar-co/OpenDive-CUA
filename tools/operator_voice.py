@@ -293,7 +293,7 @@ class VoicePanel:
         self.text_reasoning = tk.BooleanVar()
         self.spoken_progress = tk.BooleanVar()
         self.automatic_mode = False
-        self.model, self.voice = tk.StringVar(), tk.StringVar()
+        self.model, self.voice = tk.StringVar(value="gemini-4-live"), tk.StringVar()
         self.thinking = tk.StringVar()
         self.screen_mode = tk.BooleanVar()
         self.screen_status = tk.StringVar()

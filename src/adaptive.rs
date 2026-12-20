@@ -1307,7 +1307,7 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
         cancel.check()?;
         let capture_us=captured["capture_us"].clone();
         let frame=crate::visual_model::PerceptionFrame::from_capture(&capture,captured)?;
-        let inventory=crate::visual_inventory::review(&frame.image)?;
+        let inventory=crate::visual_inventory::review_query(&frame.image,Some(&r.query))?;
         let mut review=frame.review(inventory,"expanded_inventory")?;
         review["event"]=json!("locate_observation");
         review["route"]=json!("visual_inventory");
