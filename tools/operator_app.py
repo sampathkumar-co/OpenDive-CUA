@@ -28,6 +28,7 @@ BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
+    "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
     "Remote vision calls per task (0–100)": "OPENDIVE_VISION_CALL_LIMIT",
@@ -158,6 +159,7 @@ class Workbench:
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.objective_mode = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
         previous = load(self.data / "providers.json", {})
@@ -293,6 +295,7 @@ class Workbench:
         row=ttk.Frame(pane)
         row.pack(fill="x",pady=(8,12))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
+        ttk.Checkbutton(row,text="Plan browser objective",variable=self.objective_mode).pack(side="left")
         ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
         self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
@@ -489,6 +492,8 @@ class Workbench:
             parts=urlsplit(value)
             if parts.username or parts.password or parts.query or parts.fragment:
                 raise ValueError("Enter an endpoint without credentials, a query or a fragment")
+        if "OPENDIVE_OBJECTIVE_CALL_LIMIT" in profile and not re.fullmatch(r"[0-3]",profile["OPENDIVE_OBJECTIVE_CALL_LIMIT"]):
+            raise ValueError("Objective planning calls must be between 0 and 3")
         limit = profile.setdefault("OPENDIVE_VISION_CALL_LIMIT", "2")
         if not re.fullmatch(r"[0-9]{1,3}", limit) or int(limit) > 100:
             raise ValueError("Remote vision calls per task must be between 0 and 100")
@@ -561,7 +566,12 @@ class Workbench:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
         request={"intent":instruction,"learn":self.learn.get()}
-        if self.route_offer:
+        if self.objective_mode.get():
+            if not self.cloud.get() or not self.route_offer or "browser" not in self.route_offer:
+                self.status.set("Choose a local browser page and enable model fallback to plan an objective")
+                return
+            self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
+        elif self.route_offer:
             self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
         else:
             self.scoped_start(["adaptive","--operator-task"],initial={"kind":"natural",**request},workflow=True)
@@ -619,6 +629,7 @@ class Workbench:
         self.workflow=workflow
         self.window_choices=None
         self.ordered_stopped=None
+        self.ordered_stop_reason=None
         self.ordered_review=False
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
@@ -786,6 +797,17 @@ class Workbench:
         elif name=="browser_ordered_outcome_review":
             self.ordered_review=True
             self.line("Browser",f'{data["verified_steps"]} verified actions · Review the task outcome')
+        elif name=="browser_objective_verified":
+            self.line("Browser","Approved outcome verified in the isolated document")
+            if data.get("reads"):
+                self.show(json.dumps(data["reads"],indent=2,ensure_ascii=True))
+        elif name=="browser_objective_step_checked":
+            self.checks+=1
+            self.line("Browser",f'{data["requirements_checked"]} outcome requirements checked')
+        elif name=="browser_objective_stopped":
+            self.ordered_stop_reason=data.get("reason")
+            self.ordered_stopped=data["verified_actions"]
+            self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
         elif name=="browser_ordered_task_stopped":
             self.ordered_stopped=data["verified_steps"]
             self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
@@ -824,7 +846,7 @@ class Workbench:
             self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
         elif "primary" in data and not self.workflow:
             self.show(json.dumps(data,indent=2,ensure_ascii=True))
-        if name in {"completed","adaptive_browser_completed","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
+        if name in {"completed","adaptive_browser_completed","browser_objective_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
             self.final_verified=True
         usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
@@ -855,7 +877,8 @@ class Workbench:
         self.run_button.configure(state="normal")
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
         if code and self.ordered_stopped is not None and not self.stopping:
-            state=f"Stopped after {self.ordered_stopped} verified browser actions"
+            state=("Objective planning budget is zero" if self.ordered_stop_reason=="planning_budget_zero"
+                   else f"Stopped after {self.ordered_stopped} verified browser actions")
         if not code and self.ordered_review and not self.stopping:
             state="Actions verified. Review the task outcome."
         self.status.set(state)

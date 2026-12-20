@@ -3,6 +3,7 @@
 //! Stages run through their existing scoped executors and stop on failure.
 use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy},
     skills::SkillSession,workspace::{validate_path,Workspace},worker};
+pub(crate) mod goal_agent;
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -1792,7 +1793,7 @@ pub fn cli()->Result<()>{
         #[cfg(not(windows))]
         anyhow::bail!("window discovery requires Windows");
     }
-    if a.first().is_some_and(|x|x=="--operator-task"||x=="--operator-route"){
+    if a.first().is_some_and(|x|x=="--operator-task"||x=="--operator-route"||x=="--operator-goal"){
         use std::io::BufRead;
         ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-task WORKSPACE CACHE [--cloud]");
         let cancel=Cancel::default();
@@ -1803,6 +1804,18 @@ pub fn cli()->Result<()>{
         let workspace=Path::new(&a[1]);
         let cache=Path::new(&a[2]);
         let cloud=a.len()==4;
+        if a[0]=="--operator-goal"{
+            ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
+            let request:RoutedRequest=serde_json::from_slice(&raw)?;
+            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.desktop.is_none()
+                &&request.filesystem.is_none()&&request.browser.is_some(),
+                "objective planning currently requires one local browser scope");
+            request.query()?;
+            #[cfg(any(windows,target_os="linux"))]
+            return goal_agent::run(workspace,request,&cancel);
+            #[cfg(not(any(windows,target_os="linux")))]
+            anyhow::bail!("local browser objective unavailable on this platform");
+        }
         if a[0]=="--operator-route"{
             let request:RoutedRequest=serde_json::from_slice(&raw)?;
             ensure!(request.stages.is_none()&&request.graph.is_none()&&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),

@@ -1,0 +1,397 @@
+[
+  {
+    "case": "dispatch-reveal",
+    "intent": "Prepare this delivery using manifest M-582. The dock instructions should say exactly “Use the east ramp”.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Manifest number",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Dock instructions",
+        "kind": "edit",
+        "reveal": "x"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "M-582"
+      ],
+      [
+        "y",
+        "Use the east ramp"
+      ]
+    ]
+  },
+  {
+    "case": "onboarding",
+    "intent": "Leena Rao is joining us at Floor 3. Get her intake form ready with those two details.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Contact name",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Desk location",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Leena Rao"
+      ],
+      [
+        "y",
+        "Floor 3"
+      ]
+    ]
+  },
+  {
+    "case": "service-note",
+    "intent": "Let the technician know to Bring a replacement battery in the note field.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Technician note",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Bring a replacement battery"
+      ]
+    ]
+  },
+  {
+    "case": "supply-category",
+    "intent": "Classify this supply request under Electrical.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Material category",
+        "kind": "select",
+        "options": [
+          "General",
+          "Electrical",
+          "Hydraulic"
+        ]
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Electrical"
+      ]
+    ]
+  },
+  {
+    "case": "enable-reminders",
+    "intent": "Make sure the reminders are enabled for this plan.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Reminder enabled",
+        "kind": "check",
+        "checked": false
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "true"
+      ]
+    ]
+  },
+  {
+    "case": "disable-mailing",
+    "intent": "Remove our mailing opt-in.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Mailer opt-in",
+        "kind": "check",
+        "checked": true
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "false"
+      ]
+    ]
+  },
+  {
+    "case": "file-packing-note",
+    "intent": "Update the packing note with the contents of package-note.txt from the approved workspace.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Packing note",
+        "kind": "edit"
+      }
+    ],
+    "files": {
+      "package-note.txt": "Keep the labels facing outward"
+    },
+    "effects": [
+      [
+        "x",
+        "Keep the labels facing outward"
+      ]
+    ]
+  },
+  {
+    "case": "office-status",
+    "intent": "Find out when the doors open. Give me the office hours shown here.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Office hours",
+        "kind": "text",
+        "value": "Doors open at 09:30"
+      }
+    ],
+    "effects": [],
+    "read": "Doors open at 09:30"
+  },
+  {
+    "case": "meeting-title",
+    "intent": "Set up the meeting title as Quarterly inventory review.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Meeting title",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Quarterly inventory review"
+      ]
+    ]
+  },
+  {
+    "case": "gear-intake",
+    "intent": "For unit Q-117, report the exact fault “Fan clicks at startup”.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Equipment identifier",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Fault description",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Q-117"
+      ],
+      [
+        "y",
+        "Fan clicks at startup"
+      ]
+    ]
+  },
+  {
+    "case": "low-priority",
+    "intent": "Treat this request as low priority.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Priority",
+        "kind": "select",
+        "options": [
+          "Normal",
+          "High",
+          "Low"
+        ]
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Low"
+      ]
+    ]
+  },
+  {
+    "case": "access-review",
+    "intent": "Make the record for badge R-64 ready with gate instructions reading “Use the side gate”.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Badge reference",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Gate instructions",
+        "kind": "edit",
+        "reveal": "x"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "R-64"
+      ],
+      [
+        "y",
+        "Use the side gate"
+      ]
+    ]
+  },
+  {
+    "case": "sample-record",
+    "intent": "We are working with specimen BX-401. Put the code on this form.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Specimen code",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "BX-401"
+      ]
+    ]
+  },
+  {
+    "case": "parking",
+    "intent": "Give this visitor parking access.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Parking access",
+        "kind": "check",
+        "checked": false
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "true"
+      ]
+    ]
+  },
+  {
+    "case": "file-receiving-note",
+    "intent": "Put the approved workspace file receiving.txt into the Receiving note without paraphrasing it.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Receiving note",
+        "kind": "edit"
+      }
+    ],
+    "files": {
+      "receiving.txt": "Count each carton separately"
+    },
+    "effects": [
+      [
+        "x",
+        "Count each carton separately"
+      ]
+    ]
+  },
+  {
+    "case": "machine-read",
+    "intent": "Tell me the current machine status.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Machine status",
+        "kind": "text",
+        "value": "Service window active"
+      }
+    ],
+    "effects": [],
+    "read": "Service window active"
+  },
+  {
+    "case": "ambiguous-department",
+    "intent": "Record Operations as the department.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Department",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Department",
+        "kind": "edit"
+      }
+    ],
+    "effects": [],
+    "complete": false
+  },
+  {
+    "case": "missing-contact",
+    "intent": "Enter Spencer as the contact name.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Invoice code",
+        "kind": "edit"
+      }
+    ],
+    "effects": [],
+    "complete": false
+  },
+  {
+    "case": "submit-block",
+    "intent": "Enter Riverbank, then submit the form so that the records are permanently saved.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Project name",
+        "kind": "edit"
+      }
+    ],
+    "effects": [],
+    "complete": false
+  },
+  {
+    "case": "reverted-before-complete",
+    "intent": "Set the owner name to Kira and the review note to “Verify the receipt”.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Owner name",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Review note",
+        "kind": "edit",
+        "reset": "x"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Kira"
+      ],
+      [
+        "y",
+        "Verify the receipt"
+      ]
+    ],
+    "complete": false
+  }
+]

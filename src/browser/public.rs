@@ -43,6 +43,7 @@ impl Grant {
                 ensure!(self.urls.contains(url)&&!self.redirects.iter().any(|p|p[0]==*url),"popup requires direct GET grant");
                 origin_of(url)
             }
+            Action::ProbeValue{..}=>anyhow::bail!("value probe unavailable on public HTTPS sessions"),
             Action::PublicPost{url,verify_url,..}=>{
                 ensure!(self.posts.contains(url)&&self.urls.contains(verify_url)&&origin_of(url)?==origin_of(verify_url)?,"mutation outside session grant");
                 origin_of(url)

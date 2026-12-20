@@ -751,7 +751,7 @@ class Browser:
                  "check":{"type","id"},"uncheck":{"type","id"},
                  "check_key":{"type","id"},"uncheck_key":{"type","id"},
                  "activate":{"type","id","verify_id","expected"},
-                 "probe_text":{"type","id","expected"},
+                 "probe_text":{"type","id","expected"},"probe_value":{"type","id","expected"},
                  "open_tab":{"type","tab","from","url","expected_title"},
                  "open_popup":{"type","tab","from","id","url","expected_title"},
                  "switch_tab":{"type","tab","from","expected_url"},
@@ -947,6 +947,20 @@ class Browser:
             self.revalidate(loc,a["id"])
             if kind=="probe_text":details={"matched":actual==a["expected"],"task_outcome_verified":False}
             elif actual!=a["expected"]:raise RuntimeError("text postcondition failed")
+        elif kind=="probe_value":
+            loc=self.locator(a["id"])
+            self.revalidate(loc,a["id"])
+            if not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe value probe")
+            matched=loc.evaluate("""(el, expected) => {
+                const allowed = el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' && !el.multiple ||
+                    el.tagName === 'INPUT' && ['text','search','number','email','tel','url'].includes(el.type);
+                if (!allowed || el.readOnly || /password|one-time-code|cc-/.test(el.autocomplete || ''))
+                    throw Error('unsupported value probe');
+                return el.value === expected;
+            }""",a["expected"])
+            self.revalidate(loc,a["id"])
+            dispatch=0
+            details={"matched":matched,"input_dispatched":False,"task_outcome_verified":False}
         elif kind=="fill":
             loc=self.locator(a["id"])
             # Refuse password, hidden, disabled or non-editable elements.

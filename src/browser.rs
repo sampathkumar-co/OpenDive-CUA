@@ -28,6 +28,7 @@ pub(crate) enum Action{
     Navigate{url:String,expected_title:String},
     Read{id:String,expected:String},
     ProbeText{id:String,expected:String},
+    ProbeValue{id:String,expected:String},
     ReadFrameText{page_url:String,frames:Vec<FrameScope>,id:String,expected:String},
     ClickFrameButton{page_url:String,frames:Vec<FrameScope>,id:String,verify_id:String,before:String,expected:String},
     DragTransition{id:String,destination:String,verify_id:String,before:String,expected:String},
@@ -140,7 +141,7 @@ impl Plan{
                     ensure!(id(s)&&id(destination)&&id(verify_id)&&s!=destination&&s!=verify_id&&destination!=verify_id
                         &&before!=expected&&before.len()<=4096&&expected.len()<=4096,"invalid drag contract");
                 },
-                Action::Read{id:s,expected}|Action::ProbeText{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
+                Action::Read{id:s,expected}|Action::ProbeText{id:s,expected}|Action::ProbeValue{id:s,expected}=>{ensure!(id(s)&&expected.len()<=4096,"read field budget");},
                 Action::ReadFrameText{page_url,frames,id:target,expected}=>{
                     validate_frame_scope(origin,page_url,frames,target)?;
                     ensure!(expected.len()<=4096,"invalid nested frame read");

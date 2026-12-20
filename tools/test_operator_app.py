@@ -105,6 +105,23 @@ def main():
         app.target.set("Workspace files")
         fixture.destroy()
         rows.append("Windows scope was selected from a consented broker inventory")
+
+        app.route_offer={"browser":{"label":"Owned test page","origin":"http://127.0.0.1:12345",
+                                    "url":"http://127.0.0.1:12345/form","expected_title":"Owned test form",
+                                    "python":os.path.abspath(os.sys.executable)}}
+        app.cloud.set(True)
+        app.objective_mode.set(True)
+        app.set_voice_draft("Prepare the form for the morning delivery",time.monotonic())
+        app.run_button.invoke()
+        wait(root,lambda:app.pending is not None)
+        assert app.pending["prompt"].startswith("Open this exact isolated page for the objective?")
+        app.deny.invoke()
+        wait(root,lambda:app.process is None)
+        assert not app.final_verified and app.calls==0
+        app.cloud.set(False)
+        app.objective_mode.set(False)
+        app.route_offer=None
+        rows.append("synthetic transcript reached the production objective broker and navigation denial stopped it")
         app.learn.set(True)
         app.retain.set(True)
         app.task.set("Check if north.txt exists")
