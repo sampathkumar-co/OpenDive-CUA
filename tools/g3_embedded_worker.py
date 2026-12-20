@@ -10,6 +10,9 @@ def embedded_main():
     task=0
     seq=0
     launch_start=time.perf_counter_ns()
+    # Keep optional dependency loading after the broker verifies our identity.
+    # This still runs inside the original first-action deadline.
+    from playwright.sync_api import sync_playwright
     proxy=OriginProxy(sys.argv[1]) if sys.argv[2] in ("proxy_http","proxy_direct") else None
     with sync_playwright() as pw:
         if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed"):raise ValueError("invalid display mode")

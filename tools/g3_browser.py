@@ -8,7 +8,6 @@ from contextlib import ExitStack, contextmanager
 from urllib.parse import urlsplit
 import json,http.client,re,time,socket,threading,select
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from playwright.sync_api import Error as BrowserError, sync_playwright
 
 MAX_STEPS=32
 MAX_TEXT=4096
@@ -193,6 +192,7 @@ class Browser:
     def __enter__(self):
         try:
             if self.owns_browser:
+                from playwright.sync_api import sync_playwright
                 self.pw=sync_playwright().start()
                 if self.transport in ("proxy_http","proxy_direct"):
                     self.proxy=OriginProxy("http://127.0.0.1:"+str(self.allowed[2]));self.owns_proxy=True
@@ -332,6 +332,7 @@ class Browser:
         self.tab_pins[self.active_tab]=(self.page.url,self.page.evaluate_handle("document"))
 
     def _check_saved_tab(self, tab, expected_url):
+        from playwright.sync_api import Error as BrowserError
         page=self.tabs.get(tab)
         saved=self.tab_pins.get(tab)
         if page is None or saved is None or page.is_closed() or saved[0]!=expected_url or page.url!=expected_url:

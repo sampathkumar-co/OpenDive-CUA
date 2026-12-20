@@ -45,3 +45,12 @@ The earlier two verified Flash-Lite fixture actions reported 2,452 input and 130
 | G10 | Prepare setup and limitations internally. Public publication, positioning and discoverability are deferred until applicable qualification is met. G10 is outside the 74 frozen requirements. |
 
 Use the original qualification collector and artifact hashes. Do not substitute development numbers for held-out metrics. The gate checker evaluates evidence completeness at one exact revision. A signed installer, full Skydive comparison and public launch require their own evidence.
+
+
+## Hosted startup follow-up
+
+The first integration run on Windows verified 10/12 live browser cases. Two cold cases stopped before the browser action completed. One reported a 15-second worker handshake deadline and the other reached the fixture's reply deadline. Linux passed, and the same Windows fixture verified 12/12 locally. The local helper now emits the broker identity handshake before importing Playwright. A development regression executes the embedded source with Python site packages disabled and closes the channel before GO. The action deadline, process containment, origin checks, authorization and fixture seeds remain unchanged. This removes optional dependency loading from the identity handshake. The hosted observations alone do not prove the import caused both timeouts. The installer workflow now triggers when either embedded browser source changes.
+
+The independent native provider workflow repeated the historical strict result at 27/35. All eight refusals reported empty WinForms UIA runtime IDs. The strict errors remain visible and the negotiated path retains its separate result.
+
+The owned loopback navigation comparison verified 150/150 tasks per route with zero outside requests. On local HTTP, overall dispatch p95 was 15.544 ms, navigation dispatch p95 was 18.585 ms and full task p95 was 212.719 ms. The proxy-direct cohort measured 38.648 ms, 43.214 ms and 298.396 ms respectively. Proxy-direct recorded zero Playwright routing-callback time, and its warm navigation dispatch p95 still reached 42.338 ms. The observed proxy tail is inside the navigation path and is not explained by browser startup or routed callbacks alone. The test does not isolate proxy socket or Chromium wait time individually. The proxy stays enabled where its isolation is required.

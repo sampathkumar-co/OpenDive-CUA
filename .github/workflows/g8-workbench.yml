@@ -5,6 +5,8 @@ on:
     paths:
       - 'src/**'
       - 'tools/operator_app.py'
+      - 'tools/g3_browser.py'
+      - 'tools/g3_embedded_worker.py'
       - 'tools/operator_voice.py'
       - 'tools/voice_*.py'
       - 'tools/test_voice_live.py'
