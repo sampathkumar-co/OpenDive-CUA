@@ -368,7 +368,7 @@ fn query_matching_preserves_duplicates_and_rejects_cross_line_spans() {
 #[cfg(test)]
 #[test]
 fn contextual_query_requires_a_unique_anchor_and_keeps_duplicates_visible() {
-    let word=|x,y,line,token|TextRegion{x,y,w:20,h:10,line,matching_tokens:1<<token};
+    let word=|x,y,line,token|TextRegion{x,y,w:20,h:10,line,matching_tokens:1u32<<token};
     let inspect=word(60,15,0,9);
     let second=word(60,45,1,9);
     let south=word(4,45,1,12);
