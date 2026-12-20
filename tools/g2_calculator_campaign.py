@@ -110,7 +110,7 @@ def pick(cs,id):
     assert len(v)==1,("missing/ambiguous target",id);return v[0]
 def goal(case,steps,rep):
     assert not calc_pids(),"pre-existing calculator process; no action"
-    host=None;owned=None;scope=None;dispatch=[];goal_us=[];start=time.perf_counter_ns()
+    host=None;owned=None;scope=None;dispatch=[];goal_us=[];profile=[];start=time.perf_counter_ns()
     try:
         subprocess.Popen([os.path.join(os.environ["SystemRoot"],"System32","calc.exe")])
         with Session() as s:
@@ -134,6 +134,7 @@ def goal(case,steps,rep):
                     assert not any(x["target"]["automation_id"]=="CalculatorExpression" for x in cs)
                     v=s.act({"type":"desktop_uia_invoke_appear","target":t["target"],"witness_id":"CalculatorExpression","expected_name":value})
                     dispatch.append(v["dispatch_us"])
+                    profile.append({"automation_id":id,"operation":"invoke_appear",**{k:v[k] for k in ("dispatch_us","prepare_us","verify_us","dispatch_route") if k in v}})
                     assert oracle(scope["child"]["handle"],"CalculatorExpression")==value,"independent expression mismatch"
                     cs=s.act(observe)["controls"]
                     assert pick(cs,"CalculatorExpression")["value"]==value
@@ -145,10 +146,11 @@ def goal(case,steps,rep):
                     v,elapsed=s.invoke_goal(scope,id,display["value"],expected);goal_us.append(elapsed)
                 else:v=s.act({"type":"desktop_uia_invoke","target":t["target"],"witness":display["target"],"expected":display["value"],"value":expected})
                 dispatch.append(v["dispatch_us"])
+                profile.append({"automation_id":id,"operation":"invoke",**{k:v[k] for k in ("dispatch_us","prepare_us","verify_us","dispatch_route") if k in v}})
                 assert oracle(scope["child"]["handle"])==expected,"independent display mismatch"
                 cs=s.act(observe)["controls"]
                 assert pick(cs,"CalculatorResults")["value"]==expected
-            return {"case":case,"rep":rep,"verified":True,"dispatch_us":dispatch,"goal_us":goal_us,"elapsed_us":(time.perf_counter_ns()-start)//1000}
+            return {"case":case,"rep":rep,"verified":True,"dispatch_us":dispatch,"goal_us":goal_us,"action_profile":profile,"elapsed_us":(time.perf_counter_ns()-start)//1000}
     finally:
         if host and owned and k.WaitForSingleObject(owned,0)==258:
             h=host["handle"];title=C.create_unicode_buffer(256);u.GetWindowTextW(h,title,256)
