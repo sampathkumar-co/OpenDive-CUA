@@ -908,7 +908,7 @@ fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,
             #[cfg(windows)]
             {
                 let window=r.desktop.as_ref().context("missing desktop scope")?.window.clone();
-                let request=LocateRequest{window,query:query.clone(),visual_fallback:true,vision_region:None,auto_region:false,vision_invoke:None};
+                let request=LocateRequest{window,query:query.clone(),visual_fallback:true,vision_region:None,auto_region:false,inventory_review:false,vision_invoke:None};
                 ensure!(run_locate(request,false,cancel)?,"no unique local observation");
                 Ok(0)
             }
@@ -1230,6 +1230,7 @@ struct LocateRequest{
     window:crate::skills::DesktopWindow,query:String,#[serde(default)] visual_fallback:bool,
     #[serde(default)] vision_region:Option<crate::visual_grounding::RegionInput>,
     #[serde(default)] auto_region:bool,
+    #[serde(default)] inventory_review:bool,
     #[serde(default)] vision_invoke:Option<LocateInvoke>,
 }
 #[derive(Deserialize)]
@@ -1260,6 +1261,8 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
     validate_locate_query(&r.query)?;r.window.validate()?;
     ensure!(!(r.auto_region&&r.vision_region.is_some())&&vision==(r.auto_region||r.vision_region.is_some()),"vision requires explicit cloud flag and exactly one region mode");
     ensure!(r.vision_invoke.is_none(),"use the foreground-checked desktop-session visual input broker for mutations");
+    ensure!(!r.inventory_review || (r.visual_fallback && !vision),
+        "inventory review is an explicit local-only visual fallback");
     if let Some(region)=r.vision_region{region.validate(4096,4096)?;}
     if vision{ensure!(r.visual_fallback&&cfg!(feature="model")&&cfg!(feature="visual-ocr"),"vision features and visual fallback required");}
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
@@ -1295,6 +1298,26 @@ fn run_locate(r:LocateRequest,vision:bool,cancel:&Cancel)->Result<bool>{
     println!("{}",json!({"event":"semantic_miss","scope":"supported observed UIA control subset","input_dispatched":false}));
     ensure!(r.visual_fallback,"visual fallback not enabled");
     ensure!(cfg!(feature="visual-ocr"),"local visual OCR feature unavailable");
+    if r.inventory_review {
+        let capture=crate::visual_model::ImageRequest{window,process_created:created,region:None};
+        let action=Action::DesktopVisualModelImage{request:capture.clone()};
+        ensure!(consent(&format!("Capture selected window for local candidate inventory? {}",
+            crate::approval::display_json(&action)?),cancel)?,"local inventory observation denied");
+        let captured=worker.action(&action,policy,cancel)?;
+        cancel.check()?;
+        let capture_us=captured["capture_us"].clone();
+        let frame=crate::visual_model::PerceptionFrame::from_capture(&capture,captured)?;
+        let inventory=crate::visual_inventory::review(&frame.image)?;
+        let mut review=frame.review(inventory,"expanded_inventory")?;
+        review["event"]=json!("locate_observation");
+        review["route"]=json!("visual_inventory");
+        review["capture_us"]=capture_us;
+        review["model_calls"]=json!(0);
+        review["task_completed"]=json!(false);
+        review["elapsed_us"]=json!(start.elapsed().as_micros());
+        println!("{review}");
+        return Ok(false);
+    }
     let request=crate::visual_grounding::VisualGroundRequest{native_target:None,window:window.clone(),process_created:created,query:r.query.clone(),region:None};
     let action=Action::DesktopVisualGround{request};
     ensure!(consent(&format!("Capture selected window locally for OCR proposal only? {}",crate::approval::display_json(&action)?),&cancel)?,"visual observation denied");
@@ -1518,13 +1541,27 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
 
 pub fn cli()->Result<()>{
     let a:Vec<_>=std::env::args_os().skip(2).collect();
-    if a.len() == 1 && a[0] == "--local-visual-candidates" {
-        use std::io::BufRead;
-        let mut raw = Vec::new();
-        std::io::stdin().lock().take(438_001).read_until(b'\n', &mut raw)?;
-        ensure!(raw.len() <= 438_000 && raw.last() == Some(&b'\n'), "invalid candidate image request");
-        let image: crate::visual_model::Image = serde_json::from_slice(&raw)?;
-        println!("{}", crate::visual_controls::candidate_inventory(&image)?);
+    if (a.len() == 1 || a.len() == 2 && a[1] == "--stream")
+        && (a[0] == "--local-visual-candidates" || a[0] == "--review-visual-candidates")
+    {
+        use std::io::{BufRead, Write};
+        let mut input=std::io::stdin().lock();
+        let mut output=std::io::stdout().lock();
+        loop {
+            let mut raw=Vec::new();
+            let read=input.by_ref().take(438_001).read_until(b'\n',&mut raw)?;
+            if read==0 && a.len()==2 {break;}
+            ensure!(raw.len()<=438_000 && raw.last()==Some(&b'\n'),"invalid candidate image request");
+            let image:crate::visual_model::Image=serde_json::from_slice(&raw)?;
+            let inventory=if a[0]=="--review-visual-candidates" {
+                crate::visual_inventory::review(&image)?
+            } else {
+                crate::visual_controls::candidate_inventory(&image)?
+            };
+            writeln!(output,"{inventory}")?;
+            output.flush()?;
+            if a.len()==1 {break;}
+        }
         return Ok(());
     }
     if a.len() == 1 && a[0] == "--operator-live-frame" {

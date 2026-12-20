@@ -56,7 +56,7 @@ fn discover(w: usize, h: usize, rgb: &[u8]) -> Result<Vec<RegionInput>> {
     Ok(scan_components(w, h, rgb, false)?.0)
 }
 
-fn scan_components(
+pub(crate) fn scan_components(
     w: usize,
     h: usize,
     rgb: &[u8],

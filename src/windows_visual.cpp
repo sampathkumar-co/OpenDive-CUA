@@ -707,3 +707,44 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
     }catch(const std::exception& e){static thread_local char msg[240];std::snprintf(msg,sizeof(msg),"visual client click refused or outcome uncertain (%s): %.150s",phase,e.what());return msg;}
     catch(...){return "visual client click failed or outcome uncertain";}
 }
+
+
+extern "C" {
+struct OdReviewTextRegion {uint32_t line,x,y,w,h;};
+}
+
+extern "C" int32_t od_review_text_regions(const uint8_t* data,size_t size,uint32_t w,uint32_t h,
+    OdReviewTextRegion* output,uint32_t cap,uint32_t* count) noexcept{
+    try{
+        need(data&&output&&count&&cap>0&&cap<=512,"review OCR output budget");
+        *count=0;
+        need(w>0&&h>0&&w<=OcrEngine::MaxImageDimension()&&h<=OcrEngine::MaxImageDimension()&&
+            uint64_t(w)*h<=1920*1080&&size==uint64_t(w)*h*4,"review OCR pixel budget");
+        auto& r=resources();
+        r.ensure_ocr();
+        SoftwareBitmap image(BitmapPixelFormat::Bgra8,w,h,BitmapAlphaMode::Ignore);
+        Close<SoftwareBitmap> close{image};
+        DataWriter writer;
+        writer.WriteBytes(array_view<const uint8_t>(data,data+size));
+        image.CopyFromBuffer(writer.DetachBuffer());
+        auto result=r.ocr.RecognizeAsync(image).get();
+        const auto angle=result.TextAngle();
+        if(angle && (!std::isfinite(angle.Value())||std::abs(angle.Value())>1.0))return -1;
+        uint32_t line_index=0;
+        for(auto const& line:result.Lines()){
+            for(auto const& word:line.Words()){
+                if(*count==cap)return 1;
+                const auto rect=word.BoundingRect();
+                if(!std::isfinite(rect.X)||!std::isfinite(rect.Y)||!std::isfinite(rect.Width)||
+                    !std::isfinite(rect.Height)||rect.X<0||rect.Y<0||rect.Width<=0||rect.Height<=0||
+                    double(rect.X)+rect.Width>w||double(rect.Y)+rect.Height>h)continue;
+                const auto x=uint32_t(std::floor(rect.X)),y=uint32_t(std::floor(rect.Y));
+                const auto right=uint32_t(std::ceil(double(rect.X)+rect.Width));
+                const auto bottom=uint32_t(std::ceil(double(rect.Y)+rect.Height));
+                output[(*count)++]={line_index,x,y,right-x,bottom-y};
+            }
+            ++line_index;
+        }
+        return 0;
+    }catch(...){return -1;}
+}

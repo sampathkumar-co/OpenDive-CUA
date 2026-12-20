@@ -88,6 +88,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM p,LPARAM l){
  if(hybrid_mode){
     if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);paint_hybrid(w,dc);EndPaint(w,&ps);return 0;}
     if(m==WM_APP+90)return hybrid_count*10+hybrid_clicked;
+    if(m==WM_APP+91&&p<2&&l>=0&&l<4){
+        auto box=hybrid_face(int(p));
+        POINT origin{0,0};
+        if(!ClientToScreen(w,&origin))return 0;
+        const LONG bounds[]={box.left+origin.x,box.top+origin.y,box.right+origin.x,box.bottom+origin.y};
+        return bounds[l];
+    }
     if(m==WM_LBUTTONDOWN||m==WM_LBUTTONUP){
         POINT point{short(LOWORD(l)),short(HIWORD(l))};
         int selected=0;

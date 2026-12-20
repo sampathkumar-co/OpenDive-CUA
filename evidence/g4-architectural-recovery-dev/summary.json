@@ -1,0 +1,909 @@
+{
+  "native_pilot": {
+    "screens": 32,
+    "native_tiles": 1235,
+    "legacy": {
+      "iou_ge_05": 8,
+      "confidence95": [
+        0.1325,
+        0.4211
+      ],
+      "budget128_hits": 8,
+      "text_hits": 5,
+      "icon_hits": 3,
+      "first_tile_ms": 4.456,
+      "warm_tile_ms": {
+        "p50": 3.573,
+        "p95": 7.703,
+        "p99": 8.5
+      },
+      "unique_proposals_median": 57.0
+    },
+    "expanded": {
+      "iou_ge_05": 18,
+      "confidence95": [
+        0.3933,
+        0.7183
+      ],
+      "budget128_hits": 8,
+      "text_hits": 8,
+      "icon_hits": 10,
+      "first_tile_ms": 37.76,
+      "warm_tile_ms": {
+        "p50": 11.502,
+        "p95": 22.445,
+        "p99": 28.009
+      },
+      "unique_proposals_median": 839.5
+    },
+    "review_stages_ms_per_screen": {
+      "decode": {
+        "p50": 30.486,
+        "p95": 103.195,
+        "p99": 106.591
+      },
+      "shape": {
+        "p50": 165.447,
+        "p95": 308.881,
+        "p99": 316.154
+      },
+      "ocr": {
+        "p50": 227.081,
+        "p95": 419.688,
+        "p99": 431.446
+      },
+      "total": {
+        "p50": 407.808,
+        "p95": 755.861,
+        "p99": 779.272
+      }
+    },
+    "ocr_unavailable_tiles": 78,
+    "end_to_end_both_collectors_ms": {
+      "p50": 2361.679,
+      "p95": 6691.269,
+      "p99": 6805.24
+    }
+  },
+  "native_fresh": {
+    "screens": 8,
+    "native_tiles": 335,
+    "legacy": {
+      "iou_ge_05": 1,
+      "confidence95": [
+        0.0224,
+        0.4709
+      ],
+      "budget128_hits": 1,
+      "text_hits": 1,
+      "icon_hits": 0,
+      "first_tile_ms": 3.585,
+      "warm_tile_ms": {
+        "p50": 3.785,
+        "p95": 5.939,
+        "p99": 6.837
+      },
+      "unique_proposals_median": 71.0
+    },
+    "expanded": {
+      "iou_ge_05": 5,
+      "confidence95": [
+        0.3057,
+        0.8632
+      ],
+      "budget128_hits": 0,
+      "text_hits": 2,
+      "icon_hits": 3,
+      "first_tile_ms": 33.757,
+      "warm_tile_ms": {
+        "p50": 12.264,
+        "p95": 23.23,
+        "p99": 33.185
+      },
+      "unique_proposals_median": 934.5
+    },
+    "review_stages_ms_per_screen": {
+      "decode": {
+        "p50": 28.843,
+        "p95": 49.683,
+        "p99": 49.683
+      },
+      "shape": {
+        "p50": 176.138,
+        "p95": 300.543,
+        "p99": 300.543
+      },
+      "ocr": {
+        "p50": 276.585,
+        "p95": 346.531,
+        "p99": 346.531
+      },
+      "total": {
+        "p50": 501.834,
+        "p95": 697.674,
+        "p99": 697.674
+      }
+    },
+    "ocr_unavailable_tiles": 27,
+    "end_to_end_both_collectors_ms": {
+      "p50": 2372.111,
+      "p95": 4024.567,
+      "p99": 4024.567
+    }
+  },
+  "wire": {
+    "gemini-3.8-live-wire": {
+      "native": {
+        "planned": 8,
+        "correct": 1,
+        "confidence95": [
+          0.0224,
+          0.4709
+        ],
+        "bound": 7,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 181.188,
+          "p95": 478.924,
+          "p99": 478.924
+        },
+        "model_wall_ms": {
+          "p50": 3568.007,
+          "p95": 6303.689,
+          "p99": 6303.689
+        },
+        "after_prompt_ms": {
+          "p50": 2391.664,
+          "p95": 3625.015,
+          "p99": 3625.015
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 8,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 1956.86,
+          "p95": 3895.394,
+          "p99": 3895.394
+        },
+        "model_wall_ms": {
+          "p50": 2986.06,
+          "p95": 5673.839,
+          "p99": 5673.839
+        },
+        "after_prompt_ms": {
+          "p50": 948.027,
+          "p95": 3642.482,
+          "p99": 3642.482
+        },
+        "provider_errors": [],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-boxes": {
+      "native": {
+        "planned": 8,
+        "correct": 2,
+        "confidence95": [
+          0.0715,
+          0.5907
+        ],
+        "bound": 8,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 251.921,
+          "p95": 709.226,
+          "p99": 709.226
+        },
+        "model_wall_ms": {
+          "p50": 3016.259,
+          "p95": 3433.864,
+          "p99": 3433.864
+        },
+        "after_prompt_ms": {
+          "p50": 688.423,
+          "p95": 938.814,
+          "p99": 938.814
+        },
+        "provider_errors": [],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-crop": {
+      "targeted_crop": {
+        "planned": 8,
+        "correct": 3,
+        "confidence95": [
+          0.1368,
+          0.6943
+        ],
+        "bound": 5,
+        "wire_bytes": {
+          "p50": 26540,
+          "p95": 47903,
+          "p99": 47903
+        },
+        "image_tokens": [
+          260,
+          266
+        ],
+        "preparation_ms": {
+          "p50": 52.949,
+          "p95": 129.854,
+          "p99": 129.854
+        },
+        "model_wall_ms": {
+          "p50": 2830.507,
+          "p95": 15939.727,
+          "p99": 15939.727
+        },
+        "after_prompt_ms": {
+          "p50": 809.872,
+          "p95": 953.053,
+          "p99": 953.053
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-fresh": {
+      "native": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 4,
+        "wire_bytes": {
+          "p50": 274796,
+          "p95": 290371,
+          "p99": 290371
+        },
+        "image_tokens": [
+          248,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 224.05,
+          "p95": 662.5,
+          "p99": 662.5
+        },
+        "model_wall_ms": {
+          "p50": 3287.603,
+          "p95": 3710.86,
+          "p99": 3710.86
+        },
+        "after_prompt_ms": {
+          "p50": 784.456,
+          "p95": 1103.416,
+          "p99": 1103.416
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call",
+          "missing_terminal_image_usage_or_tool_call",
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-high": {
+      "native": {
+        "planned": 8,
+        "correct": 3,
+        "confidence95": [
+          0.1368,
+          0.6943
+        ],
+        "bound": 7,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          527,
+          528,
+          532
+        ],
+        "preparation_ms": {
+          "p50": 159.505,
+          "p95": 494.761,
+          "p99": 494.761
+        },
+        "model_wall_ms": {
+          "p50": 2906.366,
+          "p95": 4272.223,
+          "p99": 4272.223
+        },
+        "after_prompt_ms": {
+          "p50": 825.653,
+          "p95": 2010.493,
+          "p99": 2010.493
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-medium": {
+      "medium": {
+        "planned": 8,
+        "correct": 1,
+        "confidence95": [
+          0.0224,
+          0.4709
+        ],
+        "bound": 7,
+        "wire_bytes": {
+          "p50": 221983,
+          "p95": 265735,
+          "p99": 265735
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 99.841,
+          "p95": 286.438,
+          "p99": 286.438
+        },
+        "model_wall_ms": {
+          "p50": 3126.702,
+          "p95": 4082.027,
+          "p99": 4082.027
+        },
+        "after_prompt_ms": {
+          "p50": 913.154,
+          "p95": 1022.066,
+          "p99": 1022.066
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-pixels-informed": {
+      "native": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 8,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 167.967,
+          "p95": 551.692,
+          "p99": 551.692
+        },
+        "model_wall_ms": {
+          "p50": 3027.213,
+          "p95": 3350.162,
+          "p99": 3350.162
+        },
+        "after_prompt_ms": {
+          "p50": 787.555,
+          "p95": 1279.019,
+          "p99": 1279.019
+        },
+        "provider_errors": [],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire-pixels": {
+      "native": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 8,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          248,
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 161.442,
+          "p95": 480.89,
+          "p99": 480.89
+        },
+        "model_wall_ms": {
+          "p50": 3029.54,
+          "p95": 3809.643,
+          "p99": 3809.643
+        },
+        "after_prompt_ms": {
+          "p50": 835.217,
+          "p95": 1059.097,
+          "p99": 1059.097
+        },
+        "provider_errors": [],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "gemini-4-live-wire": {
+      "native": {
+        "planned": 8,
+        "correct": 1,
+        "confidence95": [
+          0.0224,
+          0.4709
+        ],
+        "bound": 7,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 158.441,
+          "p95": 494.903,
+          "p99": 494.903
+        },
+        "model_wall_ms": {
+          "p50": 2895.008,
+          "p95": 4327.073,
+          "p99": 4327.073
+        },
+        "after_prompt_ms": {
+          "p50": 825.768,
+          "p95": 1502.763,
+          "p99": 1502.763
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 7,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [
+          260,
+          264
+        ],
+        "preparation_ms": {
+          "p50": 1679.983,
+          "p95": 2872.92,
+          "p99": 2872.92
+        },
+        "model_wall_ms": {
+          "p50": 2878.429,
+          "p95": 3677.464,
+          "p99": 3677.464
+        },
+        "after_prompt_ms": {
+          "p50": 793.818,
+          "p95": 1623.3,
+          "p99": 1623.3
+        },
+        "provider_errors": [
+          "missing_terminal_image_usage_or_tool_call"
+        ],
+        "geometry_only_diagnostic": 0
+      }
+    },
+    "kaggle-gemini-3.8-flash-wire-strict": {
+      "native": {
+        "planned": 8,
+        "correct": 4,
+        "confidence95": [
+          0.2152,
+          0.7848
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 9090.136,
+          "p95": 16379.409,
+          "p99": 16379.409
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 5
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 5,
+        "confidence95": [
+          0.3057,
+          0.8632
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 9824.953,
+          "p95": 13009.543,
+          "p99": 13009.543
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 6
+      }
+    },
+    "kaggle-gemini-3.8-flash-wire": {
+      "native": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 7274.077,
+          "p95": 21148.495,
+          "p99": 21148.495
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 4
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 7290.647,
+          "p95": 13280.552,
+          "p99": 13280.552
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 4
+      }
+    },
+    "kaggle-gpt-6.2-sol-wire-strict": {
+      "native": {
+        "planned": 8,
+        "correct": 8,
+        "confidence95": [
+          0.6756,
+          1
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 1563.213,
+          "p95": 2202.027,
+          "p99": 2202.027
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 8
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 4,
+        "confidence95": [
+          0.2152,
+          0.7848
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 1735.172,
+          "p95": 4692.561,
+          "p99": 4692.561
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 4
+      }
+    },
+    "kaggle-gpt-6.2-sol-wire": {
+      "native": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 262667,
+          "p95": 289527,
+          "p99": 289527
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 2204.501,
+          "p95": 3163.37,
+          "p99": 3163.37
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 8
+      },
+      "resized": {
+        "planned": 8,
+        "correct": 0,
+        "confidence95": [
+          0,
+          0.3244
+        ],
+        "bound": 0,
+        "wire_bytes": {
+          "p50": 62971,
+          "p95": 165592,
+          "p99": 165592
+        },
+        "image_tokens": [],
+        "preparation_ms": {},
+        "model_wall_ms": {
+          "p50": 1864.648,
+          "p95": 5863.746,
+          "p99": 5863.746
+        },
+        "after_prompt_ms": {},
+        "provider_errors": [],
+        "geometry_only_diagnostic": 6
+      }
+    }
+  },
+  "wire_digest_matches": {
+    "gemini-3.8-live-wire": 16,
+    "gemini-4-live-wire-boxes": 8,
+    "gemini-4-live-wire-crop": 0,
+    "gemini-4-live-wire-fresh": 0,
+    "gemini-4-live-wire-high": 8,
+    "gemini-4-live-wire-medium": 0,
+    "gemini-4-live-wire-pixels-informed": 8,
+    "gemini-4-live-wire-pixels": 8,
+    "gemini-4-live-wire": 16,
+    "kaggle-gemini-3.8-flash-wire-strict": 16,
+    "kaggle-gemini-3.8-flash-wire": 16,
+    "kaggle-gpt-6.2-sol-wire-strict": 16,
+    "kaggle-gpt-6.2-sol-wire": 16
+  },
+  "supervised-dry-bound": [
+    {
+      "case": "initial",
+      "status": 1,
+      "wall_ms": 3931.609,
+      "observed_row": 0,
+      "observed_clicks": 0,
+      "stale_injected": false,
+      "diagnostics": [
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "    visual proposal declined"
+      ],
+      "perception_us": 3575951,
+      "inference_us": 3524742,
+      "transport_report_us": 3523126,
+      "verified": null,
+      "dispatched": null,
+      "dispatch_us": null,
+      "witness_verified": null,
+      "capture_us": null,
+      "outcome_verification_us": null
+    }
+  ],
+  "supervised-physical": [
+    {
+      "case": "initial",
+      "status": 0,
+      "wall_ms": 3922.548,
+      "observed_row": 1,
+      "observed_clicks": 1,
+      "stale_injected": false,
+      "diagnostics": [],
+      "perception_us": 3191644,
+      "inference_us": 3140240,
+      "transport_report_us": 3140155,
+      "verified": true,
+      "dispatched": true,
+      "dispatch_us": 544,
+      "witness_verified": true,
+      "capture_us": null,
+      "outcome_verification_us": 172416
+    },
+    {
+      "case": "moved",
+      "status": 0,
+      "wall_ms": 3119.126,
+      "observed_row": 2,
+      "observed_clicks": 1,
+      "stale_injected": false,
+      "diagnostics": [],
+      "perception_us": 2403870,
+      "inference_us": 2357012,
+      "transport_report_us": 2356878,
+      "verified": true,
+      "dispatched": true,
+      "dispatch_us": 667,
+      "witness_verified": true,
+      "capture_us": null,
+      "outcome_verification_us": 171796
+    },
+    {
+      "case": "duplicate",
+      "status": 1,
+      "wall_ms": 2125.719,
+      "observed_row": 0,
+      "observed_clicks": 0,
+      "stale_injected": false,
+      "diagnostics": [
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "    visual proposal declined"
+      ],
+      "perception_us": 1768006,
+      "inference_us": 1719817,
+      "transport_report_us": 1719690,
+      "verified": null,
+      "dispatched": null,
+      "dispatch_us": null,
+      "witness_verified": null,
+      "capture_us": null,
+      "outcome_verification_us": null
+    },
+    {
+      "case": "missing",
+      "status": 1,
+      "wall_ms": 2033.37,
+      "observed_row": 0,
+      "observed_clicks": 0,
+      "stale_injected": false,
+      "diagnostics": [
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "    no eligible visual review candidate"
+      ],
+      "perception_us": null,
+      "inference_us": null,
+      "transport_report_us": null,
+      "verified": null,
+      "dispatched": null,
+      "dispatch_us": null,
+      "witness_verified": null,
+      "capture_us": null,
+      "outcome_verification_us": null
+    },
+    {
+      "case": "stale",
+      "status": 1,
+      "wall_ms": 2382.862,
+      "observed_row": 0,
+      "observed_clicks": 0,
+      "stale_injected": true,
+      "diagnostics": [
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "    visual click geometry changed"
+      ],
+      "perception_us": 1932640,
+      "inference_us": 1871665,
+      "transport_report_us": 1864352,
+      "verified": null,
+      "dispatched": null,
+      "dispatch_us": null,
+      "witness_verified": null,
+      "capture_us": null,
+      "outcome_verification_us": null
+    }
+  ]
+}

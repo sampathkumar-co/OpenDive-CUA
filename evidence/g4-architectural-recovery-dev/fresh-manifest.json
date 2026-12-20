@@ -1,0 +1,184 @@
+{
+  "source": "likaixin/ScreenSpot-Pro",
+  "revision": "210e78d3844251110bff86c95835ebd37a6930fa",
+  "seed": 20261220,
+  "selection": "ranked disjoint Windows applications",
+  "cases": [
+    {
+      "img_filename": "common_windows/screenshot_2024-11-06_19-36-05.png",
+      "bbox": [
+        4700,
+        484,
+        5036,
+        514
+      ],
+      "instruction": "search the paper folder",
+      "instruction_cn": "\u641c\u7d22paper\u6587\u4ef6\u5939",
+      "id": "windows_common_windows_79",
+      "application": "windows_common",
+      "platform": "windows",
+      "img_size": [
+        5120,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "OS",
+      "sha256": "ce6fd1e69bf8606d34c6a0e7fdf8aba0b46054d49b814015c215a140fa1e0ada",
+      "image_file": "windows_common_windows_79.png"
+    },
+    {
+      "img_filename": "quartus_windows/screenshot_2024-12-06_17-30-32.png",
+      "bbox": [
+        1289,
+        329,
+        1311,
+        354
+      ],
+      "instruction": "use selection tool in toolbar of Quartus",
+      "instruction_cn": "\u5728 Quartus \u7684\u5de5\u5177\u680f\u4e2d\u4f7f\u7528\u9009\u62e9\u5de5\u5177",
+      "id": "quartus_windows_2",
+      "application": "quartus",
+      "platform": "windows",
+      "img_size": [
+        1920,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "Dev",
+      "sha256": "b9a961fffacfe308213e582f3c864318e9ed308f1600f1589a86adfd1ede70b1",
+      "image_file": "quartus_windows_2.png"
+    },
+    {
+      "img_filename": "autocad_windows/screenshot_2024-11-29_21-04-04.png",
+      "bbox": [
+        43,
+        72,
+        82,
+        134
+      ],
+      "instruction": "Draw a line",
+      "instruction_cn": "\u753b\u7ebf",
+      "id": "autocad_windows_27",
+      "application": "autocad",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "text",
+      "group": "CAD",
+      "sha256": "c8a6f657a39a32c7c924f8576d3f851b2566cefb87a621ddc8da3ddf964e2094",
+      "image_file": "autocad_windows_27.png"
+    },
+    {
+      "img_filename": "illustrator_windows/screenshot_2024-11-29_17-34-23.png",
+      "bbox": [
+        4836,
+        845,
+        4862,
+        869
+      ],
+      "instruction": "Left top corner type",
+      "instruction_cn": "\u4fee\u6539\u5de6\u4e0a\u89d2\u7684\u7c7b\u578b",
+      "id": "illustrator_windows_25",
+      "application": "illustrator",
+      "platform": "windows",
+      "img_size": [
+        5120,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "sha256": "c644d065e1f7090db012241098880a2533523d5e3ceb867280745eb0061120aa",
+      "image_file": "illustrator_windows_25.png"
+    },
+    {
+      "img_filename": "blender_windows/screenshot_2024-12-02_16-24-02.png",
+      "bbox": [
+        410,
+        1005,
+        648,
+        1022
+      ],
+      "instruction": "Generate a Named Attribute Node.",
+      "instruction_cn": "\u751f\u6210\u4e00\u4e2a\u547d\u540d\u5c5e\u6027\u8282\u70b9\u3002",
+      "id": "blender_windows_9",
+      "application": "blender",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "text",
+      "group": "Creative",
+      "sha256": "7e0cbe82c71bd8a2a0e1ada9d2a6fdc9a5b28c823cc04953f4a0837dd7b858f2",
+      "image_file": "blender_windows_9.png"
+    },
+    {
+      "img_filename": "solidworks_windows/screenshot_2024-12-01_20-46-37.png",
+      "bbox": [
+        148,
+        63,
+        172,
+        93
+      ],
+      "instruction": "Draw a circle.",
+      "instruction_cn": "\u753b\u5706",
+      "id": "solidworks_windows_50",
+      "application": "solidworks",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        1080
+      ],
+      "ui_type": "icon",
+      "group": "CAD",
+      "sha256": "b728a9c6171e29e087d2b1f23ad5c1c8bac3a73ab0ed45176504f63d6c884f95",
+      "image_file": "solidworks_windows_50.png"
+    },
+    {
+      "img_filename": "origin_windows/screenshot_2024-11-16_18-41-27.png",
+      "bbox": [
+        590,
+        405,
+        760,
+        630
+      ],
+      "instruction": "select the scattor plot",
+      "instruction_cn": "\u9009\u62e9\u6563\u70b9\u56fe",
+      "id": "origin_windows_50",
+      "application": "origin",
+      "platform": "windows",
+      "img_size": [
+        3840,
+        2160
+      ],
+      "ui_type": "text",
+      "group": "Scientific",
+      "sha256": "007ff7d2eb954bb06eeb3cace7d8f28ea4c92c9d8a4b2edbfc6d02672144fcdd",
+      "image_file": "origin_windows_50.png"
+    },
+    {
+      "img_filename": "premiere_windows/screenshot_2024-12-07_22-55-10.png",
+      "bbox": [
+        839,
+        884,
+        861,
+        907
+      ],
+      "instruction": "razor tool",
+      "instruction_cn": "\u5243\u5200\u5de5\u5177",
+      "id": "premiere_windows_35",
+      "application": "premiere",
+      "platform": "windows",
+      "img_size": [
+        2560,
+        1440
+      ],
+      "ui_type": "icon",
+      "group": "Creative",
+      "sha256": "bc0382f4f6e4b626450cd47ccc229e61e7ced0369d8737749bdfcf26f66aa3f8",
+      "image_file": "premiere_windows_35.png"
+    }
+  ]
+}

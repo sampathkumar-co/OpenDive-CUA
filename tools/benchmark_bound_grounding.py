@@ -22,6 +22,7 @@ import zlib
 from benchmark_live_window import exercise
 from voice_live import Config, GeminiLive, VoiceError, usage_fields
 from voice_text import NoRedirect
+from visual_transport_encoding import rgb_sub_rows
 
 
 def sha_image(data):
@@ -45,14 +46,7 @@ def rendered_fixture(controls):
 def encode_observation(image):
     # The local inventory consumes the capture encoder's RGB Sub rows.
     size = image.size
-    rgb = image.convert('RGB').tobytes()
-    stride=size[0]*3
-    scanlines=bytearray()
-    for start in range(0,len(rgb),stride):
-        scanline=rgb[start:start+stride]
-        scanlines.append(1)
-        scanlines.extend(scanline[:3])
-        scanlines.extend((scanline[i]-scanline[i-3])&255 for i in range(3,stride))
+    scanlines = rgb_sub_rows(image)
     def chunk(kind,content):
         return struct.pack(">I",len(content))+kind+content+struct.pack(">I",zlib.crc32(kind+content))
     png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",*size,8,2,0,0,0))

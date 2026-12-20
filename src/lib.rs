@@ -53,6 +53,7 @@ mod visual_semantics;
 pub mod perception_provider;
 pub mod visual_local;
 mod visual_controls;
+mod visual_inventory;
 
 pub mod app_identity;
 #[cfg(windows)] mod windows_apps;

@@ -66,13 +66,16 @@ class ExperimentConfig(Config):
         setup = super().setup(None,system)["setup"]
         setup.pop("sessionResumption")
         setup["tools"] = [{"functionDeclarations":[self.declaration]}]
+        if resolution := getattr(self,"media_resolution",None):
+            setup["generationConfig"]["mediaResolution"]=resolution
         return {"setup":setup}
 
 
-def live_call(key, model, image, query, schema, instruction, *, manual_activity=False, audio_path=None):
+def live_call(key, model, image, query, schema, instruction, *, manual_activity=False, audio_path=None, mime="image/png", media_resolution=None):
     tool = "report_" + uuid4().hex
     extended = model == "gemini-3.8-live-extended-thinking"
     config = ExperimentConfig(model, thinking="LOW" if extended else "")
+    config.media_resolution=media_resolution
     schema = {k:v for k,v in schema.items() if k!="additionalProperties"}
     config.declaration = {"name":tool, "description":"Record an observation for review only.", "parameters":schema}
     if extended:
@@ -80,13 +83,14 @@ def live_call(key, model, image, query, schema, instruction, *, manual_activity=
     api = GeminiLive(config,key,system=instruction+" Call the declared reporting function once.")
     audit = {"usage":[], "calls":[], "transport":"live", "tool_name":tool,
              "image_digest":sha_image(image), "images_sent":0, "bound":False,
-             "manual_activity":manual_activity, "reported_turns":[]}
+             "manual_activity":manual_activity, "reported_turns":[],
+             "media_resolution_requested":media_resolution}
     start = time.perf_counter()
     try:
         api.connect()
         if manual_activity or audio_path is not None:
             api.begin()
-        api.image(base64.b64encode(image).decode("ascii"))
+        api.image(base64.b64encode(image).decode("ascii"), mime)
         audit["images_sent"] = 1
         lead_until=time.monotonic()+1.25
         while time.monotonic()<lead_until:
