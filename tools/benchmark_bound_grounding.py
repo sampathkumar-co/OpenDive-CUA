@@ -20,7 +20,7 @@ from uuid import uuid4
 import zlib
 
 from benchmark_live_window import exercise
-from voice_live import Config, GeminiLive, usage_fields
+from voice_live import Config, GeminiLive, VoiceError, usage_fields
 from voice_text import NoRedirect
 
 
@@ -39,7 +39,13 @@ def rendered_fixture(controls):
     for name,l,t,r,b in controls:
         draw.rectangle((l,t,r-1,b-1),fill="#395f6a")
         draw.text(((l+r)//2,(t+b)//2),name,anchor="mm",fill="#fffbe7",font=font)
-    rgb=image.tobytes()
+    return encode_observation(image), size
+
+
+def encode_observation(image):
+    # The local inventory consumes the capture encoder's RGB Sub rows.
+    size = image.size
+    rgb = image.convert('RGB').tobytes()
     stride=size[0]*3
     scanlines=bytearray()
     for start in range(0,len(rgb),stride):
@@ -50,7 +56,7 @@ def rendered_fixture(controls):
     def chunk(kind,content):
         return struct.pack(">I",len(content))+kind+content+struct.pack(">I",zlib.crc32(kind+content))
     png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",*size,8,2,0,0,0))
-    return png+chunk(b"IDAT",zlib.compress(scanlines))+chunk(b"IEND",b""),size
+    return png+chunk(b"IDAT",zlib.compress(scanlines))+chunk(b"IEND",b"")
 
 
 def oracle_box(rect, source):
@@ -168,65 +174,95 @@ def flash(key,png,query,schema,prompt):
     return json.loads(text),value.get("usageMetadata",{})
 
 
-def strict_live(key,png,query,candidates):
-    # No previous context or resumption. The named function is unique to this
-    # host-issued observation and never asks the model to invent a frame ID.
-    offer="review_"+uuid4().hex
-    schema=candidate_schema(candidates).copy()
+def strict_live(key, png, query, candidates, *, connector=None, image_lead=1.25):
+    # A separate socket has one observation, one question and no prior context.
+    offer = "review_" + uuid4().hex
+    slots = [{"id": row["id"], "region": dict(row["region"])} for row in candidates]
+    schema = candidate_schema(slots)
     schema.pop("additionalProperties")
+
     class OneObservation(Config):
-        def setup(self,handle=None,system=None):
-            assert handle is None
-            value=super().setup(None,system)
-            value["setup"]["tools"]=[{"functionDeclarations":[{"name":offer,"parameters":schema,
-                "description":"Report observed candidate identity. No execution."}]}]
+        def setup(self, handle=None, system=None):
+            if handle is not None:
+                raise ValueError("Observation sockets cannot resume")
+            value = super().setup(None, system)
+            value["setup"].pop("sessionResumption")
+            value["setup"]["tools"] = [{"functionDeclarations": [{"name": offer, "parameters": schema,
+                "description": "Report observed candidate identity. No execution."}]}]
             return value
-    client=GeminiLive(OneObservation("gemini-4-live"),key,system=(
+
+    client = GeminiLive(OneObservation("gemini-4-live"), key, connector=connector, system=(
         "Review only the supplied image. Call the supplied function once. Select a visible labelled candidate "
-        "ID only for a unique target. Return none with absent, ambiguous or uncertain status as appropriate."))
-    audit={"offer":offer,"proposal_messages":[],"usage":[],"strictly_bound":False}
-    start=time.perf_counter()
+        "ID only for a unique target. Return none with not_found, ambiguous or uncertain as appropriate."))
+    audit = {"offer": offer, "submitted_image_digest": sha_image(png), "proposal_messages": [],
+             "usage": [], "strictly_bound": False, "image_transmissions": 0, "timeline": []}
+    start = time.perf_counter()
+
+    def mark(event):
+        audit["timeline"].append({"event": event, "ms": round((time.perf_counter() - start) * 1000, 3)})
+
+    def reject(reason):
+        audit["rejection"] = reason
+        return audit
+
     try:
         client.connect()
+        mark("setup_complete")
         client.image(base64.b64encode(png).decode("ascii"))
-        time.sleep(1.25)
-        while early := client.read(.01):
-            if early.get("toolCall") or early.get("serverContent"):
-                audit["pre_query_response"]=True
-                audit["wall_ms"]=round((time.perf_counter()-start)*1000,3)
-                return audit
-        sent=time.perf_counter()
+        audit["image_transmissions"] = 1
+        mark("image_sent")
+        deadline = time.perf_counter() + image_lead
+        while time.perf_counter() < deadline:
+            early = client.read(min(.1, max(0, deadline - time.perf_counter()))) or {}
+            if {"toolCall", "serverContent", "toolCallCancellation", "usageMetadata", "goAway"} & early.keys():
+                audit["pre_query_events"] = sorted(early.keys())
+                return reject("pre_query_output")
         client.text(query)
-        done=False
-        while time.perf_counter()-sent<9:
-            msg=client.read(.1) or {}
-            if usage:=usage_fields(msg.get("usageMetadata")):
+        sent = time.perf_counter()
+        mark("query_sent")
+        terminal = False
+        while time.perf_counter()-sent < 9:
+            msg = client.read(.1) or {}
+            if usage := usage_fields(msg.get("usageMetadata")):
                 audit["usage"].append(usage)
-            for call in msg.get("toolCall",{}).get("functionCalls",[]):
-                name,ident=call.get("name"),call.get("id")
-                audit["proposal_messages"].append({"name":name,"args":call.get("args"),
-                    "response_id_present":isinstance(ident,str) and bool(ident),"post_query_ms":round((time.perf_counter()-sent)*1000,3)})
-                if name==offer and isinstance(ident,str) and ident:
-                    client.send({"toolResponse":{"functionResponses":[{"name":offer,"id":ident,
-                               "response":{"not_executed":True}}]}})
-            if msg.get("toolCallCancellation"):
-                audit["cancelled"]=True
-            if msg.get("serverContent",{}).get("turnComplete"):
-                done=True
-                if audit["usage"]:
-                    break
-        audit["image_tokens"]=sum(x["tokenCount"] for row in audit["usage"]
-                                 for x in row.get("promptTokensDetails",[]) if x["modality"] in ("IMAGE","VIDEO"))
-        calls=audit["proposal_messages"]
-        if (done and not audit.get("cancelled") and audit["image_tokens"]>0 and len(calls)==1
-                and calls[0]["name"]==offer and calls[0]["response_id_present"]):
-            audit["proposal"]=candidate_result(calls[0]["args"],candidates)
-            audit["strictly_bound"]=True
+            content = msg.get("serverContent", {})
+            if "toolCallCancellation" in msg or content.get("interrupted"):
+                return reject("interrupted")
+            for call in msg.get("toolCall", {}).get("functionCalls", []):
+                name, ident = call.get("name"), call.get("id")
+                valid_id = isinstance(ident, str) and bool(ident)
+                audit["proposal_messages"].append({"name": name, "args": call.get("args"),
+                    "response_id_present": valid_id, "post_query_ms": round((time.perf_counter()-sent)*1000, 3)})
+                mark("tool_call")
+                if terminal or len(audit["proposal_messages"]) != 1 or name != offer or not valid_id:
+                    return reject("unexpected_tool_call")
+                client.send({"toolResponse": {"functionResponses": [{"name": offer, "id": ident,
+                            "response": {"executed": False}}]}})
+                mark("tool_acknowledged")
+            if content.get("turnComplete") and content.get("interactionStatus") in (None, "IDLE"):
+                terminal = True
+                mark("turn_terminal")
+            if terminal and audit["usage"]:
+                break
+        audit["terminal"] = terminal
+        audit["image_tokens"] = max((sum(entry["tokenCount"] for entry in row.get("promptTokensDetails", [])
+                                         if entry["modality"] in ("IMAGE", "VIDEO"))
+                                     for row in audit["usage"]), default=0)
+        if not terminal or not audit["image_tokens"] or len(audit["proposal_messages"]) != 1:
+            return reject("missing_terminal_image_usage_or_proposal")
+        audit["proposal"] = candidate_result(audit["proposal_messages"][0]["args"], slots)
+        audit["strictly_bound"] = True
+    except VoiceError as error:
+        audit["error"] = str(error)
+    except ValueError:
+        reject("invalid_proposal_or_protocol")
     except Exception as error:
-        audit["error"]=type(error).__name__
+        audit["error"] = type(error).__name__
+        if type(code := getattr(getattr(error, "rcvd", None), "code", None)) is int:
+            audit["provider_close_code"] = code
     finally:
         client.close()
-    audit["wall_ms"]=round((time.perf_counter()-start)*1000,3)
+        audit["wall_ms"] = round((time.perf_counter() - start) * 1000, 3)
     return audit
 
 
@@ -369,7 +405,7 @@ def main():
         marked=buffer.getvalue()
         report.update(frame_digest=sha_image(png),annotated_digest=sha_image(marked))
         quota_blocked=False
-        for i,(name,query,expected,expected_index) in enumerate(cases):
+        for name,query,expected,expected_index in cases:
             actual,local_ms=ocr_results.get(query,({"status":"not_measured","candidates":[]},None))
             exact=[c["target"]["name"] for c in semantic if c["target"]["name"]==query]
             ocr_status=actual["status"]
@@ -403,8 +439,10 @@ def main():
                     row["series"][mode]=datum
                     if quota_blocked:
                         break
-                if i in (0,1) and not quota_blocked:
-                    row["series"]["isolated_live"]=strict_live(key,marked,query,candidates)
+                if not quota_blocked:
+                    datum = strict_live(key, marked, query, candidates)
+                    row["series"]["isolated_live"] = datum
+                    quota_blocked = "429" in datum.get("error", "") or datum.get("provider_close_code") in (1008, 1013)
             for datum in row["series"].values():
                 p=datum.get("proposal")
                 if p:
