@@ -341,6 +341,21 @@
     "point_hits_after_format_diagnostics": 28,
     "format_failures": 4
   },
+  "kaggle-pilot-gemini-4-neon": {
+    "attempted": 32,
+    "correct": 29,
+    "errors": {},
+    "median_wall_ms": 16343.531,
+    "p95_wall_ms": 193583.143,
+    "box_iou_ge_05": 0,
+    "reported_tokens": {},
+    "wilson95_independent_screens": [
+      0.7578,
+      0.9676
+    ],
+    "point_hits_after_format_diagnostics": 29,
+    "format_failures": 1
+  },
   "kaggle-pilot-gpt-6-luna": {
     "attempted": 32,
     "correct": 24,
