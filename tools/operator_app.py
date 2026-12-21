@@ -30,6 +30,7 @@ PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
+    "Extra research recovery calls (0–2)": "OPENDIVE_RESEARCH_RECOVERY_CALLS",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
     "Remote vision calls per task (0–100)": "OPENDIVE_VISION_CALL_LIMIT",
@@ -571,6 +572,8 @@ class Workbench:
                 raise ValueError("Enter an endpoint without credentials, a query or a fragment")
         if "OPENDIVE_OBJECTIVE_CALL_LIMIT" in profile and not re.fullmatch(r"[0-3]",profile["OPENDIVE_OBJECTIVE_CALL_LIMIT"]):
             raise ValueError("Objective planning calls must be between 0 and 3")
+        if "OPENDIVE_RESEARCH_RECOVERY_CALLS" in profile and not re.fullmatch(r"[0-2]",profile["OPENDIVE_RESEARCH_RECOVERY_CALLS"]):
+            raise ValueError("Extra research recovery calls must be between 0 and 2")
         limit = profile.setdefault("OPENDIVE_VISION_CALL_LIMIT", "2")
         if not re.fullmatch(r"[0-9]{1,3}", limit) or int(limit) > 100:
             raise ValueError("Remote vision calls per task must be between 0 and 100")
@@ -737,6 +740,8 @@ class Workbench:
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=self.research_paused=False
+        self.research_review=None
+        self.planning_provider_error=None
         self.timeline.delete(*self.timeline.get_children())
         self.show("")
         self.meter.set("Awaiting runtime events")
@@ -903,6 +908,15 @@ class Workbench:
         elif name=="public_research_paused":
             self.research_paused=True
             self.line("Browser","Read-only research checkpoint saved before output")
+        elif name=="public_research_review":
+            self.research_review=data.get("decision")
+            if self.research_review=="insufficient":
+                self.line("Browser","Sources observed. The requested outcome still lacks evidence.")
+            elif self.research_review=="unsupported":
+                self.line("Browser","Research objective needs an unsupported operation.")
+        elif name=="planning_provider_response":
+            self.planning_provider_error=data.get("http_status")
+            self.line("Model",f'Provider returned HTTP {self.planning_provider_error}')
         elif name in {"browser_objective_verified","native_objective_verified","public_research_verified"}:
             self.line("Windows" if name.startswith("native") else "Browser","Approved objective verified")
             if data.get("reads"):
@@ -996,6 +1010,10 @@ class Workbench:
         if code and self.ordered_stopped is not None and not self.stopping:
             state=("Objective planning budget is zero" if self.ordered_stop_reason=="planning_budget_zero"
                    else f"Stopped after {self.ordered_stopped} verified actions")
+        if code and self.research_review in {"insufficient","unsupported"} and not self.stopping:
+            state="Research incomplete. No delivery verified."
+        if code and self.planning_provider_error==429 and not self.stopping:
+            state="Planning quota or rate limit reached"
         if not code and self.ordered_review and not self.stopping:
             state="Actions verified. Review the task outcome."
         self.status.set(state)

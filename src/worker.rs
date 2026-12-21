@@ -29,7 +29,13 @@ enum Request{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-enum Reply{Value{value:Value},Error{message:String},ProviderUnavailable{http_code:u16}}
+enum Reply{
+    Value{value:Value},
+    Error{message:String},
+    ProviderUnavailable{http_code:u16},
+    PlanningHttp{code:u16,retry_after_secs:Option<u64>},
+    InvalidPlanningReply{message:String,usage:Value},
+}
 struct Running{
     child:Option<Child>,
     #[cfg(windows)] job:Option<crate::windows_job::Job>,
@@ -196,6 +202,8 @@ fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
         Reply::Value{value}=>Ok(value),
         Reply::Error{message}=>bail!("{message}"),
         Reply::ProviderUnavailable{http_code}=>Err(crate::perception_provider::Unavailable(http_code).into()),
+        Reply::PlanningHttp{code,retry_after_secs}=>Err(crate::planner::PlanningHttp{code,retry_after_secs}.into()),
+        Reply::InvalidPlanningReply{message,usage}=>Err(crate::planner::InvalidPlanningReply{message,usage}.into()),
     }
 }
 pub fn action(workspace:&Workspace,policy:Policy,a:&Action,cancel:&Cancel)->Result<Value>{
@@ -223,7 +231,16 @@ pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Ca
     Ok(plan)
 }
 fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel)->Result<T>{
-    let (proposal,metrics):(T,Value)=serde_json::from_value(invoke(request,cancel,Duration::from_secs(35))?)?;
+    let response=invoke(request,cancel,Duration::from_secs(35)).inspect_err(|error|{
+        if let Some(invalid)=error.downcast_ref::<crate::planner::InvalidPlanningReply>(){
+            println!("{}",invalid.usage);
+        }
+        if let Some(status)=error.downcast_ref::<crate::planner::PlanningHttp>(){
+            println!("{}",serde_json::json!({"event":"planning_provider_response",
+                "http_status":status.code,"retry_after_secs":status.retry_after_secs.filter(|secs|*secs!=u64::MAX)}));
+        }
+    })?;
+    let (proposal,metrics):(T,Value)=serde_json::from_value(response)?;
     println!("{metrics}");
     Ok(proposal)
 }
@@ -250,7 +267,7 @@ pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::N
     query.validate()?;
     let mut proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone()},cancel)?;
     proposal.coalesce_document_output();
-    proposal.validate()?;
+    proposal.validate().map_err(crate::adaptive::native_objective::NativeContractRejected)?;
     Ok(proposal)
 }
 pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::ObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::goal_agent::BrowserObjective>{
@@ -259,7 +276,8 @@ pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::Object
     proposal.validate()?;
     Ok(proposal)
 }
-pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel)->Result<bool>{
+pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel)
+    ->Result<crate::adaptive::goal_agent::ResearchDecision>{
     query.validate()?;
     planning_reply(&Request::ResearchSupport{query:query.clone()},cancel)
 }
@@ -365,9 +383,14 @@ pub fn entry()->Result<()>{
     ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
     let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
         Ok(value)=>Reply::Value{value},
-        Err(e)=>match e.downcast_ref::<crate::perception_provider::Unavailable>(){
-            Some(status)=>Reply::ProviderUnavailable{http_code:status.0},
-            None=>Reply::Error{message:format!("{e:#}")},
+        Err(e)=>{
+            if let Some(status)=e.downcast_ref::<crate::perception_provider::Unavailable>(){
+                Reply::ProviderUnavailable{http_code:status.0}
+            }else if let Some(status)=e.downcast_ref::<crate::planner::PlanningHttp>(){
+                Reply::PlanningHttp{code:status.code,retry_after_secs:status.retry_after_secs}
+            }else if let Some(invalid)=e.downcast_ref::<crate::planner::InvalidPlanningReply>(){
+                Reply::InvalidPlanningReply{message:invalid.message.clone(),usage:invalid.usage.clone()}
+            }else{Reply::Error{message:format!("{e:#}")}}
         },
     };
     let b=serde_json::to_vec(&reply)?;
@@ -594,7 +617,7 @@ impl PersistentDesktop {
         let value=match serde_json::from_slice::<Reply>(&bytes)?{
             Reply::Value{value}=>value,
             Reply::Error{message}=>bail!("{message}"),
-            Reply::ProviderUnavailable{..}=>bail!("unexpected desktop worker reply"),
+            Reply::ProviderUnavailable{..}|Reply::PlanningHttp{..}|Reply::InvalidPlanningReply{..}=>bail!("unexpected desktop worker reply"),
         };
         self.count+=1;
         let expected_pid=self.running.child.as_ref().context("missing desktop worker")?.id();

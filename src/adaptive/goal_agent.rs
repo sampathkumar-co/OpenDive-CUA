@@ -34,6 +34,8 @@ pub(crate) struct ObjectiveQuery{
     research:Vec<ResearchPage>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     research_destination:bool,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    repair:bool,
 }
 
 impl ObjectiveQuery{
@@ -44,8 +46,11 @@ impl ObjectiveQuery{
                 json!({"position":index+1,"text":text})).collect();
             json!({"page":page.number,"title":page.title,"passages":passages})
         }).collect();
-        json!({"instruction":self.observation.intent,"requirements":objective_clauses(&self.observation.intent),
-            "quote_only":quote_only(&self.observation.intent),"pages":pages})
+        let mut view=json!({"instruction":self.observation.intent,"quote_only":quote_only(&self.observation.intent),"pages":pages});
+        if self.repair{
+            view["previous_review"]=json!("The prior draft lacked sufficient support. Reselect source passages and produce a revised answer only if the full question is supported.");
+        }
+        view
     }
     pub(crate) fn is_research(&self)->bool{!self.research.is_empty()}
     pub(crate) fn allows_output(&self)->bool{names_text_output(&self.observation.intent)}
@@ -66,7 +71,7 @@ impl ObjectiveQuery{
             return Ok(());
         }
         self.observation.validate()?;
-        ensure!(self.verified_requirements.len()<=4,"verified requirement budget");
+        ensure!(!self.repair&&self.verified_requirements.len()<=4,"invalid browser objective metadata");
         Ok(())
     }
 }
@@ -151,6 +156,40 @@ fn limiter_with_default(default:u8)->Result<u8>{
         Err(std::env::VarError::NotPresent)=>Ok(default),
         Err(error)=>Err(error.into()),
     }
+}
+
+fn research_recovery_budget()->Result<usize>{
+    match std::env::var("OPENDIVE_RESEARCH_RECOVERY_CALLS"){
+        Ok(raw)=>{
+            let count:usize=raw.parse().context("invalid research recovery budget")?;
+            ensure!(count<=2,"research recovery budget exceeds two calls");
+            Ok(count)
+        }
+        Err(std::env::VarError::NotPresent)=>Ok(0),
+        Err(error)=>Err(error.into()),
+    }
+}
+
+pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{
+    let status=error.downcast_ref::<crate::planner::PlanningHttp>()?;
+    match(status.code,status.retry_after_secs){
+        (503,None)=>Some(Duration::from_millis(500)),
+        (503,Some(seconds @ 0..=2))=>Some(Duration::from_secs(seconds)),
+        _=>None,
+    }
+}
+
+fn research_retry_delay(error:&anyhow::Error)->Option<Duration>{
+    recovery_delay(error).or_else(||error.is::<crate::planner::InvalidPlanningReply>().then_some(Duration::ZERO))
+}
+
+pub(super) fn wait_for_research_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{
+    let start=Instant::now();
+    while start.elapsed()<delay{
+        task.check()?;
+        std::thread::sleep(delay.saturating_sub(start.elapsed()).min(Duration::from_millis(20)));
+    }
+    task.check()
 }
 
 pub(super) struct ObjectiveSession<'a>{
@@ -274,15 +313,6 @@ impl CitationProposal{
 #[serde(deny_unknown_fields)]
 struct ResearchPage{number:u8,url:String,title:String,passages:Vec<String>}
 
-// Keep literal clauses in the contract so the evidence selector cannot silently
-// drop a coordinated request. The independent reviewer gets the full request
-// as well, since clause boundaries alone don't establish meaning.
-fn objective_clauses(intent:&str)->Vec<&str>{
-    intent.split(|ch|matches!(ch,';'|'?'|'\n'))
-        .flat_map(|part|part.split(". ")).flat_map(|part|part.split(" and "))
-        .map(str::trim).filter(|part|!part.is_empty()).collect()
-}
-
 fn quote_only(intent:&str)->bool{
     let text=intent.to_ascii_lowercase();
     ["quote only","only original quotations","only the quotation","without a summary"]
@@ -311,17 +341,13 @@ enum ResearchDestination{Display,Workspace,Native}
 #[derive(Debug,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResearchCoverage{
-    complete_request:bool,
-    checks:Vec<ClauseCheck>,
+    decision:ResearchDecision,
+    evidence:Vec<(u8,usize)>,
 }
 
-#[derive(Debug,Deserialize)]
-#[serde(tag="status",rename_all="snake_case",deny_unknown_fields)]
-enum ClauseCheck{
-    Supported{clause:usize,page:u8,passage:usize,#[serde(default)] answer_excerpt:Option<String>},
-    Delivery{clause:usize},
-    Incomplete{clause:usize},
-}
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum ResearchDecision{Supported,Insufficient,Unsupported}
 
 impl ResearchSupportQuery{
     pub(crate) fn validate(&self)->Result<()>{
@@ -330,7 +356,6 @@ impl ResearchSupportQuery{
         RouteQuery{intent:self.intent.clone(),offers:vec![RouteOffer{route:Route::Browser,
             label:"Approved public evidence".into()}]}.validate()?;
         if let Some(answer)=&self.answer{validate_research_answer(answer)?;}
-        ensure!((1..=12).contains(&objective_clauses(&self.intent).len()),"research objective clause budget");
         for source in &self.sources{
             crate::browser::public_research_origin(&source.url)?;
             ensure!((1..=3).contains(&source.passages.len())&&source.passages.iter().all(|p|!p.is_empty()&&p.len()<=850),
@@ -340,39 +365,25 @@ impl ResearchSupportQuery{
     }
 
     pub(crate) fn review_view(&self)->Value{
-        json!({"instruction":self.intent,"requirements":objective_clauses(&self.intent),
-            "sources":self.sources,"answer":self.answer,"approved_destination":self.destination})
+        json!({"instruction":self.intent,"sources":self.sources,"answer":self.answer,
+            "approved_destination":self.destination})
     }
 
-    pub(crate) fn verify(&self,coverage:ResearchCoverage)->Result<bool>{
-        let count=objective_clauses(&self.intent).len();
-        if !coverage.complete_request||coverage.checks.len()!=count{return Ok(false);}
-        let mut checked=BTreeSet::new();
-        let mut substantive=false;
-        for check in coverage.checks{
-            let clause=match check{
-                ClauseCheck::Supported{clause,page,passage,answer_excerpt}=>{
-                    ensure!(page>0&&passage>0&&self.sources.iter().any(|source|
-                        source.number==page&&passage<=source.passages.len()),"coverage cited an unobserved excerpt");
-                    if let Some(answer)=&self.answer{
-                        if !answer_excerpt.as_deref().is_some_and(|excerpt|
-                            excerpt.trim().len()>=8&&answer.contains(excerpt)){return Ok(false);}
-                    }else if answer_excerpt.is_some(){return Ok(false);}
-                    substantive=true;
-                    clause
-                }
-                ClauseCheck::Delivery{clause}=>{
-                    if self.destination==ResearchDestination::Display{return Ok(false);}
-                    clause
-                }
-                ClauseCheck::Incomplete{clause}=>{
-                    ensure!((1..=count).contains(&clause),"unknown incomplete clause");
-                    return Ok(false);
-                }
-            };
-            if !(1..=count).contains(&clause)||!checked.insert(clause){return Ok(false);}
+    pub(crate) fn verify(&self,coverage:ResearchCoverage)->Result<ResearchDecision>{
+        ensure!(coverage.evidence.len()<=9,"research review citation budget");
+        let mut cited=BTreeSet::new();
+        for &(page,passage) in &coverage.evidence{
+            ensure!(passage>0&&self.sources.iter().any(|source|
+                source.number==page&&passage<=source.passages.len()),"coverage cited an unobserved excerpt");
+            ensure!(cited.insert((page,passage)),"coverage repeated an excerpt");
         }
-        Ok(substantive)
+        if coverage.decision==ResearchDecision::Supported{
+            ensure!(self.sources.iter().all(|source|cited.iter().any(|(page,_)|*page==source.number)),
+                "review did not bind every approved source to evidence");
+        }else{
+            ensure!(cited.is_empty(),"inconclusive review included completion evidence");
+        }
+        Ok(coverage.decision)
     }
 }
 
@@ -658,6 +669,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     }
     let task=ObjectiveSession::start(cancel)?;
     let plan_budget=usize::from(limiter_with_default(3)?);
+    let recovery_budget=research_recovery_budget()?;
     // Discovery already spends one planning call. Its native handoff accepts
     // only an exact editable label named by the user and freshly observed.
     let destination_calls=usize::from(!discover&&request.desktop.is_some());
@@ -728,69 +740,103 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     let mut drive=|observe:&mut dyn FnMut(usize)->Result<ResearchPage>|{
         let pages=(0..urls.len()).map(&mut *observe).collect::<Result<Vec<_>>>()?;
         let mut query=ObjectiveQuery{observation:BrowserQuery{intent:request.intent.clone(),origin:origin.clone(),
-            controls:vec![]},verified_requirements:vec![],research:pages,research_destination:request.desktop.is_some()||discover_destination};
+            controls:vec![]},verified_requirements:vec![],research:pages,
+            research_destination:request.desktop.is_some()||discover_destination,repair:false};
         query.validate()?;
         let resuming=receipt.is_some();
-        let proposal=if let Some(saved)=receipt.take(){
-            saved.resolve(&query.research)?
+        let cached=if let Some(saved)=receipt.take(){
+            Some(saved.resolve(&query.research)?)
         }else{
             let cached=learned_excerpts.as_ref().and_then(|excerpts|ResearchReceipt{
                 before_write:true,support_version:2,excerpts:excerpts.clone(),output:output_parameter.clone(),
             }.resolve(&query.research).ok());
-            if let Some(proposal)=cached{
+            if cached.is_some(){
                 reused=true;
                 println!("{}",json!({"event":"public_research_skill_resolved","current_sources_verified":true}));
-                proposal
-            }else{
-                ensure!(plan_budget>=research_calls+destination_calls+2,"research requires selection and independent support checks within the model budget");
-                loop{
-                    task.approve(&format!("Send the instruction and these observed public passages to {} for selection? {}",
-                        crate::planner::planning_destination()?,crate::approval::display_json(&query.research_selection_view())?))?;
-                    research_calls+=1;
-                    println!("{}",json!({"event":"model_call_attempt","phase":"public_research","call":research_calls}));
-                    let candidate=worker::browser_objective_cloud(&query,cancel)?;
-                    if !matches!(candidate,BrowserObjective::Abstain{})||research_calls!=usize::from(discover)+1||
-                        research_calls+destination_calls+1>=plan_budget{
-                        break candidate;
-                    }
-                    task.approve("The selection was inconclusive. Reobserve the same approved pages and retry once?")?;
-                    for index in 0..query.research.len(){
-                        query.research[index]=observe(index)?;
-                    }
-                    query.validate()?;
-                    println!("{}",json!({"event":"public_research_reobserved","pages":query.research.len()}));
-                }
             }
+            cached
         };
-        let BrowserObjective::Research{citations,answer,..}=proposal else{
-            anyhow::bail!("planner abstained from the public research objective");
-        };
-        let answer=answer.filter(|_|!quote_only(&request.intent));
-        let citations=citations.iter().map(|proposal|proposal.resolve(&query.research)).collect::<Result<Vec<_>>>()?;
-        ensure!(citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"repeated public excerpt");
-        let approved=query.research.iter().map(|page|{
-            let mut chosen=citations.iter().filter(|citation|citation.page==page.number).peekable();
-            ensure!(chosen.peek().is_some(),"research proposal omitted an approved page");
-            let extracts=chosen.map(|c|page.passages.get(c.passage as usize-1).context("unobserved passage"))
-                .collect::<Result<Vec<_>>>()?;
-            Ok(ResearchPage{number:page.number,url:page.url.clone(),title:page.title.clone(),
-                passages:extracts.into_iter().cloned().collect()})
-        }).collect::<Result<Vec<_>>>()?;
+        ensure!(cached.is_some()||plan_budget>=research_calls+destination_calls+2,
+            "research requires selection and independent support checks within the model budget");
         let output=output_parameter.clone();
-        task.approve(&format!("Verify these selected public excerpts for the objective? {}",
-            crate::approval::display_json(&approved)?))?;
-        let verified=verify_research_selection(observe,&query.research,&citations,answer.as_deref())?;
-        if !reused&&!resuming{
-            let destination=if request.desktop.is_some()||discover_destination{ResearchDestination::Native}
-                else if output.is_some(){ResearchDestination::Workspace}else{ResearchDestination::Display};
-            let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone(),destination};
-            task.approve(&format!("Send the rechecked excerpts to {} for an independent support decision? {}",
-                crate::planner::planning_destination()?,crate::approval::display_json(&support.review_view())?))?;
-            research_calls+=1;
-            println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
-            ensure!(worker::research_support(&support,cancel)?,
-                "verified source text does not establish the requested research outcome");
-        }
+        let mut cached=cached;
+        let mut retried=false;
+        let mut repair=false;
+        let (citations,approved,answer,verified)=loop{
+            let proposal=if let Some(saved)=cached.take(){saved}else{
+                query.repair=repair;
+                task.approve(&format!("Send the instruction and these observed public passages to {} for selection? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&query.research_selection_view())?))?;
+                research_calls+=1;
+                println!("{}",json!({"event":"model_call_attempt","phase":"public_research","call":research_calls}));
+                match worker::browser_objective_cloud(&query,cancel){
+                    Ok(candidate) if !matches!(candidate,BrowserObjective::Abstain{})=>candidate,
+                    failed=>{
+                        let delay=match &failed{Ok(_)=>Some(Duration::ZERO),Err(error)=>research_retry_delay(error)};
+                        if let Some(delay)=delay.filter(|_|!retried&&!repair&&
+                            research_calls+destination_calls+2<=plan_budget+recovery_budget){
+                            task.approve("Selection stopped before any write. Refresh the same approved pages and try again once?")?;
+                            wait_for_research_retry(&task,delay)?;
+                            for (index,page) in query.research.iter_mut().enumerate(){*page=observe(index)?;}
+                            query.validate()?;
+                            retried=true;
+                            println!("{}",json!({"event":"public_research_reobserved","pages":query.research.len()}));
+                            continue;
+                        }
+                        failed?
+                    }
+                }
+            };
+            let BrowserObjective::Research{citations,answer,..}=proposal else{
+                anyhow::bail!("planner abstained from the public research objective");
+            };
+            let answer=answer.filter(|_|!quote_only(&request.intent));
+            let citations=citations.iter().map(|proposal|proposal.resolve(&query.research)).collect::<Result<Vec<_>>>()?;
+            ensure!(citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"repeated public excerpt");
+            let approved=query.research.iter().map(|page|{
+                let mut chosen=citations.iter().filter(|citation|citation.page==page.number).peekable();
+                ensure!(chosen.peek().is_some(),"research proposal omitted an approved page");
+                let extracts=chosen.map(|c|page.passages.get(c.passage as usize-1).context("unobserved passage"))
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(ResearchPage{number:page.number,url:page.url.clone(),title:page.title.clone(),
+                    passages:extracts.into_iter().cloned().collect()})
+            }).collect::<Result<Vec<_>>>()?;
+            task.approve(&format!("Verify these selected public excerpts for the objective? {}",
+                crate::approval::display_json(&approved)?))?;
+            let verified=verify_research_selection(observe,&query.research,&citations,answer.as_deref())?;
+            if !reused&&!resuming{
+                let destination=if request.desktop.is_some()||discover_destination{ResearchDestination::Native}
+                    else if output.is_some(){ResearchDestination::Workspace}else{ResearchDestination::Display};
+                let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone(),destination};
+                task.approve(&format!("Send the rechecked excerpts to {} for an independent support decision? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&support.review_view())?))?;
+                research_calls+=1;
+                println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
+                let decision=match worker::research_support(&support,cancel){
+                    Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget=>{
+                        let Some(delay)=research_retry_delay(&error) else{return Err(error)};
+                        task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
+                        wait_for_research_retry(&task,delay)?;
+                        retried=true;
+                        research_calls+=1;
+                        println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
+                        worker::research_support(&support,cancel)?
+                    }
+                    decision=>decision?,
+                };
+                println!("{}",json!({"event":"public_research_review","decision":decision,"effect_dispatched":false}));
+                if decision==ResearchDecision::Insufficient&&!repair&&
+                    research_calls+destination_calls+2<=plan_budget+recovery_budget{
+                    task.approve("The evidence review found a gap. Refresh the approved pages and try one revised selection?")?;
+                    for (index,page) in query.research.iter_mut().enumerate(){*page=observe(index)?;}
+                    query.validate()?;
+                    repair=true;
+                    continue;
+                }
+                ensure!(decision==ResearchDecision::Supported,"verified source text does not establish the requested research outcome");
+            }
+            break (citations,approved,answer,verified);
+        };
         println!("{}",json!({"event":"public_research_support_verified","cached":reused||resuming}));
         first_useful=Some(start.elapsed().as_micros());
         if let Some((path,checkpoint))=pause.take(){
@@ -912,7 +958,8 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         let mut output=None;
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
-            let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),research:vec![],research_destination:false};
+            let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),
+                research:vec![],research_destination:false,repair:false};
             approve(&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
                 crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
@@ -1059,26 +1106,31 @@ mod tests{
     use super::*;
 
     #[test]
-    fn independent_coverage_requires_each_clause_and_observed_evidence(){
+    fn independent_review_requires_bound_evidence_and_every_source(){
         let query=ResearchSupportQuery{intent:"State the delivery date and name the carrier. Export the answer.".into(),
             sources:vec![ResearchPage{number:1,url:"https://example.org/report".into(),title:"Report".into(),
-                passages:vec!["The carrier is Parcel Delivery and delivery is on 12 May.".into()]}],
+                passages:vec!["The carrier is Parcel Delivery and delivery is on 12 May.".into()]},
+                ResearchPage{number:2,url:"https://example.org/order".into(),title:"Order".into(),
+                passages:vec!["Delivery is on 12 May.".into()]}],
             answer:Some("Delivery is on 12 May. The carrier is Parcel Delivery.".into()),
             destination:ResearchDestination::Workspace};
-        let supported=|clause,excerpt:&str|json!({"clause":clause,"status":"supported","page":1,
-            "passage":1,"answer_excerpt":excerpt});
-        let delivery=json!({"clause":3,"status":"delivery"});
-        let date=supported(1,"Delivery is on 12 May");
-        let carrier=supported(2,"carrier is Parcel Delivery");
-        let verify=|checks:Vec<Value>|query.verify(serde_json::from_value(
-            json!({"complete_request":true,"checks":checks})).unwrap());
-        assert!(verify(vec![date.clone(),carrier.clone(),delivery.clone()]).unwrap());
-        assert!(!verify(vec![date.clone(),delivery.clone()]).unwrap());
-        assert!(!verify(vec![date.clone(),date.clone(),delivery.clone()]).unwrap());
-        assert!(!verify(vec![date.clone(),supported(2,"carrier is someone else"),delivery.clone()]).unwrap());
-        let mut wrong=carrier;
-        wrong["passage"]=json!(2);
-        assert!(verify(vec![date,wrong,delivery]).is_err());
+        let verify=|decision:&str,evidence:Value|query.verify(serde_json::from_value(
+            json!({"decision":decision,"evidence":evidence})).unwrap());
+        assert_eq!(verify("supported",json!([[1,1],[2,1]])).unwrap(),ResearchDecision::Supported);
+        assert_eq!(verify("insufficient",json!([])).unwrap(),ResearchDecision::Insufficient);
+        for evidence in [json!([[1,1]]),json!([[1,1],[1,1],[2,1]]),json!([[1,1],[2,2]])]{
+            assert!(verify("supported",evidence).is_err());
+        }
+        assert!(verify("insufficient",json!([[1,1]])).is_err());
+    }
+
+    #[test]
+    fn cooldown_does_not_retry_rate_limits_or_long_provider_delays(){
+        let status=|code,retry_after_secs|crate::planner::PlanningHttp{code,retry_after_secs}.into();
+        assert_eq!(recovery_delay(&status(503,None)),Some(Duration::from_millis(500)));
+        assert_eq!(recovery_delay(&status(503,Some(2))),Some(Duration::from_secs(2)));
+        assert!(recovery_delay(&status(503,Some(5))).is_none());
+        assert!(recovery_delay(&status(429,Some(1))).is_none());
     }
 
     #[cfg(any(windows,target_os="linux"))]

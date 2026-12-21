@@ -26,10 +26,15 @@ def main():
     mode.add_argument("--checkpoint",action="store_true")
     parser.add_argument("--learn",action="store_true")
     parser.add_argument("--case",type=Path,help="Declared independent export case (JSON)")
+    parser.add_argument("--model",default=MODEL)
+    parser.add_argument("--local-endpoint",help="owned, literal loopback HTTP test provider")
+    parser.add_argument("--recovery-calls",type=int,choices=(0,1,2),default=0)
     args=parser.parse_args()
     if args.learn and args.checkpoint:
         parser.error("choose learning or checkpoint verification")
-    key=os.environ["GEMINI_API_KEY"]
+    if args.local_endpoint and not args.local_endpoint.startswith("http://127.0.0.1:"):
+        parser.error("local test endpoint must be a literal loopback address")
+    key=None if args.local_endpoint else os.environ["GEMINI_API_KEY"]
     urls=["https://www.rfc-editor.org/rfc/rfc2606.html","https://www.rfc-editor.org/rfc/rfc6761.html"]
     expected="example.com"
     case=None
@@ -53,8 +58,10 @@ def main():
             app.objective_mode.set(True)
             app.cloud.set(True)
             app.diagnostics.set(True)
-            app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(ENDPOINT)
-            app.fields["OPENDIVE_MODEL"].set(MODEL)
+            app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(args.local_endpoint or ENDPOINT)
+            app.fields["OPENDIVE_MODEL"].set(args.model)
+            if args.recovery_calls:
+                app.fields["OPENDIVE_RESEARCH_RECOVERY_CALLS"].set(str(args.recovery_calls))
             scope={"urls":urls}
             if case and case.get("discover"):
                 scope={"discover":True,"discover_destination":case.get("discover_destination",False)}
@@ -183,8 +190,8 @@ def main():
                     all(url in actual for url in urls) and (not expected or actual.casefold().count(expected)>=minimum)
                     and all(term.casefold() in actual.casefold() for term in required))
             if case and case.get("expect_abstention"):
-                refused=("planner abstained from the public research objective",
-                         "verified source text does not establish the requested research outcome")
+                refused=case.get("stop_diagnostics",["planner abstained from the public research objective",
+                         "verified source text does not establish the requested research outcome"])
                 passed=(not worked["verified"] and not output.exists() and worked["model_calls"]>=1
                     and any(reason in item for item in worked["diagnostics"] for reason in refused))
             result={"verified":passed,"transfer":bool(args.transfer),"checkpoint":args.checkpoint,"learned_replay":args.learn,

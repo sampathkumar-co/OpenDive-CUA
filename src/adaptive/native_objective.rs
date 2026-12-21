@@ -213,6 +213,16 @@ pub(crate) fn research_destination(label:Option<String>)->NativeObjective{
 enum Target{Uia(UiaTarget),Document(NativeDocumentTarget),DocumentValue(UiaTarget)}
 
 #[cfg(windows)]
+#[derive(Debug)]
+pub(crate) struct NativeContractRejected(pub(crate) anyhow::Error);
+#[cfg(windows)]
+impl std::fmt::Display for NativeContractRejected{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"native action contract rejected: {}",self.0)}
+}
+#[cfg(windows)]
+impl std::error::Error for NativeContractRejected{}
+
+#[cfg(windows)]
 struct Control{offer:Offer,target:Target,value:Option<String>}
 
 #[cfg(windows)]
@@ -476,6 +486,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     }
     task.approve("Inspect live controls in this application for the objective and its final verification?")?;
     let mut calls=0;
+    let mut retried_contract=false;
     let mut vision_calls=0;
     let mut actions=0;
     let mut reads=Vec::new();
@@ -548,7 +559,22 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
                 calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
-                worker::native_objective_cloud(&query,cancel)?
+                match worker::native_objective_cloud(&query,cancel){
+                    Err(error) if !retried_contract&&calls<budget=>{
+                        let delay=goal_agent::recovery_delay(&error).or_else(||
+                            (error.is::<NativeContractRejected>()||error.is::<crate::planner::InvalidPlanningReply>())
+                                .then_some(std::time::Duration::ZERO));
+                        let Some(delay)=delay else{return Err(error)};
+                        task.approve("No proposed native action was dispatched. Refresh the approved application and request one corrected plan?")?;
+                        goal_agent::wait_for_research_retry(&task,delay)?;
+                        observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                        retried_contract=true;
+                        println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len(),
+                            "reason":"pre_dispatch_planning_failure"}));
+                        continue;
+                    }
+                    result=>result?,
+                }
             };
             if research.is_some(){
                 ensure!(matches!(&plan,NativeObjective::Controls{goals,follow_up:false}

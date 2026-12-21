@@ -1,0 +1,17 @@
+{
+  "positive_threshold": 10,
+  "positives": [
+    {"id":"native-a","route":"document","text":"The invoice goes to the archive desk.","old":"archive desk","new":"shipping desk","filename":"invoice-routing.txt","intent":"Replace \"archive desk\" with \"shipping desk\" in the current document. Export a new copy named invoice-routing.txt in the workspace."},
+    {"id":"native-b","route":"document","text":"Keep twelve filters for the March inspection.","old":"twelve","new":"eighteen","filename":"inspection-copy.txt","intent":"In the current document replace \"twelve\" with \"eighteen\" and save a new workspace copy of the result as inspection-copy.txt."},
+    {"id":"unfamiliar-a","route":"installed_application","intent":"Use a disposable Windows Magnifier session to report its current magnification without changing it.","witness":"Independent read of the enabled zoom state from the same approved instance."},
+    {"id":"unfamiliar-b","route":"installed_application","intent":"Use a disposable Narrator settings window to report the selected narration voice without enabling Narrator.","witness":"Independent read of the selected voice and witness that Narrator remained disabled."},
+    {"id":"web-a","route":"public","discover":true,"urls":[],"instruction":"What produces the solar wind? Cite the supporting source and save your answer and evidence as a new workspace file named registration-notes.txt.","required":["sun","plasma"]},
+    {"id":"web-b","route":"public","discover":true,"urls":[],"instruction":"State Archimedes' principle of buoyancy and cite the supporting source. Save your answer and evidence as a new workspace file named registration-notes.txt.","required":["displaced","fluid"]},
+    {"id":"handoff-a","route":"transfer","urls":["https://www.rfc-editor.org/rfc/rfc865.html"],"instruction":"Quote only the original passage defining the Quote of the Day service. Transfer that quotation and its source URL to Receiving note.","expected":"quote","minimum_occurrences":1},
+    {"id":"handoff-b","route":"transfer","urls":["https://www.rfc-editor.org/rfc/rfc866.html"],"instruction":"Quote only the service description of the Active Users protocol. Transfer that quotation and its source URL to Receiving note.","expected":"active","minimum_occurrences":1},
+    {"id":"learn-a","route":"learn","urls":["https://www.rfc-editor.org/rfc/rfc913.html"],"instruction":"Quote only the original statement describing the Simple File Transfer Protocol. Put that quotation and its source URL in Receiving note.","expected":"file","minimum_occurrences":1},
+    {"id":"learn-b","route":"learn","urls":["https://www.rfc-editor.org/rfc/rfc915.html"],"instruction":"Quote only the statement describing the network mail path service. Put the quotation and its source URL in Receiving note.","expected":"mail","minimum_occurrences":1},
+    {"id":"restart-a","route":"checkpoint","urls":["https://www.rfc-editor.org/rfc/rfc869.html"],"instruction":"Quote only an original passage describing the host-monitoring protocol. Export the quotation and source URL to the new workspace file registration-notes.txt.","expected":"host","minimum_occurrences":1},
+    {"id":"restart-b","route":"checkpoint","urls":["https://www.rfc-editor.org/rfc/rfc887.html"],"instruction":"Quote only an original passage that identifies the resource location service. Export the quotation and source URL to the new workspace file registration-notes.txt.","expected":"resource","minimum_occurrences":1}
+  ]
+}
