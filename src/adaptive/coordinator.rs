@@ -52,6 +52,7 @@ pub(super) struct Coordinator<'a>{
     effects:Cell<usize>,
     observations:Cell<usize>,
     reason:Cell<Option<&'static str>>,
+    read_only:Cell<bool>,
     reads:RefCell<Vec<Value>>,
 }
 
@@ -62,13 +63,14 @@ impl<'a> Coordinator<'a>{
         let state=Self{intent,scopes,task:goal_agent::ObjectiveSession::start(cancel)?,cancel,
             requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false}]),
             acceptance_slot:Cell::new(0),in_flight:Cell::new(false),effects:Cell::new(0),observations:Cell::new(0),
-            reason:Cell::new(None),reads:RefCell::new(Vec::new())};
+            reason:Cell::new(None),read_only:Cell::new(false),reads:RefCell::new(Vec::new())};
         println!("{}",json!({"event":"objective_started","intent_sha256":hash(&json!(state.intent))?,
             "authorized_scope_kinds":state.scopes}));
         Ok(state)
     }
     pub(super) fn session(&self)->&goal_agent::ObjectiveSession<'a>{&self.task}
     pub(super) fn intent(&self)->&str{&self.intent}
+    pub(super) fn is_read_only(&self)->bool{self.read_only.get()}
     pub(super) fn require(&self,criterion:Criterion)->usize{
         let mut requirements=self.requirements.borrow_mut();
         let slot=requirements.len();
@@ -90,6 +92,7 @@ impl<'a> Coordinator<'a>{
     }
     pub(super) fn dispatch_mutation(&self)->Result<()>{
         self.cancel.check()?;
+        ensure!(!self.read_only.get(),"the discovered objective grants only read-only work");
         ensure!(!self.in_flight.replace(true),"cannot replay an uncertain objective effect");
         self.progress(Progress::ActionDispatched);
         Ok(())
@@ -134,6 +137,186 @@ impl<'a> Coordinator<'a>{
         println!("{}",serde_json::to_string(&event)?);
         result
     }
+}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum DiscoveryCapability{Workspace,InstalledApplication}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DiscoveryQuery{
+    pub(crate) intent:String,
+    pub(crate) capabilities:Vec<DiscoveryCapability>,
+}
+
+impl DiscoveryQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096
+            &&!self.intent.chars().any(char::is_control)
+            &&(1..=2).contains(&self.capabilities.len()),"invalid objective discovery envelope");
+        Ok(())
+    }
+}
+
+#[derive(Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum DiscoveredStage{
+    Workspace{requirement:String},
+    InstalledApplication{requirement:String,application:String},
+}
+
+impl DiscoveredStage{
+    fn requirement(&self)->&str{
+        match self{Self::Workspace{requirement}|Self::InstalledApplication{requirement,..}=>requirement}
+    }
+}
+
+#[derive(Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum DiscoveryPlan{
+    Contract{stages:Vec<DiscoveredStage>},
+    Abstain{},
+}
+
+impl DiscoveryPlan{
+    fn into_contract(self,query:&DiscoveryQuery)->Result<Vec<DiscoveredStage>>{
+        let Self::Contract{stages}=self else{anyhow::bail!("no complete objective contract proposed");};
+        ensure!((1..=4).contains(&stages.len()),"discovered objective stage limit");
+        let mut remaining=query.intent.trim();
+        for stage in &stages{
+            let excerpt=stage.requirement();
+            ensure!(!excerpt.is_empty()&&excerpt.trim()==excerpt&&excerpt.len()<=2048,
+                "invalid objective requirement excerpt");
+            remaining=remaining.strip_prefix(excerpt).context("requirement does not match the original instruction")?;
+            if let Some(next)=remaining.chars().next(){
+                ensure!(next.is_whitespace(),"requirements must end at a source phrase boundary");
+            }
+            remaining=remaining.trim_start();
+            match stage{
+                DiscoveredStage::Workspace{..}=>ensure!(query.capabilities.iter().any(|c|matches!(c,DiscoveryCapability::Workspace)),
+                    "workspace capability was not offered"),
+                DiscoveredStage::InstalledApplication{application,..}=>{
+                    ensure!(query.capabilities.iter().any(|c|matches!(c,DiscoveryCapability::InstalledApplication)),
+                        "application discovery capability was not offered");
+                    crate::app_identity::query_valid(application)?;
+                }
+            }
+        }
+        ensure!(remaining.is_empty(),"objective requirements omit original instruction text");
+        Ok(stages)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag="mode",rename_all="snake_case",deny_unknown_fields)]
+pub(super) enum DiscoveryCheckpoint{Pause{name:String},Resume{name:String}}
+
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveryBoundary{
+    version:u8,
+    verified_prefix:usize,
+    pending_mutation:bool,
+    contract:DiscoveryPlan,
+}
+
+pub(super) fn discover(workspace:&Path,cache:&Path,learn:bool,checkpoint:Option<DiscoveryCheckpoint>,
+    state:&Coordinator<'_>)->Result<()>{
+    use crate::workflow_checkpoint::{self,Checkpoint};
+    let mut capabilities=vec![DiscoveryCapability::Workspace];
+    if cfg!(windows){capabilities.push(DiscoveryCapability::InstalledApplication);}
+    let query=DiscoveryQuery{intent:state.intent().to_owned(),capabilities};
+    let mut resume=None;
+    let mut pause=None;
+    if let Some(checkpoint)=checkpoint{
+        let name=match &checkpoint{DiscoveryCheckpoint::Pause{name}|DiscoveryCheckpoint::Resume{name}=>name};
+        ensure!(name.strip_suffix(".json").is_some_and(|n|!n.is_empty()&&n.len()<=64
+            &&n.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-'||c==b'_')),
+            "invalid objective checkpoint name");
+        let path=Workspace::open(workspace)?.root().join(name);
+        let digest=workflow_checkpoint::workflow_digest(&serde_json::to_vec(&("discovery-contract-v1",&query))?);
+        let envelope=Checkpoint::for_scope(&digest,workspace,cache)?;
+        match checkpoint{
+            DiscoveryCheckpoint::Pause{..}=>pause=Some((path,envelope)),
+            DiscoveryCheckpoint::Resume{..}=>{
+                let saved=Checkpoint::read(&path,&envelope)?;
+                let boundary:DiscoveryBoundary=serde_json::from_str(saved.boundary())?;
+                ensure!(boundary.version==1&&boundary.verified_prefix==1&&!boundary.pending_mutation,
+                    "objective checkpoint has no replay-safe read-only boundary");
+                resume=Some((path,boundary.contract.into_contract(&query)?));
+            }
+        }
+    }
+    let mut resumed_path=None;
+    let contract=if let Some((path,contract))=resume{
+        resumed_path=Some(path);
+        contract
+    }else if exact_workspace_question(&query.intent).is_some(){
+        vec![DiscoveredStage::Workspace{requirement:query.intent.clone()}]
+    }else{
+        query.validate()?;
+        state.session().approve(&format!("Send the instruction and available capability names to {} for a read-only objective contract? {}",
+            crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"objective_contract"}));
+        crate::worker::objective_contract(&query,state.cancel)?.into_contract(&query)?
+    };
+    state.session().approve(&format!("Approve these requirements in this order? Every observation and application activation still requires its own scope approval. {}",
+        crate::approval::display_json(&contract)?))?;
+    if let Some(path)=resumed_path{
+        ensure!(contract.len()>1,"objective checkpoint has no remaining stage");
+        state.session().approve("Consume this checkpoint once and revalidate the read-only prefix before continuing?")?;
+        workflow_checkpoint::claim(&path,state.cancel)?;
+    }
+    let checkpoint_payload=if pause.is_some(){
+        ensure!(contract.len()>1,"pausing requires a remaining read-only stage");
+        // Copy only the operator-approved contract. No observed values are written.
+        let wire=serde_json::json!({"version":1,"verified_prefix":1,"pending_mutation":false,
+            "contract":{"kind":"contract","stages":contract}});
+        let payload=serde_json::to_string(&wire)?;
+        ensure!(payload.len()<=512,"objective contract exceeds durable checkpoint capacity");
+        state.session().approve("Save the approved read-only contract and its first verified stage as a new checkpoint in this workspace?")?;
+        Some(payload)
+    }else{None};
+    let names:Vec<_>=(1..=contract.len()).map(|index|index.to_string()).collect();
+    let stages:Vec<_>=names.iter().enumerate().map(|(index,id)|ScheduledStage{
+        id,dependencies:if index==0{&[]}else{&names[index-1..index]},condition:None,exact_effect:false,
+    }).collect();
+    let schedule=Schedule::new(Some(state),stages.len());
+    state.read_only.set(true);
+    let end=if pause.is_some(){1}else{stages.len()};
+    let (observed,skipped,_)=schedule.run(&stages[..end],state.cancel,|index,_|{
+        let requirement=contract[index].requirement().to_owned();
+        match &contract[index]{
+            DiscoveredStage::Workspace{..}=>{
+                let request=Request::Natural{intent:requirement,learn,use_skills:true,model_recovery:false,initial_plan:None};
+                run_workspace(workspace,cache,request,false,state.cancel,0,Some(state)).map(|calls|(calls,None))
+            }
+            DiscoveredStage::InstalledApplication{application,..}=>{
+                #[cfg(windows)]
+                {
+                    let raw=serde_json::to_vec(&json!({"intent":requirement,"launch_app":application,"learn":false}))?;
+                    native_objective::launch(workspace,cache,&raw,state.cancel,Some(state)).map(|_|(0,None))
+                }
+                #[cfg(not(windows))]
+                {let _=application; anyhow::bail!("installed application discovery requires Windows")}
+            }
+        }
+    },|index,_,event|{
+        let status=match event{
+            StageEvent::Started=>"started",StageEvent::Skipped=>"blocked",
+            StageEvent::Observed{verified:true,..}=>"verified",StageEvent::Observed{..}=>"observed",
+            StageEvent::Stopped=>"stopped",
+        };
+        println!("{}",json!({"event":"objective_stage","stage":index+1,"status":status}));
+    })?;
+    if let Some((path,envelope))=pause{
+        ensure!(observed==1&&skipped==0&&schedule.slot_accepted(0)&&!state.in_flight.get(),
+            "no verified read-only prefix to checkpoint");
+        envelope.write(&path,&checkpoint_payload.context("missing checkpoint contract")?,state.cancel)?;
+        state.checkpointed();
+    }else if observed==contract.len()&&skipped==0&&schedule.accepted(){state.accept_original();}
+    Ok(())
 }
 
 // Persist only the safe restart boundary. The existing checkpoint envelope
@@ -195,6 +378,17 @@ impl<'a,'state> Schedule<'a,'state>{
         Self{objective,slots}
     }
 
+    fn slot_accepted(&self,index:usize)->bool{
+        self.objective.zip(self.slots.get(index)).is_some_and(|(state,slot)|state.requirements.borrow()[*slot].satisfied)
+    }
+
+    fn accepted(&self)->bool{
+        self.objective.is_some_and(|state|{
+            let requirements=state.requirements.borrow();
+            self.slots.iter().all(|&slot|requirements[slot].satisfied)
+        })
+    }
+
     pub(super) fn run(&self,stages:&[ScheduledStage<'_>],cancel:&Cancel,
         mut execute:impl FnMut(usize,usize)->Result<(usize,Option<bool>)>,
         mut report:impl FnMut(usize,usize,StageEvent),
@@ -245,6 +439,20 @@ pub(super) enum StageEvent{Skipped,Started,Observed{used:usize,probe:Option<bool
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn discovery_contract_cannot_rephrase_skip_or_reorder_requirements(){
+        let query=DiscoveryQuery{intent:"Inspect the workspace. Read a window.".into(),
+            capabilities:vec![DiscoveryCapability::Workspace,DiscoveryCapability::InstalledApplication]};
+        let plan=|left:&str,right:&str|DiscoveryPlan::Contract{stages:vec![
+            DiscoveredStage::Workspace{requirement:left.into()},
+            DiscoveredStage::InstalledApplication{requirement:right.into(),application:"Example".into()},
+        ]};
+        assert!(plan("Inspect the workspace.","Read a window.").into_contract(&query).is_ok());
+        assert!(plan("Inspect the workspace.","Read a window").into_contract(&query).is_err());
+        assert!(plan("Inspect the workspace.","Read its window.").into_contract(&query).is_err());
+        assert!(plan("Read a window.","Inspect the workspace.").into_contract(&query).is_err());
+    }
+
     #[test]
     fn a_stage_cannot_complete_the_parent_or_an_unrun_stage(){
         let cancel=Cancel::default();

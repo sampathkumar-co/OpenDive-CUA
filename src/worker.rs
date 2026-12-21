@@ -26,6 +26,7 @@ enum Request{
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
+    ObjectiveContract{query:crate::adaptive::coordinator::DiscoveryQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -314,6 +315,11 @@ pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Re
     crate::adaptive::validate_route_proposal(query,&proposal)?;
     Ok(proposal)
 }
+pub(crate) fn objective_contract(query:&crate::adaptive::coordinator::DiscoveryQuery,cancel:&Cancel)
+    ->Result<crate::adaptive::coordinator::DiscoveryPlan>{
+    query.validate()?;
+    planning_reply(&Request::ObjectiveContract{query:query.clone()},cancel)
+}
 pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
     query.validate()?;
     let proposal=planning_reply(&Request::WorkflowCloud{query:query.clone()},cancel)?;
@@ -334,6 +340,7 @@ fn perform(req:Request)->Result<Value>{
         Request::NativeObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query,profile.as_ref())?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
+        Request::ObjectiveContract{query}=>Ok(serde_json::to_value(crate::planner::objective_contract(&query)?)?),
         Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{

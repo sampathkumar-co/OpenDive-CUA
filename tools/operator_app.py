@@ -313,7 +313,7 @@ class Workbench:
         self.run_button=ttk.Button(row,text="Run task",style="Primary.TButton",command=self.run_task)
         self.run_button.pack(side="left",padx=(8,0))
         ttk.Button(row,text="Open workflow…",command=self.pick_graph).pack(side="left",padx=(8,0))
-        ttk.Button(row,text="Research checkpoint…",command=self.research_checkpoint).pack(side="left",padx=(8,0))
+        ttk.Button(row,text="Objective checkpoint…",command=self.research_checkpoint).pack(side="left",padx=(8,0))
         row=ttk.Frame(pane)
         row.pack(fill="x",pady=(8,12))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
@@ -675,11 +675,12 @@ class Workbench:
         self.tabs.select(0)
 
     def research_checkpoint(self):
-        if self.process or not (self.route_offer and "public_research" in self.route_offer):
-            self.status.set("Choose a public research objective first")
+        auto_discovery = not self.route_offer and self.objective_mode.get() and self.cloud.get()
+        if self.process or not (auto_discovery or self.route_offer and "public_research" in self.route_offer):
+            self.status.set("Choose public research or enable automatic read-only objective discovery")
             return
         dialog=tk.Toplevel(self.root)
-        dialog.title("Research checkpoint")
+        dialog.title("Read-only objective checkpoint" if auto_discovery else "Research checkpoint")
         dialog.transient(self.root)
         ttk.Label(dialog,text="Checkpoint name").pack(anchor="w",padx=16,pady=(12,4))
         name=ttk.Entry(dialog,width=32)
@@ -691,7 +692,8 @@ class Workbench:
                 return
             dialog.destroy()
             self.run_task({"mode":mode,"name":f"{file}.json"})
-        for title,mode in (("Pause before output","pause"),("Resume checkpoint","resume")):
+        pause_label="Pause after first verified stage" if auto_discovery else "Pause before output"
+        for title,mode in ((pause_label,"pause"),("Resume checkpoint","resume")):
             ttk.Button(dialog,text=title,command=lambda mode=mode:use(mode)).pack(anchor="w",padx=16,pady=4)
         name.focus_set()
 
@@ -713,6 +715,8 @@ class Workbench:
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"route"},workflow=True)
+        elif self.objective_mode.get() and self.cloud.get():
+            self.scoped_start(["adaptive","--operator-objective"],initial={**request,"mode":"discover"},workflow=True)
         else:
             self.scoped_start(["adaptive","--operator-objective"],initial={"kind":"natural",**request,"mode":"task"},workflow=True)
 

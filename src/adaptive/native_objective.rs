@@ -689,6 +689,12 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }else{primary?}
                 }else{primary?}
             };
+            if objective.is_some_and(Coordinator::is_read_only){
+                ensure!(matches!(&plan,NativeObjective::Controls{goals,..} if goals.iter().all(|g|
+                    matches!(g,NativeGoal::Read{output:None,..})))
+                    ||matches!(&plan,NativeObjective::Satisfied{}|NativeObjective::Abstain{}),
+                    "the discovered application scope grants read-only observations");
+            }
             if research.is_some(){
                 ensure!(matches!(&plan,NativeObjective::Controls{goals,follow_up:false}
                     if matches!(goals.as_slice(),[NativeGoal::Fill{source:NativeSource::PublicResearch{},..}])),

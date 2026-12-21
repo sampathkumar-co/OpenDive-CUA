@@ -5,7 +5,7 @@ use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy}
     skills::SkillSession,workspace::{validate_path,Workspace},worker};
 pub(crate) mod goal_agent;
 pub(crate) mod native_objective;
-mod coordinator;
+pub(crate) mod coordinator;
 use coordinator::{Coordinator,Criterion,Progress,Schedule,ScheduledStage,StageEvent};
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
@@ -1933,7 +1933,8 @@ pub fn cli()->Result<()>{
             let intent=object.get("intent").and_then(Value::as_str).context("objective intent missing")?.to_owned();
             let scopes=["filesystem","browser","desktop","desktop_source","public_research","launch_app","discover_app"]
                 .into_iter().filter(|key|object.contains_key(*key)).collect::<Vec<_>>();
-            let scopes=if scopes.is_empty(){vec!["workspace"]}else{scopes};
+            let scopes=if mode.as_str()==Some("discover")&&cfg!(windows){vec!["workspace","installed_application_discovery"]}
+                else if scopes.is_empty(){vec!["workspace"]}else{scopes};
             let objective=Coordinator::new(intent,scopes,&cancel)?;
             let result=mode.as_str().context("invalid Workbench mode").and_then(|mode|
                 run_operator_objective(mode,workspace,cache,request,cloud,&cancel,Some(&objective)));
@@ -1998,6 +1999,16 @@ pub fn cli()->Result<()>{
 fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:bool,cancel:&Cancel,
     objective:Option<&Coordinator<'_>>)->Result<()>{
     match mode{
+        "discover"=>{
+            ensure!(cloud&&cfg!(feature="model"),"automatic discovery requires explicit --cloud");
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Input{intent:String,#[serde(default)] learn:bool,#[serde(default)] checkpoint:Option<coordinator::DiscoveryCheckpoint>}
+            let input:Input=serde_json::from_value(raw)?;
+            let state=objective.context("automatic discovery requires the Workbench coordinator")?;
+            ensure!(state.intent()==input.intent,"objective intent changed");
+            coordinator::discover(workspace,cache,input.learn,input.checkpoint,state)
+        }
         "goal"=>{
             ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
             #[cfg(any(windows,target_os="linux"))]
