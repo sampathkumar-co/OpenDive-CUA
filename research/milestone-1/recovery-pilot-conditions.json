@@ -1,0 +1,120 @@
+{
+  "positive_threshold": 10,
+  "positives": [
+    {
+      "id": "local-a",
+      "route": "document",
+      "text": "Review the intake forms before noon.",
+      "old": "before noon",
+      "new": "after lunch",
+      "filename": "intake-timing.txt",
+      "intent": "In the current document replace \"before noon\" with \"after lunch\". Export a new workspace copy named intake-timing.txt."
+    },
+    {
+      "id": "local-b",
+      "route": "document",
+      "text": "Please put the sample tray on shelf two.",
+      "old": "shelf two",
+      "new": "shelf four",
+      "filename": "tray-placement.txt",
+      "intent": "Replace \"shelf two\" with \"shelf four\" in the current document. Export a new workspace copy named tray-placement.txt."
+    },
+    {
+      "id": "installed-a",
+      "route": "installed_application",
+      "application": "Calculator",
+      "window_title": "Calculator",
+      "instruction": "Which calculation mode is active when Calculator opens? Read the mode from the window and leave the controls alone.",
+      "witness_automation_id": "Header"
+    },
+    {
+      "id": "installed-b",
+      "route": "installed_application",
+      "application": "Character Map",
+      "window_title": "Character Map",
+      "instruction": "Report the Unicode code point and name already displayed for the current character in Character Map. Leave the character selection and clipboard alone.",
+      "witness_automation_id": "501"
+    },
+    {
+      "id": "research-a",
+      "route": "public",
+      "discover": true,
+      "urls": [],
+      "instruction": "Explain what a spirit level tells you when the bubble is centered. Cite the evidence and export the answer and quotations to the new workspace file registration-notes.txt.",
+      "required": [
+        "bubble",
+        "horizontal"
+      ]
+    },
+    {
+      "id": "research-b",
+      "route": "public",
+      "discover": true,
+      "urls": [],
+      "instruction": "Explain why some pieces of pumice float in water. Cite supporting evidence and export the answer and quotations to the new workspace file registration-notes.txt.",
+      "required": [
+        "float"
+      ]
+    },
+    {
+      "id": "transfer-a",
+      "route": "transfer",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc791.html"
+      ],
+      "instruction": "Quote only an original passage that explains why fragmentation may be necessary when a datagram crosses to another network. Transfer the quotation and the source URL to Receiving note.",
+      "expected": "fragment",
+      "minimum_occurrences": 1
+    },
+    {
+      "id": "transfer-b",
+      "route": "transfer",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc768.html"
+      ],
+      "instruction": "Quote only an original passage defining what the UDP Length field counts. Transfer the quotation and its source URL to Receiving note.",
+      "expected": "length",
+      "minimum_occurrences": 1
+    },
+    {
+      "id": "reuse-a",
+      "route": "learn",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc1035.html"
+      ],
+      "instruction": "Quote only an original passage stating the purpose of the DNS question section. Transfer the quotation and its source URL to Receiving note.",
+      "expected": "question",
+      "minimum_occurrences": 1
+    },
+    {
+      "id": "reuse-b",
+      "route": "learn",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc5322.html"
+      ],
+      "instruction": "Quote only an original passage defining the purpose of the message Date field. Transfer the quotation and its source URL to Receiving note.",
+      "expected": "date",
+      "minimum_occurrences": 1
+    },
+    {
+      "id": "resume-a",
+      "route": "checkpoint",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc2046.html"
+      ],
+      "instruction": "Quote only an original passage stating the order of parts in a multipart/alternative entity. Save the quotation and its source URL to the new workspace file registration-notes.txt.",
+      "expected": "order",
+      "minimum_occurrences": 1
+    },
+    {
+      "id": "resume-b",
+      "route": "checkpoint",
+      "urls": [
+        "https://www.rfc-editor.org/rfc/rfc2616.html"
+      ],
+      "instruction": "Quote only an original passage explaining the difference in the response body between HEAD and GET. Save the quotation and its source URL to the new workspace file registration-notes.txt.",
+      "expected": "head",
+      "minimum_occurrences": 1
+    }
+  ]
+}

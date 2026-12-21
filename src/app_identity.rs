@@ -17,6 +17,21 @@ impl AppIdentity{
         let (family,application)=self.app_id.split_once('!').ok_or_else(||anyhow::anyhow!("only packaged activation supported"))?;
         ensure!(!family.is_empty()&&!application.is_empty()&&family.contains('_')&&family.bytes().chain(application.bytes()).all(|c|c.is_ascii_alphanumeric()||b"._-".contains(&c)),"invalid packaged application identity");Ok(())
     }
+    /// Interpret only registered System-folder identities already supported by
+    /// the supervised launcher. Shell paths and generic legacy delegation
+    /// have no objective activation adapter.
+    pub fn scoped_system_app(&self)->Option<crate::engine::ScopedApp>{
+        self.validate().ok()?;
+        let (folder,image)=self.app_id.split_once('\\')?;
+        if !folder.eq_ignore_ascii_case("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}"){
+            return None;
+        }
+        match image.to_ascii_lowercase().as_str(){
+            "charmap.exe"=>Some(crate::engine::ScopedApp::CharacterMap),
+            "winver.exe"=>Some(crate::engine::ScopedApp::WindowsVersion),
+            _=>None,
+        }
+    }
 }
 #[cfg(test)]
 mod tests{
@@ -27,6 +42,17 @@ mod tests{
             assert!(AppIdentity{name:"App".into(),app_id:bad.into()}.packaged_id().is_err());
         }
         assert!(query_valid("").is_err());assert!(query_valid("x\n").is_err());assert!(query_valid("Calculator").is_ok());
+    }
+    #[test]fn objective_classic_activation_only_reuses_supervised_system_apps(){
+        let mut app=AppIdentity{name:"Character Map".into(),
+            app_id:r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe".into()};
+        assert!(matches!(app.scoped_system_app(),Some(crate::engine::ScopedApp::CharacterMap)));
+        for id in [r"C:\Windows\System32\charmap.exe",r"{wrong}\charmap.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\calc.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe /q"]{
+            app.app_id=id.into();
+            assert!(app.scoped_system_app().is_none());
+        }
     }
     #[test]fn activation_needs_explicit_reuse_ack_and_desktop_permission(){
         use crate::{engine::{Action,Plan},policy::{Mode,Policy}};

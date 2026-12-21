@@ -910,11 +910,11 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             let activated=application.as_ref().map(|name|native_objective::activate_application(name,&task,cancel)).transpose()?;
             let destination=match (&request.desktop,&activated){
                 (Some(destination),None)=>destination.clone(),
-                (None,Some((window,_)))=>native_objective::activated_offer(application.as_deref().unwrap(),window),
+                (None,Some(activated))=>native_objective::activated_offer(application.as_deref().unwrap(),&activated.window),
                 _=>anyhow::bail!("native destination is unavailable"),
             };
             native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
-                activated.as_ref().map(|(window,epoch)|(window,*epoch)),
+                activated.as_ref().map(|app|(&app.window,app.epoch)),
                 native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel)?;
         }
         if session.is_some()&&request.learn&&!reused&&answer.is_none(){

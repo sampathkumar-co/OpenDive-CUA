@@ -845,10 +845,11 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
         ensure!(names.len()==1,"planner did not identify one suitable application");
         names.pop().unwrap()
     };
-    let (window,epoch)=activate_application(&app_name,&task,cancel)?;
+    let activated=activate_application(&app_name,&task,cancel)?;
+    let (window,epoch)=(&activated.window,activated.epoch);
     let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
-        desktop:Some(activated_offer(&app_name,&window)),stages:None,graph:None};
-    run_bound(workspace,cache,&request,Some((&window,epoch)),None,budget-discovery_calls,cancel)
+        desktop:Some(activated_offer(&app_name,window)),stages:None,graph:None};
+    run_bound(workspace,cache,&request,Some((window,epoch)),None,budget-discovery_calls,cancel)
 }
 
 #[cfg(windows)]
@@ -858,7 +859,15 @@ pub(super) fn activated_offer(label:&str,window:&Window)->DesktopOffer{
 }
 
 #[cfg(windows)]
-pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSession<'_>,cancel:&Cancel)->Result<(Window,u64)>{
+pub(super) struct ActivatedApplication{
+    pub(super) window:Window,
+    pub(super) epoch:u64,
+    // The worker owns the classic app's supervised lifetime.
+    _launcher:worker::PersistentDesktop,
+}
+
+#[cfg(windows)]
+pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSession<'_>,cancel:&Cancel)->Result<ActivatedApplication>{
     crate::app_identity::query_valid(app_name)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
@@ -867,20 +876,33 @@ pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSess
     let observed=worker.action(&Action::DesktopAppCatalog{query:app_name.to_owned()},policy,cancel)?;
     ensure!(observed["verified"]==true&&observed["truncated"]==false,"incomplete installed application catalogue");
     let inventory:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
-    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(app_name)
-        &&app.packaged_id().is_ok());
-    let app=matches.next().context("no eligible packaged application has the exact requested name")?;
+    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(app_name));
+    let app=matches.next().context("no installed application has the exact requested name")?;
     ensure!(matches.next().is_none(),"installed application name is ambiguous");
-    let action=Action::DesktopAppActivate{app,allow_existing:true};
-    task.approve(&format!("Activate this exact Windows application? Windows may reuse an existing instance. {}",
-        crate::approval::display_json(&action)?))?;
-    let launched=worker.action(&action,policy,cancel)?;
-    ensure!(launched["verified"]==true&&launched["input_dispatched"]==false,"application readiness is unverified");
-    let window:Window=serde_json::from_value(launched["scope_proposal"]["window"].clone())?;
-    let epoch=launched["scope_proposal"]["root_process_created"].as_u64().context("missing activated identity")?;
+    let (window,epoch,launched)=if let Some(scoped)=app.scoped_system_app(){
+        let action=Action::DesktopLaunchScoped{app:scoped};
+        task.approve(&format!("Launch this exact supervised Windows system application? {}",
+            crate::approval::display_json(&json!({"identity":app,"action":action}))?))?;
+        let launched=worker.action(&action,policy,cancel)?;
+        ensure!(launched["verified"]==true&&launched["adapter"]=="scoped_system_launch"&&
+            launched["owned_descendant"]==false,"supervised classic application readiness is unverified");
+        let window:Window=serde_json::from_value(launched["window"].clone())?;
+        let epoch=launched["process_created"].as_u64().filter(|n|*n>0).context("missing activated identity")?;
+        (window,epoch,launched)
+    }else{
+        app.packaged_id().context("application has no approved activation adapter")?;
+        let action=Action::DesktopAppActivate{app,allow_existing:true};
+        task.approve(&format!("Activate this exact Windows application? Windows may reuse an existing instance. {}",
+            crate::approval::display_json(&action)?))?;
+        let launched=worker.action(&action,policy,cancel)?;
+        ensure!(launched["verified"]==true&&launched["input_dispatched"]==false,"application readiness is unverified");
+        let window:Window=serde_json::from_value(launched["scope_proposal"]["window"].clone())?;
+        let epoch=launched["scope_proposal"]["root_process_created"].as_u64().filter(|n|*n>0).context("missing activated identity")?;
+        (window,epoch,launched)
+    };
     println!("{}",json!({"event":"native_objective_application_ready","name":app_name,"verified":true,
-        "application_pid":launched["scope_proposal"]["pid"],"ready_us":launched["ready_us"]}));
-    Ok((window,epoch))
+        "application_pid":window.pid,"ready_us":launched["ready_us"]}));
+    Ok(ActivatedApplication{window,epoch,_launcher:worker})
 }
 
 #[cfg(test)]
