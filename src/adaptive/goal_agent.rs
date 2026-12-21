@@ -740,6 +740,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     ensure!(plan_budget>=destination_calls,"public research objective exceeds the configured planning budget");
     let start=Instant::now();
     let mut research_calls=usize::from(discover);
+    #[allow(unused_mut)]
+    let mut destination_used=0usize;
     let search_endpoint=std::env::var("OPENDIVE_PUBLIC_SEARCH_ENDPOINT").ok().filter(|url|!url.is_empty());
     let mut application=None;
     if discover{
@@ -939,7 +941,10 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             }
             break (citations,approved,answer,verified);
         };
-        if let Some((state,(answer,_)))=objective.zip(requirements){state.verify(answer);}
+        if let Some((state,(criterion,_)))=objective.zip(requirements){
+            state.verify(criterion);
+            state.read(json!({"answer":answer,"sources":approved}));
+        }
         println!("{}",json!({"event":"public_research_support_verified","cached":reused||resuming}));
         first_useful=Some(start.elapsed().as_micros());
         if let Some((path,checkpoint))=pause.take(){
@@ -969,7 +974,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                 (None,Some(activated))=>native_objective::activated_offer(application.as_deref().unwrap(),&activated.window),
                 _=>anyhow::bail!("native destination is unavailable"),
             };
-            native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
+            destination_used=native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
                 activated.as_ref().map(|app|(&app.window,app.epoch)),
                 native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel,objective)?;
         }
@@ -1019,11 +1024,10 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     }
     if let Some((state,(_,delivery)))=objective.zip(requirements){
         if let Some(slot)=delivery{state.verify(slot);}
-        state.read(json!({"answer":supported_answer,"sources":report}));
         state.accept_original();
     }
     println!("{}",json!({"event":"public_research_verified","verified":true,"reads":report,"answer":supported_answer,
-        "verified_pages":urls.len(),"model_calls":research_calls+destination_calls+escalation.calls(),
+        "verified_pages":urls.len(),"model_calls":research_calls+destination_used+escalation.calls(),
         "escalation_calls":escalation.calls(),"learned":learned,"reused":reused,
         "approval_us":task.approval_us(),
         "first_useful_verified_us":first_useful,"elapsed_us":start.elapsed().as_micros()}));

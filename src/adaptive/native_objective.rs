@@ -500,7 +500,7 @@ fn reusable_edit(action:&Action)->Option<crate::skills::DesktopRequest>{
 #[cfg(windows)]
 pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Cancel,
     objective:Option<&Coordinator<'_>>)->Result<()>{
-    run_bound(workspace,cache,request,None,None,goal_agent::limiter()?,cancel,objective)
+    run_bound(workspace,cache,request,None,None,goal_agent::limiter()?,cancel,objective).map(|_|())
 }
 
 #[cfg(windows)]
@@ -513,7 +513,7 @@ pub(super) struct ResearchTransfer<'a>{
 #[cfg(windows)]
 pub(super) fn research_transfer(workspace:&Path,cache:&Path,intent:String,
     desktop:DesktopOffer,bound:Option<(&Window,u64)>,source:ResearchTransfer<'_>,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<()>{
+    objective:Option<&Coordinator<'_>>)->Result<usize>{
     transfer_value(source.expected)?;
     let request=RoutedRequest{intent,learn:false,use_skills:false,filesystem:None,browser:None,
         desktop:Some(desktop),desktop_source:None,stages:None,graph:None};
@@ -523,8 +523,18 @@ pub(super) fn research_transfer(workspace:&Path,cache:&Path,intent:String,
 }
 
 #[cfg(windows)]
+fn explicit_research_destination(intent:&str,label:&str)->bool{
+    [" to "," into "].iter().any(|separator|intent.match_indices(separator).any(|(index,_)|{
+        let tail=intent[index+separator.len()..].trim_start();
+        let tail=tail.strip_prefix("the ").unwrap_or(tail);
+        let tail=tail.trim_start_matches(['"','\'','`']);
+        tail.starts_with(label)&&goal_agent::names_output(tail,label)
+    }))
+}
+
+#[cfg(windows)]
 fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,
-    mut research:Option<ResearchTransfer<'_>>,budget:u8,cancel:&Cancel,objective:Option<&Coordinator<'_>>)->Result<()>{
+    mut research:Option<ResearchTransfer<'_>>,budget:u8,cancel:&Cancel,objective:Option<&Coordinator<'_>>)->Result<usize>{
     ensure!(budget>0||research.as_ref().is_some_and(|transfer|transfer.exact_label),"objective planning budget is zero");
     let standalone;
     let task=if let Some(state)=objective{state.session()}else{
@@ -621,12 +631,17 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             let document=observed.iter().filter(|c|c.offer.label=="Document text"&&c.offer.capability==Capability::Edit).count()==1;
             let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none()&&research.is_none())
                 .then(||local_document_replacement(&request.intent)).flatten();
-            let plan=if research.as_ref().is_some_and(|transfer|transfer.exact_label){
+            let local_destination=if let Some(transfer)=&research{
                 let mut labels=observed.iter().filter(|control|control.offer.capability==Capability::Edit
-                    &&goal_agent::names_output(&request.intent,&control.offer.label));
-                let label=labels.next().context("name the exact editable destination in the approved Windows application")?
-                    .offer.label.clone();
+                    &&if transfer.exact_label{goal_agent::names_output(&request.intent,&control.offer.label)}
+                       else{explicit_research_destination(&request.intent,&control.offer.label)});
+                let matched=labels.next().map(|control|control.offer.label.clone());
                 ensure!(labels.next().is_none(),"the named editable destination is ambiguous");
+                ensure!(!transfer.exact_label||matched.is_some(),"name the exact editable destination in the approved Windows application");
+                matched
+            }else{None};
+            let plan=if let Some(label)=local_destination{
+                println!("{}",json!({"event":"local_research_handoff_target","model_calls":0}));
                 NativeObjective::Controls{follow_up:false,goals:vec![
                     NativeGoal::Fill{label,source:NativeSource::PublicResearch{}}]}
             }else if let Some(plan)=local{
@@ -972,7 +987,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         "verified_actions":actions,"reads":reads,"model_calls":usize::from(calls)+escalation.calls(),
         "escalation_calls":escalation.calls(),"vision_calls":vision_calls,"learned":learned,
         "approval_us":task.approval_us(),"first_useful_verified_us":first_effect,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+    Ok(usize::from(calls)+escalation.calls()+vision_calls)
 }
 
 #[cfg(windows)]
@@ -1010,7 +1025,7 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     let (window,epoch)=(&activated.window,activated.epoch);
     let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
         desktop:Some(activated_offer(&app_name,window)),stages:None,graph:None};
-    run_bound(workspace,cache,&request,Some((window,epoch)),None,budget-discovery_calls,cancel,objective)
+    run_bound(workspace,cache,&request,Some((window,epoch)),None,budget-discovery_calls,cancel,objective).map(|_|())
 }
 
 #[cfg(windows)]

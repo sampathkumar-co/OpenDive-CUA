@@ -343,6 +343,10 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     let mut reused=false;
     let verified=crate::browser::run_observed_guarded(python,origin,navigation.clone(),|controls|{
         let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
+        if let Some(state)=objective{
+            state.observe();
+            if q.controls.is_empty(){state.unsupported();}
+        }
         q.validate()?;
         if let Some(steps)=local_browser_proposal(&q)?{
             let plan=crate::browser::Plan{version:1,steps:std::iter::once(navigation.clone()).chain(steps.iter().cloned()).collect()};
@@ -385,7 +389,6 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     }
     cancel.check()?;
     if let Some(objective)=objective{
-        objective.observe();
         for step in verified.steps.iter().skip(1){
             if let crate::browser::Action::Read{id,expected}=step{
                 objective.read(json!({"selector":id,"text":expected}));

@@ -836,7 +836,9 @@ class Browser:
                   if(options.length>32||options.some(v=>v.length>256))throw Error('option budget');
                 }
                 else if((tag==='textarea'||tag==='input'&&['','text','search','number','email','tel','url'].includes(typ))&&!e.readOnly){kind='edit';}
-                else if(['p','span','div','h1','h2','h3','h4','td','th','output'].includes(tag)&&e.children.length===0&&!e.isContentEditable){
+                else if(['p','span','div','h1','h2','h3','h4','td','th','output',
+                         'main','article','section','aside','header','footer','label','li','summary'].includes(tag)&&
+                         e.children.length===0&&!e.isContentEditable){
                   kind='text';text=e.innerText;if(text.length>512)continue;
                 }
                 if(!kind)continue;
