@@ -1,0 +1,8 @@
+[
+  {"id":"work-order","text":"The cabinet key goes to station Birch.","old":"station Birch","new":"station Alder","filename":"work-order.txt","intent":"Replace \"station Birch\" with \"station Alder\" in the open document. Save a new copy as work-order.txt in the workspace."},
+  {"id":"seating","text":"Hold row 11 for visitors.","old":"row 11","new":"row 17","filename":"updated seating.txt","intent":"In this document replace \"row 11\" with \"row 17\" and export a new copy named \"updated seating.txt\" in the workspace."},
+  {"id":"garden","text":"The garden gate opens at 07:40.","old":"07:40","new":"08:10","filename":"garden-check.txt","intent":"Replace \"07:40\" with \"08:10\" in this document. Export a new workspace copy named garden-check.txt."},
+  {"id":"linen","text":"Green labels belong on larger boxes.","old":"Green labels","new":"White labels","filename":"labeling.txt","intent":"In the current document replace \"Green labels\" with \"White labels\". Save the revised document as a new workspace copy named labeling.txt."},
+  {"id":"library","text":"Books for the gallery move on Friday.","old":"Friday","new":"Wednesday","filename":"gallery note.txt","intent":"Replace \"Friday\" with \"Wednesday\" in this document and save a new workspace copy of the result as \"gallery note.txt\"."},
+  {"id":"loading","text":"Delivery goes to the east ramp.","old":"east ramp","new":"south ramp","filename":"ramp-update.txt","intent":"Replace \"east ramp\" with \"south ramp\" in the current document. Export a new copy of the result as ramp-update.txt in the workspace."}
+]

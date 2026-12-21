@@ -323,11 +323,21 @@ fn local_document_replacement(intent:&str)->Option<NativeObjective>{
     };
     let tail=tail.strip_prefix('.').unwrap_or(tail).trim_start();
     let output=if tail.is_empty(){None}else{
-        let filename=[
-            "and export a new workspace copy named ","export a new workspace copy named ",
-            "and save a new workspace copy as ","and save a new workspace copy of the result as ",
-            "and save the revised document as a new workspace copy named ",
-        ].into_iter().find_map(|prefix|strip_prefix(tail,prefix))?;
+        let tail=strip_prefix(tail,"and ").unwrap_or(tail);
+        let copy=["export ","save "].into_iter().find_map(|verb|strip_prefix(tail,verb))?;
+        let copy=strip_prefix(copy,"the revised document as ").unwrap_or(copy);
+        let copy=strip_prefix(copy,"a new ")?;
+        let in_prefix=strip_prefix(copy,"workspace ");
+        let copy=strip_prefix(in_prefix.unwrap_or(copy),"copy ")?;
+        let copy=strip_prefix(copy,"of the result ").unwrap_or(copy);
+        let filename=["named ","as "].into_iter().find_map(|prefix|strip_prefix(copy,prefix))?;
+        let filename=if in_prefix.is_some(){filename}else{
+            let text=filename.strip_suffix('.').unwrap_or(filename);
+            let suffix=" in the workspace";
+            let split=text.len().checked_sub(suffix.len())?;
+            text.get(split..).filter(|end|end.eq_ignore_ascii_case(suffix))?;
+            text.get(..split)?
+        };
         let filename=if filename.starts_with('"'){
             let (name,rest)=quoted_literal(filename)?;
             if !matches!(rest,""|"."){return None;}
@@ -860,6 +870,10 @@ mod tests{
         assert_eq!(serde_json::to_value(edit).unwrap()["goals"][0]["output"],"new file.txt");
         assert!(local_document_replacement(r#"Replace "old" with "new" in this document and export a new workspace copy named "../new.txt"."#).is_none());
         assert!(local_document_replacement(r#"Replace "old" with "new" in this document and export a new workspace copy named "new.txt" and email it."#).is_none());
+        let plan=local_document_replacement(r#"Replace "amber" with "teal" in this document. Save a new copy as revised.txt in the workspace."#).unwrap();
+        assert_eq!(serde_json::to_value(plan).unwrap()["goals"][0]["output"],"revised.txt");
+        assert!(local_document_replacement(r#"Replace "amber" with "teal" in this document. Save a new copy as revised.txt."#).is_none());
+        assert!(local_document_replacement(r#"Replace "amber" with "teal" in this document. Save a new copy as revised.txt in the workspace and submit it."#).is_none());
     }
 
     #[test]

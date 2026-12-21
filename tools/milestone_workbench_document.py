@@ -48,16 +48,19 @@ def main():
     parser.add_argument('--stale', action='store_true',help='close the owned source before dispatch')
     parser.add_argument("--case-file", type=Path)
     parser.add_argument("--case")
+    parser.add_argument("--local-only",action="store_true",help="deny any model disclosure during the test")
+    parser.add_argument("--allow-existing-editor",action="store_true",
+                        help="allow an existing disposable editor while binding the uniquely named test file")
     args = parser.parse_args()
     if args.save_copy and not args.edit:
         parser.error('--save-copy requires --edit')
     if args.stale and not args.transfer:
         parser.error('--stale requires --transfer')
-    if subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",
+    if not args.allow_existing_editor and subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",
         "Get-Process | Where-Object ProcessName -eq Notepad | Select-Object -ExpandProperty Id"],
         encoding="utf-8").strip():
         raise SystemExit("Notepad already has a running session")
-    key = os.environ["GEMINI_API_KEY"]
+    key = None if args.local_only else os.environ["GEMINI_API_KEY"]
     original = "Freight delivery begins at 07:15."
     modified = original.replace("07:15", "09:20")
     instruction = ('Replace "07:15" with "09:20" in the current document.' if args.edit else
@@ -127,6 +130,8 @@ def main():
                     allowed = prompt.startswith(("Inspect the selected Windows application","Inspect live controls",
                                                  "Send the approved instruction","Read the selected native document")) or (
                         bool(args.transfer) and prompt.startswith(("Inspect this separate Windows source","Read this exact Windows source")))
+                    if args.local_only and prompt.startswith("Send "):
+                        allowed=False
                     if prompt.startswith("Approve these Windows outcome requirements"):
                         goals = json.loads(prompt.split(". ", 1)[1])["requirements"]
                         allowed = len(goals)==1 and (
