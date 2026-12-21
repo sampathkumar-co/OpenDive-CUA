@@ -19,6 +19,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("exe", type=Path)
     parser.add_argument("evidence", type=Path)
+    parser.add_argument("--coordinated",action="store_true")
     args=parser.parse_args()
     args.evidence.mkdir(parents=True,exist_ok=False)
     with fixture() as (origin,ledger), fixture() as (other,outside), tempfile.TemporaryDirectory() as temp:
@@ -31,13 +32,20 @@ def main():
             path.write_text(json.dumps({"intent":"Inspect owned browser session", "browser":{
                 "label":"Owned test origin","origin":origin,"url":origin+"/login","expected_title":"Sign in","python":sys.executable},
                 "graph":graph}),encoding="utf-8")
-            result=subprocess.run([str(args.exe.resolve()),"adaptive","--workflow",str(workspace),str(cache),str(path)],
+            mode="--operator-workflow" if args.coordinated else "--workflow"
+            result=subprocess.run([str(args.exe.resolve()),"adaptive",mode,str(workspace),str(cache),str(path)],
                                   input="y\n"*28,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=60)
             (args.evidence/f"{name}.json").write_text(json.dumps({
                 "exit":result.returncode,"stdout":result.stdout,"stderr":result.stderr},indent=2),encoding="utf-8")
             assert (result.returncode==0 if expected_error is None else
                     result.returncode!=0 and expected_error in result.stderr), (result.stdout,result.stderr)
-            return [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+            trace=[json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+            if args.coordinated:
+                terminal=[item for item in trace if item.get("event")=="objective_result"]
+                assert len(terminal)==1 and terminal[-1] is trace[-1],trace
+                assert terminal[0]["objective_verified"] is False and terminal[0]["outstanding_requirements"]>=1,terminal
+                assert terminal[0]["status"]==("partially_satisfied" if expected_error is None else "blocked"),terminal
+            return trace
 
         nav=lambda suffix,title:{"type":"navigate","url":origin+suffix,"expected_title":title}
         read=lambda expected:{"type":"read","id":"dom_id:status","expected":expected}
@@ -55,7 +63,8 @@ def main():
         assert [item["node"] for item in trace if item.get("event")=="graph_node_skipped"]==["anonymous"]
         browser=[item for item in trace if item.get("route")=="browser"]
         assert len({item["worker_pid"] for item in browser})==1 and browser[-1]["context_closed"] is True
-        assert trace[-1]["verified_nodes"]==4 and not trace[-1]["task_completed"]
+        graph_result=next(item for item in trace if item.get("event")=="workflow_graph_finished")
+        assert graph_result["verified_nodes"]==4 and not graph_result["task_completed"]
         call("new_context",[node("anonymous",nav("/private","Workspace")),node("guest",read("Guest"),("anonymous",))])
         assert [member for path,member in ledger if path=="/private"]==[True,False],ledger
         before=list(ledger)

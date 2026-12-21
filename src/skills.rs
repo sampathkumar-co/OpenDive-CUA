@@ -255,20 +255,20 @@ fn choose_desktop_selector(counts:&[usize])->Result<usize>{
 }
 #[cfg(windows)]
 fn execute_desktop(requests:&[DesktopRequest],selected:&DesktopWindow,cancel:&Cancel)->Result<()>{
-    execute_desktop_inner(requests,selected,None,None,cancel).map(|_|())
+    execute_desktop_inner(requests,selected,None,None,None,cancel).map(|_|())
 }
 #[cfg(windows)]
 pub(crate) fn execute_desktop_adaptive(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:&[Vec<DesktopSelector>],cancel:&Cancel)->Result<Vec<DesktopRequest>>{
     validate_desktop_adaptive(requests,alternatives)?;
-    execute_desktop_inner(requests,selected,Some(alternatives),None,cancel)
+    execute_desktop_inner(requests,selected,Some(alternatives),None,None,cancel)
 }
 #[cfg(windows)]
-pub(crate) fn execute_desktop_observed<F>(selected:&DesktopWindow,mut propose:F,cancel:&Cancel)->Result<Vec<DesktopRequest>>
-where F:FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>{
-    execute_desktop_inner(&[],selected,None,Some(&mut propose),cancel)
+pub(crate) fn execute_desktop_observed<F,G>(selected:&DesktopWindow,mut propose:F,mut effect:G,cancel:&Cancel)->Result<Vec<DesktopRequest>>
+where F:FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>,G:FnMut(bool)->Result<()>{
+    execute_desktop_inner(&[],selected,None,Some(&mut propose),Some(&mut effect),cancel)
 }
 #[cfg(windows)]
-fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:Option<&[Vec<DesktopSelector>]>,mut propose:Option<&mut dyn FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>>,cancel:&Cancel)->Result<Vec<DesktopRequest>>{
+fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alternatives:Option<&[Vec<DesktopSelector>]>,mut propose:Option<&mut dyn FnMut(&serde_json::Value)->Result<Vec<DesktopRequest>>>,mut effect:Option<&mut dyn FnMut(bool)->Result<()>>,cancel:&Cancel)->Result<Vec<DesktopRequest>>{
     use crate::semantic::{Snapshot,UiaTarget};
     use crate::worker::PersistentDesktop;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:true};
@@ -342,10 +342,12 @@ fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alte
         policy.preflight(&Plan{version:1,steps:vec![action.clone()]})?;
         ensure!(consent(&format!("Approve exact desktop action? {}",crate::approval::display_json(&action)?),cancel)?,"desktop action declined");
         cancel.check()?;
+        if let Some(effect)=&mut effect{effect(false)?;}
         let result=worker.action(&action,policy,cancel)?;
-        cancel.check()?;
         let expected=match r{DesktopRequest::SetValue{value,..}=>value.as_str(),DesktopRequest::Toggle{value,..}=>if *value{"1"}else{"0"}};
         ensure!(result["verified"].as_bool()==Some(true)&&result["value"].as_str()==Some(expected),"desktop postcondition mismatch");
+        if let Some(effect)=&mut effect{effect(true)?;}
+        cancel.check()?;
         println!("{}",serde_json::json!({"step":i+1,"route":"desktop_skill","ok":true,"verified":true,"dispatch_us":result["dispatch_us"],"verify_us":result["verify_us"]}));
         performed.push(resolved);
     }

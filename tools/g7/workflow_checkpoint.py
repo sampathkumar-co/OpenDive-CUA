@@ -17,6 +17,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("exe",type=Path)
     parser.add_argument("evidence",type=Path)
+    parser.add_argument("--coordinated",action="store_true")
     args=parser.parse_args()
     args.evidence.mkdir(parents=True,exist_ok=False)
     fixture.SELECTORS="dom"
@@ -53,12 +54,23 @@ def main():
             raw=json.dumps(agreement)
             request.write_text(raw,encoding="utf-8")
             def invoke(name,extra,error=None,answers="y\n"*30):
-                proc=subprocess.run([str(args.exe.resolve()),"adaptive","--workflow",str(workspace),str(cache),str(request),*extra],
+                mode="--operator-workflow" if args.coordinated else "--workflow"
+                proc=subprocess.run([str(args.exe.resolve()),"adaptive",mode,str(workspace),str(cache),str(request),*extra],
                     input=answers,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=60)
                 (args.evidence/(name+".json")).write_text(json.dumps({
                     "exit":proc.returncode,"stdout":proc.stdout,"stderr":proc.stderr,
                     "observed_mutations":fixture.records[token]["events"]},indent=2),encoding="utf-8")
                 assert (proc.returncode==0 if error is None else proc.returncode!=0 and error in proc.stderr),(proc.stdout,proc.stderr)
+                if args.coordinated:
+                    events=[json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+                    receipts=[event for event in events if event.get("event")=="objective_result"]
+                    assert len(receipts)==1 and receipts[0]["objective_verified"] is False,receipts
+                    if name in {"pause","stale_checkpoint"}:
+                        assert receipts[0]["reason"]=="checkpoint_saved" and receipts[0]["verified_effects"]==0
+                    if name=="resume":
+                        assert receipts[0]["status"]=="partially_satisfied" and receipts[0]["verified_effects"]==1
+                    if name=="consumed_checkpoint":
+                        assert receipts[0]["verified_effects"]==0
                 return proc.stdout
 
             first=str(records/"first")

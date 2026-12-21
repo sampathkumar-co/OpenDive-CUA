@@ -269,20 +269,24 @@ pub(super) fn names_output(intent:&str,path:&str)->bool{
 
 pub(super) fn save_verified_output(
     workspace:&Path,task:&ObjectiveSession<'_>,intent:&str,path:&str,expected:&str,
-    observe:impl FnOnce()->Result<String>,
+    objective:Option<&Coordinator<'_>>,observe:impl FnOnce()->Result<String>,
 )->Result<()>{
     validate_output_name(path)?;
     ensure!(names_output(intent,path),"output file is not explicitly named in the objective");
     ensure!(expected.len()<=crate::workspace::MAX_FILE_BYTES&&!expected.contains('\0'),"invalid output text");
     let scope=Workspace::open(workspace)?;
     let action=Action::Create{path:path.to_owned(),text:expected.to_owned()};
+    if let Some(state)=objective{state.progress(Progress::ActionProposed);}
     task.approve(&format!("Create this exact new text file in the selected workspace? {}",
         crate::approval::display_json(&json!({"workspace":scope.root(),"action":action}))?))?;
+    if let Some(state)=objective{state.progress(Progress::ActionApproved);}
     ensure!(observe()?==expected,"approved output source changed before dispatch");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+    if let Some(state)=objective{state.dispatch_mutation()?;}
     worker::action(&scope,policy,&action,task.cancel)?;
     let observed=worker::action(&scope,policy,&Action::Read{path:path.to_owned()},task.cancel)?;
     ensure!(observed["text"].as_str()==Some(expected),"saved output could not be independently verified");
+    if let Some(state)=objective{state.verify_mutation();}
     println!("{}",json!({"event":"objective_output_verified","path":path,"bytes":expected.len()}));
     Ok(())
 }
@@ -699,7 +703,8 @@ fn verify_research_selection(
 }
 
 #[cfg(any(windows,target_os="linux"))]
-pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Result<()>{
+pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
+    objective:Option<&Coordinator<'_>>)->Result<()>{
     let request:PublicResearchRequest=serde_json::from_slice(raw)?;
     let PublicResearchOffer{mut urls,discover,discover_destination,python}=request.public_research;
     ensure!(python.is_absolute()&&python.is_file(),"explicit absolute browser interpreter required");
@@ -715,7 +720,17 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         destination.window.validate()?;
         ensure!(!names_text_output(&request.intent),"choose a native destination or a workspace copy");
     }
-    let task=ObjectiveSession::start(cancel)?;
+    let standalone;
+    let task=if let Some(state)=objective{state.session()}else{
+        standalone=ObjectiveSession::start(cancel)?;
+        &standalone
+    };
+    let requirements=objective.map(|state|{
+        let answer=state.require(Criterion::Answer);
+        let delivery=(request.desktop.is_some()||discover_destination||names_text_output(&request.intent))
+            .then(||state.require(Criterion::Delivery));
+        (answer,delivery)
+    });
     let plan_budget=usize::from(limiter_with_default(3)?);
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let recovery_budget=research_recovery_budget()?;
@@ -789,7 +804,9 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     let mut first_useful=None;
     let mut drive=|observe:&mut dyn FnMut(usize)->Result<ResearchPage>|{
         let pages=(0..urls.len()).map(&mut *observe).collect::<Result<Vec<_>>>()?;
-        let mut query=ObjectiveQuery{observation:BrowserQuery{intent:request.intent.clone(),origin:origin.clone(),
+        if let Some(state)=objective{state.observe();}
+        let intent=objective.map_or(request.intent.as_str(),Coordinator::intent);
+        let mut query=ObjectiveQuery{observation:BrowserQuery{intent:intent.to_owned(),origin:origin.clone(),
             controls:vec![]},verified_requirements:vec![],research:pages,
             research_destination:request.desktop.is_some()||discover_destination,repair:false,rejected_answer:None};
         query.validate()?;
@@ -922,6 +939,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             }
             break (citations,approved,answer,verified);
         };
+        if let Some((state,(answer,_)))=objective.zip(requirements){state.verify(answer);}
         println!("{}",json!({"event":"public_research_support_verified","cached":reused||resuming}));
         first_useful=Some(start.elapsed().as_micros());
         if let Some((path,checkpoint))=pause.take(){
@@ -932,10 +950,11 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             let boundary=serde_json::to_string(&ResearchReceipt::from_observations(&query.research,&citations,output)?)?;
             ensure!(boundary.len()<=730,"research checkpoint receipt exceeds the durable record budget");
             checkpoint.write(&path,&boundary,cancel)?;
+            if let Some(state)=objective{state.checkpointed();}
             return Ok(());
         }
         if let Some(path)=output{
-            save_verified_output(workspace,&task,&request.intent,&path,&verified,||
+            save_verified_output(workspace,task,&request.intent,&path,&verified,objective,||
                 verify_research_selection(observe,&query.research,&citations,answer.as_deref()))?;
         }
         #[cfg(windows)]
@@ -952,7 +971,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             };
             native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
                 activated.as_ref().map(|app|(&app.window,app.epoch)),
-                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel)?;
+                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel,objective)?;
         }
         if session.is_some()&&request.learn&&!reused&&answer.is_none(){
             recipe=Some(ResearchReceipt::from_observations(&query.research,&citations,None)?.excerpts);
@@ -998,6 +1017,11 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             }
         }
     }
+    if let Some((state,(_,delivery)))=objective.zip(requirements){
+        if let Some(slot)=delivery{state.verify(slot);}
+        state.read(json!({"answer":supported_answer,"sources":report}));
+        state.accept_original();
+    }
     println!("{}",json!({"event":"public_research_verified","verified":true,"reads":report,"answer":supported_answer,
         "verified_pages":urls.len(),"model_calls":research_calls+destination_calls+escalation.calls(),
         "escalation_calls":escalation.calls(),"learned":learned,"reused":reused,
@@ -1007,7 +1031,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
 }
 
 #[cfg(any(windows,target_os="linux"))]
-pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<()>{
+pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective:Option<&Coordinator<'_>>)->Result<()>{
     let budget=limiter()?;
     if budget==0{
         println!("{}",json!({"event":"browser_objective_stopped","reason":"planning_budget_zero",
@@ -1016,7 +1040,11 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
     }
     let browser=request.browser.context("objective planning requires one selected local browser page")?;
     let start=Instant::now();
-    let task=ObjectiveSession::start(cancel)?;
+    let standalone;
+    let task=if let Some(state)=objective{state.session()}else{
+        standalone=ObjectiveSession::start(cancel)?;
+        &standalone
+    };
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let mut failed_contracts=0u8;
     let mut model_calls=0u8;
@@ -1038,7 +1066,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
             Ok(query)
         };
         let mut query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+        if let Some(state)=objective{state.observe();}
         let mut verified=Vec::new();
+        let mut observed_requirements=Vec::new();
         let mut witness_values=Vec::new();
         let mut output=None;
         loop{
@@ -1082,6 +1112,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
             approve(&format!("Approve these exact outcome requirements for the original instruction? Each mutation and source file still needs approval. {}",
                 crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals,"follow_up":follow_up}))?))?;
             for goal in &goals{
+                let slot=objective.map(|state|state.require(Criterion::ObservedOutcome));
                 within_budget()?;
                 let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 let control=goal.resolve(&current.controls)?;
@@ -1128,7 +1159,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                                 .context("missing pre-dispatch value witness")?})?["matched"]==true,
                         };
                         if !now_matched{
+                            if let Some(state)=objective{state.dispatch_mutation()?;}
                             dispatch(&action)?;
+                            if let Some(state)=objective{state.verify_mutation();}
                             verified_actions+=1;
                         }
                     }else{
@@ -1138,6 +1171,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                     first_useful.get_or_insert_with(||start.elapsed().as_micros());
                 }
                 witness_values.push(value);
+                observed_requirements.push(slot);
                 verified.push(goal.clone());
                 println!("{}",json!({"event":"browser_objective_step_checked","requirements_checked":witness_values.len(),
                     "verified_actions":verified_actions}));
@@ -1155,7 +1189,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                 "verified_requirements":verified.len()}));
         }
         let final_state=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-        for (goal,value) in verified.iter().zip(&witness_values){
+        for ((goal,value),slot) in verified.iter().zip(&witness_values).zip(&observed_requirements){
             within_budget()?;
             let field=goal.resolve(&final_state.controls)?;
             match goal{
@@ -1166,11 +1200,13 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                     ensure!(result["matched"]==true,"final field outcome changed");
                 }
             }
+            if let Some((state,slot))=objective.zip(*slot){state.verify(slot);}
         }
         if let Some((goal,path,index))=output{
             let expected=witness_values[index].as_deref().context("output read missing")?;
             let selector=&goal.resolve(&final_state.controls)?.selector;
-            save_verified_output(workspace,&task,&request.intent,&path,expected,||{
+            let delivery=objective.map(|state|state.require(Criterion::Delivery));
+            save_verified_output(workspace,task,&request.intent,&path,expected,objective,||{
                 let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 let field=goal.resolve(&fresh.controls)?;
                 ensure!(&field.selector==selector,"output source control changed");

@@ -26,6 +26,19 @@ BG, PANEL, FIELD = "#111318", "#1a1d24", "#22262f"
 FG, MUTED, BLUE = "#f1f3f7", "#a9b2c1", "#91a9ff"
 BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
+OBJECTIVE_STATUS = {
+    "fully_verified": "Verification recorded",
+    "partially_satisfied": "Objective partially verified",
+    "unsupported": "Objective unsupported",
+    "blocked": "Objective blocked",
+    "effect_uncertain": "Effect uncertain. Review the application state.",
+    "cancelled": "Stopped",
+}
+LEGACY_TERMINAL_EVENTS = {
+    "completed", "adaptive_browser_completed", "browser_objective_verified",
+    "native_objective_verified", "public_research_verified", "adaptive_desktop_completed",
+    "workflow_graph_finished", "workflow_stages_finished",
+}
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
@@ -694,19 +707,19 @@ class Workbench:
             self.status.set("Select the destination Windows window for this objective")
             return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
-            self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
+            self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
             if len(self.route_offer)!=1 or any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
-            self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
+            self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"route"},workflow=True)
         else:
-            self.scoped_start(["adaptive","--operator-task"],initial={"kind":"natural",**request},workflow=True)
+            self.scoped_start(["adaptive","--operator-objective"],initial={"kind":"natural",**request,"mode":"task"},workflow=True)
 
     def pick_graph(self):
         path=filedialog.askopenfilename(parent=self.root,filetypes=[("Workflow JSON","*.json")])
         if path:
-            self.scoped_start(["adaptive","--workflow"],tail=[path],workflow=True)
+            self.scoped_start(["adaptive","--operator-workflow"],tail=[path],workflow=True)
 
     def legacy(self):
         if not self.process:
@@ -761,6 +774,10 @@ class Workbench:
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=self.research_paused=False
+        self.objective_protocol=command[:2] in (["adaptive","--operator-objective"],["adaptive","--operator-workflow"])
+        self.objective_status=None
+        self.objective_verified_at=None
+        self.objective_checkpoint_saved=False
         self.research_review=None
         self.planning_provider_error=None
         self.timeline.delete(*self.timeline.get_children())
@@ -919,7 +936,38 @@ class Workbench:
 
     def event(self,data):
         name=data.get("event","")
-        if name=="live_frame_skipped":
+        if name=="objective_result":
+            status=data.get("status")
+            verified=data.get("objective_verified")
+            counts=[data.get(key) for key in
+                    ("verified_effects","satisfied_requirements","outstanding_requirements")]
+            valid=(isinstance(status,str) and status in OBJECTIVE_STATUS and type(verified) is bool
+                   and all(type(value) is int and value>=0 for value in counts)
+                   and verified==(status=="fully_verified")
+                   and (not verified or (counts[1]>0 and counts[2]==0)))
+            if self.objective_status is not None or not valid:
+                self.objective_status="blocked"
+                self.objective_verified_at=None
+                self.objective_checkpoint_saved=False
+                self.final_verified=False
+                self.line("Runtime","Invalid or repeated objective result")
+            else:
+                self.objective_status=status
+                self.final_verified=verified
+                self.objective_verified_at=time.monotonic() if verified else None
+                self.objective_checkpoint_saved=(status in {"partially_satisfied","blocked"}
+                                                and data.get("reason")=="checkpoint_saved")
+                self.line("Objective",OBJECTIVE_STATUS[status])
+                read_results=data.get("read_results")
+                if isinstance(read_results,list) and read_results:
+                    self.show(json.dumps(read_results,indent=2,ensure_ascii=True))
+        elif name=="objective_progress":
+            phase=data.get("phase")
+            if phase=="action_dispatched":
+                self.line("Objective","Broker action dispatched")
+            elif phase=="effect_independently_verified":
+                self.line("Objective","Effect independently verified")
+        elif name=="live_frame_skipped":
             self.voice.screen_status.set("No new approved frame to send")
         elif name=="operator_windows":
             self.window_choices=data["windows"]
@@ -939,7 +987,8 @@ class Workbench:
             self.planning_provider_error=data.get("http_status")
             self.line("Model",f'Provider returned HTTP {self.planning_provider_error}')
         elif name in {"browser_objective_verified","native_objective_verified","public_research_verified"}:
-            self.line("Windows" if name.startswith("native") else "Browser","Approved objective verified")
+            self.line("Windows" if name.startswith("native") else "Browser",
+                      "Route evidence recorded" if data.get("verified") is True else "Route evidence incomplete")
             if data.get("reads"):
                 excerpts=json.dumps(data["reads"],indent=2,ensure_ascii=True)
                 self.show(data["answer"]+"\n\n"+excerpts if data.get("answer") else excerpts)
@@ -1001,8 +1050,10 @@ class Workbench:
             self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
         elif "primary" in data and not self.workflow:
             self.show(json.dumps(data,indent=2,ensure_ascii=True))
-        if name in {"completed","adaptive_browser_completed","browser_objective_verified","native_objective_verified","public_research_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
-            self.final_verified=True
+        if name in LEGACY_TERMINAL_EVENTS and not self.objective_protocol and self.objective_status is None:
+            flags=[data[key] for key in ("objective_verified","task_completed","goal_verified","task_outcome_verified","verified")
+                   if key in data]
+            self.final_verified=bool(flags) and all(flag is True for flag in flags)
         usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
 
@@ -1042,12 +1093,24 @@ class Workbench:
             state="Planning quota or rate limit reached"
         if not code and self.ordered_review and not self.stopping:
             state="Actions verified. Review the task outcome."
+        if code or self.stopping:
+            self.final_verified=False
+            self.objective_verified_at=None
+        if self.objective_status=="effect_uncertain":
+            state=OBJECTIVE_STATUS["effect_uncertain"]
+        elif not self.stopping and not (code and self.planning_provider_error==429):
+            if not code and self.objective_checkpoint_saved:
+                state="Research paused before output" if self.research_paused else "Workflow paused at checkpoint"
+            elif self.objective_status and (not code or self.objective_status!="fully_verified"):
+                state=OBJECTIVE_STATUS[self.objective_status]
+            elif self.objective_protocol and not code and not self.research_paused:
+                state="Objective result unavailable"
         self.status.set(state)
         if not code and self.window_choices is not None and not self.closing and not self.stopping:
             self.root.after_idle(self.select_window,self.window_choices)
         self.window_choices=None
         if self.final_verified and not self.stopping and not code:
-            finished=time.monotonic()
+            finished=self.objective_verified_at if self.objective_verified_at is not None else time.monotonic()
             span={"submission_to_verified_ms":round((finished-self.started)*1000,3)}
             if self.instruction_started is not None:
                 span["first_audio_submission_to_verified_ms"]=round((finished-self.instruction_started)*1000,3)
