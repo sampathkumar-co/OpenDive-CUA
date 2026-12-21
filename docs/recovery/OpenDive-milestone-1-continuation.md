@@ -239,3 +239,50 @@ and single-use consent. `--case` takes one of the case files in the
 [evidence bundle](../../evidence/milestone1-f8efa2b/OpenDive-Public-Research-Evidence.zip).
 The test uses its authorized Gemini key from the existing environment and
 does not persist it.
+
+## Source discovery and semantic support
+
+Runtime `7dc68cbe9949e576f81a6201e1543448ab9cc0f2` adds two Workbench
+scope choices. **Discover public sources** proposes up to three encyclopedia
+search terms. The Workbench requests approval for the exact terms and
+separately for the returned article URLs. It reads public introductions
+through Wikimedia's API using the broker's pinned HTTPS transport and
+rechecks the returned article identity before use. This route supports
+answers, comparisons, and a workspace export. The named-page route retains
+isolated tabs and exact native-field transfer. [MediaWiki OpenSearch documentation](https://www.mediawiki.org/wiki/API%3AOpensearch)
+
+**Discover installed application** proposes one display name from the
+instruction. The existing native broker requires a unique packaged identity
+from the Windows catalogue, exact activation approval, and fresh HWND and
+process-epoch binding. The exact release opened Calculator from a task
+with no preselected window and independently confirmed the unchanged
+display in 10.406 s with two model calls. An earlier attempt activated the
+application but stopped on HTTP 503 before reading it.
+
+| Requirement | Evidence and remaining limitation |
+| --- | --- |
+| Research without preselected URLs | The exact release discovered, compared and exported two cave formations in 15.770 s with three calls. The earlier eclipse comparison succeeded in 11.223 s. The current index is English Wikipedia, and discovery reads introductions. General-web search, traversal of newly found external links, and discovery-to-native handoff remain open. |
+| Semantic outcome verification | Selection and support are separate requests. The support request receives only the chosen excerpts, candidate answer and intent. The broker rechecks source text and output separately. The previous Python.org heading case stopped before writing. The Fresnel case still produced a false completion by omitting the requested optical purpose. |
+| Fresh practical evidence | One of three final-build discovery probes passed independent review. The Fresnel case was a false completion and the orbital case stopped without usable evidence. The formation case had an earlier development attempt before the citation fix, so this group cannot be counted as an unseen qualification cohort. |
+| Native and cross-application orchestration | The runtime can discover one packaged app and perform its supported native objective. The named-page route can hand off verified data to one approved editable field. General application discovery across multiple stages and arbitrary document opening or in-app saving remain open. |
+| Learning and resumption | Recipes and prewrite checkpoints require semantic support and bind fingerprints to source URLs. Pre-verifier recipes and checkpoints cannot bypass the new check. Generated prose is excluded from stored recipes and checkpoints. General equivalent-intent reuse and recovery after an uncertain mutation remain open. |
+| Unfamiliar visual-only controls | The existing configurable visual provider and G4 verifier are retained. No authorized live Sol endpoint or fresh icon-only execution was verified in this pass. |
+| Milestone 1 | Open. The balanced 40-objective campaign, 90% completion threshold, and zero-false-completion requirement are unverified. The frozen contract and holdouts were preserved. |
+
+Raw traces include model refusals, the provider failure, the malformed
+citation response, and the gap between broker verification and independent
+review. A result marked verified by the Workbench still counts as a failure
+when it does not satisfy the full instruction.
+
+The exact-release native handoff took 6.354 s with three calls. Learned
+replay into a fresh window took 3.612 s with one call. A single-source
+checkpoint resumed in 1.844 s without inference and refused a second
+resume before dispatch. Two multi-source checkpoint attempts failed
+before saving a receipt. The contradictory routing claim correctly
+abstained without creating a file. The exact-release traces record 20
+model attempts and 10,921 reported tokens on the billing-disabled
+project. [Raw traces](../../evidence/milestone1-7dc68cb/OpenDive-Discovery-Evidence.zip)
+
+The exact hosted Windows package passed install, upgrade and uninstall.
+The installer is unsigned. The [build manifest](../../evidence/milestone1-7dc68cb/build-manifest.json)
+records the local and hosted toolchains and checksums.
