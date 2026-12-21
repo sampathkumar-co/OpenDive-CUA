@@ -293,14 +293,41 @@ fn append_document_value(
 
 #[cfg(any(windows,test))]
 fn local_document_replacement(intent:&str)->Option<NativeObjective>{
-    let (verb,rest)=intent.trim().split_once(' ')?;
-    if !verb.eq_ignore_ascii_case("replace"){return None;}
+    fn strip_prefix<'a>(text:&'a str,prefix:&str)->Option<&'a str>{
+        text.get(..prefix.len()).filter(|head|head.eq_ignore_ascii_case(prefix))?;
+        text.get(prefix.len()..)
+    }
+    let intent=intent.trim();
+    let front=["in the open document ","in the current document ","in this document "]
+        .into_iter().find_map(|prefix|strip_prefix(intent,prefix));
+    let rest=strip_prefix(front.unwrap_or(intent),"replace ")?;
     let (old,rest)=quoted_literal(rest)?;
-    let (new,rest)=quoted_literal(rest.strip_prefix("with ")?)?;
-    let destination=rest.strip_suffix('.').unwrap_or(rest);
-    if !matches!(destination,"in the document"|"in this document"|"in the current document"){return None;}
+    let (new,rest)=quoted_literal(strip_prefix(rest,"with ")?)?;
+    let tail=if front.is_some(){rest}else{
+        ["in the document","in this document","in the current document","in the open document"].into_iter()
+            .find_map(|prefix|strip_prefix(rest,prefix))?.trim_start()
+    };
+    let tail=tail.strip_prefix('.').unwrap_or(tail).trim_start();
+    let output=if tail.is_empty(){None}else{
+        let filename=[
+            "and export a new workspace copy named ","export a new workspace copy named ",
+            "and save a new workspace copy as ","and save a new workspace copy of the result as ",
+            "and save the revised document as a new workspace copy named ",
+        ].into_iter().find_map(|prefix|strip_prefix(tail,prefix))?;
+        let filename=if filename.starts_with('"'){
+            let (name,rest)=quoted_literal(filename)?;
+            if !matches!(rest,""|"."){return None;}
+            name
+        }else{
+            let name=filename.strip_suffix('.').unwrap_or(filename);
+            if name.chars().any(char::is_whitespace){return None;}
+            name.to_owned()
+        };
+        goal_agent::validate_output_name(&filename).ok()?;
+        Some(filename)
+    };
     let proposed=NativeObjective::Controls{goals:vec![NativeGoal::EditDocument{
-        label:"Document text".into(),edit:DocumentEdit::Replace{old,new},output:None,
+        label:"Document text".into(),edit:DocumentEdit::Replace{old,new},output,
     }],follow_up:false};
     proposed.validate().ok()?;
     Some(proposed)
@@ -743,6 +770,10 @@ mod tests{
         assert!(local_document_replacement(r#"Replace "old" with "new" in this document."#).is_some());
         assert!(local_document_replacement(r#"Replace "old" with "new" in this document and save."#).is_none());
         assert!(local_document_replacement(r#"Replace "old" with "new" and send it."#).is_none());
+        let edit=local_document_replacement(r#"Replace "old" with "new" in this document and export a new workspace copy named "new file.txt"."#).unwrap();
+        assert_eq!(serde_json::to_value(edit).unwrap()["goals"][0]["output"],"new file.txt");
+        assert!(local_document_replacement(r#"Replace "old" with "new" in this document and export a new workspace copy named "../new.txt"."#).is_none());
+        assert!(local_document_replacement(r#"Replace "old" with "new" in this document and export a new workspace copy named "new.txt" and email it."#).is_none());
     }
 
     #[test]

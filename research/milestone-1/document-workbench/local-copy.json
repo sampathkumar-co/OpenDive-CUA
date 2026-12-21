@@ -1,0 +1,10 @@
+[
+  {
+    "id": "routing-sheet",
+    "text": "Send the weekend equipment checks to Building C.",
+    "intent": "Replace \"Building C\" with \"Building F\" in this document and export a new workspace copy named \"routing-sheet.txt\".",
+    "filename": "routing-sheet.txt",
+    "old": "Building C",
+    "new": "Building F"
+  }
+]
