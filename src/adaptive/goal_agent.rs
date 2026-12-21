@@ -1152,7 +1152,6 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         standalone=ObjectiveSession::start(cancel)?;
         &standalone
     };
-    let acceptance=objective.map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Browser)).transpose()?;
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let mut failed_contracts=0u8;
     let mut model_calls=0u8;
@@ -1164,6 +1163,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
     let attempt=crate::browser::workflow_session(&browser.python,&browser.origin,cancel,&mut |dispatch|{
         let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
         approve(&format!("Open this exact isolated page for the objective? {}",crate::approval::display_json(&navigate)?))?;
+        let acceptance=objective.map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Browser)).transpose()?;
         dispatch(&navigate)?;
         approve(&format!("Inspect live controls locally for this browser objective? {}",
             crate::approval::display_json(&json!({"origin":browser.origin,"maximum_observations":16}))?))?;
