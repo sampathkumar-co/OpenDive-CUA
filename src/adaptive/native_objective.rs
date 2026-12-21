@@ -93,7 +93,7 @@ struct Offer{label:String,capability:Capability}
 pub(crate) struct NativeObjectiveQuery{
     intent:String,
     application:String,
-    #[serde(skip)]
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
     application_ready:bool,
     controls:Vec<Offer>,
     browser_text_labels:Vec<String>,
@@ -267,6 +267,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     let mut reads=Vec::new();
     let mut first_effect=None;
     let mut reusable=Vec::new();
+    let mut reusable_complete=false;
     let mut drive=|browser:&mut dyn FnMut(&BrowserAction)->Result<Value>|->Result<()>{
         let mut labels=Vec::new();
         if let Some(scope)=&request.browser{
@@ -419,6 +420,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             let control=resolve(&final_state,goal)?;
             ensure!(control.target==*target&&value_of(&mut exec,control)?==*witness,"final native outcome or target changed");
         }
+        reusable_complete=verified.len()==reusable.len();
         if let Some((path,index))=output{
             let (goal,expected,target)=&verified[index];
             goal_agent::save_verified_output(workspace,&task,&request.intent,&path,expected,||{
@@ -445,7 +447,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     // Concrete selectors and before/after values are passed as induction
     // bindings and never persisted by the skill store.
     let mut learned=false;
-    if request.learn&&bound.is_none()&&request.browser.is_none()&&reads.is_empty()&&!reusable.is_empty(){
+    if request.learn&&reusable_complete&&bound.is_none()&&request.browser.is_none()&&reads.is_empty()&&!reusable.is_empty(){
         if let Some(steps)=reusable.into_iter().collect::<Option<Vec<_>>>(){
             if consent("Store a reusable verified native-edit recipe with parameter slots only?",cancel)?{
                 cancel.check()?;
@@ -502,4 +504,22 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
             pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};
     // Carry the activated HWND and process epoch into the objective broker.
     run_bound(workspace,cache,&request,Some((&window,epoch)),cancel)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    #[test]
+    fn verified_launch_survives_planner_worker_protocol(){
+        let mut request=NativeObjectiveQuery{
+            intent:"Read the current total".into(),application:"Approved desktop".into(),application_ready:true,
+            controls:vec![Offer{label:"CurrentTotal".into(),capability:Capability::Read}],
+            browser_text_labels:vec![],verified_requirements:vec![],
+        };
+        let wire=serde_json::to_value(&request).unwrap();
+        assert!(serde_json::from_value::<NativeObjectiveQuery>(wire).unwrap().application_ready());
+        request.application_ready=false;
+        assert!(serde_json::to_value(&request).unwrap().get("application_ready").is_none());
+    }
 }

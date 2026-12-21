@@ -329,9 +329,11 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         }
         if let Some((goal,path,index))=output{
             let expected=witness_values[index].as_deref().context("output read missing")?;
+            let selector=&goal.resolve(&final_state.controls)?.selector;
             save_verified_output(workspace,&task,&request.intent,&path,expected,||{
                 let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 let field=goal.resolve(&fresh.controls)?;
+                ensure!(&field.selector==selector,"output source control changed");
                 let current=field.text.clone();
                 dispatch(&BrowserAction::Read{id:field.selector.clone(),expected:current.clone()})?;
                 Ok(current)

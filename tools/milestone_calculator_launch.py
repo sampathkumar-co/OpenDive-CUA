@@ -99,7 +99,10 @@ def main():
                 if label.startswith("Approve these Windows outcome requirements"):
                     proposed=json.loads(data.split(". ",1)[1])
                     allow=bool(proposed["requirements"]) and all(g["kind"]=="read" for g in proposed["requirements"])
-                approvals.append({"stage":label,"allowed":allow})
+                entry={"stage":label,"allowed":allow}
+                if label.startswith("Send the approved instruction"):
+                    entry["offered_controls"]=json.loads(data)["controls"]
+                approvals.append(entry)
                 send({"id":prompt["id"],"allow":allow})
             code=proc.wait(timeout=8)
         finally:
