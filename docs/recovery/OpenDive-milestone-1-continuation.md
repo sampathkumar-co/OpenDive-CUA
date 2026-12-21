@@ -377,3 +377,8 @@ portable package and exact executable are covered by the
 The [document traces](../../evidence/milestone1-917fb58/OpenDive-Local-Document-Evidence.zip)
 include the independently observed buffers, workspace copies and
 ambiguous-fragment refusal.
+
+The [objective recovery report](OpenDive-objective-recovery.md) follows
+this release. It traces the 21 failed objectives, records the controlled
+model comparisons and two recovery pilots, and links the tested recovery
+runtime. Neither pilot cleared the threshold for another balanced run.

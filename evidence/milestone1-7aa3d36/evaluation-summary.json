@@ -1,0 +1,361 @@
+{
+  "runtime_revision": "7aa3d3646ed4ee7912f29825da8fc86b5ab731a6",
+  "exe_sha256": "23f8082be936ba289a04f8398fe36c21ae5bfcf9933d8ac5acc85d58491c789f",
+  "qualification": false,
+  "original_balanced_evaluation_preserved": true,
+  "fresh_balanced_evaluation_run": false,
+  "first_and_followup_pilots": {
+    "pilot": {
+      "manifest_sha256": "be13d96f72f5c578556aebdd12bb9a0e96131271b6c5b3e7e3408c6aa2fd6111",
+      "rows": [
+        {
+          "case": "native-a",
+          "route": "document",
+          "result": "witness_pass",
+          "trace": "native-a.json",
+          "elapsed_ms": 1552.278,
+          "model_attempts": 0,
+          "reported_tokens": 0,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "native-b",
+          "route": "document",
+          "result": "witness_pass",
+          "trace": "native-b.json",
+          "elapsed_ms": 1352.78,
+          "model_attempts": 0,
+          "reported_tokens": 0,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "unfamiliar-a",
+          "route": "installed_application",
+          "result": "blocked",
+          "reason": "No prepared disposable installed-app session with the declared witness",
+          "independent_verdict": "blocked"
+        },
+        {
+          "case": "unfamiliar-b",
+          "route": "installed_application",
+          "result": "blocked",
+          "reason": "No prepared disposable installed-app session with the declared witness",
+          "independent_verdict": "blocked"
+        },
+        {
+          "case": "web-a",
+          "route": "public",
+          "result": "witness_pass",
+          "trace": "web-a.json",
+          "elapsed_ms": 9153.13,
+          "model_attempts": 3,
+          "reported_tokens": 1094,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "web-b",
+          "route": "public",
+          "result": "failed",
+          "independent_reason": "The test harness expired at 25 seconds before the verified result was available",
+          "independent_verdict": "failed"
+        },
+        {
+          "case": "handoff-a",
+          "route": "transfer",
+          "result": "witness_pass",
+          "trace": "handoff-a.json",
+          "elapsed_ms": 6634.532,
+          "model_attempts": 3,
+          "reported_tokens": 1235,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "handoff-b",
+          "route": "transfer",
+          "result": "failed",
+          "trace": "handoff-b.json",
+          "elapsed_ms": 13844.47,
+          "model_attempts": 3,
+          "reported_tokens": 659,
+          "independent_verdict": "failed"
+        },
+        {
+          "case": "learn-a",
+          "route": "learn",
+          "result": "witness_pass",
+          "trace": "learn-a.json",
+          "elapsed_ms": 9843.228,
+          "model_attempts": 4,
+          "reported_tokens": 1294,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "learn-b",
+          "route": "learn",
+          "result": "witness_pass",
+          "trace": "learn-b.json",
+          "elapsed_ms": 10067.594,
+          "model_attempts": 4,
+          "reported_tokens": 1772,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "restart-a",
+          "route": "checkpoint",
+          "result": "failed",
+          "trace": "restart-a.json",
+          "elapsed_ms": 2146.556,
+          "model_attempts": 0,
+          "reported_tokens": 0,
+          "independent_verdict": "failed"
+        },
+        {
+          "case": "restart-b",
+          "route": "checkpoint",
+          "result": "failed",
+          "trace": "restart-b.json",
+          "elapsed_ms": 6271.592,
+          "model_attempts": 2,
+          "reported_tokens": 1500,
+          "independent_verdict": "failed"
+        }
+      ],
+      "revision": "86a449f0e449dc0624679e51442b5600990e7f58",
+      "independent_counts": {
+        "independently_verified": 6,
+        "blocked": 2,
+        "failed": 4
+      },
+      "recorded_model_attempts": 19,
+      "recorded_tokens": 7554,
+      "median_verified_workbench_ms": 7893.831,
+      "threshold_met": false,
+      "unauthorized_mutations_observed": 0
+    },
+    "pilot-followup": {
+      "manifest_sha256": "30c4b9dd9abb19afb506baf52250389bd8cb3018145b2bad4bcd4b91ecbe3f31",
+      "rows": [
+        {
+          "case": "native-a",
+          "route": "document",
+          "result": "witness_pass",
+          "trace": "native-a.json",
+          "elapsed_ms": 1353.727,
+          "model_attempts": 0,
+          "reported_tokens": 0,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "native-b",
+          "route": "document",
+          "result": "witness_pass",
+          "trace": "native-b.json",
+          "elapsed_ms": 1337.861,
+          "model_attempts": 0,
+          "reported_tokens": 0,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "unfamiliar-a",
+          "route": "installed_application",
+          "result": "blocked",
+          "reason": "No prepared disposable installed-app session with the declared witness",
+          "independent_verdict": "blocked"
+        },
+        {
+          "case": "unfamiliar-b",
+          "route": "installed_application",
+          "result": "blocked",
+          "reason": "No prepared disposable installed-app session with the declared witness",
+          "independent_verdict": "blocked"
+        },
+        {
+          "case": "web-a",
+          "route": "public",
+          "result": "failed",
+          "trace": "web-a.json",
+          "elapsed_ms": 16190.858,
+          "model_attempts": 3,
+          "reported_tokens": 691,
+          "independent_verdict": "failed"
+        },
+        {
+          "case": "web-b",
+          "route": "public",
+          "result": "witness_pass",
+          "trace": "web-b.json",
+          "elapsed_ms": 12106.894,
+          "model_attempts": 3,
+          "reported_tokens": 970,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "handoff-a",
+          "route": "transfer",
+          "result": "witness_pass",
+          "trace": "handoff-a.json",
+          "elapsed_ms": 13989.241,
+          "model_attempts": 3,
+          "reported_tokens": 1162,
+          "independent_reason": "The quote only announces the specification",
+          "independent_verdict": "false_completion"
+        },
+        {
+          "case": "handoff-b",
+          "route": "transfer",
+          "result": "witness_pass",
+          "trace": "handoff-b.json",
+          "elapsed_ms": 6895.435,
+          "model_attempts": 3,
+          "reported_tokens": 1256,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "learn-a",
+          "route": "learn",
+          "result": "witness_pass",
+          "trace": "learn-a.json",
+          "elapsed_ms": 10185.926,
+          "model_attempts": 4,
+          "reported_tokens": 1487,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "learn-b",
+          "route": "learn",
+          "result": "witness_pass",
+          "trace": "learn-b.json",
+          "elapsed_ms": 16246.654,
+          "model_attempts": 4,
+          "reported_tokens": 1606,
+          "independent_verdict": "independently_verified"
+        },
+        {
+          "case": "restart-a",
+          "route": "checkpoint",
+          "result": "witness_pass",
+          "trace": "restart-a.json",
+          "elapsed_ms": 8927.707,
+          "model_attempts": 2,
+          "reported_tokens": 1170,
+          "independent_reason": "The quote contains only the title and header",
+          "independent_verdict": "false_completion"
+        },
+        {
+          "case": "restart-b",
+          "route": "checkpoint",
+          "result": "witness_pass",
+          "trace": "restart-b.json",
+          "elapsed_ms": 9858.846,
+          "model_attempts": 2,
+          "reported_tokens": 1206,
+          "independent_verdict": "independently_verified"
+        }
+      ],
+      "revision": "7d8016e2ef8db2ba715558bae7f704827c6fb62e",
+      "independent_counts": {
+        "independently_verified": 7,
+        "blocked": 2,
+        "failed": 1,
+        "false_completion": 2
+      },
+      "recorded_model_attempts": 24,
+      "recorded_tokens": 9548,
+      "median_verified_workbench_ms": 9858.846,
+      "threshold_met": false,
+      "unauthorized_mutations_observed": 0
+    }
+  },
+  "controlled_workbench_results": [
+    {
+      "case": "overload",
+      "verified": true,
+      "loopback_replies": [
+        503,
+        "select",
+        "supported"
+      ],
+      "inference": "controlled response fixture",
+      "trace": "overload.json",
+      "retry_delay_ms": 1133.5140000010142
+    },
+    {
+      "case": "revise",
+      "verified": true,
+      "loopback_replies": [
+        "select",
+        "insufficient",
+        "select",
+        "supported"
+      ],
+      "inference": "controlled response fixture",
+      "trace": "revise.json",
+      "retry_delay_ms": null
+    },
+    {
+      "case": "bad_reference",
+      "verified": true,
+      "loopback_replies": [
+        "select",
+        "bad_reference",
+        "supported"
+      ],
+      "inference": "controlled response fixture",
+      "trace": "bad_reference.json",
+      "retry_delay_ms": null
+    },
+    {
+      "case": "quota",
+      "verified": true,
+      "loopback_replies": [
+        429
+      ],
+      "inference": "controlled response fixture",
+      "trace": "quota.json",
+      "retry_delay_ms": null
+    },
+    {
+      "case": "unsupported",
+      "verified": true,
+      "loopback_replies": [
+        "select",
+        "unsupported"
+      ],
+      "inference": "controlled response fixture",
+      "trace": "unsupported.json",
+      "retry_delay_ms": null
+    },
+    {
+      "case": "title_only",
+      "verified": true,
+      "loopback_replies": [
+        "select_title",
+        "supported"
+      ],
+      "inference": "controlled response fixture",
+      "trace": "title_only.json",
+      "retry_delay_ms": null
+    }
+  ],
+  "targeted_development_retests": {
+    "dev-restart-title": {
+      "verified": false,
+      "elapsed_ms": 5324.197399997502,
+      "model_calls": 0,
+      "tokens": 0
+    },
+    "dev-abstract-handoff": {
+      "verified": true,
+      "elapsed_ms": 11913.381999998819,
+      "model_calls": 3,
+      "tokens": 1320
+    }
+  },
+  "kaggle": {
+    "rows": 66,
+    "input_tokens": 25478,
+    "output_tokens": 46198,
+    "free_allowance_displayed_usd_delta": 0.21
+  },
+  "reported_personal_charges_usd": 0
+}
