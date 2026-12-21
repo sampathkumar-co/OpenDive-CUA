@@ -551,7 +551,7 @@ impl ResearchReceipt{
     }
 
     fn resolve(self,pages:&[ResearchPage])->Result<BrowserObjective>{
-        ensure!(self.before_write&&self.support_version==3&&(1..=9).contains(&self.excerpts.len()),
+        ensure!(self.before_write&&matches!(self.support_version,3|4)&&(1..=9).contains(&self.excerpts.len()),
             "research checkpoint needs verified semantic support");
         let mut citations=Vec::new();
         for (number,digest) in self.excerpts{
@@ -765,6 +765,30 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         &standalone
     };
     let named_file=research_output_parameter(&request.intent);
+    let mut pause=None;
+    let mut resume=None;
+    if let Some(control)=&request.checkpoint{
+        let name=match control{ResearchCheckpoint::Pause{name}|ResearchCheckpoint::Resume{name}=>name};
+        crate::workspace::validate_path(name)?;
+        ensure!(name.len()>5&&name.ends_with(".json")&&!name.contains(['/', '\\']),
+            "research checkpoint must be a workspace-root JSON filename");
+        let path=Workspace::open(workspace)?.root().join(name);
+        let mut payload:Value=serde_json::from_slice(raw)?;
+        payload.as_object_mut().context("invalid research checkpoint request")?.remove("checkpoint");
+        let digest=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&payload)?);
+        let expected=crate::workflow_checkpoint::Checkpoint::for_scope(&digest,workspace,cache)?;
+        match control{
+            ResearchCheckpoint::Pause{..}=>pause=Some((path,expected)),
+            ResearchCheckpoint::Resume{..}=>{
+                let saved=crate::workflow_checkpoint::Checkpoint::read(&path,&expected)?;
+                let receipt:ResearchReceipt=serde_json::from_str(saved.boundary())?;
+                ensure!(receipt.before_write&&matches!(receipt.support_version,3|4),
+                    "checkpoint predates complete-outcome verification");
+                resume=Some((path,receipt));
+            }
+        }
+    }
+    let verified_resume=objective.is_some()&&resume.as_ref().is_some_and(|(_,saved)|saved.support_version==4);
     let mut session=None;
     let mut verified_recipe=None;
     if objective.is_some()&&!discover&&request.use_skills&&request.checkpoint.is_none(){
@@ -777,7 +801,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             session=Some(opened);
         }
     }
-    let acceptance=objective.filter(|_|verified_recipe.is_none())
+    let verified_replay=verified_resume||verified_recipe.is_some();
+    let acceptance=objective.filter(|_|!verified_replay)
         .map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Research)).transpose()?;
     let factual_requirements=acceptance.as_ref().map_or_else(Vec::new,|contract|contract.answer_requirements());
     let delivery=acceptance.as_ref().and_then(|contract|contract.delivery());
@@ -796,6 +821,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             None if !native_output=>None,
             _=>anyhow::bail!("the requested research delivery does not match the approved destination scope"),
         }
+    }else if verified_resume{
+        resume.as_ref().and_then(|(_,saved)|saved.output.clone())
     }else if verified_recipe.is_some(){
         named_file.clone()
     }else{
@@ -807,13 +834,16 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         .and_then(|(_,r)|r.destination.as_deref());
     let quotation=if acceptance.is_some(){
         factual_requirements.iter().all(|(_,r)|r.kind==AcceptanceKind::Quotation)
-    }else{verified_recipe.is_some()||quote_only(&request.intent)};
+    }else{verified_replay||quote_only(&request.intent)};
+    ensure!(request.checkpoint.is_none()||quotation,"research checkpoint requires quotation-only output");
+    ensure!(!verified_resume||(output_parameter.is_some()^native_output),
+        "verified research checkpoint requires exactly one pending destination");
     let plan_budget=usize::from(limiter_with_default(3)?);
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let recovery_budget=research_recovery_budget()?;
     // Discovery already spends one planning call. Its native handoff accepts
     // only an exact editable label named by the user and freshly observed.
-    let destination_calls=usize::from(!discover&&request.desktop.is_some()&&approved_label.is_none()&&verified_recipe.is_none());
+    let destination_calls=usize::from(!discover&&request.desktop.is_some()&&approved_label.is_none()&&!verified_replay);
     ensure!(plan_budget>=destination_calls,"public research objective exceeds the configured planning budget");
     let start=Instant::now();
     let mut research_calls=usize::from(discover);
@@ -843,33 +873,12 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     }else if request.use_skills{
         session.as_ref().map(SkillSession::reuse_public_research).transpose()?.flatten()
     }else{None};
-    let mut pause=None;
-    let mut receipt=None;
-    if let Some(control)=request.checkpoint{
-        ensure!(quotation,"research checkpoint requires quotation-only output");
-        let name=match &control{ResearchCheckpoint::Pause{name}|ResearchCheckpoint::Resume{name}=>name};
-        crate::workspace::validate_path(name)?;
-        ensure!(name.len()>5&&name.ends_with(".json")&&!name.contains(['/', '\\']),
-            "research checkpoint must be a cache-root JSON filename");
-        let path=Workspace::open(workspace)?.root().join(name);
-        let mut payload:Value=serde_json::from_slice(raw)?;
-        payload.as_object_mut().context("invalid research checkpoint request")?.remove("checkpoint");
-        let digest=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&payload)?);
-        let expected=crate::workflow_checkpoint::Checkpoint::for_scope(&digest,workspace,cache)?;
-        match control{
-            ResearchCheckpoint::Pause{..}=>pause=Some((path,expected)),
-            ResearchCheckpoint::Resume{..}=>{
-                let checkpoint=crate::workflow_checkpoint::Checkpoint::read(&path,&expected)?;
-                let saved:ResearchReceipt=serde_json::from_str(checkpoint.boundary())
-                    .context("invalid research checkpoint receipt")?;
-                ensure!(saved.before_write&&saved.support_version==3,"checkpoint predates complete-outcome verification");
-                receipt=Some(saved);
-                task.approve(&format!("Consume this checkpoint and reobserve the public sources before any write? {}",
-                    crate::approval::display_json(&path)?))?;
-                crate::workflow_checkpoint::claim(&path,cancel)?;
-            }
-        }
-    }
+    let mut receipt=resume.map(|(path,saved)|{
+        task.approve(&format!("Consume this checkpoint and reobserve the public sources before any write? {}",
+            crate::approval::display_json(&path)?))?;
+        crate::workflow_checkpoint::claim(&path,cancel)?;
+        Ok::<_,anyhow::Error>(saved)
+    }).transpose()?;
     let terms=research_terms(&request.intent);
     let mut report=None;
     let mut supported_answer=None;
@@ -1028,7 +1037,9 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             state.accept_evidence(contract,&accepted)?;
             state.read(json!({"answer":answer,"sources":approved}));
         }
-        if let Some(state)=objective.filter(|_|verified_recipe.is_some()){
+        if let Some(state)=objective.filter(|_|verified_replay){
+            task.approve(&format!("Confirm the reobserved quotation still establishes the original objective? {}",
+                crate::approval::display_json(&json!({"instruction":request.intent,"sources":approved}))?))?;
             state.verify(state.require(Criterion::Answer));
             state.read(json!({"answer":answer,"sources":approved}));
         }
@@ -1039,7 +1050,9 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             ensure!(answer.is_none(),"generated comparisons cannot be checkpointed");
             task.approve(&format!("Save a checkpoint before the research output? No destination has been written. {}",
                 crate::approval::display_json(&path)?))?;
-            let boundary=serde_json::to_string(&ResearchReceipt::from_observations(&query.research,&citations,output)?)?;
+            let mut receipt=ResearchReceipt::from_observations(&query.research,&citations,output)?;
+            if acceptance.is_some(){receipt.support_version=4;}
+            let boundary=serde_json::to_string(&receipt)?;
             ensure!(boundary.len()<=730,"research checkpoint receipt exceeds the durable record budget");
             checkpoint.write(&path,&boundary,cancel)?;
             if let Some(state)=objective{state.checkpointed();}
@@ -1064,7 +1077,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             destination_used=native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
                 activated.as_ref().map(|app|(&app.window,app.epoch)),
                 native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,
-                    exact_label:discover||verified_recipe.is_some(),approved_label},cancel,objective)?;
+                    exact_label:discover||verified_replay,approved_label},cancel,objective)?;
         }
         if session.is_some()&&request.learn&&!reused&&answer.is_none(){
             recipe=Some(ResearchReceipt::from_observations(&query.research,&citations,None)?.excerpts);
@@ -1112,7 +1125,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     }
     if let Some((state,contract))=objective.zip(acceptance.as_ref()){
         if let Some((id,_))=contract.delivery(){state.accept_evidence(contract,&[id])?;}
-    }else if let Some(state)=objective.filter(|_|verified_recipe.is_some()){
+    }else if let Some(state)=objective.filter(|_|verified_replay){
         if output_parameter.is_some()||native_output{state.verify(state.require(Criterion::Delivery));}
         state.accept_original();
     }

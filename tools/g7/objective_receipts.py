@@ -19,6 +19,8 @@ RESEARCH_CLAUSES = ("Identify the permitted use of Example Domain.", "State its 
 RESEARCH_USE = "It is for documentation examples without needing permission."
 RESEARCH_WARNING = "avoid relying on it for testing and monitoring purposes"
 RESEARCH_ANSWER = f"{RESEARCH_USE} The site says to {RESEARCH_WARNING}."
+QUOTE_CLAUSE = "Quote only a statement describing the permitted use of Example Domain."
+QUOTE_TEXT = "documentation examples without needing permission"
 
 
 class Gateway(BaseHTTPRequestHandler):
@@ -26,7 +28,12 @@ class Gateway(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         query = json.loads(data["messages"][1]["content"])
         self.server.requests += 1
-        if query.get("surface") == "research":
+        if query.get("surface") == "research" and query["intent"].startswith(QUOTE_CLAUSE):
+            export = query["intent"][len(QUOTE_CLAUSE):].strip()
+            reply = {"requirements": [{"kind": "quotation", "excerpt": QUOTE_CLAUSE},
+                                      {"kind": "workspace_delivery", "excerpt": export,
+                                       "destination": export.removesuffix(".").rsplit(maxsplit=1)[1]}]}
+        elif query.get("surface") == "research":
             reply = {"requirements": [
                 {"kind": "answer", "excerpt": text} for text in RESEARCH_CLAUSES[:2]
             ] + [{"kind": "workspace_delivery", "excerpt": RESEARCH_CLAUSES[2], "destination": "facts.txt"}]}
@@ -40,11 +47,14 @@ class Gateway(BaseHTTPRequestHandler):
                        if "documentation examples" in item["text"] or RESEARCH_WARNING in item["text"]]
             reply = {"kind": "research", "per_page": [matched[:3]],
                      "answer": RESEARCH_USE if self.server.incomplete else RESEARCH_ANSWER}
+            if query["quote_only"]:
+                reply.pop("answer")
         elif "sources" in query:
             excerpts = [item for page in query["sources"] for item in page["passages"]]
             evidence = []
             coverage = []
-            facts = (("documentation examples", "permitted use"), (RESEARCH_WARNING, "operational use"))
+            facts = (((QUOTE_TEXT, "permitted use"),) if query["deliverable"] == "quotation" else
+                     (("documentation examples", "permitted use"), (RESEARCH_WARNING, "operational use")))
             for index, (fact, requirement) in enumerate(facts, start=1):
                 if self.server.incomplete and index == 2:
                     break
@@ -159,6 +169,31 @@ def main():
                         assert output.read_text(encoding="utf-8").startswith(RESEARCH_ANSWER)
                         assert receipt["verified_effects"] == 1
                 print("2/2 public research development cases with independent file readback")
+                quote = dict(research, intent=f"{QUOTE_CLAUSE} Put the quotation in restored.txt.")
+                checkpoint = {"mode": "pause", "name": "research.json"}
+                pause = run("quotation-pause", "--operator-objective", ["--cloud"],
+                            json.dumps(dict(quote, checkpoint=checkpoint)) + "\n", env)
+                output = workspace / "restored.txt"
+                assert pause["reason"] == "checkpoint_saved" and not output.exists(), pause
+                checkpoint["mode"] = "resume"
+                count = gateway.requests
+                payload = json.dumps(dict(quote, checkpoint=checkpoint)) + "\n"
+                receipt = run("quotation-resume", "--operator-objective", ["--cloud"], payload, env)
+                assert receipt["objective_verified"] and receipt["planning_attempts"] == 0, receipt
+                expected = output.read_bytes()
+                assert QUOTE_TEXT.encode() in expected and gateway.requests == count
+                repeated = run("quotation-consumed", "--operator-objective", ["--cloud"], payload, env)
+                assert not repeated["objective_verified"] and output.read_bytes() == expected and gateway.requests == count
+                train = dict(research, intent=f"{QUOTE_CLAUSE} Put the quotation in trained.txt.", learn=True)
+                receipt = run("quotation-train", "--operator-objective", ["--cloud"], json.dumps(train) + "\n", env)
+                assert receipt["objective_verified"], receipt
+                count = gateway.requests
+                replay = dict(research, intent=f"{QUOTE_CLAUSE} Put the quotation in replay.txt.")
+                receipt = run("quotation-replay", "--operator-objective", ["--cloud"], json.dumps(replay) + "\n", env)
+                assert receipt["objective_verified"] and receipt["planning_attempts"] == 0, receipt
+                assert (workspace / "replay.txt").read_bytes() == (workspace / "trained.txt").read_bytes()
+                assert gateway.requests == count
+                print("5/5 research pause, resume, replay-refusal, training and learned-replay development cases")
         print("3/3 development cases with independent file, browser event, and provider witnesses")
     finally:
         for service in (gateway, server, outside):
