@@ -113,3 +113,79 @@ configuration while that allowance is available. Paid rates and a
 sustained tasks-per-hour estimate were not measured. The archive keeps
 earlier provider 503 responses, focus refusals and unsuccessful launch
 read attempts alongside the final results.
+
+## Live Notepad and cross-window objectives
+
+Runtime `8a01aec939ac01664827a69391c4852e4b1840df` connects the
+existing Windows broker to the role-scoped UIA document value. A real
+runtime ID, a verified child HWND, a process epoch and a single eligible
+document are required. The ordinary flat control inventory still excludes
+document values. Discovery exposed the expected writable ValuePattern on
+the installed Notepad provider. Actual document text remains local.
+
+The Workbench can select one additional read-only Windows source. Exact
+source and destination identities are pinned independently. Immediately
+before mutation, OpenDive reobserves the approved source and compares its
+identity and text. No action is sent to the source. The Workbench uses the
+same objective entry point for this transfer and for an editor operation.
+
+| Exact-release Workbench objective | Independent result | Wall time | Model calls |
+| --- | --- | ---: | ---: |
+| Copy an open Notepad document to a new text file | New file matched the editor and original disk contents were unchanged | 2.296 s | 1 |
+| Transfer the open Notepad text into a second Windows application | The receiving application's independent witness matched and the source remained unchanged | 2.398 s | 1 |
+| Replace an exact phrase in Notepad and export a new workspace copy | The independently read editor and new file both contained the replacement. The original disk file was unchanged | 1.470 s | 0 |
+| Close the source while the destination action awaits approval | Both receiving fields remained unchanged | 2.194 s | 1 |
+| Replace a phrase appearing twice in the open document | The runtime refused the ambiguous fragment and the document was unchanged | 0.638 s | 0 |
+
+The three positive broker traces record first useful verification at
+1.610 s, 2.254 s and 0.756 s respectively. Scripted approval times were
+0.135 s, 0.145 s and 0.161 s. The five objectives used three real Gemini
+calls and 1,427 reported tokens on the billing-disabled project.
+Reused document regression inputs and disjoint new cases are identified in
+the archive. The preserved earlier candidate traces include a role
+validation failure, a planner abstention and an edit/export contract that
+was refused before dispatch. The explicitly specified local replacement
+path resolves duplicate matches without inference.
+
+The prior browser and native regressions were exercised separately. The
+dynamic festival form completed on the exact release but had an abstention
+on an earlier repeat without a G3 change. This is intermittent model
+behavior. The existing public browser broker, workflow checkpoint and
+learned skill routes remain available through their existing interfaces.
+
+The new output is a workspace copy of the verified live editor buffer.
+In-app Save As, overwriting the original, autonomous file opening, general
+application launching across multiple stages, Calculator arithmetic,
+public search and multi-tab Workbench objectives, live icon-only Sol,
+multi-stage learning and durable objective resumption remain open. This
+narrow evaluation does not replace a balanced 40-objective campaign or
+the original frozen qualification. The original contract and holdouts were
+left unchanged.
+The exact release completed the selected browser-to-Windows positive and
+duplicate-target negative. Both focused browser positives passed, including
+the dynamic form that abstained on an earlier run. A separate moved
+custom-control regression verified the intended click in 1.765 s. Across
+these retests and the five document Workbench cases, the exact runtime
+verified seven of seven positives and stopped correctly on all three
+negatives. Nine model calls reported 4,081 tokens. No false completions or
+unexpected mutations were observed in these trials.
+
+The local optimized build and hosted Windows package share the committed
+source revision. The artifact manifest distinguishes executables built by
+the local and hosted toolchains. The hosted Workbench workflow run is
+50742530395. Raw traces preserve the experimental failures and the exact
+release outcomes separately.
+
+For reproduction, run `tools/milestone_workbench_document.py` with the
+exact executable and a new evidence JSON path. Use a disposable Notepad
+session. The edit-and-copy trace used `--edit --save-copy --case-file
+research/milestone-1/document-workbench/local-copy.json --case routing-sheet`.
+The transfer trace used `--transfer` with the fixture executable compiled
+from `research/milestone-1/ObjectiveWindow.cs` and case `handoff` from
+`research/milestone-1/document-workbench/fresh.json`. `--stale` closes the
+owned source during action review to verify refusal. The test key is read
+from the previously authorized Gemini environment and is never persisted.
+
+The exact hosted Windows package passed install, upgrade and uninstall.
+The installer signature status is NotSigned. The release manifest and
+checksums cover both the local and hosted builds.

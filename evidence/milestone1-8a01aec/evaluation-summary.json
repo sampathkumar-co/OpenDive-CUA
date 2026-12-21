@@ -1,0 +1,78 @@
+{
+  "revision": "8a01aec939ac01664827a69391c4852e4b1840df",
+  "workbench_cases": [
+    {
+      "trace": "final-read",
+      "positive": true,
+      "verified": true,
+      "elapsed_ms": 2295.674599998165,
+      "model_calls": 1,
+      "tokens": 313
+    },
+    {
+      "trace": "final-transfer",
+      "positive": true,
+      "verified": true,
+      "elapsed_ms": 2398.0152000003727,
+      "model_calls": 1,
+      "tokens": 559
+    },
+    {
+      "trace": "final-edit-copy",
+      "positive": true,
+      "verified": true,
+      "elapsed_ms": 1469.66390000307,
+      "model_calls": 0,
+      "tokens": 0
+    },
+    {
+      "trace": "final-stale",
+      "positive": false,
+      "verified": true,
+      "elapsed_ms": 2194.161699997494,
+      "model_calls": 1,
+      "tokens": 555
+    },
+    {
+      "trace": "final-duplicate",
+      "positive": false,
+      "verified": true,
+      "elapsed_ms": 637.656099992455,
+      "model_calls": 0,
+      "tokens": 0
+    }
+  ],
+  "native_regression": {
+    "cases": 2,
+    "verified_positive": 1,
+    "positive": 1,
+    "correct_stop": 1,
+    "negative": 1,
+    "false_completion": 0,
+    "model_calls": 2,
+    "tokens": 955
+  },
+  "browser_regression": {
+    "cases": 2,
+    "verified_positive": 2,
+    "positive": 2,
+    "correct_stop": 0,
+    "negative": 0,
+    "false_completion": 0,
+    "model_calls": 3,
+    "tokens": 1479
+  },
+  "visual_regression": {
+    "verified": true,
+    "elapsed_ms": 1765.401,
+    "model_calls": 1,
+    "tokens": 220
+  },
+  "total_cases": 10,
+  "verified_positive": 7,
+  "positive": 7,
+  "correct_stop": 3,
+  "model_calls": 9,
+  "tokens": 4081,
+  "formal_qualification": false
+}
