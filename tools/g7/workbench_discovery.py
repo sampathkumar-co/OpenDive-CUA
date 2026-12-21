@@ -94,6 +94,7 @@ def main():
                 app.task.set(INTENT)
                 app.cloud.set(True)
                 app.objective_mode.set(True)
+                app.auto_discovery.set(True)
                 app.diagnostics.set(True)
                 app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
                 app.fields["OPENDIVE_MODEL"].set("owned-discovery-fixture")

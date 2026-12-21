@@ -118,6 +118,7 @@ class ObjectiveResults(unittest.TestCase):
         app.objective_mode = SimpleNamespace(get=lambda: True)
         app.cloud = SimpleNamespace(get=lambda: True)
         app.scoped_start = Mock()
+        app.auto_discovery = SimpleNamespace(get=lambda: False)
         for scope, mode in ((None, "task"), ({"browser": {"origin": "http://localhost:8000"}}, "goal")):
             app.route_offer = scope
             app.run_task()
@@ -126,6 +127,11 @@ class ObjectiveResults(unittest.TestCase):
         app.cloud = SimpleNamespace(get=lambda: False)
         app.run_task()
         self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], "route")
+        app.route_offer = None
+        app.cloud = SimpleNamespace(get=lambda: True)
+        app.auto_discovery = SimpleNamespace(get=lambda: True)
+        app.run_task()
+        self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], "discover")
         app.root = Mock()
         with patch("operator_app.filedialog.askopenfilename", return_value="owned-workflow.json"):
             app.pick_graph()

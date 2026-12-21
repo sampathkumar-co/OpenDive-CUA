@@ -181,6 +181,7 @@ class Workbench:
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.objective_mode = tk.BooleanVar(value=True)
+        self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
         previous = load(self.data / "providers.json", {})
@@ -318,6 +319,7 @@ class Workbench:
         row.pack(fill="x",pady=(8,12))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
         ttk.Checkbutton(row,text="Plan objective",variable=self.objective_mode).pack(side="left")
+        ttk.Checkbutton(row,text="Discover apps (read-only)",variable=self.auto_discovery).pack(side="left")
         ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
         self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
@@ -675,7 +677,7 @@ class Workbench:
         self.tabs.select(0)
 
     def research_checkpoint(self):
-        auto_discovery = not self.route_offer and self.objective_mode.get() and self.cloud.get()
+        auto_discovery = not self.route_offer and self.auto_discovery.get() and self.objective_mode.get() and self.cloud.get()
         if self.process or not (auto_discovery or self.route_offer and "public_research" in self.route_offer):
             self.status.set("Choose public research or enable automatic read-only objective discovery")
             return
@@ -715,7 +717,10 @@ class Workbench:
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"route"},workflow=True)
-        elif self.objective_mode.get() and self.cloud.get():
+        elif self.auto_discovery.get():
+            if not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning and model access to discover apps")
+                return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,"mode":"discover"},workflow=True)
         else:
             self.scoped_start(["adaptive","--operator-objective"],initial={"kind":"natural",**request,"mode":"task"},workflow=True)
