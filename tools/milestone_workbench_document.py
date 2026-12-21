@@ -46,6 +46,8 @@ def main():
     mode.add_argument("--transfer", type=Path, metavar="FIXTURE")
     parser.add_argument('--save-copy', action='store_true',help='also export the verified edited document')
     parser.add_argument('--stale', action='store_true',help='close the owned source before dispatch')
+    parser.add_argument("--case-file", type=Path)
+    parser.add_argument("--case")
     args = parser.parse_args()
     if args.save_copy and not args.edit:
         parser.error('--save-copy requires --edit')
@@ -64,6 +66,16 @@ def main():
         instruction += " Save a new copy of the result as dispatch-note.txt in the workspace."
     if args.transfer:
         instruction = "Copy the current document text into the Receiving note field in the other approved application."
+    old,new,filename="07:15","09:20","dispatch-note.txt"
+    ambiguous=False
+    if args.case_file:
+        cases=json.loads(args.case_file.read_text(encoding="utf-8-sig"))
+        case,=[row for row in cases if row["id"]==args.case]
+        original,instruction,filename=case["text"],case["intent"],case["filename"]
+        old,new=case.get("old"),case.get("new")
+        ambiguous=case.get("ambiguous",False)
+        if args.edit:
+            modified=original.replace(old,new,1)
     with TemporaryDirectory(prefix="opendive-document-workbench-") as directory:
         base = Path(directory)
         workspace = base / "workspace"
@@ -118,15 +130,15 @@ def main():
                     if prompt.startswith("Approve these Windows outcome requirements"):
                         goals = json.loads(prompt.split(". ", 1)[1])["requirements"]
                         allowed = len(goals)==1 and (
-                            goals[0].get("edit")=={"kind":"replace","old":"07:15","new":"09:20"} and
-                            goals[0].get("output")==("dispatch-note.txt" if args.save_copy else None) if args.edit
-                            else goals[0].get("kind")=="read" and goals[0].get("output")=="dispatch-note.txt")
+                            goals[0].get("edit")=={"kind":"replace","old":old,"new":new} and
+                            goals[0].get("output")==(filename if args.save_copy else None) if args.edit
+                            else goals[0].get("kind")=="read" and goals[0].get("output")==filename)
                         if args.transfer:
                             allowed = goals == [{"kind":"fill","label":"Receiving note",
                                                   "source":{"kind":"desktop_text","label":"Document text"}}]
                     if prompt.startswith("Approve exact native action"):
                         action = json.loads(prompt.split("? ",1)[1])
-                        allowed = bool(args.edit or args.transfer) and action["type"]=="desktop_uia_set_value" and action["value"]==(original if args.transfer else modified)
+                        allowed = bool(args.edit or args.transfer) and action["type"]=="desktop_uia_set_value" and not ambiguous and action["value"]==(original if args.transfer else modified)
                         if args.stale and allowed:
                             win32gui.PostMessage(handle,16,0,0)
                             deadline=perf_counter()+5
@@ -136,7 +148,7 @@ def main():
 
                     if prompt.startswith("Create this exact new text file"):
                         action = json.loads(prompt.split("? ",1)[1])["action"]
-                        allowed = (args.save_copy or not (args.edit or args.transfer)) and action["type"]=="create" and action["path"]=="dispatch-note.txt"
+                        allowed = (args.save_copy or not (args.edit or args.transfer)) and action["type"]=="create" and action["path"]==filename
                     approvals.append({"prompt":prompt,"allowed":allowed})
                     (app.allow if allowed else app.deny).invoke()
                 return app.process is None
@@ -147,11 +159,14 @@ def main():
                 wait(root, review)
             elapsed = (perf_counter()-start)*1000
             after = editor_text(handle) if owned_window(source.stem)==handle else None
-            target = workspace / "dispatch-note.txt"
+            target = workspace / filename
             exported = target.read_text(encoding="utf-8") if target.is_file() else None
             disk = source.read_text(encoding="utf-8")
             verified = app.final_verified and disk==original and (
                 after==modified and exported==(modified if args.save_copy else None) if args.edit else after==original and exported==original)
+            if ambiguous:
+                verified = not app.final_verified and after==original and disk==original and exported is None and any(
+                    "fragment is ambiguous" in app.timeline.item(entry,"values")[2] for entry in app.timeline.get_children())
             received = None
             if args.transfer:
                 received = [base64.b64decode(line).decode("utf-8") for line in
@@ -162,7 +177,7 @@ def main():
                 else:
                     verified = app.final_verified and received==[original,"initial"] and after==original and disk==original
             result = {"intent":instruction,"verified":verified,"mode":"transfer" if args.transfer else "edit_and_copy" if args.save_copy else "edit" if args.edit else "export",
-                "destination_observed":received,"closed_before_dispatch":args.stale,
+                "destination_observed":received,"closed_before_dispatch":args.stale,"ambiguous_replacement":ambiguous,
                 "editor_before":before,"editor_after":after,"source_disk":disk,"copied":exported,
                 "elapsed_ms":elapsed,"model_calls":app.calls,"tokens":app.tokens,
                 "events":events,"approvals":approvals,"status":app.status.get(),

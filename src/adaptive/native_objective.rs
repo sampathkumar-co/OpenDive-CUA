@@ -93,7 +93,7 @@ impl NativeObjective{
                 let mut labels=BTreeSet::new();
                 for goal in goals{
                     ensure!(valid_label(goal.label())&&labels.insert(goal.label()),"invalid or repeated native label");
-                    if let NativeGoal::EditDocument{label,edit}=goal{
+                    if let NativeGoal::EditDocument{label,edit,..}=goal{
                         ensure!(label=="Document text","document edit requires the document capability");
                         edit.validate()?;
                     }
