@@ -166,7 +166,103 @@ class PublicSession(Browser):
                 "verify_us":(done-end)//1000,"verified_us":(done-begin)//1000,
                 "route_us":sum(self.route_us[route_start:])}
 
+    def _research(self, action, approve, pin):
+        import re
+
+        kind=action["type"]
+        source=self.page.url
+        fields={
+            "public_research_text":{"type","terms"},
+            "open_public_research_tab":{"type","from","url","tab"},
+            "switch_tab":{"type","from","expected_url","tab"},
+        }[kind]
+        if (set(action)!=fields or pin!="exact" or source not in self.urls or
+                self.steps>=MAX_STEPS or self.bad):
+            raise ValueError("research action outside grant")
+        if kind!="public_research_text":
+            target=action["url"] if kind=="open_public_research_tab" else action["expected_url"]
+            if (source!=action["from"] or target not in self.urls or target==source or
+                    not isinstance(action["tab"],str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}",action["tab"])):
+                raise ValueError("research tab outside grant")
+        if approve({"source_url":source,"action":dict(action)}) is not True or self.page.url!=source:
+            raise PermissionError("research approval declined or stale")
+        self.steps+=1
+        start=time.perf_counter_ns()
+        if not self.tabs:
+            self.tabs={"main":self.page}
+        if kind=="public_research_text":
+            terms=action["terms"]
+            if (not isinstance(terms,list) or len(terms)>16 or
+                    any(not isinstance(term,str) or not 1<=len(term.encode("utf-8"))<=64 or
+                        any(not ch.isalnum() and ch not in ".-" for ch in term) for term in terms)):
+                raise ValueError("invalid research terms")
+            document=self.page.evaluate_handle("document")
+            try:
+                passages=self.page.evaluate(r"""terms => {
+                  const root=document.querySelector('main,article')||document.body;
+                  const result=[];
+                  if(!root)return result;
+                  const seen=new Set();
+                  const utf8=new TextEncoder();
+                  const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
+                  let visited=0,el;
+                  while((el=walker.nextNode())&&++visited<=4096&&result.length<320){
+                    if(!el.matches('h1,h2,h3,h4,p,li,dd,dt,blockquote,pre')||
+                        el.closest('nav,footer,header,form,[contenteditable],[hidden],[inert],[aria-hidden="true"]')||
+                        !el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
+                    const chunks=el.tagName==='PRE'?(el.innerText||'').split(/\n\s*\n/):[el.innerText||''];
+                    for(const chunk of chunks){
+                      if(result.length>=320)break;
+                      const text=chunk.replace(/[\x00-\x20\x7f]+/g,' ').trim();
+                      if(!text||seen.has(text)||utf8.encode(text).length>850)continue;
+                      seen.add(text);
+                      const normalized=text.toLowerCase();
+                      const score=terms.reduce((sum,term)=>sum+(normalized.includes(term)?(term.includes(".")?8:1):0),0);
+                      result.push({text,score,index:result.length});
+                    }
+                  }
+                  return result.sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,9).map(item=>item.text);
+                }""",terms)
+                title=self.page.title()[:160]
+                if self.page.url!=source or not self.page.evaluate("old=>old===document",document):
+                    raise ValueError("research document changed during observation")
+            finally:
+                document.dispose()
+            details={"url":source,"title":title,"passages":passages,"authorization":"observation_only",
+                     "open_tabs":len(self.tabs),"document_bound":True}
+        elif kind=="switch_tab":
+            details=self._tab_step(action)
+        else:
+            tab=action["tab"]
+            if tab in self.tabs or tab in self.closed_tabs or len(self.tabs)>=3 or target in self.redirects:
+                raise ValueError("invalid public research tab")
+            self._pin_active_tab()
+            previous=self.active_tab
+            self.opening_events=[]
+            try:
+                page=self.context.new_page()
+                if self.opening_events!=[page] or page.url!="about:blank":
+                    raise RuntimeError("unexpected research tab")
+            finally:
+                self.opening_events=None
+            page.on("download",lambda _:self._poison())
+            page.set_default_timeout(2000)
+            page.set_default_navigation_timeout(10000)
+            self.tabs[tab]=page
+            self._take_tab(tab,page)
+            response=page.goto(target,wait_until="domcontentloaded")
+            if (response is None or not response.ok or page.url!=target or self.bad or
+                    len(self.context.pages)!=len(self.tabs)):
+                raise RuntimeError("research navigation failed its exact destination check")
+            self._check_saved_tab(previous,source)
+            details={"tab":tab,"url":target,"open_tabs":len(self.tabs)}
+        elapsed=(time.perf_counter_ns()-start)//1000
+        return dict(details,type=kind,verified=True,prepare_us=0,dispatch_us=elapsed,
+                    verify_us=0,verified_us=elapsed,route_us=0)
+
     def _execute(self, a, approve, pin):
+        if a.get("type") in ("public_research_text","open_public_research_tab","switch_tab"):
+            return self._research(a,approve,pin)
         if a.get("type")=="public_popup":
             return self._open_link_tab(a,approve,pin)
         if a.get("type") == "public_post":

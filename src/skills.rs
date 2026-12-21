@@ -48,6 +48,8 @@ pub struct Skill{
     desktop_steps:Option<Vec<DesktopStep>>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     visual_click:Option<VisualClickRecipe>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    public_research:Option<Vec<(u8,String)>>,
 }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(deny_unknown_fields)]
@@ -70,13 +72,20 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None,public_research:None};
         ensure!(s.instantiate(b)?==*plan,"training plan round-trip mismatch");
         Ok(s)
     }
     fn validate(&self)->Result<BTreeSet<&str>>{
         ensure!(self.version==1&&hex(&self.scope),"invalid skill schema/scope");
         let mut names=BTreeSet::new();
+        if let Some(excerpts)=&self.public_research{
+            ensure!(self.steps.is_empty()&&self.desktop_steps.is_none()&&self.browser_steps.is_none()&&
+                self.visual_click.is_none()&&(1..=9).contains(&excerpts.len())&&
+                excerpts.iter().all(|(page,hash)|(1..=3).contains(page)&&hex(hash))&&
+                excerpts.iter().collect::<BTreeSet<_>>().len()==excerpts.len(),"invalid public research recipe");
+            return Ok(names);
+        }
         if let Some(recipe)=&self.visual_click{
             ensure!(self.steps.is_empty()&&self.desktop_steps.is_none()&&self.browser_steps.is_none()&&
                 recipe.query=="query"&&recipe.witness=="witness","invalid visual recipe");
@@ -99,7 +108,7 @@ impl Skill{
         Ok(names)
     }
     pub fn instantiate(&self,b:&Bindings)->Result<Plan>{
-        ensure!(self.browser_steps.is_none()&&self.desktop_steps.is_none()&&self.visual_click.is_none(),"not a filesystem skill");
+        ensure!(self.browser_steps.is_none()&&self.desktop_steps.is_none()&&self.visual_click.is_none()&&self.public_research.is_none(),"not a filesystem skill");
         check_bindings(b)?;
         let names=self.validate()?;
         ensure!(names==b.keys().map(String::as_str).collect(),"missing or extra parameters");
@@ -193,7 +202,7 @@ impl Skill{
             steps.push(DesktopStep{kind,selector:slot("selector",serde_json::to_string(selector)?),
                 expected:slot("expected",expected),value:slot("value",value)});
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:None,desktop_steps:Some(steps),visual_click:None};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:None,desktop_steps:Some(steps),visual_click:None,public_research:None};
         ensure!(s.instantiate_desktop(&b)?==requests,"desktop induction round-trip mismatch");
         Ok((s,b))
     }
@@ -437,7 +446,7 @@ impl Skill{
                 _=>anyhow::bail!("unsupported browser skill action"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None,public_research:None};
         ensure!(s.instantiate_browser(b,origin)?==*plan,"browser training round-trip mismatch");
         Ok(s)
     }
@@ -633,7 +642,7 @@ impl Store{
 /// current workspace/origin, not authorization tokens.
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="snake_case")]
-enum Operation{VisualReviewClick,List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate,BrowserClickTransition,BrowserDragTransition}
+enum Operation{PublicResearch,VisualReviewClick,List,Exists,Navigate,Read,ApiGet,DesktopSetValue,DesktopToggle,BrowserFill,BrowserSelect,BrowserCheck,BrowserUncheck,BrowserCheckKey,BrowserUncheckKey,BrowserActivate,BrowserClickTransition,BrowserDragTransition}
 #[derive(Clone,Debug,Serialize,PartialEq,Eq)]
 struct Descriptor{
     handle:String,route:&'static str,operations:Vec<Operation>,slots:BTreeMap<String,BTreeSet<&'static str>>,
@@ -656,7 +665,10 @@ impl Skill{
         let mut slots:BTreeMap<String,BTreeSet<&'static str>>=BTreeMap::new();
         let mut operations=Vec::new();
         let mut add=|name:&str,kind:&'static str|{slots.entry(name.to_owned()).or_default().insert(kind);};
-        let (route,recipe)=if let Some(visual)=&self.visual_click{
+        let (route,recipe)=if let Some(excerpts)=&self.public_research{
+            operations.push(Operation::PublicResearch);
+            ("browser",serde_json::json!({"verified_excerpts":excerpts.len()}))
+        }else if let Some(visual)=&self.visual_click{
             operations.push(Operation::VisualReviewClick);
             add(&visual.query,"visual_query");add(&visual.witness,"independent_visible_witness");
             ("visual",serde_json::to_value(visual)?)
@@ -705,7 +717,7 @@ impl Skill{
             };
             steps.push(Step{kind,target});
         }
-        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None};
+        let s=Self{version:1,scope,steps,browser_steps:None,desktop_steps:None,visual_click:None,public_research:None};
         ensure!(s.instantiate(&b)?==*p,"induction round-trip mismatch");
         Ok((s,b))
     }
@@ -735,7 +747,7 @@ impl Skill{
                 _=>anyhow::bail!("unsupported browser induction action"),
             });
         }
-        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None};
+        let s=Self{version:1,scope,steps:vec![],browser_steps:Some(steps),desktop_steps:None,visual_click:None,public_research:None};
         ensure!(s.instantiate_browser(&b,origin)?==*p,"browser induction round-trip mismatch");
         Ok((s,b))
     }
@@ -831,7 +843,7 @@ pub(crate) struct SkillCandidate{
 }
 impl SkillCandidate{
     fn from_skill(s:&Skill)->Result<Option<Self>>{
-        if s.desktop_steps.is_some()||s.browser_steps.is_some()||s.visual_click.is_some(){return Ok(None);}
+        if s.desktop_steps.is_some()||s.browser_steps.is_some()||s.visual_click.is_some()||s.public_research.is_some(){return Ok(None);}
         let mut operations=Vec::new();let mut slots=Vec::new();
         for (i,step) in s.steps.iter().enumerate(){
             operations.push(match step.kind{Kind::List=>"list",Kind::Exists=>"exists"}.to_owned());
@@ -1092,7 +1104,7 @@ impl SkillSession{
     #[cfg(windows)]
     fn visual_recipe(&self)->Skill{
         Skill{version:1,scope:self.scope.clone(),steps:vec![],browser_steps:None,desktop_steps:None,
-            visual_click:Some(VisualClickRecipe{query:"query".into(),witness:"witness".into()})}
+            visual_click:Some(VisualClickRecipe{query:"query".into(),witness:"witness".into()}),public_research:None}
     }
     #[cfg(windows)]
     pub(crate) fn visual_handle(&self)->Result<Option<String>>{
@@ -1108,6 +1120,38 @@ impl SkillSession{
         let id=format!("auto-{}",&recipe.handle()?[..40]);
         self.store.insert_verified(&id,recipe)
     }
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn public_research_scope(w:&Workspace,template:&str)->Result<String>{
+        ensure!(hex(template),"invalid public research template fingerprint");
+        Ok(digest(&serde_json::to_vec(&("approved-public-research-v1",scope(w)?,template))?))
+    }
+
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn has_public_research(path:&Path,scope:&str)->Result<bool>{
+        let id=key("public-research",scope)?;
+        Ok(path.join(format!("{id}.skill")).is_file())
+    }
+
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn open_public_research(path:&Path,w:&Workspace,scope:String)->Result<Self>{
+        ensure!(hex(&scope),"invalid public research scope");
+        Ok(Self{store:Store::open(path,w)?,scope})
+    }
+
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn reuse_public_research(&self)->Result<Option<Vec<(u8,String)>>>{
+        let Some(skill)=self.store.load("public-research",&self.scope)? else{return Ok(None)};
+        Ok(Some(skill.public_research.context("stored recipe is not public research")?))
+    }
+
+    #[cfg(any(windows,target_os="linux"))]
+    pub(crate) fn learn_verified_public_research(&mut self,excerpts:Vec<(u8,String)>)->Result<bool>{
+        let recipe=Skill{version:1,scope:self.scope.clone(),steps:vec![],browser_steps:None,desktop_steps:None,
+            visual_click:None,public_research:Some(excerpts)};
+        recipe.validate()?;
+        self.store.insert_verified("public-research",recipe)
+    }
+
     pub(crate) fn open_browser(path:&Path,w:&Workspace,origin:&str)->Result<Self>{
         Ok(Self{store:Store::open(path,w)?,scope:browser_scope(w,origin)?})
     }

@@ -18,6 +18,8 @@ const MAX_STEPS:usize=32;
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
     PublicPopup{id:String,url:String,expected_title:String},
+    PublicResearchText{terms:Vec<String>},
+    OpenPublicResearchTab{tab:String,from:String,url:String},
     PublicPost{url:String,form:bool,fields:std::collections::BTreeMap<String,String>,verify_url:String,before:Value,expected:Value},
     Observe,Open{url:String},Finish,ScrollIntoView{id:String},
     OpenTab{tab:String,from:String,url:String,expected_title:String},
@@ -102,6 +104,7 @@ impl Plan{
         for a in &self.steps{
             match a{
                 Action::Observe|Action::Finish=>{},
+                Action::PublicResearchText{..}|Action::OpenPublicResearchTab{..}=>bail!("public research requires its read-only objective session"),
                 Action::PublicPopup{id:s,url,expected_title}=>{
                     ensure!(origin.starts_with("https://")&&id(s)&&!expected_title.is_empty()&&expected_title.len()<=4096,"invalid public popup");
                     validate_url(url,origin)?;
@@ -372,9 +375,27 @@ pub(crate) fn workflow_session(python:&std::path::Path,origin:&str,cancel:&Cance
     run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,None).map(|_|())
 }
 
+pub(crate) fn public_research_origin(url:&str)->Result<&str>{
+    public::origin_of(url)
+}
+
+#[cfg(any(target_os="linux",windows))]
+pub(crate) fn public_research_session(
+    python:&std::path::Path,urls:&[String],cancel:&Cancel,driver:&mut WorkflowDriver<'_>,
+)->Result<()>{
+    ensure!((1..=3).contains(&urls.len()),"public research requires one to three exact addresses");
+    let origin=public_research_origin(&urls[0])?;
+    let grant=public::Grant{enabled:true,urls:urls.to_vec(),..Default::default()};
+    grant.validate(origin,false)?;
+    ensure!(crate::approval::consent(&format!(
+        "Read these exact public HTTPS pages in a fresh anonymous browser session? {}",
+        crate::approval::display_json(&grant.urls)?),cancel)?,"public research scope declined");
+    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,Some(&grant)).map(|_|())
+}
+
 #[cfg(any(target_os="linux",windows))]
 fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,driver:Option<&mut WorkflowDriver<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
-    if let Some(grant)=public{grant.approve(cancel)?;}
+    if let Some(grant)=public.filter(|_|driver.is_none()){grant.approve(cancel)?;}
     let source_url=std::cell::RefCell::new(String::from("about:blank"));
     let mut grants=crate::permissions::Session::default();
     use std::{io::{BufRead,BufReader,Write},process::{Child,Command,Stdio},sync::mpsc,time::{Instant,Duration}};
@@ -514,6 +535,9 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
             if let Action::PublicPopup{url,..}=a{
                 ensure!(current==url,"unexpected popup destination");
             }
+            if let Action::OpenPublicResearchTab{url,..}|Action::SwitchTab{expected_url:url,..}=a{
+                ensure!(current==url,"unexpected research tab document");
+            }
             *source_url.borrow_mut()=current.into();
         }
         println!("{}",serde_json::json!({"task":task_index+1,"step":index+1,"route":"browser","ok":true,"broker_us":start.elapsed().as_micros(),"observation":reply["observation"],"worker_pid":reply["worker_pid"],"browser_start_us":reply["browser_start_us"],"context_start_us":reply["context_start_us"],"context_close_us":reply["context_close_us"],"context_closed":reply["context_closed"]}));
@@ -526,7 +550,11 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         let mut run=|action:&Action|->Result<Value>{
             ensure!(!terminal&&sequence+1<MAX_STEPS,"browser workflow session ended or exhausted");
             ensure!(!matches!(action,Action::Finish),"workflow driver owns session close");
-            Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
+            if let Some(grant)=public{
+                grant.research_action(action,&source_url.borrow())?;
+            }else{
+                Plan{version:1,steps:vec![action.clone()]}.validate(origin)?;
+            }
             terminal=true;
             let reply=dispatch(action,0,sequence,false,PinMode::Exact)?;
             sequence+=1;

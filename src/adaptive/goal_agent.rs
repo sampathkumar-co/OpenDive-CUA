@@ -7,6 +7,7 @@ use std::{cell::Cell,time::Duration};
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum BrowserObjective{
     Form{goals:Vec<FieldGoal>,follow_up:bool},
+    Research{citations:Vec<CitationProposal>,#[serde(default)] output:Option<String>},
     Satisfied{},
     Abstain{},
 }
@@ -16,12 +17,32 @@ pub(crate) enum BrowserObjective{
 pub(crate) struct ObjectiveQuery{
     observation:BrowserQuery,
     verified_requirements:Vec<FieldGoal>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    research:Vec<ResearchPage>,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    research_destination:bool,
 }
 
 impl ObjectiveQuery{
+    pub(crate) fn research_pages(&self)->usize{self.research.len()}
+    pub(crate) fn is_research(&self)->bool{!self.research.is_empty()}
     pub(crate) fn allows_output(&self)->bool{names_text_output(&self.observation.intent)}
 
     pub(crate) fn validate(&self)->Result<()>{
+        if self.is_research(){
+            ensure!(self.observation.controls.is_empty()&&self.verified_requirements.is_empty()&&
+                (1..=3).contains(&self.research.len())&&serde_json::to_vec(self)?.len()<=32768,
+                "invalid public research metadata");
+            for (i,page) in self.research.iter().enumerate(){
+                ensure!(page.number as usize==i+1&&page.title.len()<=640&&
+                    (1..=9).contains(&page.passages.len())&&page.passages.iter().all(|p|!p.is_empty()&&p.len()<=850),
+                    "invalid public research page");
+                crate::browser::public_research_origin(&page.url)?;
+            }
+            RouteQuery{intent:self.observation.intent.clone(),offers:vec![
+                RouteOffer{route:Route::Browser,label:"Approved public pages".into()}]}.validate()?;
+            return Ok(());
+        }
         self.observation.validate()?;
         ensure!(self.verified_requirements.len()<=4,"verified requirement budget");
         Ok(())
@@ -63,6 +84,12 @@ impl FieldGoal{
 
 impl BrowserObjective{
     pub(crate) fn validate(&self)->Result<()>{
+        if let Self::Research{citations,output}=self{
+            ensure!((1..=9).contains(&citations.len())&&citations.iter().all(CitationProposal::valid)
+                &&citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"invalid or repeated research citation");
+            if let Some(path)=output{validate_output_name(path)?;}
+            return Ok(());
+        }
         let Self::Form{goals,..}=self else{return Ok(())};
         ensure!((1..=4).contains(&goals.len()),"browser objective field budget");
         let mut seen=BTreeSet::new();
@@ -177,6 +204,387 @@ pub(super) fn save_verified_output(
     Ok(())
 }
 
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq,Eq,PartialOrd,Ord)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Citation{pub(crate) page:u8,pub(crate) passage:u8}
+
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq,Eq,PartialOrd,Ord)]
+#[serde(untagged)]
+pub(crate) enum CitationProposal{
+    Index(Citation),
+    ExactText(String),
+}
+impl CitationProposal{
+    fn valid(&self)->bool{
+        match self{
+            Self::Index(c)=>(1..=3).contains(&c.page)&&(1..=9).contains(&c.passage),
+            Self::ExactText(text)=>!text.is_empty()&&text.len()<=850&&!text.chars().any(char::is_control),
+        }
+    }
+
+    #[cfg(any(windows,target_os="linux",test))]
+    fn resolve(&self,pages:&[ResearchPage])->Result<Citation>{
+        ensure!(self.valid(),"invalid public citation");
+        match self{
+            Self::Index(c)=>{
+                ensure!(pages.get(c.page as usize-1).and_then(|p|p.passages.get(c.passage as usize-1)).is_some(),
+                    "unobserved research citation");
+                Ok(c.clone())
+            }
+            Self::ExactText(text)=>{
+                let mut matches=pages.iter().flat_map(|page|page.passages.iter().enumerate()
+                    .filter(|(_,passage)|*passage==text)
+                    .map(|(index,_)|Citation{page:page.number,passage:index as u8+1}));
+                let found=matches.next().context("unobserved public excerpt")?;
+                ensure!(matches.next().is_none(),"public excerpt does not uniquely identify a source");
+                Ok(found)
+            }
+        }
+    }
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+struct ResearchPage{number:u8,url:String,title:String,passages:Vec<String>}
+
+#[cfg(any(windows,target_os="linux"))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublicResearchOffer{urls:Vec<String>,python:std::path::PathBuf}
+
+#[cfg(any(windows,target_os="linux"))]
+#[derive(Deserialize)]
+#[serde(tag="mode",rename_all="snake_case",deny_unknown_fields)]
+enum ResearchCheckpoint{Pause{name:String},Resume{name:String}}
+
+#[cfg(any(windows,target_os="linux"))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublicResearchRequest{
+    intent:String,public_research:PublicResearchOffer,
+    #[serde(default)]
+    desktop:Option<DesktopOffer>,
+    #[serde(default)]
+    checkpoint:Option<ResearchCheckpoint>,
+    #[serde(default="yes")]
+    use_skills:bool,
+    #[serde(default)]
+    learn:bool,
+}
+
+#[cfg(any(windows,target_os="linux"))]
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResearchReceipt{
+    before_write:bool,
+    excerpts:Vec<(u8,String)>,
+    output:Option<String>,
+}
+
+#[cfg(any(windows,target_os="linux"))]
+impl ResearchReceipt{
+    fn digest(page:&ResearchPage,text:&str)->Result<String>{
+        Ok(crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(&page.title,text))?))
+    }
+
+    fn from_observations(pages:&[ResearchPage],citations:&[Citation],output:Option<String>)->Result<Self>{
+        let mut excerpts=Vec::with_capacity(citations.len());
+        for c in citations{
+            let page=&pages[c.page as usize-1];
+            excerpts.push((c.page,Self::digest(page,&page.passages[c.passage as usize-1])?));
+        }
+        Ok(Self{before_write:true,excerpts,output})
+    }
+
+    fn resolve(self,pages:&[ResearchPage])->Result<BrowserObjective>{
+        ensure!(self.before_write&&(1..=9).contains(&self.excerpts.len()),"invalid research checkpoint receipt");
+        let mut citations=Vec::new();
+        for (number,digest) in self.excerpts{
+            ensure!(number>0,"invalid checkpoint source number");
+            let page=pages.get(number as usize-1).context("checkpoint source unavailable")?;
+            let mut found=None;
+            for (index,text) in page.passages.iter().enumerate(){
+                if Self::digest(page,text)?==digest{
+                    ensure!(found.replace(index).is_none(),"checkpoint excerpt is now ambiguous");
+                }
+            }
+            citations.push(CitationProposal::Index(Citation{page:number,
+                passage:found.context("checkpoint excerpt changed")? as u8+1}));
+        }
+        let plan=BrowserObjective::Research{citations,output:self.output};
+        plan.validate()?;
+        Ok(plan)
+    }
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn research_output_parameter(intent:&str)->Option<String>{
+    let mut names=intent.split_whitespace()
+        .map(|word|word.trim_matches(['"','\'','`','.',',',':','(',')']))
+        .filter(|word|validate_output_name(word).is_ok()&&names_output(intent,word));
+    let name=names.next()?;
+    (names.next().is_none()&&intent.match_indices(name).count()==1).then(||name.to_owned())
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn research_terms(intent:&str)->Vec<String>{
+    let mut seen=BTreeSet::new();
+    intent.split(|c:char|!c.is_alphanumeric()&&!matches!(c,'.'|'-'))
+        .map(|word|word.trim_matches(['.','-']).to_lowercase())
+        .filter(|word|(4..=64).contains(&word.len())&&
+            !matches!(word.as_str(),"this"|"that"|"with"|"from"|"into"|"both"|"page"|"pages"|"same"|"each"|
+                "compare"|"find"|"extract"|"public"|"approved"|"selected"|"save"|"export"|"workspace"|"file"|"copy"|
+                "source"|"sources"|"supporting"|"relevant"|"excerpts"|"paragraph"|"paragraphs"))
+        .filter(|word|!word.ends_with(".txt")&&seen.insert(word.clone()))
+        .take(16).collect()
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn observe_research_page(dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>,index:usize,url:&str,terms:&[String])->Result<ResearchPage>{
+    let reply=dispatch(&BrowserAction::PublicResearchText{terms:terms.to_vec()})?;
+    ensure!(reply["verified"]==true&&reply["document_bound"]==true&&reply["url"]==url,
+        "public research observation lost its exact document");
+    Ok(ResearchPage{number:index as u8+1,url:url.to_owned(),
+        title:reply["title"].as_str().context("missing public page title")?.to_owned(),
+        passages:serde_json::from_value(reply["passages"].clone())?})
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn research_tab(index:usize)->String{
+    if index==0 {"main".into()}else{format!("research{}",index+1)}
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn switch_research_tab(
+    dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>,
+    pages:&[ResearchPage],active:&mut usize,index:usize,
+)->Result<()>{
+    if *active!=index{
+        dispatch(&BrowserAction::SwitchTab{tab:research_tab(index),from:pages[*active].url.clone(),
+            expected_url:pages[index].url.clone()})?;
+        *active=index;
+    }
+    Ok(())
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn verify_research_selection(
+    dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>,
+    pages:&[ResearchPage],citations:&[Citation],active:&mut usize,terms:&[String],
+)->Result<String>{
+    let mut report=String::new();
+    for (index,page) in pages.iter().enumerate(){
+        switch_research_tab(dispatch,pages,active,index)?;
+        let fresh=observe_research_page(dispatch,index,&page.url,terms)?;
+        ensure!(fresh.title==page.title,"approved public page title changed");
+        if !page.title.trim().is_empty(){
+            report.push_str(&page.title);
+            report.push('\n');
+        }
+        report.push_str(&page.url);
+        report.push('\n');
+        for c in citations.iter().filter(|c|c.page==page.number){
+            let index=c.passage as usize-1;
+            let old=page.passages.get(index).context("invalid approved passage")?;
+            ensure!(fresh.passages.get(index)==Some(old),"approved public passage changed");
+            report.push_str("- ");
+            report.push_str(old);
+            report.push('\n');
+        }
+        report.push('\n');
+    }
+    Ok(report)
+}
+
+#[cfg(any(windows,target_os="linux"))]
+pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Result<()>{
+    let request:PublicResearchRequest=serde_json::from_slice(raw)?;
+    let PublicResearchOffer{urls,python}=request.public_research;
+    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute browser interpreter required");
+    ensure!((1..=3).contains(&urls.len())&&urls.iter().collect::<BTreeSet<_>>().len()==urls.len(),
+        "one to three distinct public HTTPS addresses required");
+    let origin=crate::browser::public_research_origin(&urls[0])?.to_owned();
+    RouteQuery{intent:request.intent.clone(),offers:vec![RouteOffer{route:Route::Browser,
+        label:"Approved public pages".into()}]}.validate()?;
+    #[cfg(not(windows))]
+    ensure!(request.desktop.is_none(),"public research to native requires Windows");
+    if let Some(destination)=&request.desktop{
+        destination.window.validate()?;
+        ensure!(!names_text_output(&request.intent),"choose a native destination or a workspace copy");
+    }
+    let task=ObjectiveSession::start(cancel)?;
+    let plan_budget=usize::from(limiter()?);
+    let destination_calls=usize::from(request.desktop.is_some());
+    ensure!(plan_budget>=destination_calls,"public research objective exceeds the configured planning budget");
+    let mut research_calls=0;
+    let mut learned=false;
+    let mut reused=false;
+    let mut recipe=None;
+    let mut session=None;
+    let output_parameter=names_text_output(&request.intent).then(||research_output_parameter(&request.intent)).flatten();
+    ensure!(!names_text_output(&request.intent)||output_parameter.is_some(),
+        "name exactly one new workspace .txt output");
+    if request.checkpoint.is_none()&&(request.use_skills||request.learn){
+        let template=output_parameter.as_ref().map_or_else(||request.intent.clone(),|name|
+            request.intent.replace(name,"{output}"));
+        let destination=request.desktop.as_ref().map(|d|(&d.label,&d.window.class));
+        let workspace=Workspace::open(workspace)?;
+        let template=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(template,urls.as_slice(),destination))?);
+        let scope=SkillSession::public_research_scope(&workspace,&template)?;
+        if (request.learn||SkillSession::has_public_research(cache,&scope)?)&&
+            consent("Open the trusted skill cache for this exact public research template?",cancel)?{
+            session=Some(SkillSession::open_public_research(cache,&workspace,scope)?);
+        }
+    }
+    let learned_excerpts=if request.use_skills{
+        session.as_ref().map(SkillSession::reuse_public_research).transpose()?.flatten()
+    }else{None};
+    let mut pause=None;
+    let mut receipt=None;
+    if let Some(control)=request.checkpoint{
+        let name=match &control{ResearchCheckpoint::Pause{name}|ResearchCheckpoint::Resume{name}=>name};
+        crate::workspace::validate_path(name)?;
+        ensure!(name.len()>5&&name.ends_with(".json")&&!name.contains(['/', '\\']),
+            "research checkpoint must be a cache-root JSON filename");
+        let path=Workspace::open(workspace)?.root().join(name);
+        let mut payload:Value=serde_json::from_slice(raw)?;
+        payload.as_object_mut().context("invalid research checkpoint request")?.remove("checkpoint");
+        let digest=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&payload)?);
+        let expected=crate::workflow_checkpoint::Checkpoint::for_scope(&digest,workspace,cache)?;
+        match control{
+            ResearchCheckpoint::Pause{..}=>pause=Some((path,expected)),
+            ResearchCheckpoint::Resume{..}=>{
+                let checkpoint=crate::workflow_checkpoint::Checkpoint::read(&path,&expected)?;
+                let saved:ResearchReceipt=serde_json::from_str(checkpoint.boundary())
+                    .context("invalid research checkpoint receipt")?;
+                ensure!(saved.before_write,"wrong research checkpoint boundary");
+                receipt=Some(saved);
+                task.approve(&format!("Consume this checkpoint and reobserve the public sources before any write? {}",
+                    crate::approval::display_json(&path)?))?;
+                crate::workflow_checkpoint::claim(&path,cancel)?;
+            }
+        }
+    }
+    let start=Instant::now();
+    let terms=research_terms(&request.intent);
+    let mut report=None;
+    let mut first_useful=None;
+    let result=crate::browser::public_research_session(&python,&urls,cancel,&mut |dispatch|{
+        let mut pages=Vec::new();
+        for (index,url) in urls.iter().enumerate(){
+            let action=if index==0{BrowserAction::Open{url:url.clone()}}else{
+                BrowserAction::OpenPublicResearchTab{tab:research_tab(index),from:urls[index-1].clone(),url:url.clone()}
+            };
+            dispatch(&action)?;
+            pages.push(observe_research_page(dispatch,index,url,&terms)?);
+        }
+        let mut query=ObjectiveQuery{observation:BrowserQuery{intent:request.intent.clone(),origin:origin.clone(),
+            controls:vec![]},verified_requirements:vec![],research:pages,research_destination:request.desktop.is_some()};
+        query.validate()?;
+        let proposal=if let Some(saved)=receipt.take(){
+            saved.resolve(&query.research)?
+        }else{
+            let cached=learned_excerpts.as_ref().and_then(|excerpts|ResearchReceipt{
+                before_write:true,excerpts:excerpts.clone(),output:output_parameter.clone(),
+            }.resolve(&query.research).ok());
+            if let Some(proposal)=cached{
+                reused=true;
+                println!("{}",json!({"event":"public_research_skill_resolved","current_sources_verified":true}));
+                proposal
+            }else{
+                ensure!(plan_budget>destination_calls,"no matching research recipe and model planning budget exhausted");
+                loop{
+                    task.approve(&format!("Send the instruction and these observed public passages to {} for selection? {}",
+                        crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+                    research_calls+=1;
+                    println!("{}",json!({"event":"model_call_attempt","phase":"public_research","call":research_calls}));
+                    let candidate=worker::browser_objective_cloud(&query,cancel)?;
+                    if !matches!(candidate,BrowserObjective::Abstain{})||research_calls!=1||
+                        research_calls+destination_calls>=plan_budget{
+                        break candidate;
+                    }
+                    task.approve("The selection was inconclusive. Reobserve the same approved pages and retry once?")?;
+                    let mut active=query.research.len()-1;
+                    for index in 0..query.research.len(){
+                        switch_research_tab(dispatch,&query.research,&mut active,index)?;
+                        query.research[index]=observe_research_page(dispatch,index,&query.research[index].url,&terms)?;
+                    }
+                    query.validate()?;
+                    println!("{}",json!({"event":"public_research_reobserved","pages":query.research.len()}));
+                }
+            }
+        };
+        let BrowserObjective::Research{citations,..}=proposal else{
+            anyhow::bail!("planner abstained from the public research objective");
+        };
+        let citations=citations.iter().map(|proposal|proposal.resolve(&query.research)).collect::<Result<Vec<_>>>()?;
+        ensure!(citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"repeated public excerpt");
+        let approved=query.research.iter().map(|page|{
+            let mut chosen=citations.iter().filter(|citation|citation.page==page.number).peekable();
+            ensure!(chosen.peek().is_some(),"research proposal omitted an approved page");
+            let extracts=chosen.map(|c|page.passages.get(c.passage as usize-1).context("unobserved passage"))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(json!({"url":page.url,"title":page.title,"passages":extracts}))
+        }).collect::<Result<Vec<_>>>()?;
+        let output=output_parameter.clone();
+        task.approve(&format!("Verify these selected public excerpts for the objective? {}",
+            crate::approval::display_json(&approved)?))?;
+        let mut active=query.research.len()-1;
+        let verified=verify_research_selection(dispatch,&query.research,&citations,&mut active,&terms)?;
+        first_useful=Some(start.elapsed().as_micros());
+        if let Some((path,checkpoint))=pause.take(){
+            ensure!(output.is_some()||request.desktop.is_some(),"research checkpoint requires a pending write");
+            task.approve(&format!("Save a checkpoint before the research output? No destination has been written. {}",
+                crate::approval::display_json(&path)?))?;
+            let boundary=serde_json::to_string(&ResearchReceipt::from_observations(&query.research,&citations,output)?)?;
+            ensure!(boundary.len()<=730,"research checkpoint receipt exceeds the durable record budget");
+            checkpoint.write(&path,&boundary,cancel)?;
+            return Ok(());
+        }
+        if let Some(path)=output{
+            save_verified_output(workspace,&task,&request.intent,&path,&verified,||
+                verify_research_selection(dispatch,&query.research,&citations,&mut active,&terms))?;
+        }
+        #[cfg(windows)]
+        if let Some(destination)=&request.desktop{
+            let compact=|text:&str|text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let expected=compact(&verified);
+            let mut reread=||verify_research_selection(dispatch,&query.research,&citations,&mut active,&terms)
+                .map(|fresh|compact(&fresh));
+            native_objective::research_transfer(workspace,cache,request.intent.clone(),destination.clone(),
+                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread},cancel)?;
+        }
+        if session.is_some()&&request.learn&&!reused{
+            recipe=Some(ResearchReceipt::from_observations(&query.research,&citations,None)?.excerpts);
+        }
+        report=Some(approved);
+        Ok(())
+    });
+    if let Err(error)=result{
+        println!("{}",json!({"event":"public_research_stopped","task_completed":false,"approval_us":task.approval_us()}));
+        return Err(error.context("public research objective stopped"));
+    }
+    if report.is_none(){
+        println!("{}",json!({"event":"public_research_paused","task_completed":false,
+            "model_calls":research_calls,"approval_us":task.approval_us(),"effects_pending":true}));
+        return Ok(());
+    }
+    if let (Some(session),Some(recipe))=(&mut session,recipe){
+        if consent("Store the verified research recipe with public excerpt fingerprints and output parameter only?",cancel)?{
+            cancel.check()?;
+            match session.learn_verified_public_research(recipe){
+                Ok(stored)=>learned=stored,
+                Err(error)=>println!("{}",json!({"event":"objective_skill_storage_failed","reason":error.to_string()})),
+            }
+        }
+    }
+    println!("{}",json!({"event":"public_research_verified","verified":true,"reads":report,
+        "verified_pages":urls.len(),"model_calls":research_calls+destination_calls,"learned":learned,"reused":reused,
+        "approval_us":task.approval_us(),
+        "first_useful_verified_us":first_useful,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
 #[cfg(any(windows,target_os="linux"))]
 pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<()>{
     let budget=limiter()?;
@@ -212,7 +620,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         let mut output=None;
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
-            let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone()};
+            let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),research:vec![],research_destination:false};
             approve(&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
                 crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
@@ -357,6 +765,31 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
 #[cfg(test)]
 mod tests{
     use super::*;
+
+    #[test]
+    fn public_citation_literals_must_match_one_observed_passage(){
+        let pages=[ResearchPage{number:1,url:"https://example.org/".into(),title:"Source".into(),
+            passages:vec!["Exact public excerpt".into(),"Repeated".into(),"Repeated".into()]}];
+        let exact=CitationProposal::ExactText("Exact public excerpt".into());
+        assert_eq!(exact.resolve(&pages).unwrap(),Citation{page:1,passage:1});
+        assert!(CitationProposal::ExactText("Repeated".into()).resolve(&pages).is_err());
+        assert!(CitationProposal::ExactText("Invented".into()).resolve(&pages).is_err());
+    }
+
+    #[test]
+    fn research_citations_are_distinct_and_output_is_workspace_scoped(){
+        let sample=json!({"kind":"research","citations":[{"page":1,"passage":2}],"output":"evidence.txt"});
+        let plan:BrowserObjective=serde_json::from_value(sample.clone()).unwrap();
+        assert!(plan.validate().is_ok());
+        for bad in [
+            json!({"kind":"research","citations":[{"page":1,"passage":2},{"page":1,"passage":2}]}),
+            json!({"kind":"research","citations":[{"page":1,"passage":2}],"output":"../evidence.txt"}),
+        ]{
+            let plan:BrowserObjective=serde_json::from_value(bad).unwrap();
+            assert!(plan.validate().is_err());
+        }
+    }
+
 
     #[test]
     fn objective_requires_bounded_distinct_labels_and_literal_root_sources(){

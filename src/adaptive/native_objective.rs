@@ -14,6 +14,7 @@ pub(crate) enum NativeSource{
     Workspace{path:String},
     BrowserText{label:String},
     DesktopText{label:String},
+    PublicResearch{},
 }
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -118,6 +119,7 @@ impl NativeObjective{
                             NativeSource::Literal{value}=>ensure!(value.len()<=1024&&!value.chars().any(char::is_control),
                                 "invalid native objective text"),
                             NativeSource::BrowserText{label}|NativeSource::DesktopText{label}=>ensure!(valid_label(label),"invalid source label"),
+                            NativeSource::PublicResearch{}=>{},
                             NativeSource::Workspace{path}=>{
                                 crate::workspace::validate_path(path)?;
                                 ensure!(path!="."&&!path.contains(['/', '\\']),"objective source must be a workspace root file");
@@ -168,11 +170,14 @@ pub(crate) struct NativeObjectiveQuery{
     browser_text_labels:Vec<String>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     desktop_source:Option<DesktopReadOffer>,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    public_research_ready:bool,
     verified_requirements:Vec<NativeGoal>,
 }
 impl NativeObjectiveQuery{
     pub(crate) fn application_ready(&self)->bool{self.application_ready}
     pub(crate) fn allows_output(&self)->bool{goal_agent::names_text_output(&self.intent)}
+    pub(crate) fn has_public_research(&self)->bool{self.public_research_ready}
     pub(crate) fn has_desktop_source(&self)->bool{self.desktop_source.is_some()}
     pub(crate) fn has_document(&self)->bool{self.controls.iter().any(|offer|offer.label=="Document text")}
     pub(crate) fn needs_visual(&self)->bool{self.controls.is_empty()}
@@ -191,6 +196,15 @@ impl NativeObjectiveQuery{
                 source.labels.iter().all(|label|valid_label(label)),"invalid desktop source metadata");
         }
         Ok(())
+    }
+}
+
+#[cfg(feature="model")]
+pub(crate) fn research_destination(label:Option<String>)->NativeObjective{
+    match label{
+        Some(label)=>NativeObjective::Controls{follow_up:false,goals:vec![
+            NativeGoal::Fill{label,source:NativeSource::PublicResearch{}}]},
+        None=>NativeObjective::Abstain{},
     }
 }
 
@@ -396,11 +410,28 @@ fn reusable_edit(action:&Action)->Option<crate::skills::DesktopRequest>{
 
 #[cfg(windows)]
 pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Cancel)->Result<()>{
-    run_bound(workspace,cache,request,None,cancel)
+    run_bound(workspace,cache,request,None,None,cancel)
 }
 
 #[cfg(windows)]
-fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,cancel:&Cancel)->Result<()>{
+pub(super) struct ResearchTransfer<'a>{
+    pub(super) expected:&'a str,
+    pub(super) reread:&'a mut dyn FnMut()->Result<String>,
+}
+
+#[cfg(windows)]
+pub(super) fn research_transfer(workspace:&Path,cache:&Path,intent:String,
+    desktop:DesktopOffer,source:ResearchTransfer<'_>,cancel:&Cancel)->Result<()>{
+    transfer_value(source.expected)?;
+    let request=RoutedRequest{intent,learn:false,use_skills:false,filesystem:None,browser:None,
+        desktop:Some(desktop),desktop_source:None,stages:None,graph:None};
+    request.query()?;
+    run_bound(workspace,cache,&request,None,Some(source),cancel)
+}
+
+#[cfg(windows)]
+fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,
+    mut research:Option<ResearchTransfer<'_>>,cancel:&Cancel)->Result<()>{
     let budget=goal_agent::limiter()?;
     ensure!(budget>0,"objective planning budget is zero");
     let task=goal_agent::ObjectiveSession::start(cancel)?;
@@ -481,7 +512,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         let mut output=None;
         loop{
             let document=observed.iter().filter(|c|c.offer.label=="Document text"&&c.offer.capability==Capability::Edit).count()==1;
-            let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none())
+            let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none()&&research.is_none())
                 .then(||local_document_replacement(&request.intent)).flatten();
             let plan=if let Some(plan)=local{
                 println!("{}",json!({"event":"local_document_replacement","model_calls":0}));
@@ -493,13 +524,18 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
                     application_ready:bound.is_some(),controls:observed.iter().filter(|c|!document_only||c.offer.label=="Document text")
                         .map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),desktop_source:source_offers.clone(),
-                    verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
+                    public_research_ready:research.is_some(),verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
                 task.approve(&format!("Send the approved instruction and control labels to {}? {}",
                     crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
                 calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
                 worker::native_objective_cloud(&query,cancel)?
             };
+            if research.is_some(){
+                ensure!(matches!(&plan,NativeObjective::Controls{goals,follow_up:false}
+                    if matches!(goals.as_slice(),[NativeGoal::Fill{source:NativeSource::PublicResearch{},..}])),
+                    "public research requires one exact native destination field");
+            }
             let (goals,follow_up)=match plan{
                 NativeObjective::Controls{goals,follow_up}=>(goals,follow_up),
                 NativeObjective::Satisfied{} if !verified.is_empty()=>{
@@ -547,6 +583,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 let mut file_witness=None;
                 let mut native_witness=None;
                 let expected=match &goal{
+                    NativeGoal::Fill{source:NativeSource::PublicResearch{},..}=>{
+                        let source=research.as_ref().context("no verified public research source")?;
+                        source.expected.to_owned()
+                    }
                     NativeGoal::Fill{source:NativeSource::Literal{value},..}=>value.clone(),
                     NativeGoal::Fill{source:NativeSource::Workspace{path},..}=>{
                         let scope=Workspace::open(workspace)?;
@@ -637,6 +677,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         ensure!(live.target==target&&value_of(&mut exec,live)?==expected,
                             "approved Windows source changed before native dispatch");
                     }
+                    if let Some(source)=research.as_mut(){
+                        ensure!((source.reread)()?==source.expected,
+                            "public research changed before native dispatch");
+                    }
                     ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
                     actions+=1;
                     if request.learn{reusable.push(reusable_edit(&action));}
@@ -645,6 +689,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 verified.push((goal,expected,control.target.clone()));
                 println!("{}",json!({"event":"native_objective_step_checked","requirements_checked":verified.len(),"verified_actions":actions}));
             }
+            if research.is_some(){break;}
             let current=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
             let revealed=current.iter().any(|c|c.offer.capability!=Capability::Read
                 &&!observed.iter().any(|prior|prior.offer.label==c.offer.label)
@@ -657,6 +702,11 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         for (goal,witness,target) in &verified{
             let control=resolve(&final_state,goal)?;
             ensure!(control.target==*target&&value_of(&mut exec,control)?==*witness,"final native outcome or target changed");
+        }
+        if actions==0{
+            if let Some(source)=research.as_mut(){
+                ensure!((source.reread)()?==source.expected,"public research changed before final verification");
+            }
         }
         reusable_complete=verified.len()==reusable.len();
         if let Some((path,index))=output{
@@ -700,7 +750,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             }
         }
     }
-    println!("{}",json!({"event":"native_objective_verified","verified":true,"scope":"approved Windows objective",
+    let event=if research.is_some(){"public_research_destination_verified"}else{"native_objective_verified"};
+    println!("{}",json!({"event":event,"verified":true,"scope":"approved Windows objective",
         "verified_actions":actions,"reads":reads,"model_calls":calls,"vision_calls":vision_calls,"learned":learned,
         "approval_us":task.approval_us(),"first_useful_verified_us":first_effect,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
@@ -741,7 +792,7 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
         desktop:Some(DesktopOffer{label:launch.launch_app,window:crate::skills::DesktopWindow{
             pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};
     // Carry the activated HWND and process epoch into the objective broker.
-    run_bound(workspace,cache,&request,Some((&window,epoch)),cancel)
+    run_bound(workspace,cache,&request,Some((&window,epoch)),None,cancel)
 }
 
 #[cfg(test)]
@@ -805,7 +856,7 @@ mod tests{
         let mut request=NativeObjectiveQuery{
             intent:"Read the current total".into(),application:"Approved desktop".into(),application_ready:true,
             controls:vec![Offer{label:"CurrentTotal".into(),capability:Capability::Read}],
-            browser_text_labels:vec![],desktop_source:None,verified_requirements:vec![],
+            browser_text_labels:vec![],desktop_source:None,public_research_ready:false,verified_requirements:vec![],
         };
         let wire=serde_json::to_value(&request).unwrap();
         assert!(serde_json::from_value::<NativeObjectiveQuery>(wire).unwrap().application_ready());

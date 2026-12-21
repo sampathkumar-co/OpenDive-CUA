@@ -1820,6 +1820,10 @@ pub fn cli()->Result<()>{
         let cloud=a.len()==4;
         if a[0]=="--operator-goal"{
             ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
+            #[cfg(any(windows,target_os="linux"))]
+            if serde_json::from_slice::<Value>(&raw)?.get("public_research").is_some(){
+                return goal_agent::research(workspace,cache,&raw,&cancel);
+            }
             #[cfg(windows)]
             if serde_json::from_slice::<Value>(&raw)?.get("launch_app").is_some(){
                 return native_objective::launch(workspace,cache,&raw,&cancel);

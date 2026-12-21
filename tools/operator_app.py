@@ -293,6 +293,7 @@ class Workbench:
         self.run_button=ttk.Button(row,text="Run task",style="Primary.TButton",command=self.run_task)
         self.run_button.pack(side="left",padx=(8,0))
         ttk.Button(row,text="Open workflow…",command=self.pick_graph).pack(side="left",padx=(8,0))
+        ttk.Button(row,text="Research checkpoint…",command=self.research_checkpoint).pack(side="left",padx=(8,0))
         row=ttk.Frame(pane)
         row.pack(fill="x",pady=(8,12))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
@@ -430,6 +431,27 @@ class Workbench:
                                             "url":url,"expected_title":title,"python":python})
             dialog.destroy()
 
+        def use_public():
+            if not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning and model access for public research")
+                return
+            addresses=simpledialog.askstring("Public research", "Enter one to three exact HTTPS addresses separated by spaces",parent=dialog)
+            if not addresses:
+                return
+            urls=addresses.split()
+            try:
+                parts=[urlsplit(url) for url in urls]
+                valid=(1<=len(urls)<=3 and len(set(urls))==len(urls) and all(
+                    p.scheme=="https" and p.hostname and p.netloc==p.hostname and "." in p.hostname
+                    and p.path.startswith("/") and not p.fragment for p in parts))
+            except ValueError:
+                valid=False
+            if not valid:
+                self.status.set("Enter distinct public HTTPS addresses with an explicit path")
+                return
+            self.set_task_scope("public_research",{"urls":urls,"python":str(Path(sys.executable).with_name("python.exe"))})
+            dialog.destroy()
+
         def use_native(source=False):
             if source and not (self.objective_mode.get() and self.cloud.get()):
                 self.status.set("Enable objective planning for a separate Windows source")
@@ -445,7 +467,7 @@ class Workbench:
                 self.target.set(name.strip())
                 dialog.destroy()
 
-        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),
+        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Public research pages",use_public),
                              ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
                              ("Installed Windows application",use_installed)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
@@ -453,14 +475,20 @@ class Workbench:
     def set_task_scope(self, route, offer):
         selected = dict(self.route_offer or {}) if self.objective_mode.get() and self.cloud.get() else {}
         selected.pop("launch_app",None)
+        if route=="public_research":
+            selected={k:v for k,v in selected.items() if k=="desktop"}
+        elif route!="desktop":
+            selected.pop("public_research",None)
         if route == "browser":
             selected.pop("desktop_source", None)
         elif route == "desktop_source":
             selected.pop("browser", None)
         selected[route] = offer
         self.route_offer = selected
-        self.target.set(" + ".join(("Source: " if route=="desktop_source" else "")+value["label"]
-                                   for route,value in selected.items()))
+        self.target.set(" + ".join(
+            f'{len(value["urls"])} public pages' if key=="public_research" else
+            ("Source: " if key=="desktop_source" else "")+value["label"]
+            for key,value in selected.items()))
 
     def select_window(self, windows):
         role = self.window_scope_role
@@ -586,19 +614,42 @@ class Workbench:
         self.voice_draft_origin = (instruction, timestamp) if timestamp is not None else None
         self.tabs.select(0)
 
-    def run_task(self):
+    def research_checkpoint(self):
+        if self.process or not (self.route_offer and "public_research" in self.route_offer):
+            self.status.set("Choose a public research objective first")
+            return
+        dialog=tk.Toplevel(self.root)
+        dialog.title("Research checkpoint")
+        dialog.transient(self.root)
+        ttk.Label(dialog,text="Checkpoint name").pack(anchor="w",padx=16,pady=(12,4))
+        name=ttk.Entry(dialog,width=32)
+        name.pack(fill="x",padx=16)
+        def use(mode):
+            file=name.get().strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",file):
+                self.status.set("Use letters, digits, hyphens or underscores for the checkpoint name")
+                return
+            dialog.destroy()
+            self.run_task({"mode":mode,"name":f"{file}.json"})
+        for title,mode in (("Pause before output","pause"),("Resume checkpoint","resume")):
+            ttk.Button(dialog,text=title,command=lambda mode=mode:use(mode)).pack(anchor="w",padx=16,pady=4)
+        name.focus_set()
+
+    def run_task(self,checkpoint=None):
         instruction=self.task.get().strip()
         if not instruction or len(instruction.encode())>4096:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
         request={"intent":instruction,"learn":self.learn.get()}
+        if checkpoint is not None:
+            request["checkpoint"]=checkpoint
         if self.route_offer and "desktop_source" in self.route_offer and "desktop" not in self.route_offer:
             self.status.set("Select the destination Windows window for this objective")
             return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
             self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
         elif self.route_offer:
-            if len(self.route_offer)!=1 or "launch_app" in self.route_offer or "desktop_source" in self.route_offer:
+            if len(self.route_offer)!=1 or "launch_app" in self.route_offer or "desktop_source" in self.route_offer or "public_research" in self.route_offer:
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
@@ -662,7 +713,7 @@ class Workbench:
         self.ordered_review=False
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
-        self.paused=self.stopping=self.final_verified=False
+        self.paused=self.stopping=self.final_verified=self.research_paused=False
         self.timeline.delete(*self.timeline.get_children())
         self.show("")
         self.meter.set("Awaiting runtime events")
@@ -826,8 +877,11 @@ class Workbench:
         elif name=="browser_ordered_outcome_review":
             self.ordered_review=True
             self.line("Browser",f'{data["verified_steps"]} verified actions · Review the task outcome')
-        elif name in {"browser_objective_verified","native_objective_verified"}:
-            self.line("Browser" if name.startswith("browser") else "Windows","Approved objective verified")
+        elif name=="public_research_paused":
+            self.research_paused=True
+            self.line("Browser","Read-only research checkpoint saved before output")
+        elif name in {"browser_objective_verified","native_objective_verified","public_research_verified"}:
+            self.line("Windows" if name.startswith("native") else "Browser","Approved objective verified")
             if data.get("reads"):
                 self.show(json.dumps(data["reads"],indent=2,ensure_ascii=True))
             if data.get("learned"):
@@ -883,7 +937,7 @@ class Workbench:
             self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
         elif "primary" in data and not self.workflow:
             self.show(json.dumps(data,indent=2,ensure_ascii=True))
-        if name in {"completed","adaptive_browser_completed","browser_objective_verified","native_objective_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
+        if name in {"completed","adaptive_browser_completed","browser_objective_verified","native_objective_verified","public_research_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
             self.final_verified=True
         usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
@@ -913,6 +967,8 @@ class Workbench:
             button.configure(state="disabled")
         self.run_button.configure(state="normal")
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
+        if not code and self.research_paused and not self.stopping:
+            state="Research paused before output"
         if code and self.ordered_stopped is not None and not self.stopping:
             state=("Objective planning budget is zero" if self.ordered_stop_reason=="planning_budget_zero"
                    else f"Stopped after {self.ordered_stopped} verified actions")

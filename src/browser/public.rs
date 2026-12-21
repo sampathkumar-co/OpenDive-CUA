@@ -7,7 +7,7 @@ pub(super) struct Grant {
     pub posts: Vec<String>,
     pub redirects: Vec<[String;2]>,
 }
-fn origin_of(url:&str)->Result<&str>{
+pub(super) fn origin_of(url:&str)->Result<&str>{
     let (host,_)=url.strip_prefix("https://").context("public HTTPS required")?.split_once('/').context("absolute path required")?;
     ensure!(host.len()<=253 && host.contains('.') && host.split('.').all(|s|!s.is_empty() && s.len()<=63 && !s.starts_with('-') && !s.ends_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'-')) && host.rsplit('.').next().unwrap().bytes().all(|b|b.is_ascii_lowercase()),"noncanonical host");
     let origin=&url[..8+host.len()];
@@ -51,6 +51,26 @@ impl Grant {
             _=>Ok(primary)
         }
     }
+    pub(super) fn research_action(&self,action:&Action,current:&str)->Result<()>{
+        let approved=|url:&str|self.urls.iter().any(|u|u==url);
+        match action{
+            Action::Open{url}=>ensure!(current=="about:blank"&&approved(url),"research start outside grant"),
+            Action::PublicResearchText{terms}=>ensure!(approved(current)&&terms.len()<=16&&
+                terms.iter().all(|term|!term.is_empty()&&term.len()<=64&&
+                    term.chars().all(|ch|ch.is_alphanumeric()||matches!(ch,'.'|'-'))),
+                "research observation outside grant or term budget"),
+            Action::OpenPublicResearchTab{tab,from,url}=>{
+                ensure!(tab_id(tab)&&tab!="main"&&current==from&&approved(from)&&approved(url)&&from!=url,
+                    "invalid public research tab scope");
+            }
+            Action::SwitchTab{tab,from,expected_url}=>{
+                ensure!(tab_id(tab)&&current==from&&approved(from)&&approved(expected_url)&&from!=expected_url,
+                    "invalid public research tab switch");
+            }
+            _=>bail!("action unavailable in read-only public research"),
+        }
+        Ok(())
+    }
     #[cfg(any(windows,target_os="linux"))]
     pub fn approve(&self,cancel:&Cancel)->Result<()>{
         use std::io::Write;
@@ -90,4 +110,20 @@ fn public_grants(){
         assert!(g.action(&Action::Open{url:s.into()},primary).is_err());
     }
     for s in ["https://example.org@x.com/","https://example.org:444/","https://127.0.0.1/","http://example.org/"]{assert!(origin_of(s).is_err());}
+}
+
+#[test]
+fn research_grant_cannot_approve_an_unlisted_page_or_a_write(){
+    let one="https://example.org/one";
+    let two="https://example.net/two";
+    let grant=Grant{enabled:true,urls:vec![one.into(),two.into()],..Default::default()};
+    grant.validate("https://example.org",false).unwrap();
+    assert!(grant.research_action(&Action::Open{url:one.into()},"about:blank").is_ok());
+    assert!(grant.research_action(&Action::OpenPublicResearchTab{
+        tab:"secondary".into(),from:one.into(),url:two.into()},one).is_ok());
+    assert!(grant.research_action(&Action::OpenPublicResearchTab{
+        tab:"secondary".into(),from:one.into(),url:"https://example.net/other".into()},one).is_err());
+    assert!(grant.research_action(&Action::SwitchTab{
+        tab:"main".into(),from:two.into(),expected_url:one.into()},one).is_err());
+    assert!(grant.research_action(&Action::Fill{id:"field".into(),value:"changed".into()},one).is_err());
 }
