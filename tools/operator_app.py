@@ -814,6 +814,13 @@ class Workbench:
             self.line("Browser" if name.startswith("browser") else "Windows","Approved objective verified")
             if data.get("reads"):
                 self.show(json.dumps(data["reads"],indent=2,ensure_ascii=True))
+            if data.get("learned"):
+                self.line("Workflow","Saved a verified reusable recipe")
+        elif name=="objective_output_verified":
+            self.checks+=1
+            self.line("Workspace",f'Verified new file {data["path"]}')
+        elif name=="objective_skill_storage_failed":
+            self.line("Workflow","The verified recipe could not be saved")
         elif name in {"browser_objective_step_checked","native_objective_step_checked"}:
             self.checks+=1
             self.line("Browser" if name.startswith("browser") else "Windows",f'{data["requirements_checked"]} outcome requirements checked')

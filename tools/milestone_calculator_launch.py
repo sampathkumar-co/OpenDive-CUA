@@ -23,12 +23,36 @@ def calc_pids():
     return {value} if isinstance(value,int) else set(value)
 
 
+def displayed_value(pid):
+    script = r"""
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$condition = New-Object System.Windows.Automation.PropertyCondition(
+    [System.Windows.Automation.AutomationElement]::NameProperty, 'Calculator')
+$matches = @($root.FindAll([System.Windows.Automation.TreeScope]::Children, $condition) |
+    ForEach-Object { $_.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition) } | Where-Object {
+    $_.Current.ProcessId -eq PID_PLACEHOLDER -and $_.Current.AutomationId -eq 'CalculatorResults'
+})
+if ($matches.Count -ne 1) { exit 2 }
+$matches[0].Current.Name
+"""
+    return subprocess.check_output(
+        ["powershell.exe","-NoProfile","-NonInteractive","-Command",
+         script.replace("PID_PLACEHOLDER", str(int(pid)))],
+        encoding="utf-8", timeout=10).strip()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--existing-pid",type=int,action="append",default=[],
+                        help="previously verified disposable Calculator process")
     a=parser.parse_args()
-    assert not calc_pids(),"an existing Calculator session is present"
+    permitted = set(a.existing_pid)
+    assert calc_pids() == permitted,"unexpected Calculator sessions are present"
+    before = {pid:displayed_value(pid) for pid in permitted}
     env={k:v for k,v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith("OPENDIVE_OPERATOR_")}
     env.update(OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,
                OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT="1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1",
@@ -71,7 +95,7 @@ def main():
                                         "Inspect live controls in this application","Send the approved instruction"))
                 if label.startswith("Activate this exact Windows application"):
                     action=json.loads(data.split(". ",1)[1])
-                    allow=action["type"]=="desktop_app_activate" and action["app"]["name"]=="Calculator" and not calc_pids()
+                    allow=action["type"]=="desktop_app_activate" and action["app"]["name"]=="Calculator" and calc_pids() == permitted
                 if label.startswith("Approve these Windows outcome requirements"):
                     proposed=json.loads(data.split(". ",1)[1])
                     allow=bool(proposed["requirements"]) and all(g["kind"]=="read" for g in proposed["requirements"])
@@ -85,12 +109,21 @@ def main():
             reader.join(timeout=3)
             errors.join(timeout=3)
         events=[json.loads(line) for line in stdout if line.startswith("{")]
-        ready=any(event.get("event")=="native_objective_application_ready" for event in events)
-        result={"intent":intent,"verified_application_ready":ready,"exit":code,"elapsed_ms":(perf_counter()-start)*1000,
-                "new_calculator_pids":sorted(calc_pids()),"approvals":approvals,"events":events,"diagnostics":diagnostic}
+        activation=next((e for e in events if e.get("event")=="native_objective_application_ready"),None)
+        ready=activation is not None
+        current = calc_pids()
+        pid = activation.get("application_pid") if activation else None
+        after = displayed_value(pid) if pid in current else None
+        reads = [r["text"] for event in events if event.get("event")=="native_objective_verified"
+                 for r in event["reads"]]
+        verified = code == 0 and ready and bool(after) and reads == [after] and (pid not in before or before[pid] == after)
+        result={"intent":intent,"verified_application_ready":ready,"verified_display":verified,
+                "accessible_display_before":before,"accessible_display_after":after,"exit":code,"elapsed_ms":(perf_counter()-start)*1000,
+                "new_calculator_pids":sorted(current - permitted),"approvals":approvals,"events":events,"diagnostics":diagnostic}
         a.output.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
-        print("verified activation",ready,"exit",code,flush=True)
+        print("verified activation",ready,"verified display",verified,"exit",code,flush=True)
+        return 0 if verified else 1
 
 
 if __name__=="__main__":
-    main()
+    raise SystemExit(main())

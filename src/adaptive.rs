@@ -1323,9 +1323,12 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
     let inventory:crate::semantic::Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     inventory.validate()?;
     ensure!(!inventory.truncated,"incomplete window inventory");
-    let matching=inventory.windows.into_iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name).collect::<Vec<_>>();
-    ensure!(matching.len()==1,"visual window absent or ambiguous");
-    let window=matching.into_iter().next().context("missing selected window")?;
+    let window=if let Some((expected,_))=bound{
+        ensure!(inventory.windows.iter().any(|window|window==expected),"the approved visual window disappeared");
+        expected.clone()
+    }else{
+        crate::skills::exact_window(&inventory,selected)?
+    };
     let mut execute=|action:&Action|->Result<Value>{
         ensure!(consent(&format!("Approve exact scoped visual operation? {}",crate::approval::display_json(action)?),cancel)?,"visual operation denied");
         cancel.check()?;

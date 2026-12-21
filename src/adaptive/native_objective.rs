@@ -1,6 +1,8 @@
 //! Native adapter for the Workbench objective broker.
 use super::*;
-use crate::semantic::{NativeDocumentTarget,Snapshot,UiaTarget,Window};
+#[cfg(windows)]
+use crate::semantic::{HostedScope,NativeDocumentTarget,Snapshot,UiaTarget,Window};
+#[cfg(windows)]
 use crate::browser::Action as BrowserAction;
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -17,11 +19,11 @@ pub(crate) enum NativeGoal{
     Fill{label:String,source:NativeSource},
     Checkbox{label:String,checked:bool},
     Select{label:String},
-    Read{label:String},
+    Read{label:String,#[serde(default,skip_serializing_if="Option::is_none")] output:Option<String>},
 }
 impl NativeGoal{
     fn label(&self)->&str{
-        match self{Self::Fill{label,..}|Self::Checkbox{label,..}|Self::Select{label}|Self::Read{label}=>label}
+        match self{Self::Fill{label,..}|Self::Checkbox{label,..}|Self::Select{label}|Self::Read{label,..}=>label}
     }
     fn capability(&self)->Capability{
         match self{Self::Fill{..}=>Capability::Edit,Self::Checkbox{..}=>Capability::Toggle,
@@ -45,6 +47,7 @@ impl NativeObjective{
                 let mut labels=BTreeSet::new();
                 for goal in goals{
                     ensure!(valid_label(goal.label())&&labels.insert(goal.label()),"invalid or repeated native label");
+                    if let NativeGoal::Read{output:Some(path),..}=goal{goal_agent::validate_output_name(path)?;}
                     if let NativeGoal::Fill{source,..}=goal{
                         match source{
                             NativeSource::Literal{value}=>ensure!(value.len()<=1024&&!value.chars().any(char::is_control),
@@ -90,11 +93,17 @@ struct Offer{label:String,capability:Capability}
 pub(crate) struct NativeObjectiveQuery{
     intent:String,
     application:String,
+    #[serde(skip)]
+    application_ready:bool,
     controls:Vec<Offer>,
     browser_text_labels:Vec<String>,
     verified_requirements:Vec<NativeGoal>,
 }
 impl NativeObjectiveQuery{
+    pub(crate) fn application_ready(&self)->bool{self.application_ready}
+    pub(crate) fn allows_output(&self)->bool{goal_agent::names_text_output(&self.intent)}
+    pub(crate) fn needs_visual(&self)->bool{self.controls.is_empty()}
+
     pub(crate) fn validate(&self)->Result<()>{
         ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),
             "invalid native objective intent");
@@ -115,32 +124,45 @@ enum Target{Uia(UiaTarget),Document(NativeDocumentTarget)}
 struct Control{offer:Offer,target:Target,value:Option<String>}
 
 #[cfg(windows)]
-fn inventory(exec:&mut impl FnMut(&Action)->Result<Value>,window:&Window,epoch:u64)->Result<Vec<Control>>{
-    let observed=exec(&Action::DesktopUiaObserve{window:window.clone()});
+fn inventory(exec:&mut impl FnMut(&Action)->Result<Value>,window:&Window,epoch:u64,hosted:Option<&HostedScope>)->Result<Vec<Control>>{
+    let (root,created,action)=match hosted{
+        Some(scope)=>(&scope.child,scope.child_created,Action::DesktopHostedObserve{scope:scope.clone()}),
+        None=>(window,epoch,Action::DesktopUiaObserve{window:window.clone()}),
+    };
+    let observed=exec(&action);
     let mut controls=Vec::new();
     if let Ok(observed)=observed{
-        ensure!(observed["verified"]==true&&observed["process_created"].as_u64()==Some(epoch),
+        ensure!(observed["verified"]==true&&observed["process_created"].as_u64()==Some(created),
             "native window process changed");
         let rows=observed["controls"].as_array().context("missing native controls")?;
         for row in rows{
             let target:UiaTarget=serde_json::from_value(row["target"].clone())?;
             target.validate()?;
-            ensure!(target.root==*window&&target.process_created==epoch,"foreign native control");
+            ensure!(target.root==*root&&target.process_created==created&&target.hosted.as_ref()==hosted,
+                "foreign native control");
             let (capability,value)=if row["set_value"]==true&&target.role==50004{
                 (Capability::Edit,row["value"].as_str())
             }else if row["toggle"]==true&&target.role==50002{
                 (Capability::Toggle,row["value"].as_str())
             }else if row["select"]==true{
                 (Capability::Select,row["value"].as_str())
-            }else if target.role==50020&&row["content_kind"]=="label"{
+            }else if target.role==50020&&(row["content_kind"]=="label"||
+                row["content_kind"]=="value"&&valid_label(&target.automation_id)){
                 (Capability::Read,row["content"].as_str())
             }else{continue};
-            if !valid_label(&target.name)||value.is_none(){continue;}
-            let offer=Offer{label:target.name.clone(),capability};
+            // A hosted text provider can expose the current value in Name.
+            // Offer the stable semantic identifier and retain the value locally.
+            let label=if capability==Capability::Read&&(hosted.is_some()||row["content_kind"]=="value"){
+                &target.automation_id
+            }else{
+                &target.name
+            };
+            if !valid_label(label)||value.is_none(){continue;}
+            let offer=Offer{label:label.clone(),capability};
             controls.push(Control{offer,target:Target::Uia(target),value:value.map(str::to_owned)});
         }
     }
-    if !controls.iter().any(|control|control.offer.capability==Capability::Edit){
+    if hosted.is_none()&&!controls.iter().any(|control|control.offer.capability==Capability::Edit){
         if let Ok(observed)=exec(&Action::DesktopNativeDocumentControls{window:window.clone()}){
             ensure!(observed["verified"]==true,"unverified native document observation");
             let documents:Vec<NativeDocumentTarget>=serde_json::from_value(observed["controls"].clone())?;
@@ -181,6 +203,26 @@ fn value_of(exec:&mut impl FnMut(&Action)->Result<Value>,control:&Control)->Resu
 }
 
 #[cfg(windows)]
+fn reusable_edit(action:&Action)->Option<crate::skills::DesktopRequest>{
+    use crate::skills::{DesktopRequest,DesktopSelector};
+    let target=match action{
+        Action::DesktopUiaSetValue{target,expected_after:None,..}|Action::DesktopUiaToggle{target,..}=>target,
+        _=>return None,
+    };
+    if target.hosted.is_some()||target.automation_id.trim().is_empty(){return None;}
+    let selector=DesktopSelector{role:target.role,automation_id:target.automation_id.clone(),name:target.name.clone()};
+    match action{
+        Action::DesktopUiaSetValue{expected,value,..}=>Some(DesktopRequest::SetValue{
+            selector,expected:expected.clone(),value:value.clone(),
+        }),
+        Action::DesktopUiaToggle{expected,value,..}=>Some(DesktopRequest::Toggle{
+            selector,expected:*expected,value:*value,
+        }),
+        _=>None,
+    }
+}
+
+#[cfg(windows)]
 pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Cancel)->Result<()>{
     run_bound(workspace,cache,request,None,cancel)
 }
@@ -201,17 +243,30 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     };
     let observed=exec(&Action::DesktopInspect)?;
     let snapshot:Snapshot=serde_json::from_value(json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
-    let window=crate::skills::exact_window(&snapshot,selected)?;
+    let window=if let Some((expected,_))=bound{
+        snapshot.validate()?;
+        ensure!(!snapshot.truncated&&snapshot.windows.iter().any(|window|window==expected),
+            "the activated window is no longer present");
+        expected.clone()
+    }else{
+        crate::skills::exact_window(&snapshot,selected)?
+    };
     let identity=exec(&Action::DesktopWindowIdentity{window:window.clone()})?;
     ensure!(identity["verified"]==true&&identity["window"]==json!(window),"native window identity mismatch");
     let epoch=identity["root_process_created"].as_u64().filter(|n|*n>0).context("missing native process identity")?;
     if let Some((expected,stamp))=bound{ensure!(window==*expected&&epoch==stamp,"activated application identity changed");}
+    let hosted:Option<HostedScope>=serde_json::from_value(identity["hosted"].clone())?;
+    if let Some(scope)=&hosted{
+        scope.validate()?;
+        ensure!(scope.host==window&&scope.host_created==epoch,"hosted application identity changed");
+    }
     task.approve("Inspect live controls in this application for the objective and its final verification?")?;
     let mut calls=0;
     let mut vision_calls=0;
     let mut actions=0;
     let mut reads=Vec::new();
     let mut first_effect=None;
+    let mut reusable=Vec::new();
     let mut drive=|browser:&mut dyn FnMut(&BrowserAction)->Result<Value>|->Result<()>{
         let mut labels=Vec::new();
         if let Some(scope)=&request.browser{
@@ -223,12 +278,13 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             labels=controls.into_iter().filter(|c|matches!(c.kind,ControlKind::Text)&&valid_label(&c.label))
                 .map(|c|c.label).collect();
         }
-        let mut observed=inventory(&mut exec,&window,epoch)?;
+        let mut observed=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
         let mut verified:Vec<(NativeGoal,String,Target)>=Vec::new();
+        let mut output=None;
         loop{
             ensure!(calls<budget,"native objective planning budget exhausted");
             let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
-                controls:observed.iter().map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),
+                application_ready:bound.is_some(),controls:observed.iter().map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),
                 verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
             task.approve(&format!("Send the approved instruction and control labels to {}? {}",
                 crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
@@ -259,11 +315,23 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 _=>anyhow::bail!("planner abstained; objective unsupported or ambiguous"),
             };
             ensure!(verified.len()+goals.len()<=4,"native objective total control budget");
+            let mut outputs=goals.iter().filter_map(|goal|match goal{
+                NativeGoal::Read{output:Some(path),..}=>Some(path),
+                _=>None,
+            });
+            if let Some(path)=outputs.next(){
+                ensure!(output.is_none()&&outputs.next().is_none()&&goal_agent::names_output(&request.intent,path),
+                    "invalid or repeated native objective output");
+            }
             task.approve(&format!("Approve these Windows outcome requirements? Each exact mutation still needs approval. {}",
                 crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals}))?))?;
             for goal in goals{
+                if let NativeGoal::Read{output:Some(path),..}=&goal{
+                    ensure!(output.is_none(),"native objective supports one output");
+                    output=Some((path.clone(),verified.len()));
+                }
                 ensure!(!verified.iter().any(|(prior,..)|prior.label()==goal.label()),"planner repeated a verified target");
-                let fresh=inventory(&mut exec,&window,epoch)?;
+                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
                 let control=resolve(&fresh,&goal)?;
                 if matches!(control.target,Target::Document(_)){
                     task.approve("Read the selected native document for exact before-and-after verification?")?;
@@ -301,7 +369,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }
                     NativeGoal::Checkbox{checked,..}=>if *checked{"1".into()}else{"0".into()},
                     NativeGoal::Select{..}=>"1".into(),
-                    NativeGoal::Read{label}=>{
+                    NativeGoal::Read{label,..}=>{
                         reads.push(json!({"label":label,"text":before}));
                         first_effect.get_or_insert_with(||start.elapsed().as_micros());
                         before.clone()
@@ -321,7 +389,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         _=>anyhow::bail!("unsupported native mutation"),
                     };
                     task.approve(&format!("Approve exact native action? {}",crate::approval::display_json(&action)?))?;
-                    let after_review=inventory(&mut exec,&window,epoch)?;
+                    let after_review=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
                     let rechecked=resolve(&after_review,&goal)?;
                     ensure!(rechecked.target==control.target&&value_of(&mut exec,rechecked)?==before,
                         "native control changed while approval was pending");
@@ -332,12 +400,13 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }
                     ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
                     actions+=1;
+                    if request.learn{reusable.push(reusable_edit(&action));}
                     first_effect.get_or_insert_with(||start.elapsed().as_micros());
                 }
                 verified.push((goal,expected,control.target.clone()));
                 println!("{}",json!({"event":"native_objective_step_checked","requirements_checked":verified.len(),"verified_actions":actions}));
             }
-            let current=inventory(&mut exec,&window,epoch)?;
+            let current=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
             let revealed=current.iter().any(|c|c.offer.capability!=Capability::Read
                 &&!observed.iter().any(|prior|prior.offer.label==c.offer.label)
                 &&!verified.iter().any(|(goal,..)|goal.label()==c.offer.label));
@@ -345,10 +414,19 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             if !revealed&&!follow_up{break;}
             println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len()}));
         }
-        let final_state=inventory(&mut exec,&window,epoch)?;
+        let final_state=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
         for (goal,witness,target) in &verified{
             let control=resolve(&final_state,goal)?;
             ensure!(control.target==*target&&value_of(&mut exec,control)?==*witness,"final native outcome or target changed");
+        }
+        if let Some((path,index))=output{
+            let (goal,expected,target)=&verified[index];
+            goal_agent::save_verified_output(workspace,&task,&request.intent,&path,expected,||{
+                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref())?;
+                let control=resolve(&fresh,goal)?;
+                ensure!(control.target==*target,"output source control changed");
+                value_of(&mut exec,control)
+            })?;
         }
         Ok(())
     };
@@ -363,8 +441,27 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         return Err(error.context("native objective stopped; prior approved effects may persist"));
     }
     cancel.check()?;
+    // Only an entirely verified, portable native edit recipe can train G6.
+    // Concrete selectors and before/after values are passed as induction
+    // bindings and never persisted by the skill store.
+    let mut learned=false;
+    if request.learn&&bound.is_none()&&request.browser.is_none()&&reads.is_empty()&&!reusable.is_empty(){
+        if let Some(steps)=reusable.into_iter().collect::<Option<Vec<_>>>(){
+            if consent("Store a reusable verified native-edit recipe with parameter slots only?",cancel)?{
+                cancel.check()?;
+                let result=(||->Result<bool>{
+                    let mut session=SkillSession::open_desktop(cache,&Workspace::open(workspace)?,selected)?;
+                    session.learn_verified_desktop(&steps)
+                })();
+                match result{
+                    Ok(saved)=>learned=saved,
+                    Err(error)=>println!("{}",json!({"event":"objective_skill_storage_failed","reason":error.to_string()})),
+                }
+            }
+        }
+    }
     println!("{}",json!({"event":"native_objective_verified","verified":true,"scope":"approved Windows objective",
-        "verified_actions":actions,"reads":reads,"model_calls":calls,"vision_calls":vision_calls,
+        "verified_actions":actions,"reads":reads,"model_calls":calls,"vision_calls":vision_calls,"learned":learned,
         "approval_us":task.approval_us(),"first_useful_verified_us":first_effect,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
@@ -399,7 +496,7 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
     let window:Window=serde_json::from_value(launched["scope_proposal"]["window"].clone())?;
     let epoch=launched["scope_proposal"]["root_process_created"].as_u64().context("missing activated identity")?;
     println!("{}",json!({"event":"native_objective_application_ready","name":launch.launch_app,"verified":true,
-        "ready_us":launched["ready_us"]}));
+        "application_pid":launched["scope_proposal"]["pid"],"ready_us":launched["ready_us"]}));
     let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,
         desktop:Some(DesktopOffer{label:launch.launch_app,window:crate::skills::DesktopWindow{
             pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};

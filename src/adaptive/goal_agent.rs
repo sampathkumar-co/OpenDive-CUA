@@ -19,6 +19,8 @@ pub(crate) struct ObjectiveQuery{
 }
 
 impl ObjectiveQuery{
+    pub(crate) fn allows_output(&self)->bool{names_text_output(&self.observation.intent)}
+
     pub(crate) fn validate(&self)->Result<()>{
         self.observation.validate()?;
         ensure!(self.verified_requirements.len()<=4,"verified requirement budget");
@@ -33,14 +35,14 @@ pub(crate) enum FieldGoal{
     FillFromFile{label:String,path:String},
     Select{label:String,value:String},
     Checkbox{label:String,checked:bool},
-    Read{label:String},
+    Read{label:String,#[serde(default,skip_serializing_if="Option::is_none")] output:Option<String>},
 }
 
 impl FieldGoal{
     fn label(&self)->&str{
         match self{
             Self::Fill{label,..}|Self::FillFromFile{label,..}|Self::Select{label,..}
-                |Self::Checkbox{label,..}|Self::Read{label}=>label,
+                |Self::Checkbox{label,..}|Self::Read{label,..}=>label,
         }
     }
 
@@ -73,6 +75,7 @@ impl BrowserObjective{
                     ensure!(!value.is_empty()&&value.len()<=1024&&!value.chars().any(char::is_control),
                         "invalid objective value");
                 }
+                FieldGoal::Read{output:Some(path),..}=>validate_output_name(path)?,
                 FieldGoal::FillFromFile{path,..}=>{
                     crate::workspace::validate_path(path)?;
                     ensure!(path!="."&&!path.contains(['/', '\\']),"objective source must be a workspace root file");
@@ -131,6 +134,49 @@ impl<'a> ObjectiveSession<'a>{
     pub(super) fn approval_us(&self)->u128{self.approval.get()}
 }
 
+pub(crate) fn validate_output_name(path:&str)->Result<()>{
+    crate::workspace::validate_path(path)?;
+    ensure!(path.len()>4&&path.ends_with(".txt")&&!path.contains(['/', '\\']),
+        "objective output must be a new workspace-root .txt file");
+    Ok(())
+}
+
+pub(crate) fn names_text_output(intent:&str)->bool{
+    let intent=intent.to_ascii_lowercase();
+    intent.split(|c:char|!c.is_ascii_alphabetic()).any(|word|matches!(word,"save"|"write"|"export"|"create"))&&
+        intent.split_whitespace().any(|word|word.trim_matches(['"', '\'', '`', '.', ',', ':', '(', ')']).ends_with(".txt"))
+}
+
+pub(super) fn names_output(intent:&str,path:&str)->bool{
+    intent.match_indices(path).any(|(start,_)|{
+        let end=start+path.len();
+        let boundary=|c:char|c.is_whitespace()||matches!(c,'"'|'\''|'`'|','|':'|'('|')');
+        intent[..start].chars().next_back().is_none_or(boundary)&&
+            (intent[end..].chars().next().is_none_or(boundary)||
+                intent[end..].strip_prefix('.').is_some_and(|rest|rest.chars().next().is_none_or(boundary)))
+    })
+}
+
+pub(super) fn save_verified_output(
+    workspace:&Path,task:&ObjectiveSession<'_>,intent:&str,path:&str,expected:&str,
+    observe:impl FnOnce()->Result<String>,
+)->Result<()>{
+    validate_output_name(path)?;
+    ensure!(names_output(intent,path),"output file is not explicitly named in the objective");
+    ensure!(expected.len()<=crate::workspace::MAX_FILE_BYTES&&!expected.contains('\0'),"invalid output text");
+    let scope=Workspace::open(workspace)?;
+    let action=Action::Create{path:path.to_owned(),text:expected.to_owned()};
+    task.approve(&format!("Create this exact new text file in the selected workspace? {}",
+        crate::approval::display_json(&json!({"workspace":scope.root(),"action":action}))?))?;
+    ensure!(observe()?==expected,"approved output source changed before dispatch");
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+    worker::action(&scope,policy,&action,task.cancel)?;
+    let observed=worker::action(&scope,policy,&Action::Read{path:path.to_owned()},task.cancel)?;
+    ensure!(observed["text"].as_str()==Some(expected),"saved output could not be independently verified");
+    println!("{}",json!({"event":"objective_output_verified","path":path,"bytes":expected.len()}));
+    Ok(())
+}
+
 #[cfg(any(windows,target_os="linux"))]
 pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<()>{
     let budget=limiter()?;
@@ -163,6 +209,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         let mut query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
         let mut verified=Vec::new();
         let mut witness_values=Vec::new();
+        let mut output=None;
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
             let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone()};
@@ -182,7 +229,11 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
             };
             ensure!(verified.len()+goals.len()<=4,"total browser objective field budget");
             goals[0].resolve(&query.controls)?;
-            for goal in &goals{
+            for (index,goal) in goals.iter().enumerate(){
+                if let FieldGoal::Read{output:Some(path),..}=goal{
+                    ensure!(output.is_none()&&names_output(&request.intent,path),"invalid or repeated objective output");
+                    output=Some((goal.clone(),path.clone(),verified.len()+index));
+                }
                 ensure!(!verified.iter().any(|prior|prior.label()==goal.label()),"planner repeated a verified target");
                 if query.controls.iter().any(|control|control.label==goal.label()){
                     goal.resolve(&query.controls)?;
@@ -264,17 +315,27 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                 "verified_requirements":verified.len()}));
         }
         let final_state=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-        for (goal,value) in verified.iter().zip(witness_values){
+        for (goal,value) in verified.iter().zip(&witness_values){
             within_budget()?;
             let field=goal.resolve(&final_state.controls)?;
             match goal{
                 FieldGoal::Checkbox{checked,..}=>ensure!(field.checked==Some(*checked),"final checkbox outcome changed"),
                 FieldGoal::Read{..}=>ensure!(Some(field.text.as_str())==value.as_deref(),"final text outcome changed"),
                 _=>{
-                    let result=dispatch(&BrowserAction::ProbeValue{id:field.selector.clone(),expected:value.context("missing outcome witness")?})?;
+                    let result=dispatch(&BrowserAction::ProbeValue{id:field.selector.clone(),expected:value.as_ref().context("missing outcome witness")?.clone()})?;
                     ensure!(result["matched"]==true,"final field outcome changed");
                 }
             }
+        }
+        if let Some((goal,path,index))=output{
+            let expected=witness_values[index].as_deref().context("output read missing")?;
+            save_verified_output(workspace,&task,&request.intent,&path,expected,||{
+                let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+                let field=goal.resolve(&fresh.controls)?;
+                let current=field.text.clone();
+                dispatch(&BrowserAction::Read{id:field.selector.clone(),expected:current.clone()})?;
+                Ok(current)
+            })?;
         }
         Ok(())
     });
@@ -313,6 +374,25 @@ mod tests{
         assert!(serde_json::from_value::<BrowserObjective>(json!({"kind":"form","follow_up":false,"goals":[
             {"kind":"read","label":"Description","selector":"invented"}
         ]})).is_err());
+    }
+
+    #[test]
+    fn output_requires_an_exact_named_workspace_text_file(){
+        for (intent,path) in [
+            ("Save the display to result.txt.","result.txt"),
+            ("Export the result to \"written result.txt\".","written result.txt"),
+        ]{
+            assert!(names_text_output(intent));
+            assert!(names_output(intent,path));
+            assert!(validate_output_name(path).is_ok());
+        }
+        for intent in ["Save to sub/result.txt","Save to my-result.txt","Save to result.txt.exe"]{
+            assert!(!names_output(intent,"result.txt"));
+        }
+        for path in ["../result.txt","sub/result.txt","C:\\result.txt","result.txt.exe"]{
+            assert!(validate_output_name(path).is_err());
+        }
+        assert!(!names_text_output("Fill the subject from source.txt"));
     }
 
     #[test]
