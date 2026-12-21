@@ -407,7 +407,7 @@ pub(crate) fn public_research_session(
 )->Result<()>{
     ensure!((1..=3).contains(&urls.len()),"public research requires one to three exact addresses");
     let origin=public_research_origin(&urls[0])?;
-    let grant=public::Grant{enabled:true,urls:urls.to_vec(),..Default::default()};
+    let grant=public::Grant{enabled:true,research_only:true,urls:urls.to_vec(),..Default::default()};
     grant.validate(origin,false)?;
     ensure!(crate::approval::consent(&format!(
         "Read these exact public HTTPS pages in a fresh anonymous browser session? {}",

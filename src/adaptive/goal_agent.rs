@@ -36,6 +36,8 @@ pub(crate) struct ObjectiveQuery{
     research_destination:bool,
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     repair:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    rejected_answer:Option<String>,
 }
 
 impl ObjectiveQuery{
@@ -48,7 +50,8 @@ impl ObjectiveQuery{
         }).collect();
         let mut view=json!({"instruction":self.observation.intent,"quote_only":quote_only(&self.observation.intent),"pages":pages});
         if self.repair{
-            view["previous_review"]=json!("The prior draft lacked sufficient support. Reselect source passages and produce a revised answer only if the full question is supported.");
+            view["previous_review"]=json!("The prior draft or quotations lacked support. Find evidence addressing the exact requested condition or mechanism. Do not repeat an incomplete draft.");
+            view["rejected_answer"]=json!(self.rejected_answer);
         }
         view
     }
@@ -60,6 +63,10 @@ impl ObjectiveQuery{
             ensure!(self.observation.controls.is_empty()&&self.verified_requirements.is_empty()&&
                 (1..=3).contains(&self.research.len())&&serde_json::to_vec(self)?.len()<=32768,
                 "invalid public research metadata");
+            if let Some(answer)=&self.rejected_answer{
+                ensure!(self.repair,"prior answer requires a recovery observation");
+                validate_research_answer(answer)?;
+            }
             for (i,page) in self.research.iter().enumerate(){
                 ensure!(page.number as usize==i+1&&page.title.len()<=640&&
                     (1..=9).contains(&page.passages.len())&&page.passages.iter().all(|p|!p.is_empty()&&p.len()<=850),
@@ -71,7 +78,7 @@ impl ObjectiveQuery{
             return Ok(());
         }
         self.observation.validate()?;
-        ensure!(!self.repair&&self.verified_requirements.len()<=4,"invalid browser objective metadata");
+        ensure!(!self.repair&&self.rejected_answer.is_none()&&self.verified_requirements.len()<=4,"invalid browser objective metadata");
         Ok(())
     }
 }
@@ -353,6 +360,17 @@ enum ResearchDestination{Display,Workspace,Native}
 pub(crate) struct ResearchCoverage{
     decision:ResearchDecision,
     evidence:Vec<(u8,usize)>,
+    #[serde(default)]
+    coverage:Vec<AnswerCoverage>,
+}
+
+#[derive(Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerCoverage{
+    request_excerpt:String,
+    answer_excerpt:String,
+    source_excerpt:String,
+    evidence_id:(u8,usize),
 }
 
 #[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
@@ -381,7 +399,8 @@ impl ResearchSupportQuery{
             json!({"url":source.url,"title":source.title,"passages":passages})
         }).collect();
         json!({"instruction":self.intent,"sources":sources,"answer":self.answer,
-            "approved_destination":self.destination})
+            "approved_destination":self.destination,
+            "deliverable":if quote_only(&self.intent){"quotation"}else{"answer"}})
     }
 
     pub(crate) fn verify(&self,coverage:ResearchCoverage)->Result<ResearchDecision>{
@@ -403,8 +422,25 @@ impl ResearchSupportQuery{
         if coverage.decision==ResearchDecision::Supported{
             ensure!(self.sources.iter().all(|source|cited.iter().any(|(page,_)|*page==source.number)),
                 "review did not bind every approved source to evidence");
+            if !quote_only(&self.intent){
+                let Some(answer)=&self.answer else{return Ok(ResearchDecision::Insufficient);};
+                ensure!((1..=6).contains(&coverage.coverage.len()),"answer lacks bounded condition coverage");
+                let mut requirements=BTreeSet::new();
+                for item in coverage.coverage{
+                    let (page,passage)=item.evidence_id;
+                    let source=self.sources.iter().find(|source|source.number==page)
+                        .and_then(|source|passage.checked_sub(1).and_then(|index|source.passages.get(index)));
+                    let excerpt=|whole:&str,part:&str|(4..=600).contains(&part.len())&&part==part.trim()
+                        &&whole.contains(part);
+                    ensure!(cited.contains(&(page,passage))&&requirements.insert(item.request_excerpt.clone())
+                        &&excerpt(&self.intent,&item.request_excerpt)&&excerpt(answer,&item.answer_excerpt)
+                        &&source.is_some_and(|source|excerpt(source,&item.source_excerpt)),
+                        "research answer coverage does not match the reviewed observation");
+                }
+            }
         }else{
-            ensure!(cited.is_empty(),"inconclusive review included completion evidence");
+            ensure!(cited.is_empty()&&coverage.coverage.is_empty(),
+                "inconclusive review included completion evidence");
         }
         Ok(coverage.decision)
     }
@@ -505,8 +541,9 @@ fn research_terms(intent:&str)->Vec<String>{
     let mut seen=BTreeSet::new();
     intent.split(|c:char|!c.is_alphanumeric()&&!matches!(c,'.'|'-'))
         .map(|word|word.trim_matches(['.','-']).to_lowercase())
-        .filter(|word|(4..=64).contains(&word.len())&&
+        .filter(|word|(3..=64).contains(&word.len())&&
             !matches!(word.as_str(),"this"|"that"|"with"|"from"|"into"|"both"|"page"|"pages"|"same"|"each"|
+                "what"|"when"|"why"|"how"|"the"|"and"|"for"|"can"|"happen"|"define"|"explain"|"quote"|
                 "compare"|"find"|"extract"|"public"|"approved"|"selected"|"save"|"export"|"workspace"|"file"|"copy"|
                 "source"|"sources"|"supporting"|"relevant"|"excerpts"|"paragraph"|"paragraphs"))
         .filter(|word|!word.ends_with(".txt")&&seen.insert(word.clone()))
@@ -594,8 +631,6 @@ fn discover_research_sources(
             if !articles.iter().any(|url|url==article){articles.push(article.to_owned());}
         }
         selected=articles;
-        task.approve(&format!("Read these exact resolved articles through the encyclopedia text API? {}",
-            crate::approval::display_json(&selected)?))?;
     }
     Ok((selected,application))
 }
@@ -609,31 +644,6 @@ fn index_title(url:&str)->Result<&str>{
     // separators before carrying it into the fixed query parameter.
     ensure!(!article.to_ascii_lowercase().contains("%7c"),"multi-article API request denied");
     Ok(article)
-}
-
-#[cfg(any(windows,target_os="linux"))]
-fn observe_index_page(python:&Path,index:usize,url:&str,cancel:&Cancel)->Result<ResearchPage>{
-    let article=index_title(url)?;
-    let endpoint=format!("{PUBLIC_INDEX}/w/api.php?action=query&prop=extracts%7Cinfo&inprop=url&explaintext=1&exintro=1&exsentences=5&titles={article}&format=json&formatversion=2");
-    let response=crate::browser::public_json_get(python,&endpoint,cancel)?;
-    let pages=response["query"]["pages"].as_array().filter(|pages|pages.len()==1).context("invalid extract response")?;
-    let page=&pages[0];
-    ensure!(page["fullurl"]==url&&page["ns"]==0&&page["pageid"].as_u64().is_some(),
-        "approved article identity did not match the extract");
-    let title=page["title"].as_str().context("missing article title")?.to_owned();
-    let body=page["extract"].as_str().context("missing article extract")?;
-    let mut passages=Vec::new();
-    for line in body.lines(){
-        let clean=line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if clean.is_empty(){continue;}
-        if clean.len()<=850{passages.push(clean);continue;}
-        // Keep long introductions when they contain complete sentences that fit
-        // the excerpt budget. Do not truncate a sentence into an assertion.
-        passages.extend(clean.split_inclusive(". ").map(str::trim)
-            .filter(|sentence|(24..=850).contains(&sentence.len())).map(str::to_owned));
-    }
-    passages.truncate(9);
-    Ok(ResearchPage{number:index as u8+1,url:url.to_owned(),title,passages})
 }
 
 #[cfg(any(windows,target_os="linux"))]
@@ -734,6 +744,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     let mut pause=None;
     let mut receipt=None;
     if let Some(control)=request.checkpoint{
+        ensure!(quote_only(&request.intent),"research checkpoint requires quotation-only output");
         let name=match &control{ResearchCheckpoint::Pause{name}|ResearchCheckpoint::Resume{name}=>name};
         crate::workspace::validate_path(name)?;
         ensure!(name.len()>5&&name.ends_with(".json")&&!name.contains(['/', '\\']),
@@ -765,7 +776,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         let pages=(0..urls.len()).map(&mut *observe).collect::<Result<Vec<_>>>()?;
         let mut query=ObjectiveQuery{observation:BrowserQuery{intent:request.intent.clone(),origin:origin.clone(),
             controls:vec![]},verified_requirements:vec![],research:pages,
-            research_destination:request.desktop.is_some()||discover_destination,repair:false};
+            research_destination:request.desktop.is_some()||discover_destination,repair:false,rejected_answer:None};
         query.validate()?;
         let resuming=receipt.is_some();
         let cached=if let Some(saved)=receipt.take(){
@@ -848,7 +859,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                 research_calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
                 let first=match worker::research_support(&support,cancel,None){
-                    Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget=>{
+                    Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget
+                        &&(answer.is_none()||!error.is::<crate::planner::InvalidPlanningReply>())=>{
                         if let Some(delay)=research_retry_delay(&error){
                             if error.is::<crate::planner::InvalidPlanningReply>(){review_failures+=1;}
                             task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
@@ -869,15 +881,25 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                     first.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()){
                     if let Some(profile)=approve_escalation(&task,&mut escalation,review_failures,
                         "public_research_support",&support.review_view())?{
-                        worker::research_support(&support,cancel,Some(profile))?
-                    }else{first?}
-                }else{first?};
+                        worker::research_support(&support,cancel,Some(profile))
+                    }else{first}
+                }else{first};
+                let decision=match decision{
+                    Err(error) if answer.is_some()&&error.is::<crate::planner::InvalidPlanningReply>()
+                        &&!repair&&research_calls+destination_calls+2<=plan_budget+recovery_budget=>{
+                        println!("{}",json!({"event":"public_research_coverage_rejected",
+                            "reason":"unbound_review_proof","effect_dispatched":false}));
+                        ResearchDecision::Insufficient
+                    }
+                    result=>result?,
+                };
                 println!("{}",json!({"event":"public_research_review","decision":decision,"effect_dispatched":false}));
                 if decision==ResearchDecision::Insufficient&&!repair&&
                     research_calls+destination_calls+2<=plan_budget+recovery_budget{
                     task.approve("The evidence review found a gap. Refresh the approved pages and try one revised selection?")?;
                     for (index,page) in query.research.iter_mut().enumerate(){*page=observe(index)?;}
                     query.validate()?;
+                    query.rejected_answer=answer.clone();
                     repair=true;
                     continue;
                 }
@@ -924,10 +946,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         supported_answer=answer;
         Ok(())
     };
-    let result=if discover&&search_endpoint.is_none(){
-        drive(&mut |index|observe_index_page(&python,index,&urls[index],cancel))
-    }else{
-        crate::browser::public_research_session(&python,&urls,cancel,&mut |dispatch|{
+    let result=crate::browser::public_research_session(&python,&urls,cancel,&mut |dispatch|{
             let mut opened=0;
             let mut active=0;
             drive(&mut |index|{
@@ -944,8 +963,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                 active=index;
                 observe_research_page(dispatch,index,&urls[index],&terms)
             })
-        })
-    };
+        });
     if let Err(error)=result{
         println!("{}",json!({"event":"public_research_stopped","task_completed":false,"approval_us":task.approval_us()}));
         return Err(error.context("public research objective stopped"));
@@ -1011,7 +1029,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
             let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),
-                research:vec![],research_destination:false,repair:false};
+                research:vec![],research_destination:false,repair:false,rejected_answer:None};
             approve(&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
                 crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
@@ -1176,23 +1194,33 @@ mod tests{
                 passages:vec!["Delivery is on 12 May.".into()]}],
             answer:Some("Delivery is on 12 May. The carrier is Parcel Delivery.".into()),
             destination:ResearchDestination::Workspace};
+        let coverage=json!([
+            {"request_excerpt":"delivery date","answer_excerpt":"Delivery is on 12 May",
+              "source_excerpt":"delivery is on 12 May","evidence_id":[1,1]},
+            {"request_excerpt":"name the carrier","answer_excerpt":"The carrier is Parcel Delivery",
+              "source_excerpt":"The carrier is Parcel Delivery","evidence_id":[1,1]}
+        ]);
         let verify=|decision:&str,evidence:Value|query.verify(serde_json::from_value(
-            json!({"decision":decision,"evidence":evidence})).unwrap());
+            json!({"decision":decision,"evidence":evidence,
+                "coverage":if decision=="supported"{coverage.clone()}else{json!([])}})).unwrap());
         assert_eq!(verify("supported",json!([[1,1],[2,1]])).unwrap(),ResearchDecision::Supported);
         assert_eq!(verify("insufficient",json!([])).unwrap(),ResearchDecision::Insufficient);
         for evidence in [json!([[1,1]]),json!([[1,1],[1,1],[2,1]]),json!([[1,1],[2,2]])]{
             assert!(verify("supported",evidence).is_err());
         }
         assert!(verify("insufficient",json!([[1,1]])).is_err());
+        let mut raw=json!({"decision":"supported","evidence":[[1,1],[2,1]],"coverage":coverage});
+        raw["coverage"][0]["answer_excerpt"]=json!("Delivery is on 15 May");
+        assert!(query.verify(serde_json::from_value(raw).unwrap()).is_err());
     }
 
     #[test]
     fn quotation_review_withholds_delivery_on_a_bare_heading(){
-        let mut query=ResearchSupportQuery{intent:"Quote the details of the transport mechanism.".into(),
+        let mut query=ResearchSupportQuery{intent:"Quote only the details of the transport mechanism.".into(),
             sources:vec![ResearchPage{number:1,url:"https://example.org/transport".into(),title:"Report".into(),
                 passages:vec!["Specifications for the transport mechanism".into()]}],
             answer:None,destination:ResearchDestination::Workspace};
-        let supported=||ResearchCoverage{decision:ResearchDecision::Supported,evidence:vec![(1,1)]};
+        let supported=||ResearchCoverage{decision:ResearchDecision::Supported,evidence:vec![(1,1)],coverage:vec![]};
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Insufficient);
         query.sources[0].passages[0]="The transport uses three separate channels.".into();
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);

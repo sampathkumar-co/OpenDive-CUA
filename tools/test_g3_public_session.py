@@ -1,10 +1,12 @@
 """Development tests. Public network access requires an explicit environment flag."""
+from io import BytesIO
 import os
 import json
 import unittest
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from g3_public_session import PublicSession, Browser
+from g3_https_origin import MAX_BODY, MAX_RESEARCH_DOCUMENT, bounded_body
 
 
 def approve(_):
@@ -21,6 +23,23 @@ class Tests(unittest.TestCase):
         session = PublicSession(["https://example.com/"], approve)
         with self.assertRaises(PermissionError):
             session._get("https://example.com/private")
+
+    def test_large_research_document_preserves_other_transport_limits(self):
+        class Response(BytesIO):
+            status = 200
+            chunked = False
+
+            def getheaders(self):
+                return [("Content-Type", "text/html"), ("Content-Length", str(len(self.getbuffer())))]
+
+        html = b"x" * (MAX_BODY + 1)
+        with self.assertRaises(ValueError):
+            bounded_body(Response(html))
+        self.assertEqual(bounded_body(Response(html), research_document=True), ("text/html", html))
+        with self.assertRaises(ValueError):
+            bounded_body(Response(b"x" * (MAX_RESEARCH_DOCUMENT + 1)), research_document=True)
+        with self.assertRaises(ValueError):
+            PublicSession(["https://example.com/"], approve, posts=["https://example.com/"], research_only=True)
 
     def test_api_types(self):
         self.assertFalse(Browser.json_matches('{"n":true}', {"n": 1}))

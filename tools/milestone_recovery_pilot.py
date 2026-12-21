@@ -9,7 +9,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-from g3_https_origin import MAX_BODY, fetch
+from g3_https_origin import MAX_RESEARCH_DOCUMENT, fetch
 
 
 def digest(path):
@@ -33,11 +33,11 @@ def preflight_sources(entries):
     rows = []
     for url in urls:
         try:
-            observation = fetch(url, "https://" + urlsplit(url).netloc, lambda _: True)
+            observation = fetch(url, "https://" + urlsplit(url).netloc, lambda _: True, interactive=True, research_document=True)
             rows.append({"url": url, "accepted": True, "bytes": observation["bytes"]})
         except (ValueError, OSError) as error:
             rows.append({"url": url, "accepted": False, "reason": str(error)})
-    return {"body_limit": MAX_BODY, "sources": rows}
+    return {"body_limit": MAX_RESEARCH_DOCUMENT, "sources": rows}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

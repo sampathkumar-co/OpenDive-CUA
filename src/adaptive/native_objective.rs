@@ -157,6 +157,23 @@ struct Offer{label:String,capability:Capability}
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
+struct ReadObservation{
+    label:String,
+    accessible_name:String,
+    automation_id:String,
+    role:i32,
+    text:String,
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+struct NativeReadReview{
+    proposed:Vec<NativeGoal>,
+    observations:Vec<ReadObservation>,
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
 struct DesktopReadOffer{application:String,labels:Vec<String>}
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -173,8 +190,11 @@ pub(crate) struct NativeObjectiveQuery{
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     public_research_ready:bool,
     verified_requirements:Vec<NativeGoal>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    read_review:Option<NativeReadReview>,
 }
 impl NativeObjectiveQuery{
+    pub(crate) fn is_read_review(&self)->bool{self.read_review.is_some()}
     pub(crate) fn application_ready(&self)->bool{self.application_ready}
     pub(crate) fn allows_output(&self)->bool{goal_agent::names_text_output(&self.intent)}
     pub(crate) fn has_public_research(&self)->bool{self.public_research_ready}
@@ -190,6 +210,13 @@ impl NativeObjectiveQuery{
         ensure!(self.controls.len()<=64&&self.controls.iter().all(|c|valid_label(&c.label))
             &&self.browser_text_labels.len()<=64&&self.browser_text_labels.iter().all(|label|valid_label(label))
             &&self.verified_requirements.len()<=4&&serde_json::to_vec(self)?.len()<=32768,"native objective metadata budget");
+        if let Some(review)=&self.read_review{
+            ensure!((1..=4).contains(&review.proposed.len())&&review.proposed.iter().all(|g|
+                matches!(g,NativeGoal::Read{..}))&&(1..=32).contains(&review.observations.len())
+                &&review.observations.iter().all(|row|valid_label(&row.label)&&valid_label(&row.text)
+                    &&[&row.automation_id,&row.accessible_name].iter().all(|v|v.len()<=160&&!v.chars().any(char::is_control))),
+                "invalid bounded native read evidence");
+        }
         if let Some(source)=&self.desktop_source{
             ensure!(!source.application.trim().is_empty()&&source.application.len()<=512&&
                 !source.application.chars().any(char::is_control)&&source.labels.len()<=64&&
@@ -557,7 +584,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
                     application_ready:bound.is_some(),controls:observed.iter().filter(|c|!document_only||c.offer.label=="Document text")
                         .map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),desktop_source:source_offers.clone(),
-                    public_research_ready:research.is_some(),verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
+                    public_research_ready:research.is_some(),verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect(),read_review:None};
                 task.approve(&format!("Send the approved instruction and control labels to {}? {}",
                     crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
                 calls+=1;
@@ -596,7 +623,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     if matches!(goals.as_slice(),[NativeGoal::Fill{source:NativeSource::PublicResearch{},..}])),
                     "public research requires one exact native destination field");
             }
-            let (goals,follow_up)=match plan{
+            let (mut goals,follow_up)=match plan{
                 NativeObjective::Controls{goals,follow_up}=>(goals,follow_up),
                 NativeObjective::Satisfied{} if !verified.is_empty()=>{
                     task.approve("Check the previously approved native outcomes and finish?")?;
@@ -619,6 +646,45 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 }
                 _=>anyhow::bail!("planner abstained; objective unsupported or ambiguous"),
             };
+            let mut read_witnesses=BTreeMap::new();
+            if goals.iter().any(|goal|matches!(goal,NativeGoal::Read{label,..} if label!="Document text")){
+                ensure!(!follow_up&&goals.iter().all(|goal|matches!(goal,NativeGoal::Read{..})),
+                    "semantic reads require a complete read-only objective");
+                ensure!(calls<budget,"native semantic review planning budget exhausted");
+                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                let mut observations=Vec::new();
+                for control in fresh.iter().filter(|c|c.offer.capability==Capability::Read){
+                    let (Target::Uia(target),Some(text))=(&control.target,&control.value) else{continue;};
+                    if !valid_label(text)||fresh.iter().filter(|other|other.offer.capability==Capability::Read
+                        &&other.offer.label==control.offer.label).count()!=1{continue;}
+                    let observation=ReadObservation{label:control.offer.label.clone(),role:target.role,
+                        accessible_name:target.name.clone(),automation_id:target.automation_id.clone(),text:text.clone()};
+                    if [&observation.accessible_name,&observation.automation_id].iter()
+                        .any(|value|value.len()>160||value.chars().any(char::is_control)){continue;}
+                    read_witnesses.insert(observation.label.clone(),(control.target.clone(),text.clone()));
+                    observations.push(observation);
+                    if observations.len()==32{break;}
+                }
+                let original_output=goals.iter().find_map(NativeGoal::output).map(str::to_owned);
+                let query=NativeObjectiveQuery{intent:request.intent.clone(),
+                    application:request.desktop.as_ref().unwrap().label.clone(),application_ready:bound.is_some(),
+                    controls:vec![],browser_text_labels:vec![],desktop_source:None,public_research_ready:false,
+                    verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect(),
+                    read_review:Some(NativeReadReview{proposed:goals,observations})};
+                query.validate()?;
+                task.approve(&format!("Send the approved instruction and control labels with the exact short read-only observations to {}? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+                calls+=1;
+                println!("{}",json!({"event":"model_call_attempt","phase":"native_read_review","call":calls}));
+                let NativeObjective::Controls{goals:reviewed,follow_up:false}=
+                    worker::native_objective_cloud(&query,cancel,None)? else{
+                    anyhow::bail!("the observed native controls do not establish the requested answer");
+                };
+                ensure!(reviewed.iter().all(|goal|matches!(goal,NativeGoal::Read{..})&&read_witnesses.contains_key(goal.label()))
+                    &&reviewed.iter().find_map(NativeGoal::output)==original_output.as_deref(),
+                    "native review proposed an unobserved read or changed the output scope");
+                goals=reviewed;
+            }
             ensure!(verified.len()+goals.len()<=4,"native objective total control budget");
             let mut outputs=goals.iter().filter_map(NativeGoal::output);
             if let Some(path)=outputs.next(){
@@ -639,6 +705,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     task.approve("Read the selected native document for exact before-and-after verification?")?;
                 }
                 let before=value_of(&mut exec,control)?;
+                if let Some((reviewed_target,reviewed_text))=read_witnesses.get(goal.label()){
+                    ensure!(&control.target==reviewed_target&&&before==reviewed_text,
+                        "native read identity or text changed after semantic review");
+                }
                 let mut source_witness=None;
                 let mut file_witness=None;
                 let mut native_witness=None;
@@ -970,7 +1040,7 @@ mod tests{
         let mut request=NativeObjectiveQuery{
             intent:"Read the current total".into(),application:"Approved desktop".into(),application_ready:true,
             controls:vec![Offer{label:"CurrentTotal".into(),capability:Capability::Read}],
-            browser_text_labels:vec![],desktop_source:None,public_research_ready:false,verified_requirements:vec![],
+            browser_text_labels:vec![],desktop_source:None,public_research_ready:false,verified_requirements:vec![],read_review:None,
         };
         let wire=serde_json::to_value(&request).unwrap();
         assert!(serde_json::from_value::<NativeObjectiveQuery>(wire).unwrap().application_ready());

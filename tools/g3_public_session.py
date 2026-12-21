@@ -8,13 +8,17 @@ import time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from g3_browser import Browser, MAX_STEPS, MAX_TEXT
-from g3_https_origin import scope, fetch, post_fields, verify_redirect
+from g3_https_origin import scope, fetch, post_fields, verify_redirect, MAX_RESEARCH_DOCUMENT
 
 
 class PublicSession(Browser):
-    def __init__(self, urls, authorize, *, scripts=(), posts=(), redirects=()):
+    def __init__(self, urls, authorize, *, scripts=(), posts=(), redirects=(), research_only=False):
         if not isinstance(urls, (list, tuple)) or not 1 <= len(urls) <= 32:
             raise ValueError("provide 1..32 public URLs")
+        if research_only and (len(urls)>3 or scripts or posts or redirects):
+            raise ValueError("invalid read-only research grant")
+        self.research_only = research_only
+        self.research_bytes_remaining = 6*MAX_RESEARCH_DOCUMENT
         self.urls = frozenset(urls)
         if len(urls)+len(scripts)+len(posts)>32:
             raise ValueError("session grant budget")
@@ -46,8 +50,14 @@ class PublicSession(Browser):
         if url not in permitted or self.remaining <= 0 or self.bad:
             raise PermissionError("request outside session grant")
         self.remaining -= 1
-        return fetch(url, "https://" + urlsplit(url).netloc,
-                     lambda request: request["url"] in permitted, interactive=True, script=script)
+        if self.research_only and self.research_bytes_remaining<MAX_RESEARCH_DOCUMENT:
+            raise ValueError("research session download budget exhausted")
+        result=fetch(url, "https://" + urlsplit(url).netloc,
+                     lambda request: request["url"] in permitted, interactive=True, script=script,
+                     research_document=self.research_only)
+        if self.research_only:
+            self.research_bytes_remaining-=result["bytes"]
+        return result
 
     def _route(self, route):
         req = route.request
@@ -56,7 +66,8 @@ class PublicSession(Browser):
             if (req.method != "GET" or req.post_data_buffer is not None or
                     req.frame != self.page.main_frame or
                     req.resource_type not in ("document", "xhr", "fetch", "script") or
-                    req.redirected_from is not None):
+                    req.redirected_from is not None or
+                    (self.research_only and req.resource_type!="document")):
                 self.blocked.append(req.resource_type)
                 route.abort()
                 return
@@ -87,6 +98,7 @@ class PublicSession(Browser):
                       "--host-resolver-rules=MAP * ~NOTFOUND",
                       "--proxy-server=http://127.0.0.1:0", "--proxy-bypass-list=<-loopback>"])
             self.context = self.browser.new_context(offline=True, service_workers="block",
+                                                    java_script_enabled=not self.research_only,
                                                     accept_downloads=False)
             self.context.route("**/*", self._route)
             self.context.route_web_socket("**/*", lambda ws: ws.close())
@@ -206,13 +218,19 @@ class PublicSession(Browser):
                   const utf8=new TextEncoder();
                   const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
                   let visited=0,el;
-                  while((el=walker.nextNode())&&++visited<=4096&&result.length<320){
+                  let examined=0;
+                  while((el=walker.nextNode())&&++visited<=12000&&examined<400000&&result.length<2400){
                     if(!el.matches('p,li,dd,blockquote,pre')||
                         el.closest('nav,footer,header,form,[contenteditable],[hidden],[inert],[aria-hidden="true"]')||
                         !el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
-                    const chunks=el.tagName==='PRE'?(el.innerText||'').split(/\n\s*\n/):[el.innerText||''];
+                    const rendered=el.innerText||'';
+                    const remaining=400000-examined;
+                    const raw=rendered.slice(0,remaining);
+                    examined+=raw.length;
+                    const chunks=el.tagName==='PRE'?raw.split(/\n\s*\n/):[raw];
+                    if(rendered.length>remaining)chunks.pop();
                     for(let index=0;index<chunks.length;index++){
-                      if(result.length>=320)break;
+                      if(result.length>=2400)break;
                       let chunk=chunks[index];
                       if(el.tagName==='PRE'&&index>0&&chunk.trim().length<=140&&
                           !/[.!?]\s*$/.test(chunk.trim())&&/[.:]\s*$/.test(chunks[index-1].trim())&&

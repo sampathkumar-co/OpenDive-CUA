@@ -2,6 +2,7 @@ use super::*;
 #[derive(Default,Serialize)]
 pub(super) struct Grant {
     pub enabled: bool,
+    pub research_only: bool,
     pub urls: Vec<String>,
     pub scripts: Vec<String>,
     pub posts: Vec<String>,
@@ -17,6 +18,8 @@ pub(super) fn origin_of(url:&str)->Result<&str>{
 impl Grant {
     pub fn validate(&self,primary:&str,batch:bool)->Result<()>{
         ensure!(!self.urls.is_empty() && self.urls.len()+self.scripts.len()+self.posts.len()<=32 && serde_json::to_vec(self)?.len()<16384,"invalid public HTTPS grant budget");
+        ensure!(!self.research_only||(self.scripts.is_empty()&&self.posts.is_empty()&&self.redirects.is_empty()
+            &&self.urls.len()<=3),"research requires exact document-only grants");
         let mut found=false;
         for url in self.urls.iter().chain(&self.scripts).chain(&self.posts){
             let o=origin_of(url)?;

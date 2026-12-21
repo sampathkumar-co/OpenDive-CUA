@@ -14,9 +14,11 @@ import re
 import socket
 import ssl
 import threading
+import time
 from urllib.parse import urlsplit
 
 MAX_BODY=65536
+MAX_RESEARCH_DOCUMENT=1024*1024
 HOST_RE=re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 def scope(url, origin):
@@ -85,7 +87,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raw.close()
             raise
 
-def bounded_body(r, *, script=False):
+def bounded_body(r, *, script=False, research_document=False):
     if r.status!=200:raise ValueError("non-200 or redirect denied")
     headers=r.getheaders()
     values=lambda name:[v for k,v in headers if k.lower()==name]
@@ -99,6 +101,26 @@ def bounded_body(r, *, script=False):
     media=values("content-type")[0].split(";",1)[0].strip().lower()
     if media not in (("text/javascript","application/javascript") if script else ("text/html","text/plain","application/json")):raise ValueError("unsupported media")
     lengths=values("content-length")
+    if research_document:
+        if script or media not in ("text/html","text/plain"):
+            raise ValueError("research document must be HTML or plain text")
+        if not transfer and (len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,7}",lengths[0])
+                             or int(lengths[0])>MAX_RESEARCH_DOCUMENT):
+            raise ValueError("research document exceeds the download budget")
+        deadline=time.monotonic()+6
+        raw=bytearray()
+        while len(raw)<=MAX_RESEARCH_DOCUMENT:
+            if time.monotonic()>=deadline:
+                raise TimeoutError("research document download deadline")
+            chunk=r.read1(min(16384,MAX_RESEARCH_DOCUMENT+1-len(raw)))
+            if not chunk:
+                break
+            raw.extend(chunk)
+        if len(raw)>MAX_RESEARCH_DOCUMENT:
+            raise ValueError("research document exceeds the download budget")
+        if not transfer and len(raw)!=int(lengths[0]):
+            raise ValueError("incomplete research document")
+        return media,raw
     if transfer:
         # Use the standard library's chunk decoder, not a new HTTP parser.
         # A single extra decoded byte detects oversize without reading all
@@ -138,7 +160,7 @@ def verify_redirect(source,destination):
         connection.close()
 
 
-def fetch(url,origin,approve,*,interactive=False,script=False):
+def fetch(url,origin,approve,*,interactive=False,script=False,research_document=False):
     host,target=scope(url,origin)
     if approve({"method":"GET","origin":origin,"url":url}) is not True:raise PermissionError("HTTPS GET declined")
     ip=resolve(host)
@@ -147,7 +169,7 @@ def fetch(url,origin,approve,*,interactive=False,script=False):
         connection.request("GET",target,headers={"Accept-Encoding":"identity","Accept":"text/html, text/plain, application/json",
             "User-Agent":"OpenDive/1.0 (https://github.com/sampathkumar-co/OpenDive-CUA)"})
         response=connection.getresponse()
-        media,raw=bounded_body(response,script=script)
+        media,raw=bounded_body(response,script=script,research_document=research_document)
         extra={}
         if interactive:
             security={}
