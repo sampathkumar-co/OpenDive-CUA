@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--case",type=Path,help="Declared independent export case (JSON)")
     parser.add_argument("--model",default=MODEL)
     parser.add_argument("--local-endpoint",help="owned, literal loopback HTTP test provider")
+    parser.add_argument("--escalation-test-config",type=Path,help="owned loopback escalation provider configuration")
+    parser.add_argument("--deny-escalation",action="store_true")
     parser.add_argument("--recovery-calls",type=int,choices=(0,1,2),default=0)
     parser.add_argument("--phase-timeout",type=int,default=25)
     args=parser.parse_args()
@@ -35,6 +37,11 @@ def main():
         parser.error("choose learning or checkpoint verification")
     if args.local_endpoint and not args.local_endpoint.startswith("http://127.0.0.1:"):
         parser.error("local test endpoint must be a literal loopback address")
+    escalation=None
+    if args.escalation_test_config:
+        escalation=json.loads(args.escalation_test_config.read_text(encoding="utf-8"))
+        if not args.local_endpoint or not escalation["endpoint"].startswith("http://127.0.0.1:"):
+            parser.error("controlled escalation requires two literal loopback endpoints")
     key=None if args.local_endpoint else os.environ["GEMINI_API_KEY"]
     urls=["https://www.rfc-editor.org/rfc/rfc2606.html","https://www.rfc-editor.org/rfc/rfc6761.html"]
     expected="example.com"
@@ -63,6 +70,8 @@ def main():
             app.fields["OPENDIVE_MODEL"].set(args.model)
             if args.recovery_calls:
                 app.fields["OPENDIVE_RESEARCH_RECOVERY_CALLS"].set(str(args.recovery_calls))
+            if escalation:
+                app.fields["OPENDIVE_ESCALATION_CONFIG"].set(json.dumps(escalation))
             scope={"urls":urls}
             if case and case.get("discover"):
                 scope={"discover":True,"discover_destination":case.get("discover_destination",False)}
@@ -114,8 +123,12 @@ def main():
                     handle_event(event)
                 def review():
                     if app.pending:
-                        approvals.append(app.pending["prompt"])
-                        app.allow.invoke()
+                        prompt=app.pending["prompt"]
+                        approvals.append(prompt)
+                        if args.deny_escalation and prompt.startswith("Allow one reasoning escalation"):
+                            app.deny.invoke()
+                        else:
+                            app.allow.invoke()
                     return app.process is None
                 began=perf_counter()
                 with patch.object(app.vault,"read",side_effect=lambda name:key if name==key_target else None), \

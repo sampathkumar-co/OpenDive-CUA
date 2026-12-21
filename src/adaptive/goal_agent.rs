@@ -199,6 +199,16 @@ pub(super) struct ObjectiveSession<'a>{
     _deadline:std::sync::mpsc::Sender<()>,
 }
 
+pub(super) fn approve_escalation(task:&ObjectiveSession<'_>,budget:&mut crate::planner::escalation::Budget,
+    failures:u8,phase:&str,payload:&impl Serialize)->Result<Option<crate::planner::escalation::Profile>>{
+    let Some((profile,reserve))=budget.available(failures) else{return Ok(None)};
+    task.approve(&format!("Allow one reasoning escalation for {phase} to {} using {}? Estimated cost ceiling {reserve} microdollars. {}",
+        profile.endpoint,crate::approval::display_json(&profile.model)?,crate::approval::display_json(payload)?))?;
+    let selected=budget.reserve(failures).context("reasoning escalation budget changed")?;
+    println!("{}",json!({"event":"model_call_attempt","phase":phase,"escalated":true,"reserved_microusd":reserve}));
+    Ok(Some(selected))
+}
+
 impl<'a> ObjectiveSession<'a>{
     pub(super) fn start(cancel:&'a Cancel)->Result<Self>{
         let started=Instant::now();
@@ -682,6 +692,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     }
     let task=ObjectiveSession::start(cancel)?;
     let plan_budget=usize::from(limiter_with_default(3)?);
+    let mut escalation=crate::planner::escalation::Budget::load()?;
     let recovery_budget=research_recovery_budget()?;
     // Discovery already spends one planning call. Its native handoff accepts
     // only an exact editable label named by the user and freshly observed.
@@ -775,6 +786,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         let mut cached=cached;
         let mut retried=false;
         let mut repair=false;
+        let mut selection_failures=0u8;
+        let mut review_failures=0u8;
         let (citations,approved,answer,verified)=loop{
             let proposal=if let Some(saved)=cached.take(){saved}else{
                 query.repair=repair;
@@ -782,9 +795,13 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                     crate::planner::planning_destination()?,crate::approval::display_json(&query.research_selection_view())?))?;
                 research_calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"public_research","call":research_calls}));
-                match worker::browser_objective_cloud(&query,cancel){
+                match worker::browser_objective_cloud(&query,cancel,None){
                     Ok(candidate) if !matches!(candidate,BrowserObjective::Abstain{})=>candidate,
                     failed=>{
+                        let eligible=matches!(&failed,Ok(BrowserObjective::Abstain{}))||
+                            failed.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()
+                                ||error.is::<worker::BrowserObjectiveRejected>());
+                        if eligible{selection_failures+=1;}
                         let delay=match &failed{Ok(_)=>Some(Duration::ZERO),Err(error)=>research_retry_delay(error)};
                         if let Some(delay)=delay.filter(|_|!retried&&!repair&&
                             research_calls+destination_calls+2<=plan_budget+recovery_budget){
@@ -796,7 +813,12 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                             println!("{}",json!({"event":"public_research_reobserved","pages":query.research.len()}));
                             continue;
                         }
-                        failed?
+                        if eligible{
+                            if let Some(profile)=approve_escalation(&task,&mut escalation,selection_failures,
+                                "public_research_selection",&query.research_selection_view())?{
+                                worker::browser_objective_cloud(&query,cancel,Some(profile))?
+                            }else{failed?}
+                        }else{failed?}
                     }
                 }
             };
@@ -825,18 +847,31 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                     crate::planner::planning_destination()?,crate::approval::display_json(&support.review_view())?))?;
                 research_calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
-                let decision=match worker::research_support(&support,cancel){
+                let first=match worker::research_support(&support,cancel,None){
                     Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget=>{
-                        let Some(delay)=research_retry_delay(&error) else{return Err(error)};
-                        task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
-                        wait_for_research_retry(&task,delay)?;
-                        retried=true;
-                        research_calls+=1;
-                        println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
-                        worker::research_support(&support,cancel)?
+                        if let Some(delay)=research_retry_delay(&error){
+                            if error.is::<crate::planner::InvalidPlanningReply>(){review_failures+=1;}
+                            task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
+                            wait_for_research_retry(&task,delay)?;
+                            retried=true;
+                            research_calls+=1;
+                            println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
+                            worker::research_support(&support,cancel,None)
+                        }else{Err(error)}
                     }
-                    decision=>decision?,
+                    decision=>decision,
                 };
+                if matches!(&first,Ok(ResearchDecision::Insufficient))||
+                    first.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()){
+                    review_failures+=1;
+                }
+                let decision=if matches!(&first,Ok(ResearchDecision::Insufficient))||
+                    first.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()){
+                    if let Some(profile)=approve_escalation(&task,&mut escalation,review_failures,
+                        "public_research_support",&support.review_view())?{
+                        worker::research_support(&support,cancel,Some(profile))?
+                    }else{first?}
+                }else{first?};
                 println!("{}",json!({"event":"public_research_review","decision":decision,"effect_dispatched":false}));
                 if decision==ResearchDecision::Insufficient&&!repair&&
                     research_calls+destination_calls+2<=plan_budget+recovery_budget{
@@ -917,7 +952,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     }
     if report.is_none(){
         println!("{}",json!({"event":"public_research_paused","task_completed":false,
-            "model_calls":research_calls,"approval_us":task.approval_us(),"effects_pending":true}));
+            "model_calls":research_calls+escalation.calls(),"escalation_calls":escalation.calls(),
+            "approval_us":task.approval_us(),"effects_pending":true}));
         return Ok(());
     }
     if let (Some(session),Some(recipe))=(&mut session,recipe){
@@ -930,7 +966,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         }
     }
     println!("{}",json!({"event":"public_research_verified","verified":true,"reads":report,"answer":supported_answer,
-        "verified_pages":urls.len(),"model_calls":research_calls+destination_calls,"learned":learned,"reused":reused,
+        "verified_pages":urls.len(),"model_calls":research_calls+destination_calls+escalation.calls(),
+        "escalation_calls":escalation.calls(),"learned":learned,"reused":reused,
         "approval_us":task.approval_us(),
         "first_useful_verified_us":first_useful,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
@@ -947,6 +984,8 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
     let browser=request.browser.context("objective planning requires one selected local browser page")?;
     let start=Instant::now();
     let task=ObjectiveSession::start(cancel)?;
+    let mut escalation=crate::planner::escalation::Budget::load()?;
+    let mut failed_contracts=0u8;
     let mut model_calls=0u8;
     let mut verified_actions=0usize;
     let mut first_useful=None;
@@ -977,7 +1016,15 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
                 crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
             println!("{}",json!({"event":"model_call_attempt","phase":"browser_objective","call":model_calls}));
-            let proposal=worker::browser_objective_cloud(&planning,cancel)?;
+            let primary=worker::browser_objective_cloud(&planning,cancel,None);
+            let proposal=if matches!(&primary,Ok(BrowserObjective::Abstain{}))||
+                primary.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()
+                    ||error.is::<worker::BrowserObjectiveRejected>()){
+                failed_contracts+=1;
+                if let Some(profile)=approve_escalation(&task,&mut escalation,failed_contracts,"browser_objective",&planning)?{
+                    worker::browser_objective_cloud(&planning,cancel,Some(profile))?
+                }else{primary?}
+            }else{primary?};
             within_budget()?;
             let (goals,follow_up)=match proposal{
                 BrowserObjective::Form{goals,follow_up}=>(goals,follow_up),
@@ -1103,13 +1150,15 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
     });
     if let Err(error)=attempt{
         println!("{}",json!({"event":"browser_objective_stopped","verified_actions":verified_actions,
-            "task_completed":false,"model_calls":model_calls,"approval_us":task.approval_us(),
+            "task_completed":false,"model_calls":usize::from(model_calls)+escalation.calls(),
+            "escalation_calls":escalation.calls(),"approval_us":task.approval_us(),
             "elapsed_us":start.elapsed().as_micros()}));
         return Err(error.context("browser objective stopped; previously approved effects may persist"));
     }
     within_budget()?;
     println!("{}",json!({"event":"browser_objective_verified","verified":true,"scope":"approved document outcome",
-        "verified_actions":verified_actions,"reads":reads,"model_calls":model_calls,"approval_us":task.approval_us(),
+        "verified_actions":verified_actions,"reads":reads,"model_calls":usize::from(model_calls)+escalation.calls(),
+        "escalation_calls":escalation.calls(),"approval_us":task.approval_us(),
         "first_useful_verified_us":first_useful,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }

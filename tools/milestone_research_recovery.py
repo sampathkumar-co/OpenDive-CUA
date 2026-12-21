@@ -12,6 +12,8 @@ from time import monotonic
 class Gateway(BaseHTTPRequestHandler):
     def do_POST(self):
         request=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if hasattr(self.server,"requests"):
+            self.server.requests.append(request)
         reply=self.server.replies[len(self.server.observed)]
         self.server.observed.append(reply)
         self.server.request_times.append(monotonic())

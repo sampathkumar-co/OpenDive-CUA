@@ -456,6 +456,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     mut research:Option<ResearchTransfer<'_>>,budget:u8,cancel:&Cancel)->Result<()>{
     ensure!(budget>0||research.as_ref().is_some_and(|transfer|transfer.exact_label),"objective planning budget is zero");
     let task=goal_agent::ObjectiveSession::start(cancel)?;
+    let mut escalation=if research.is_some(){crate::planner::escalation::Budget::default()}
+        else{crate::planner::escalation::Budget::load()?};
     let start=Instant::now();
     let selected=&request.desktop.as_ref().context("desktop scope missing")?.window;
     task.approve(&format!("Inspect the selected Windows application for this objective? {}",crate::approval::display_json(selected)?))?;
@@ -487,6 +489,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     task.approve("Inspect live controls in this application for the objective and its final verification?")?;
     let mut calls=0;
     let mut retried_contract=false;
+    let mut failed_contracts=0u8;
     let mut vision_calls=0;
     let mut actions=0;
     let mut reads=Vec::new();
@@ -559,22 +562,34 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
                 calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
-                match worker::native_objective_cloud(&query,cancel){
+                let primary=worker::native_objective_cloud(&query,cancel,None);
+                let eligible=matches!(&primary,Ok(NativeObjective::Abstain{}))||primary.as_ref().is_err_and(|error|
+                    error.is::<NativeContractRejected>()||error.is::<crate::planner::InvalidPlanningReply>());
+                if eligible{failed_contracts+=1;}
+                let primary=match primary{
                     Err(error) if !retried_contract&&calls<budget=>{
                         let delay=goal_agent::recovery_delay(&error).or_else(||
                             (error.is::<NativeContractRejected>()||error.is::<crate::planner::InvalidPlanningReply>())
                                 .then_some(std::time::Duration::ZERO));
-                        let Some(delay)=delay else{return Err(error)};
-                        task.approve("No proposed native action was dispatched. Refresh the approved application and request one corrected plan?")?;
-                        goal_agent::wait_for_research_retry(&task,delay)?;
-                        observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-                        retried_contract=true;
-                        println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len(),
-                            "reason":"pre_dispatch_planning_failure"}));
-                        continue;
+                        if let Some(delay)=delay{
+                            task.approve("No proposed native action was dispatched. Refresh the approved application and request one corrected plan?")?;
+                            goal_agent::wait_for_research_retry(&task,delay)?;
+                            observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                            retried_contract=true;
+                            println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len(),
+                                "reason":"pre_dispatch_planning_failure"}));
+                            continue;
+                        }
+                        Err(error)
                     }
-                    result=>result?,
-                }
+                    result=>result,
+                };
+                if eligible{
+                    if let Some(profile)=goal_agent::approve_escalation(&task,&mut escalation,failed_contracts,
+                        "native_objective",&query)?{
+                        worker::native_objective_cloud(&query,cancel,Some(profile))?
+                    }else{primary?}
+                }else{primary?}
             };
             if research.is_some(){
                 ensure!(matches!(&plan,NativeObjective::Controls{goals,follow_up:false}
@@ -772,7 +787,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     };
     if let Err(error)=outcome{
         println!("{}",json!({"event":"native_objective_stopped","verified_actions":actions,
-            "model_calls":calls,"approval_us":task.approval_us(),"task_completed":false}));
+            "model_calls":usize::from(calls)+escalation.calls(),"escalation_calls":escalation.calls(),
+            "approval_us":task.approval_us(),"task_completed":false}));
         return Err(error.context("native objective stopped; prior approved effects may persist"));
     }
     cancel.check()?;
@@ -797,7 +813,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     }
     let event=if research.is_some(){"public_research_destination_verified"}else{"native_objective_verified"};
     println!("{}",json!({"event":event,"verified":true,"scope":"approved Windows objective",
-        "verified_actions":actions,"reads":reads,"model_calls":calls,"vision_calls":vision_calls,"learned":learned,
+        "verified_actions":actions,"reads":reads,"model_calls":usize::from(calls)+escalation.calls(),
+        "escalation_calls":escalation.calls(),"vision_calls":vision_calls,"learned":learned,
         "approval_us":task.approval_us(),"first_useful_verified_us":first_effect,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }

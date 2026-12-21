@@ -31,12 +31,14 @@ PROFILES = {
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Extra research recovery calls (0–2)": "OPENDIVE_RESEARCH_RECOVERY_CALLS",
+    "Reasoning escalation profile (JSON)": "OPENDIVE_ESCALATION_CONFIG",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
     "Remote vision calls per task (0–100)": "OPENDIVE_VISION_CALL_LIMIT",
 }
 KEYS = {
     "Planning gateway": "OPENDIVE_PLANNING_API_KEY", "OpenAI": "OPENDIVE_API_KEY",
+    "Reasoning escalation": "OPENDIVE_ESCALATION_API_KEY",
     "Anthropic vision": "OPENDIVE_ANTHROPIC_API_KEY", "Gemini vision": "OPENDIVE_GEMINI_API_KEY",
     "Compatible vision": "OPENDIVE_VISION_COMPATIBLE_API_KEY", "Gemini voice": VOICE_KEY,
     "Compatible vision fallback": "OPENDIVE_VISION_FALLBACK_COMPATIBLE_API_KEY",
@@ -69,7 +71,10 @@ class Vault:
 
     @staticmethod
     def target(key, profile):
-        binding = (profile.get("OPENDIVE_PLANNING_ENDPOINT", "") if key == "OPENDIVE_PLANNING_API_KEY"
+        if key=="OPENDIVE_ESCALATION_API_KEY":
+            binding=json.loads(profile.get("OPENDIVE_ESCALATION_CONFIG","{}")).get("endpoint","")
+        else:
+            binding = (profile.get("OPENDIVE_PLANNING_ENDPOINT", "") if key == "OPENDIVE_PLANNING_API_KEY"
                    else "" if key in {"OPENDIVE_API_KEY", VOICE_KEY} else profile.get("OPENDIVE_VISION_CONFIG", ""))
         return f'OpenDive/{key}/{hashlib.sha256(binding.encode("utf-8")).hexdigest()}'
 
@@ -579,6 +584,22 @@ class Workbench:
             raise ValueError("Remote vision calls per task must be between 0 and 100")
         if "OPENDIVE_PLANNING_ENDPOINT" in profile:
             check_endpoint(profile["OPENDIVE_PLANNING_ENDPOINT"])
+        if "OPENDIVE_ESCALATION_CONFIG" in profile:
+            settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
+            limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),
+                    "output_tokens":(32,8192),"input_microusd_per_million":(0,2**53),
+                    "output_microusd_per_million":(0,2**53),"budget_microusd":(0,2**53)}
+            if (not isinstance(settings,dict) or set(settings)!=set(limits)|{"endpoint","model"}
+                    or any(type(settings[key]) is not int or not low<=settings[key]<=high
+                           for key,(low,high) in limits.items())
+                    or any(not isinstance(settings[key],str) or not settings[key].strip()
+                           for key in ("endpoint","model"))):
+                raise ValueError("Enter a reasoning escalation endpoint, model, token limits, rates and budget")
+            check_endpoint(settings["endpoint"])
+            parts=urlsplit(settings["endpoint"])
+            if not parts.hostname or not (parts.scheme=="https" or
+                    (parts.scheme=="http" and parts.hostname in {"127.0.0.1","::1"})):
+                raise ValueError("Reasoning escalation requires HTTPS or literal loopback HTTP")
         if "OPENDIVE_VISION_CONFIG" in profile:
             settings=json.loads(profile["OPENDIVE_VISION_CONFIG"])
             fields={"provider","model","endpoint","timeout_ms","max_image_side","effort","detail","structured_schema","streaming"}
@@ -605,8 +626,8 @@ class Workbench:
             self.status.set(str(error))
 
     def credential(self,delete):
-        target=self.vault.target(KEYS[self.key_slot.get()],self.profile())
         try:
+            target=self.vault.target(KEYS[self.key_slot.get()],self.validated_profile())
             if delete:
                 if not messagebox.askyesno("Remove key","Remove the selected provider credential?",parent=self.root):
                     return
@@ -960,7 +981,12 @@ class Workbench:
             self.tokens+=data["total_tokens"] or 0
             self.usage_reports+=int(data["total_tokens"] is not None)
             cost=data.get("cost")
-            self.line("Model",f'{data["elapsed_us"]/1000:.0f} ms · Cost {cost if cost is not None else "unavailable"}')
+            estimate=data.get("estimated_cost_microusd")
+            if data.get("escalated"):
+                estimate_text=f"${estimate/1_000_000:.6f} estimated" if estimate is not None else "estimate unavailable"
+                self.line("Model",f'Reasoning escalation · {data["elapsed_us"]/1000:.0f} ms · {estimate_text}')
+            else:
+                self.line("Model",f'{data["elapsed_us"]/1000:.0f} ms · Cost {cost if cost is not None else "unavailable"}')
         elif name=="visual_workflow_review":
             self.calls+=data["model_calls"]
             self.line("Visual","Fresh frame proposal")

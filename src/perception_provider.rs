@@ -379,6 +379,7 @@ pub fn redact_credentials(command: &mut std::process::Command) {
     for key in [
         "OPENDIVE_API_KEY",
         "OPENDIVE_PLANNING_API_KEY",
+        crate::planner::escalation::KEY,
         "OPENDIVE_ANTHROPIC_API_KEY",
         "OPENDIVE_GEMINI_API_KEY",
         "OPENDIVE_VISION_COMPATIBLE_API_KEY",

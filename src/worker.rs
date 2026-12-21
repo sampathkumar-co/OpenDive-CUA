@@ -19,10 +19,10 @@ enum Request{
     SkillCloud{query:crate::skills::SkillQuery},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery},
     BrowserCloud{query:crate::adaptive::BrowserQuery},
-    BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery},
-    ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery},
+    BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
+    ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery,profile:Option<crate::planner::escalation::Profile>},
     ObjectiveDiscovery{intent:String,scope:crate::adaptive::goal_agent::DiscoveryScope,discover_destination:bool},
-    NativeObjectiveCloud{query:crate::adaptive::native_objective::NativeObjectiveQuery},
+    NativeObjectiveCloud{query:crate::adaptive::native_objective::NativeObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
@@ -179,6 +179,8 @@ pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadlin
 // Do not pass them to ordinary filesystem/desktop action processes.
 // Other inherited environment variables in trusted mode are not sandboxed.
 fn configure_request_env(command:&mut Command,request:&Request){
+    let key=crate::planner::escalation::KEY;
+    command.env_remove(key);
     match request{
         Request::Action{isolated:true,..}=>{command.env_clear();},
         Request::Action{..}=>crate::perception_provider::redact_credentials(command),
@@ -187,6 +189,12 @@ fn configure_request_env(command:&mut Command,request:&Request){
             let selected=std::env::var_os(name);
             crate::perception_provider::redact_credentials(command);
             if let Some(key)=selected{command.env(name,key);}
+        },
+        Request::BrowserObjectiveCloud{profile:Some(_),..}|Request::ResearchSupport{profile:Some(_),..}|
+        Request::NativeObjectiveCloud{profile:Some(_),..}=>{
+            crate::perception_provider::redact_credentials(command);
+            command.env_remove("GEMINI_API_KEY").env_remove("GOOGLE_API_KEY").env_remove("OPENAI_API_KEY");
+            if let Some(value)=std::env::var_os(key){command.env(key,value);}
         },
         _=>{}
     }
@@ -263,23 +271,32 @@ pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)
     Ok(proposal)
 }
 #[cfg(windows)]
-pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::NativeObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::native_objective::NativeObjective>{
+pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::NativeObjectiveQuery,
+    cancel:&Cancel,profile:Option<crate::planner::escalation::Profile>)->Result<crate::adaptive::native_objective::NativeObjective>{
     query.validate()?;
-    let mut proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone()},cancel)?;
+    let mut proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone(),profile},cancel)?;
     proposal.coalesce_document_output();
     proposal.validate().map_err(crate::adaptive::native_objective::NativeContractRejected)?;
     Ok(proposal)
 }
-pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::ObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::goal_agent::BrowserObjective>{
+pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::ObjectiveQuery,
+    cancel:&Cancel,profile:Option<crate::planner::escalation::Profile>)->Result<crate::adaptive::goal_agent::BrowserObjective>{
     query.validate()?;
-    let proposal:crate::adaptive::goal_agent::BrowserObjective=planning_reply(&Request::BrowserObjectiveCloud{query:query.clone()},cancel)?;
-    proposal.validate()?;
+    let proposal:crate::adaptive::goal_agent::BrowserObjective=planning_reply(&Request::BrowserObjectiveCloud{query:query.clone(),profile},cancel)?;
+    proposal.validate().map_err(BrowserObjectiveRejected)?;
     Ok(proposal)
 }
-pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel)
+#[derive(Debug)]
+pub(crate) struct BrowserObjectiveRejected(anyhow::Error);
+impl std::fmt::Display for BrowserObjectiveRejected{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"browser objective contract rejected: {}",self.0)}
+}
+impl std::error::Error for BrowserObjectiveRejected{}
+pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel,
+    profile:Option<crate::planner::escalation::Profile>)
     ->Result<crate::adaptive::goal_agent::ResearchDecision>{
     query.validate()?;
-    planning_reply(&Request::ResearchSupport{query:query.clone()},cancel)
+    planning_reply(&Request::ResearchSupport{query:query.clone(),profile},cancel)
 }
 pub(crate) fn objective_discovery(intent:&str,scope:crate::adaptive::goal_agent::DiscoveryScope,
     discover_destination:bool,cancel:&Cancel)->Result<crate::adaptive::goal_agent::DiscoveryPlan>{
@@ -310,11 +327,11 @@ fn perform(req:Request)->Result<Value>{
         Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
         Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
-        Request::BrowserObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query)?)?),
-        Request::ResearchSupport{query}=>Ok(serde_json::to_value(crate::planner::research_support(&query)?)?),
+        Request::BrowserObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query,profile.as_ref())?)?),
+        Request::ResearchSupport{query,profile}=>Ok(serde_json::to_value(crate::planner::research_support(&query,profile.as_ref())?)?),
         Request::ObjectiveDiscovery{intent,scope,discover_destination}=>Ok(serde_json::to_value(
             crate::planner::objective_discovery(&intent,scope,discover_destination)?)?),
-        Request::NativeObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query)?)?),
+        Request::NativeObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query,profile.as_ref())?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
         Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
