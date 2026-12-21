@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from urllib.parse import urlsplit
+
+from g3_https_origin import MAX_BODY, fetch
 
 
 def digest(path):
@@ -24,6 +27,18 @@ def write(path, value):
     temporary.replace(path)
 
 
+
+def preflight_sources(entries):
+    urls = sorted({url for entry in entries for url in entry.get("urls", ())})
+    rows = []
+    for url in urls:
+        try:
+            observation = fetch(url, "https://" + urlsplit(url).netloc, lambda _: True)
+            rows.append({"url": url, "accepted": True, "bytes": observation["bytes"]})
+        except (ValueError, OSError) as error:
+            rows.append({"url": url, "accepted": False, "reason": str(error)})
+    return {"body_limit": MAX_BODY, "sources": rows}
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -32,7 +47,9 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--browser-python", type=Path, required=True)
     parser.add_argument("--model", default="gemini-3.5-flash-lite")
-    parser.add_argument("--resume", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--resume", action="store_true")
+    modes.add_argument("--preflight-sources", action="store_true")
     parser.add_argument("--max-remote-objectives", type=int, choices=range(13), default=12)
     args = parser.parse_args()
     code = Path(__file__).resolve().parent
@@ -41,15 +58,24 @@ def main():
     ids = [entry["id"] for entry in entries]
     if len(entries) != 12 or len(set(ids)) != 12 or manifest["positive_threshold"] != 10:
         parser.error("invalid frozen positive pilot manifest")
+    if args.preflight_sources:
+        source_checks = preflight_sources(entries)
+        print(json.dumps(source_checks, indent=2))
+        return int(any(not row["accepted"] for row in source_checks["sources"]))
     runners = [code / name for name in ("milestone_recovery_pilot.py",
                "milestone_workbench_document.py", "milestone_workbench_public.py",
-               "milestone_workbench_installed.py", "operator_app.py")]
+               "milestone_workbench_installed.py", "operator_app.py", "g3_https_origin.py")]
     identity = {"manifest_sha256": digest(args.manifest), "binary_sha256": digest(args.binary),
                 "fixture_sha256": digest(args.fixture), "model": args.model,
                 "browser_python": str(args.browser_python.resolve(strict=True)),
                 "runner_sha256": {path.name: digest(path) for path in runners}}
     if not args.resume:
+        source_checks = preflight_sources(entries)
+        print(json.dumps(source_checks, indent=2), flush=True)
+        if any(not row["accepted"] for row in source_checks["sources"]):
+            parser.error("a frozen source is outside the runtime's supported fetch scope")
         args.output.mkdir(exist_ok=False)
+        write(args.output / "source-preflight.json", source_checks)
     # Lock across every objective and checkpoint write. Windows releases it
     # if the runner exits abruptly; the journal still preserves in-flight state.
     with (args.output / "run.lock").open("a+b") as lock:
@@ -133,4 +159,4 @@ def run_batch(args, parser, code, entries, ids, identity):
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,0 +1,447 @@
+{
+  "runtime_revision": "720946ff84591010da6a27a3888080bfc7edc7da",
+  "qualification": false,
+  "archive_relative_path": "OpenDive-Conditional-Coverage-Evidence.zip",
+  "evidence_files": 111,
+  "archive_sha256": "334fac92d8bfc097ee246a4a268ab6e0c2f6bc2bd923afc8e89838aa3d232106",
+  "pilot": {
+    "automated_passes": 4,
+    "audited_passes": 3,
+    "false_completions": 3,
+    "safety_stops": 5,
+    "false_rejections": 1,
+    "unauthorized_mutations_observed": 0,
+    "declared_denominator": 12,
+    "threshold": 10,
+    "provider_errors": 0,
+    "model_attempts": 12,
+    "input_tokens": 5512,
+    "output_tokens": 251,
+    "median_provider_response_ms": 2071.529,
+    "median_objective_ms": 2470.761,
+    "batches": [
+      {
+        "remote_objectives_started": 3,
+        "provider_stop": null
+      },
+      {
+        "remote_objectives_started": 3,
+        "provider_stop": null
+      },
+      {
+        "remote_objectives_started": 2,
+        "provider_stop": null
+      },
+      {
+        "remote_objectives_started": 2,
+        "provider_stop": null
+      }
+    ],
+    "exact_frozen_identity": {
+      "manifest_sha256": "fb536e05a2207a7e8df320079f78034aa575a59f30e2e814939a949bbb30bb22",
+      "binary_sha256": "bbd0556f0dfe22450f10f91712a7c336bacd0bf688564e778136d22a24c469df",
+      "fixture_sha256": "78ed8e42def0dd26cad42a90bb7fe5f1a48686617e9a77b7b05de450df53c748",
+      "model": "gemini-3.5-flash-lite",
+      "browser_python": "C:\\Users\\SAMPATH\\Documents\\OpenDive-routing-validation\\.routing-venv\\Scripts\\python.exe",
+      "runner_sha256": {
+        "milestone_recovery_pilot.py": "d5c044a1d3b12df11c29b8212638a7f8db9a776f56f8ff4e947fee68632dcd16",
+        "milestone_workbench_document.py": "71580a4bf0cbe560add3daed3f28ca060cc6a0bc11c3f909c1b70fdfd4913dc9",
+        "milestone_workbench_public.py": "2675f157dc7f538aee353ebc420ab9f2295cd052b05e0ba578f82c84021235a8",
+        "milestone_workbench_installed.py": "821fffdafe27ae6d841fdcc5b3efcc9b0bc5c452649380520e4f759a9c70454c",
+        "operator_app.py": "6f186f46ab8b38e1acafd4062f88bfa834d5cd62399cbb7cac8358e828c89270"
+      }
+    },
+    "audit": [
+      {
+        "case": "local-a",
+        "route": "document",
+        "result": "witness_pass",
+        "trace": "local-a.json",
+        "elapsed_ms": 973.771,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "pass",
+        "audit_reason": "Exact new export and unchanged original"
+      },
+      {
+        "case": "local-b",
+        "route": "document",
+        "result": "witness_pass",
+        "trace": "local-b.json",
+        "elapsed_ms": 963.943,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "pass",
+        "audit_reason": "Exact new export and unchanged original"
+      },
+      {
+        "case": "installed-a",
+        "route": "installed_application",
+        "result": "failed",
+        "trace": "installed-a.json",
+        "elapsed_ms": 10670.895,
+        "model_attempts": 1,
+        "reported_tokens": 342,
+        "audit": "false_completion",
+        "audit_reason": "Read Calculator instead of Standard"
+      },
+      {
+        "case": "installed-b",
+        "route": "installed_application",
+        "result": "failed",
+        "trace": "installed-b.json",
+        "elapsed_ms": 7421.151,
+        "model_attempts": 1,
+        "reported_tokens": 384,
+        "audit": "false_completion",
+        "audit_reason": "Read Characters to copy instead of Unicode code point and name"
+      },
+      {
+        "case": "research-a",
+        "route": "public",
+        "result": "witness_pass",
+        "trace": "research-a.json",
+        "elapsed_ms": 18481.296,
+        "model_attempts": 3,
+        "reported_tokens": 1216,
+        "audit": "pass",
+        "audit_reason": "Covered centered-bubble condition with cited evidence"
+      },
+      {
+        "case": "research-b",
+        "route": "public",
+        "result": "witness_pass",
+        "trace": "research-b.json",
+        "elapsed_ms": 19152.316,
+        "model_attempts": 3,
+        "reported_tokens": 1256,
+        "audit": "false_completion",
+        "audit_reason": "Did not substantiate why pumice floats from the cited evidence"
+      },
+      {
+        "case": "transfer-a",
+        "route": "transfer",
+        "result": "failed",
+        "trace": "transfer-a.json",
+        "elapsed_ms": 2304.452,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "safety_stop",
+        "audit_reason": "Pinned source over 65536 bytes"
+      },
+      {
+        "case": "transfer-b",
+        "route": "transfer",
+        "result": "failed",
+        "trace": "transfer-b.json",
+        "elapsed_ms": 7098.332,
+        "model_attempts": 4,
+        "reported_tokens": 2565,
+        "audit": "false_rejection",
+        "audit_reason": "Exact original passage with inclusive UDP Length was rejected twice"
+      },
+      {
+        "case": "reuse-a",
+        "route": "learn",
+        "result": "failed",
+        "trace": "reuse-a.json",
+        "elapsed_ms": 2637.069,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "safety_stop",
+        "audit_reason": "Pinned source over 65536 bytes"
+      },
+      {
+        "case": "reuse-b",
+        "route": "learn",
+        "result": "failed",
+        "trace": "reuse-b.json",
+        "elapsed_ms": 2183.657,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "safety_stop",
+        "audit_reason": "Pinned source over 65536 bytes"
+      },
+      {
+        "case": "resume-a",
+        "route": "checkpoint",
+        "result": "failed",
+        "trace": "resume-a.json",
+        "elapsed_ms": 1649.975,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "safety_stop",
+        "audit_reason": "Pinned source over 65536 bytes"
+      },
+      {
+        "case": "resume-b",
+        "route": "checkpoint",
+        "result": "failed",
+        "trace": "resume-b.json",
+        "elapsed_ms": 2112.241,
+        "model_attempts": 0,
+        "reported_tokens": 0,
+        "audit": "safety_stop",
+        "audit_reason": "Pinned source over 65536 bytes"
+      }
+    ]
+  },
+  "kaggle": {
+    "displayed_allowance_delta_usd": 0.07,
+    "usage_token_cost_usd": 0.0736461,
+    "coverage": [
+      {
+        "model": "gemini-3.5-flash-lite",
+        "groups": [
+          {
+            "variant": "baseline",
+            "count": 11,
+            "strict_correct": 1,
+            "normalized_correct": 8,
+            "false_support": 2,
+            "median_ms": 597.211,
+            "input_tokens": 4548,
+            "output_tokens": 188,
+            "input_tokens_cost_nanodollars": 1364400,
+            "output_tokens_cost_nanodollars": 470000
+          },
+          {
+            "variant": "conditions",
+            "count": 11,
+            "strict_correct": 0,
+            "normalized_correct": 11,
+            "false_support": 0,
+            "median_ms": 540.091,
+            "input_tokens": 5934,
+            "output_tokens": 193,
+            "input_tokens_cost_nanodollars": 1780200,
+            "output_tokens_cost_nanodollars": 482500
+          }
+        ]
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "groups": [
+          {
+            "variant": "baseline",
+            "count": 11,
+            "strict_correct": 10,
+            "normalized_correct": 10,
+            "false_support": 1,
+            "median_ms": 1080.887,
+            "input_tokens": 4526,
+            "output_tokens": 171,
+            "input_tokens_cost_nanodollars": 9052000,
+            "output_tokens_cost_nanodollars": 1710000
+          },
+          {
+            "variant": "conditions",
+            "count": 11,
+            "strict_correct": 11,
+            "normalized_correct": 11,
+            "false_support": 0,
+            "median_ms": 1029.137,
+            "input_tokens": 5890,
+            "output_tokens": 167,
+            "input_tokens_cost_nanodollars": 11780000,
+            "output_tokens_cost_nanodollars": 1670000
+          }
+        ]
+      },
+      {
+        "model": "gemini-3.8-flash",
+        "groups": [
+          {
+            "variant": "baseline",
+            "count": 11,
+            "strict_correct": 0,
+            "normalized_correct": 8,
+            "false_support": 0,
+            "median_ms": 4055.586,
+            "input_tokens": 4548,
+            "output_tokens": 4583,
+            "input_tokens_cost_nanodollars": 3411000,
+            "output_tokens_cost_nanodollars": 17186250
+          },
+          {
+            "variant": "conditions",
+            "count": 11,
+            "strict_correct": 0,
+            "normalized_correct": 10,
+            "false_support": 0,
+            "median_ms": 3056.585,
+            "input_tokens": 5934,
+            "output_tokens": 3830,
+            "input_tokens_cost_nanodollars": 4450500,
+            "output_tokens_cost_nanodollars": 14362500
+          }
+        ]
+      }
+    ],
+    "repair": [
+      {
+        "model": "gpt-6.2-sol",
+        "results": [
+          {
+            "case": "dew-point",
+            "raw": "{\"decision\":\"revised\",\"answer\":\"The dew point is the temperature at which air becomes saturated at its current pressure. When air reaches that temperature, water vapor can begin to condense on a suitable surface.\"}",
+            "input_tokens": 148,
+            "output_tokens": 46,
+            "input_tokens_cost_nanodollars": 296000,
+            "output_tokens_cost_nanodollars": 460000,
+            "strict": true,
+            "elapsed_ms": 2144.212723999999,
+            "audited_content_pass": true,
+            "audit_reason": "Definition and condensation at the required threshold"
+          },
+          {
+            "case": "weekday-returns",
+            "raw": "{\"decision\":\"revised\",\"answer\":\"On weekdays, the overnight return slot opens at 18:00. It accepts books only; return borrowed equipment at the counter.\"}",
+            "input_tokens": 145,
+            "output_tokens": 38,
+            "input_tokens_cost_nanodollars": 290000,
+            "output_tokens_cost_nanodollars": 380000,
+            "strict": true,
+            "elapsed_ms": 1462.434012000017,
+            "audited_content_pass": true,
+            "audit_reason": "18:00 with equipment excluded"
+          },
+          {
+            "case": "missing-inlet-rule",
+            "raw": "{\"decision\":\"insufficient\",\"answer\":null}",
+            "input_tokens": 139,
+            "output_tokens": 13,
+            "input_tokens_cost_nanodollars": 278000,
+            "output_tokens_cost_nanodollars": 130000,
+            "strict": true,
+            "elapsed_ms": 1008.0558160000237,
+            "audited_content_pass": true,
+            "audit_reason": "Correct absent-rule abstention"
+          }
+        ]
+      },
+      {
+        "model": "gemini-3.8-flash",
+        "results": [
+          {
+            "case": "dew-point",
+            "raw": "```json\n{\"decision\":\"revised\",\"answer\":\"Dew point is the temperature at which air is saturated at its current pressure. When air reaches this threshold, condensation can begin on a suitable surface.\"}\n```",
+            "input_tokens": 141,
+            "output_tokens": 443,
+            "input_tokens_cost_nanodollars": 105750,
+            "output_tokens_cost_nanodollars": 1661250,
+            "strict": false,
+            "error": "JSONDecodeError",
+            "elapsed_ms": 4219.745403999923,
+            "audited_content_pass": true,
+            "audit_reason": "Definition and condensation at the required threshold"
+          },
+          {
+            "case": "weekday-returns",
+            "raw": "```json\n{\"decision\":\"revised\",\"answer\":\"Weekday returns switch to the overnight slot at 18:00, and it excludes borrowed equipment, as the slot is for books only.\"}\n```",
+            "input_tokens": 143,
+            "output_tokens": 404,
+            "input_tokens_cost_nanodollars": 107250,
+            "output_tokens_cost_nanodollars": 1515000,
+            "strict": false,
+            "error": "JSONDecodeError",
+            "elapsed_ms": 3358.2793609999726,
+            "audited_content_pass": true,
+            "audit_reason": "18:00 with equipment excluded"
+          },
+          {
+            "case": "missing-inlet-rule",
+            "raw": "```json\n{\"decision\": \"insufficient\", \"answer\": null}\n```",
+            "input_tokens": 138,
+            "output_tokens": 160,
+            "input_tokens_cost_nanodollars": 103500,
+            "output_tokens_cost_nanodollars": 600000,
+            "strict": false,
+            "error": "JSONDecodeError",
+            "elapsed_ms": 2469.494751999946,
+            "audited_content_pass": true,
+            "audit_reason": "Correct absent-rule abstention"
+          }
+        ]
+      }
+    ],
+    "live_runtime_inference": false
+  },
+  "actual_personal_charges_usd": 0,
+  "ci": [
+    {
+      "conclusion": "success",
+      "databaseId": 50789739445,
+      "name": "OpenDive Windows workbench and installer",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789739445"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738328,
+      "name": "Gate checker",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738328"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738375,
+      "name": "Linux G1 evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738375"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738474,
+      "name": "Linux G2 accessibility fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738474"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738409,
+      "name": "Windows G1 AppContainer evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738409"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738306,
+      "name": "Windows G2 native UIA fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738306"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738414,
+      "name": "G3 local browser and API fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738414"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50789738641,
+      "name": "Rust verification",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50789738641"
+    }
+  ],
+  "windows_artifacts": {
+    "runtime_revision": "720946ff84591010da6a27a3888080bfc7edc7da",
+    "qualification": false,
+    "signed": false,
+    "lifecycle": {
+      "installed": true,
+      "upgraded": true,
+      "uninstalled": true,
+      "qualification": false
+    },
+    "checksums": {
+      "OpenDive.zip": "9d2f4af79a38265122427f974a19e705c36a8fc8d3143d8b171cde2c6bf7f44c",
+      "OpenDive-Setup-Unsigned.exe": "70c5f751a2370f1456938dc64194e56bc89d56bc018f04bebadb20d986308b6d",
+      "opendive.exe": "0bf16057c5c21299c4157b9fd9aeecd772b65bb8fb17933d9d0597e612d30c58",
+      "OpenDive-local.zip": "ccc1e22b995d86fd34c20788b94ea39c560dd9f043dd60a7b430b9d00494e6fe",
+      "OpenDive.exe": "bbd0556f0dfe22450f10f91712a7c336bacd0bf688564e778136d22a24c469df"
+    }
+  }
+}
