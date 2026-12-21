@@ -1,6 +1,8 @@
 //! Native adapter for the Workbench objective broker.
 use super::*;
 #[cfg(windows)]
+use std::collections::BTreeMap;
+#[cfg(windows)]
 use crate::semantic::{HostedScope,NativeDocumentTarget,Snapshot,UiaTarget,Window};
 #[cfg(windows)]
 use crate::browser::Action as BrowserAction;
@@ -276,6 +278,21 @@ fn append_document_value(
 }
 
 
+#[cfg(any(windows,test))]
+fn local_document_replacement(intent:&str)->Option<NativeObjective>{
+    let (verb,rest)=intent.trim().split_once(' ')?;
+    if !verb.eq_ignore_ascii_case("replace"){return None;}
+    let (old,rest)=quoted_literal(rest)?;
+    let (new,rest)=quoted_literal(rest.strip_prefix("with ")?)?;
+    let destination=rest.strip_suffix('.').unwrap_or(rest);
+    if !matches!(destination,"in the document"|"in this document"|"in the current document"){return None;}
+    let proposed=NativeObjective::Controls{goals:vec![NativeGoal::EditDocument{
+        label:"Document text".into(),edit:DocumentEdit::Replace{old,new},output:None,
+    }],follow_up:false};
+    proposed.validate().ok()?;
+    Some(proposed)
+}
+
 #[cfg(windows)]
 fn needs_document_observation(intent:&str)->bool{
     intent.split(|c:char|!c.is_alphabetic()).any(|word|
@@ -412,23 +429,37 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         }
         let source_offers=if let Some(source)=&desktop_source{
             let controls=source.controls(&mut exec,documents)?;
-            let labels=controls.into_iter().filter(|c|c.offer.capability==Capability::Read)
-                .map(|c|c.offer.label).collect();
+            let mut counts=BTreeMap::new();
+            for control in controls.into_iter().filter(|c|c.offer.capability==Capability::Read){
+                *counts.entry(control.offer.label).or_insert(0)+=1;
+            }
+            let labels=counts.into_iter().filter_map(|(label,count)|(count==1).then_some(label)).collect();
             Some(DesktopReadOffer{application:request.desktop_source.as_ref().unwrap().label.clone(),labels})
         }else{None};
         let mut observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
         let mut verified:Vec<(NativeGoal,String,Target)>=Vec::new();
         let mut output=None;
         loop{
-            ensure!(calls<budget,"native objective planning budget exhausted");
-            let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
-                application_ready:bound.is_some(),controls:observed.iter().map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),desktop_source:source_offers.clone(),
-                verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
-            task.approve(&format!("Send the approved instruction and control labels to {}? {}",
-                crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
-            calls+=1;
-            println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
-            let plan=worker::native_objective_cloud(&query,cancel)?;
+            let document=observed.iter().filter(|c|c.offer.label=="Document text"&&c.offer.capability==Capability::Edit).count()==1;
+            let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none())
+                .then(||local_document_replacement(&request.intent)).flatten();
+            let plan=if let Some(plan)=local{
+                println!("{}",json!({"event":"local_document_replacement","model_calls":0}));
+                plan
+            }else{
+                ensure!(calls<budget,"native objective planning budget exhausted");
+                let document_only=documents&&observed.iter().any(|c|c.offer.label=="Document text")&&
+                    request.browser.is_none()&&desktop_source.is_none();
+                let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
+                    application_ready:bound.is_some(),controls:observed.iter().filter(|c|!document_only||c.offer.label=="Document text")
+                        .map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),desktop_source:source_offers.clone(),
+                    verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
+                task.approve(&format!("Send the approved instruction and control labels to {}? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+                calls+=1;
+                println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
+                worker::native_objective_cloud(&query,cancel)?
+            };
             let (goals,follow_up)=match plan{
                 NativeObjective::Controls{goals,follow_up}=>(goals,follow_up),
                 NativeObjective::Satisfied{} if !verified.is_empty()=>{
@@ -676,6 +707,13 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
 #[cfg(test)]
 mod tests{
     use super::*;
+
+    #[test]
+    fn local_document_parser_never_discards_other_requirements(){
+        assert!(local_document_replacement(r#"Replace "old" with "new" in this document."#).is_some());
+        assert!(local_document_replacement(r#"Replace "old" with "new" in this document and save."#).is_none());
+        assert!(local_document_replacement(r#"Replace "old" with "new" and send it."#).is_none());
+    }
 
     #[test]
     fn document_role_is_allowed_with_exact_physical_identity(){
