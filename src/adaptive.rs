@@ -374,8 +374,7 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
             state.verify_mutation();
             state.progress(Progress::TargetIdentified);
             state.progress(Progress::ActionApproved);
-            if matches!(action,crate::browser::Action::Fill{..}|crate::browser::Action::Select{..}|
-                crate::browser::Action::Check{..}|crate::browser::Action::Uncheck{..}){
+            if action.can_mutate(){
                 state.dispatch_mutation()?;
             }
         }
@@ -479,7 +478,7 @@ fn run_browser_continuation(
                 ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before browser fill");
             }
             let requirement=objective.map(|state|state.require(Criterion::ObservedOutcome));
-            let mutation=!matches!(action,BrowserAction::Read{..});
+            let mutation=action.can_mutate();
             if let Some(state)=objective.filter(|_|mutation){state.dispatch_mutation()?;}
             dispatch(action)?;
             if let Some((state,slot))=objective.zip(requirement){
@@ -1056,7 +1055,7 @@ fn workflow_cli(a:&[std::ffi::OsString],coordinated:bool)->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"workflow request budget");
     let r:RoutedRequest=serde_json::from_slice(&bytes)?;
-    let cancel=Cancel::default();
+    let cancel=if coordinated{coordinator::objective_cancel()?}else{Cancel::default()};
     crate::engine::install_cli_signal_handler(&cancel)?;
     let (workspace,cache)=(Path::new(&a[1]),Path::new(&a[2]));
     let digest=crate::workflow_checkpoint::workflow_digest(&bytes);
@@ -1113,12 +1112,13 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
             StageEvent::Skipped=>{}
         }
     }).context("workflow stopped; prior effects may persist")?;
-    if let Some(state)=objective.filter(|_|exact_contract&&calls==0&&finished==stages.len()&&skipped==0){
+    let verified=schedule.verified_stages(finished);
+    if let Some(state)=objective.filter(|_|exact_contract&&calls==0&&verified==stages.len()&&skipped==0){
         state.accept_original();
     }
     let model_calls=decomposition_calls+calls;
-    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":finished,"planned_stages":stages.len(),
-        "stage_execution_verified":skipped==0&&finished==stages.len(),"task_completed":false,"goal_verified":false,
+    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":verified,"planned_stages":stages.len(),
+        "stage_execution_verified":skipped==0&&verified==stages.len(),"task_completed":false,"goal_verified":false,
         "model_calls":model_calls,"decomposition_model_calls":decomposition_calls,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
@@ -1337,7 +1337,8 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
     };
     if let Some((_,node,path,checkpoint))=pause.take(){
         let (verified,skipped,calls)=run(&mut |_|anyhow::bail!("browser is unavailable before checkpoint"))?;
-        ensure!(verified==prefix_len&&skipped==0&&calls==0,"checkpoint prefix did not revalidate read-only");
+        ensure!(schedule.verified_stages(verified)==prefix_len&&skipped==0&&calls==0,
+            "checkpoint prefix did not revalidate read-only");
         let boundary=if objective.is_some(){coordinator::GraphBoundary::read_only(&node,verified)?}else{node.clone()};
         checkpoint.write(&path,&boundary,cancel)?;
         if let Some(state)=objective{state.checkpointed();}
@@ -1359,7 +1360,7 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
     }else{
         run(&mut |_|anyhow::bail!("graph browser session unavailable"))?
     };
-    println!("{}",json!({"event":"workflow_graph_finished","verified_nodes":verified,"skipped_nodes":skipped,
+    println!("{}",json!({"event":"workflow_graph_finished","verified_nodes":schedule.verified_stages(verified),"skipped_nodes":skipped,
         "task_completed":false,"goal_verified":false,"model_calls":model_calls}));
     Ok(())
 }
@@ -1372,7 +1373,7 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
         GraphStep::Stage{stage}=>Ok((execute_stage(workspace,cache,r,stage,cancel,cloud,objective)?,None)),
         GraphStep::Browser{action}=>{
             ensure!(consent(&format!("Approve exact browser workflow action? {}",crate::approval::display_json(action)?),cancel)?,"graph browser action denied");
-            let mutation=matches!(action,B::Fill{..}|B::Check{..}|B::Uncheck{..}|B::Select{..});
+            let mutation=action.can_mutate();
             if let Some(state)=objective.filter(|_|mutation){state.dispatch_mutation()?;}
             let reply=dispatch(action)?;
             if let Some(state)=objective.filter(|_|mutation){state.verify_mutation();}
@@ -1918,7 +1919,7 @@ pub fn cli()->Result<()>{
     if a.first().is_some_and(|x|matches!(x.to_str(),Some("--operator-task"|"--operator-route"|"--operator-goal"|"--operator-objective"))){
         use std::io::BufRead;
         ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-objective WORKSPACE CACHE [--cloud]");
-        let cancel=Cancel::default();
+        let cancel=if a[0]=="--operator-objective"{coordinator::objective_cancel()?}else{Cancel::default()};
         crate::engine::install_cli_signal_handler(&cancel)?;
         let mut raw=Vec::new();
         std::io::stdin().lock().take(16385).read_until(b'\n',&mut raw)?;

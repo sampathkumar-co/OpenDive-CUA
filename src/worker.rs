@@ -27,6 +27,7 @@ enum Request{
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
     ObjectiveContract{query:crate::adaptive::coordinator::DiscoveryQuery},
+    AcceptanceContract{query:crate::adaptive::coordinator::AcceptanceQuery},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -240,6 +241,9 @@ pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Ca
     Ok(plan)
 }
 fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel)->Result<T>{
+    let escalated=matches!(request,Request::BrowserObjectiveCloud{profile:Some(_),..}
+        |Request::ResearchSupport{profile:Some(_),..}|Request::NativeObjectiveCloud{profile:Some(_),..});
+    cancel.charge_planning(escalated)?;
     let response=invoke(request,cancel,Duration::from_secs(35)).inspect_err(|error|{
         if let Some(invalid)=error.downcast_ref::<crate::planner::InvalidPlanningReply>(){
             println!("{}",invalid.usage);
@@ -320,6 +324,10 @@ pub(crate) fn objective_contract(query:&crate::adaptive::coordinator::DiscoveryQ
     query.validate()?;
     planning_reply(&Request::ObjectiveContract{query:query.clone()},cancel)
 }
+pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::AcceptanceQuery,cancel:&Cancel)
+    ->Result<crate::adaptive::coordinator::AcceptanceProposal>{
+    planning_reply(&Request::AcceptanceContract{query:query.clone()},cancel)
+}
 pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
     query.validate()?;
     let proposal=planning_reply(&Request::WorkflowCloud{query:query.clone()},cancel)?;
@@ -341,6 +349,7 @@ fn perform(req:Request)->Result<Value>{
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
         Request::ObjectiveContract{query}=>Ok(serde_json::to_value(crate::planner::objective_contract(&query)?)?),
+        Request::AcceptanceContract{query}=>Ok(serde_json::to_value(crate::planner::acceptance_contract(&query)?)?),
         Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{

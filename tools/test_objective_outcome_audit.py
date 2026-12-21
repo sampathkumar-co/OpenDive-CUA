@@ -93,6 +93,16 @@ class ObjectiveOutcomeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different trace"):
             assess(raw + b" ", witness("wrong-answer", raw, objective=False))
 
+    def test_missing_required_witness_cannot_certify(self):
+        raw = json.dumps([result("fully_verified", verified=True, satisfied=2, outstanding=0)]).encode()
+        oracle = witness("answer-and-export", raw, objective=True, effects=True)
+        oracle["required_checks"] = ["answer", "effect"]
+        score = assess(raw, oracle)
+        self.assertEqual(score["missing_independent_checks"], ["answer"])
+        self.assertFalse(score["verified_completion"])
+        oracle["answer_correct"] = True
+        self.assertTrue(assess(raw, oracle)["verified_completion"])
+
     def test_conflicting_and_repeated_terminal_receipts_cannot_certify(self):
         receipt = result("fully_verified", verified=True, satisfied=1, outstanding=1)
         for events in ([receipt], [receipt, receipt]):

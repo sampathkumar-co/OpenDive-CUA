@@ -176,6 +176,19 @@ impl Plan{
     }
 }
 impl Action{
+    pub(crate) fn can_mutate(&self)->bool{
+        match self{
+            Self::PublicPopup{..}|Self::PublicPost{..}|Self::OpenPopup{..}|Self::ScrollIntoView{..}|
+            Self::SpaTransition{..}|Self::ClickFrameButton{..}|Self::DragTransition{..}|Self::Fill{..}|
+            Self::Click{..}|Self::Activate{..}|Self::ClickTransition{..}|Self::Check{..}|Self::Uncheck{..}|
+            Self::CheckKey{..}|Self::UncheckKey{..}|Self::Select{..}=>true,
+            Self::PublicResearchText{..}|Self::OpenPublicResearchTab{..}|Self::Observe|Self::Open{..}|
+            Self::Finish|Self::OpenTab{..}|Self::SwitchTab{..}|Self::CloseTab{..}|Self::Navigate{..}|
+            Self::Read{..}|Self::ProbeText{..}|Self::ProbeValue{..}|Self::ReadFrameText{..}|Self::ApiGet{..}|
+            Self::InspectSelectors{..}|Self::InspectRoute{..}|Self::InspectControls{}=>false,
+        }
+    }
+
     pub(crate) fn adaptive_selector(&self)->Option<&str>{
         match self{
             Self::Read{id,..}|Self::Fill{id,..}|Self::Select{id,..}|Self::Check{id}|Self::Uncheck{id}|Self::CheckKey{id}|Self::UncheckKey{id}=>Some(id),

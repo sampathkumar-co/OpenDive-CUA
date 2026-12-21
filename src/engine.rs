@@ -222,9 +222,23 @@ mod cancel_event {
     }
 }
 #[derive(Clone)]
-pub struct Cancel(Arc<AtomicBool>,#[cfg(windows)] Arc<Option<std::os::windows::io::OwnedHandle>>);
+pub struct Cancel {
+    stopped:Arc<AtomicBool>,
+    #[cfg(windows)]
+    event:Arc<Option<std::os::windows::io::OwnedHandle>>,
+    planning:Option<Arc<std::sync::Mutex<PlanningBudget>>>,
+}
+
+struct PlanningBudget {
+    remaining:u8,
+    attempts:u8,
+    escalation:crate::planner::escalation::Budget,
+}
+
 impl Default for Cancel{
-    fn default()->Self{Self(Arc::new(AtomicBool::new(false)),#[cfg(windows)] Arc::new(cancel_event::create()))}
+    fn default()->Self{
+        Self{stopped:Arc::new(AtomicBool::new(false)),#[cfg(windows)] event:Arc::new(cancel_event::create()),planning:None}
+    }
 }
 // The Linux CLI signal handler performs only a lock-free atomic store.
 // No background signal thread is needed, including during approval.
@@ -273,21 +287,51 @@ pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
     Ok(())
 }
 impl Cancel {
+    pub(crate) fn with_planning_limit(mut self,remaining:u8)->Result<Self>{
+        self.planning=Some(Arc::new(std::sync::Mutex::new(PlanningBudget{
+            remaining,attempts:0,escalation:crate::planner::escalation::Budget::load()?,
+        })));
+        Ok(self)
+    }
+
+    pub(crate) fn planning_available(&self,escalation:Option<u8>)->bool{
+        self.planning.as_ref().is_none_or(|budget|budget.lock().is_ok_and(|budget|
+            budget.remaining>0&&escalation.is_none_or(|failures|budget.escalation.available(failures).is_some())))
+    }
+
+    pub(crate) fn charge_planning(&self,escalated:bool)->Result<()>{
+        self.check()?;
+        if let Some(budget)=&self.planning{
+            let mut budget=budget.lock().map_err(|_|anyhow::anyhow!("objective planning budget unavailable"))?;
+            ensure!(budget.remaining>0,"objective-wide planning call budget exhausted");
+            if escalated{
+                ensure!(budget.escalation.reserve(u8::MAX).is_some(),"objective-wide reasoning escalation budget exhausted");
+            }
+            budget.remaining-=1;
+            budget.attempts+=1;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn planning_attempts(&self)->u8{
+        self.planning.as_ref().and_then(|budget|budget.lock().ok().map(|budget|budget.attempts)).unwrap_or(0)
+    }
+
     pub fn stop(&self) {
-        self.0.store(true, Ordering::SeqCst);
-        #[cfg(windows)] cancel_event::signal(&self.1);
+        self.stopped.store(true, Ordering::SeqCst);
+        #[cfg(windows)] cancel_event::signal(&self.event);
     }
     #[cfg(windows)]
     pub(crate) fn wait_process(&self,process:&std::process::Child,left:std::time::Duration)->Result<bool>{
         use std::os::windows::io::AsRawHandle;
         self.check()?;
-        let exited=cancel_event::wait(&self.1,process.as_raw_handle(),left)?;
+        let exited=cancel_event::wait(&self.event,process.as_raw_handle(),left)?;
         self.check()?;Ok(exited)
     }
     pub fn check(&self) -> Result<()> {
         #[cfg(target_os="linux")]
         ensure!(!CLI_INTERRUPTED.load(Ordering::SeqCst),"cancelled");
-        ensure!(!self.0.load(Ordering::SeqCst), "cancelled"); Ok(())
+        ensure!(!self.stopped.load(Ordering::SeqCst), "cancelled"); Ok(())
     }
 }
 #[derive(Debug, Serialize)]

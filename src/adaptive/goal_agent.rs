@@ -1,5 +1,6 @@
 //! Typed, independently checked objectives for one approved browser document.
 use super::*;
+use super::coordinator::{AcceptanceKind,AcceptanceRequirement,AcceptanceSurface};
 use crate::browser::Action as BrowserAction;
 use std::{cell::Cell,time::Duration};
 
@@ -38,6 +39,8 @@ pub(crate) struct ObjectiveQuery{
     repair:bool,
     #[serde(default,skip_serializing_if="Option::is_none")]
     rejected_answer:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    quotation:Option<bool>,
 }
 
 impl ObjectiveQuery{
@@ -48,7 +51,8 @@ impl ObjectiveQuery{
                 json!({"position":index+1,"text":text})).collect();
             json!({"page":page.number,"title":page.title,"passages":passages})
         }).collect();
-        let mut view=json!({"instruction":self.observation.intent,"quote_only":quote_only(&self.observation.intent),"pages":pages});
+        let mut view=json!({"instruction":self.observation.intent,
+            "quote_only":self.quotation.unwrap_or_else(||quote_only(&self.observation.intent)),"pages":pages});
         if self.repair{
             view["previous_review"]=json!("The prior draft or quotations lacked support. Find evidence addressing the exact requested condition or mechanism. Do not repeat an incomplete draft.");
             view["rejected_answer"]=json!(self.rejected_answer);
@@ -153,7 +157,7 @@ pub(super) fn limiter()->Result<u8>{
     limiter_with_default(2)
 }
 
-fn limiter_with_default(default:u8)->Result<u8>{
+pub(crate) fn limiter_with_default(default:u8)->Result<u8>{
     match std::env::var("OPENDIVE_OBJECTIVE_CALL_LIMIT"){
         Ok(value)=>{
             let limit:u8=value.parse().context("invalid objective planning budget")?;
@@ -208,6 +212,7 @@ pub(super) struct ObjectiveSession<'a>{
 
 pub(super) fn approve_escalation(task:&ObjectiveSession<'_>,budget:&mut crate::planner::escalation::Budget,
     failures:u8,phase:&str,payload:&impl Serialize)->Result<Option<crate::planner::escalation::Profile>>{
+    if !task.cancel.planning_available(Some(failures)){return Ok(None);}
     let Some((profile,reserve))=budget.available(failures) else{return Ok(None)};
     task.approve(&format!("Allow one reasoning escalation for {phase} to {} using {}? Estimated cost ceiling {reserve} microdollars. {}",
         profile.endpoint,crate::approval::display_json(&profile.model)?,crate::approval::display_json(payload)?))?;
@@ -366,6 +371,8 @@ pub(crate) struct ResearchSupportQuery{
     sources:Vec<ResearchPage>,
     answer:Option<String>,
     destination:ResearchDestination,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    requirements:Vec<(u8,AcceptanceRequirement)>,
 }
 
 #[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
@@ -384,6 +391,8 @@ pub(crate) struct ResearchCoverage{
 #[derive(Debug,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswerCoverage{
+    #[serde(default)]
+    requirement_id:Option<u8>,
     request_excerpt:String,
     answer_excerpt:String,
     source_excerpt:String,
@@ -415,9 +424,14 @@ impl ResearchSupportQuery{
                 json!({"evidence_id":[source.number,index+1],"text":text})).collect();
             json!({"url":source.url,"title":source.title,"passages":passages})
         }).collect();
-        json!({"instruction":self.intent,"sources":sources,"answer":self.answer,
+        json!({"instruction":self.intent,"sources":sources,"answer":self.answer,"requirements":self.requirements,
             "approved_destination":self.destination,
-            "deliverable":if quote_only(&self.intent){"quotation"}else{"answer"}})
+            "deliverable":if self.is_quotation(){"quotation"}else{"answer"}})
+    }
+
+    fn is_quotation(&self)->bool{
+        if self.requirements.is_empty(){quote_only(&self.intent)}
+        else{self.requirements.iter().all(|(_,r)|r.kind==AcceptanceKind::Quotation)}
     }
 
     pub(crate) fn verify(&self,coverage:ResearchCoverage)->Result<ResearchDecision>{
@@ -439,8 +453,7 @@ impl ResearchSupportQuery{
         if coverage.decision==ResearchDecision::Supported{
             ensure!(self.sources.iter().all(|source|cited.iter().any(|(page,_)|*page==source.number)),
                 "review did not bind every approved source to evidence");
-            if !quote_only(&self.intent){
-                let Some(answer)=&self.answer else{return Ok(ResearchDecision::Insufficient);};
+            if !self.is_quotation()||!self.requirements.is_empty(){
                 ensure!((1..=6).contains(&coverage.coverage.len()),"answer lacks bounded condition coverage");
                 let mut requirements=BTreeSet::new();
                 for item in coverage.coverage{
@@ -449,11 +462,26 @@ impl ResearchSupportQuery{
                         .and_then(|source|passage.checked_sub(1).and_then(|index|source.passages.get(index)));
                     let excerpt=|whole:&str,part:&str|(4..=600).contains(&part.len())&&part==part.trim()
                         &&whole.contains(part);
-                    ensure!(cited.contains(&(page,passage))&&requirements.insert(item.request_excerpt.clone())
-                        &&excerpt(&self.intent,&item.request_excerpt)&&excerpt(answer,&item.answer_excerpt)
+                    let (requirement,key)=if self.requirements.is_empty(){
+                        ensure!(item.requirement_id.is_none(),"unexpected acceptance requirement ID");
+                        (None,item.request_excerpt.clone())
+                    }else{
+                        let id=item.requirement_id.context("missing approved research requirement ID")?;
+                        let requirement=self.requirements.iter().find(|(offered,_)|*offered==id)
+                            .map(|(_,r)|r).context("research review referenced an unoffered requirement")?;
+                        (Some(requirement),id.to_string())
+                    };
+                    let deliverable=if requirement.is_some_and(|r|r.kind==AcceptanceKind::Quotation){
+                        source.map(String::as_str)
+                    }else{self.answer.as_deref()};
+                    ensure!(cited.contains(&(page,passage))&&requirements.insert(key)
+                        &&excerpt(requirement.map_or(&self.intent,|r|&r.excerpt),&item.request_excerpt)
+                        &&deliverable.is_some_and(|answer|excerpt(answer,&item.answer_excerpt))
                         &&source.is_some_and(|source|excerpt(source,&item.source_excerpt)),
                         "research answer coverage does not match the reviewed observation");
                 }
+                ensure!(self.requirements.is_empty()||requirements.len()==self.requirements.len(),
+                    "research evidence omitted an approved requirement");
             }
         }else{
             ensure!(cited.is_empty()&&coverage.coverage.is_empty(),
@@ -464,7 +492,7 @@ impl ResearchSupportQuery{
 }
 
 #[cfg(any(windows,target_os="linux"))]
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PublicResearchOffer{
     #[serde(default)]
@@ -551,6 +579,17 @@ fn research_output_parameter(intent:&str)->Option<String>{
         .filter(|word|validate_output_name(word).is_ok()&&names_output(intent,word));
     let name=names.next()?;
     (names.next().is_none()&&intent.match_indices(name).count()==1).then(||name.to_owned())
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn research_recipe_scope(request:&PublicResearchRequest,workspace:&Workspace,urls:&[String],
+    output:Option<&str>,application:Option<&str>,canonical:bool)->Result<String>{
+    let template=output.map_or_else(||request.intent.clone(),|name|request.intent.replace(name,"{output}"));
+    let destination=request.desktop.as_ref().map(|d|(&d.label,&d.window.class));
+    let version=if canonical{"research-support-v4"}else{"research-support-v3"};
+    let template=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(
+        version,template,urls,destination,application))?);
+    SkillSession::public_research_scope(workspace,&template)
 }
 
 #[cfg(any(windows,target_os="linux"))]
@@ -706,7 +745,7 @@ fn verify_research_selection(
 pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     objective:Option<&Coordinator<'_>>)->Result<()>{
     let request:PublicResearchRequest=serde_json::from_slice(raw)?;
-    let PublicResearchOffer{mut urls,discover,discover_destination,python}=request.public_research;
+    let PublicResearchOffer{mut urls,discover,discover_destination,python}=request.public_research.clone();
     ensure!(python.is_absolute()&&python.is_file(),"explicit absolute browser interpreter required");
     ensure!((discover&&urls.is_empty())||(!discover&&(1..=3).contains(&urls.len())&&
         urls.iter().collect::<BTreeSet<_>>().len()==urls.len()),"choose discovery or one to three exact public pages");
@@ -725,18 +764,56 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         standalone=ObjectiveSession::start(cancel)?;
         &standalone
     };
-    let requirements=objective.map(|state|{
-        let answer=state.require(Criterion::Answer);
-        let delivery=(request.desktop.is_some()||discover_destination||names_text_output(&request.intent))
-            .then(||state.require(Criterion::Delivery));
-        (answer,delivery)
-    });
+    let named_file=research_output_parameter(&request.intent);
+    let mut session=None;
+    let mut verified_recipe=None;
+    if objective.is_some()&&!discover&&request.use_skills&&request.checkpoint.is_none(){
+        let workspace=Workspace::open(workspace)?;
+        let scope=research_recipe_scope(&request,&workspace,&urls,named_file.as_deref(),None,true)?;
+        if SkillSession::has_public_research(cache,&scope)?&&
+            consent("Use the exact previously verified quotation objective if every approved source still matches?",cancel)?{
+            let opened=SkillSession::open_public_research(cache,&workspace,scope)?;
+            verified_recipe=opened.reuse_public_research()?;
+            session=Some(opened);
+        }
+    }
+    let acceptance=objective.filter(|_|verified_recipe.is_none())
+        .map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Research)).transpose()?;
+    let factual_requirements=acceptance.as_ref().map_or_else(Vec::new,|contract|contract.answer_requirements());
+    let delivery=acceptance.as_ref().and_then(|contract|contract.delivery());
+    let native_output=request.desktop.is_some()||discover_destination;
+    let output_parameter=if let Some(contract)=&acceptance{
+        ensure!(!contract.has_other()&&!factual_requirements.is_empty(),"research requires a supported answer and delivery contract");
+        if let Some(named_file)=&named_file{
+            ensure!(delivery.is_some_and(|(_,r)|r.kind==AcceptanceKind::WorkspaceDelivery
+                &&r.destination.as_deref().is_some_and(|path|path==named_file.as_str()
+                    ||path.strip_suffix(named_file.as_str()).is_some_and(|prefix|prefix.ends_with(char::is_whitespace)))),
+                "the named text file is missing from the research delivery requirements");
+        }
+        match delivery{
+            Some((_,r)) if r.kind==AcceptanceKind::WorkspaceDelivery&&!native_output=>r.destination.clone(),
+            Some((_,r)) if r.kind==AcceptanceKind::NativeDelivery&&native_output=>None,
+            None if !native_output=>None,
+            _=>anyhow::bail!("the requested research delivery does not match the approved destination scope"),
+        }
+    }else if verified_recipe.is_some(){
+        named_file.clone()
+    }else{
+        let output=names_text_output(&request.intent).then(||research_output_parameter(&request.intent)).flatten();
+        ensure!(!names_text_output(&request.intent)||output.is_some(),"name exactly one new workspace .txt output");
+        output
+    };
+    let approved_label=delivery.filter(|(_,r)|r.kind==AcceptanceKind::NativeDelivery)
+        .and_then(|(_,r)|r.destination.as_deref());
+    let quotation=if acceptance.is_some(){
+        factual_requirements.iter().all(|(_,r)|r.kind==AcceptanceKind::Quotation)
+    }else{verified_recipe.is_some()||quote_only(&request.intent)};
     let plan_budget=usize::from(limiter_with_default(3)?);
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let recovery_budget=research_recovery_budget()?;
     // Discovery already spends one planning call. Its native handoff accepts
     // only an exact editable label named by the user and freshly observed.
-    let destination_calls=usize::from(!discover&&request.desktop.is_some());
+    let destination_calls=usize::from(!discover&&request.desktop.is_some()&&approved_label.is_none()&&verified_recipe.is_none());
     ensure!(plan_budget>=destination_calls,"public research objective exceeds the configured planning budget");
     let start=Instant::now();
     let mut research_calls=usize::from(discover);
@@ -753,30 +830,23 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     let mut learned=false;
     let mut reused=false;
     let mut recipe=None;
-    let mut session=None;
-    let output_parameter=names_text_output(&request.intent).then(||research_output_parameter(&request.intent)).flatten();
-    ensure!(!names_text_output(&request.intent)||output_parameter.is_some(),
-        "name exactly one new workspace .txt output");
-    if request.checkpoint.is_none()&&(request.use_skills||request.learn){
-        let template=output_parameter.as_ref().map_or_else(||request.intent.clone(),|name|
-            request.intent.replace(name,"{output}"));
-        let destination=request.desktop.as_ref().map(|d|(&d.label,&d.window.class));
+    if session.is_none()&&request.checkpoint.is_none()&&(request.use_skills||request.learn){
         let workspace=Workspace::open(workspace)?;
-        let template=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(
-            "research-support-v3",template,urls.as_slice(),destination,&application))?);
-        let scope=SkillSession::public_research_scope(&workspace,&template)?;
+        let scope=research_recipe_scope(&request,&workspace,&urls,output_parameter.as_deref(),application.as_deref(),objective.is_some())?;
         if (request.learn||SkillSession::has_public_research(cache,&scope)?)&&
             consent("Open the trusted skill cache for this exact public research template?",cancel)?{
             session=Some(SkillSession::open_public_research(cache,&workspace,scope)?);
         }
     }
-    let learned_excerpts=if request.use_skills{
+    let learned_excerpts=if verified_recipe.is_some(){
+        verified_recipe.clone()
+    }else if request.use_skills{
         session.as_ref().map(SkillSession::reuse_public_research).transpose()?.flatten()
     }else{None};
     let mut pause=None;
     let mut receipt=None;
     if let Some(control)=request.checkpoint{
-        ensure!(quote_only(&request.intent),"research checkpoint requires quotation-only output");
+        ensure!(quotation,"research checkpoint requires quotation-only output");
         let name=match &control{ResearchCheckpoint::Pause{name}|ResearchCheckpoint::Resume{name}=>name};
         crate::workspace::validate_path(name)?;
         ensure!(name.len()>5&&name.ends_with(".json")&&!name.contains(['/', '\\']),
@@ -810,7 +880,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         let intent=objective.map_or(request.intent.as_str(),Coordinator::intent);
         let mut query=ObjectiveQuery{observation:BrowserQuery{intent:intent.to_owned(),origin:origin.clone(),
             controls:vec![]},verified_requirements:vec![],research:pages,
-            research_destination:request.desktop.is_some()||discover_destination,repair:false,rejected_answer:None};
+            research_destination:native_output,repair:false,rejected_answer:None,quotation:Some(quotation)};
         query.validate()?;
         let resuming=receipt.is_some();
         let cached=if let Some(saved)=receipt.take(){
@@ -829,10 +899,12 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             "research requires selection and independent support checks within the model budget");
         let output=output_parameter.clone();
         let mut cached=cached;
+        ensure!(verified_recipe.is_none()||cached.is_some(),"learned sources changed; the previous quotation proof is no longer applicable");
         let mut retried=false;
         let mut repair=false;
         let mut selection_failures=0u8;
         let mut review_failures=0u8;
+        let mut prior_review_input=None;
         let (citations,approved,answer,verified)=loop{
             let proposal=if let Some(saved)=cached.take(){saved}else{
                 query.repair=repair;
@@ -870,7 +942,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             let BrowserObjective::Research{citations,answer,..}=proposal else{
                 anyhow::bail!("planner abstained from the public research objective");
             };
-            let answer=answer.filter(|_|!quote_only(&request.intent));
+            let answer=answer.filter(|_|!quotation);
             let citations=citations.iter().map(|proposal|proposal.resolve(&query.research)).collect::<Result<Vec<_>>>()?;
             ensure!(citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"repeated public excerpt");
             let approved=query.research.iter().map(|page|{
@@ -884,18 +956,24 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             task.approve(&format!("Verify these selected public excerpts for the objective? {}",
                 crate::approval::display_json(&approved)?))?;
             let verified=verify_research_selection(observe,&query.research,&citations,answer.as_deref())?;
-            if !reused&&!resuming{
+            if acceptance.is_some()||!reused&&!resuming{
                 let destination=if request.desktop.is_some()||discover_destination{ResearchDestination::Native}
                     else if output.is_some(){ResearchDestination::Workspace}else{ResearchDestination::Display};
-                let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone(),destination};
+                let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone(),destination,
+                    requirements:factual_requirements.clone()};
+                let view=support.review_view();
+                if acceptance.is_some(){
+                    ensure!(prior_review_input.as_ref()!=Some(&view),"research repair reproduced the same unsupported evidence");
+                    prior_review_input=Some(view.clone());
+                }
                 task.approve(&format!("Send the rechecked excerpts to {} for an independent support decision? {}",
-                    crate::planner::planning_destination()?,crate::approval::display_json(&support.review_view())?))?;
+                    crate::planner::planning_destination()?,crate::approval::display_json(&view)?))?;
                 research_calls+=1;
                 println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
                 let first=match worker::research_support(&support,cancel,None){
                     Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget
                         &&(answer.is_none()||!error.is::<crate::planner::InvalidPlanningReply>())=>{
-                        if let Some(delay)=research_retry_delay(&error){
+                        if let Some(delay)=if acceptance.is_some(){recovery_delay(&error)}else{research_retry_delay(&error)}{
                             if error.is::<crate::planner::InvalidPlanningReply>(){review_failures+=1;}
                             task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
                             wait_for_research_retry(&task,delay)?;
@@ -938,11 +1016,20 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                     continue;
                 }
                 ensure!(decision==ResearchDecision::Supported,"verified source text does not establish the requested research outcome");
+                if acceptance.is_some(){
+                    task.approve(&format!("Confirm that the proposed answer or quotation establishes every approved research requirement? {}",
+                        crate::approval::display_json(&view)?))?;
+                }
             }
             break (citations,approved,answer,verified);
         };
-        if let Some((state,(criterion,_)))=objective.zip(requirements){
-            state.verify(criterion);
+        if let Some((state,contract))=objective.zip(acceptance.as_ref()){
+            let accepted:Vec<_>=factual_requirements.iter().map(|(id,_)|*id).collect();
+            state.accept_evidence(contract,&accepted)?;
+            state.read(json!({"answer":answer,"sources":approved}));
+        }
+        if let Some(state)=objective.filter(|_|verified_recipe.is_some()){
+            state.verify(state.require(Criterion::Answer));
             state.read(json!({"answer":answer,"sources":approved}));
         }
         println!("{}",json!({"event":"public_research_support_verified","cached":reused||resuming}));
@@ -976,7 +1063,8 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             };
             destination_used=native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
                 activated.as_ref().map(|app|(&app.window,app.epoch)),
-                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel,objective)?;
+                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,
+                    exact_label:discover||verified_recipe.is_some(),approved_label},cancel,objective)?;
         }
         if session.is_some()&&request.learn&&!reused&&answer.is_none(){
             recipe=Some(ResearchReceipt::from_observations(&query.research,&citations,None)?.excerpts);
@@ -1022,8 +1110,10 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             }
         }
     }
-    if let Some((state,(_,delivery)))=objective.zip(requirements){
-        if let Some(slot)=delivery{state.verify(slot);}
+    if let Some((state,contract))=objective.zip(acceptance.as_ref()){
+        if let Some((id,_))=contract.delivery(){state.accept_evidence(contract,&[id])?;}
+    }else if let Some(state)=objective.filter(|_|verified_recipe.is_some()){
+        if output_parameter.is_some()||native_output{state.verify(state.require(Criterion::Delivery));}
         state.accept_original();
     }
     println!("{}",json!({"event":"public_research_verified","verified":true,"reads":report,"answer":supported_answer,
@@ -1049,6 +1139,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         standalone=ObjectiveSession::start(cancel)?;
         &standalone
     };
+    let acceptance=objective.map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Browser)).transpose()?;
     let mut escalation=crate::planner::escalation::Budget::load()?;
     let mut failed_contracts=0u8;
     let mut model_calls=0u8;
@@ -1078,7 +1169,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
             let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),
-                research:vec![],research_destination:false,repair:false,rejected_answer:None};
+                research:vec![],research_destination:false,repair:false,rejected_answer:None,quotation:None};
             approve(&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
                 crate::planner::planning_destination()?,crate::approval::display_json(&planning)?))?;
             model_calls+=1;
@@ -1206,10 +1297,29 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             }
             if let Some((state,slot))=objective.zip(*slot){state.verify(slot);}
         }
+        if let Some((state,contract))=objective.zip(acceptance.as_ref()){
+            for read in &reads{state.read(read.clone());}
+            if verified.iter().all(|goal|matches!(goal,FieldGoal::Read{..})){
+                let requirements=contract.answer_requirements();
+                let accepted:Vec<_>=requirements.iter().filter(|(_,requirement)|
+                    verified.iter().filter(|goal|names_output(
+                        &requirement.excerpt.to_lowercase(),&goal.label().to_lowercase())).count()==1)
+                    .map(|(id,_)|*id).collect();
+                if !accepted.is_empty(){
+                    task.approve(&format!("Confirm these freshly checked page values answer the matched requirements? {}",
+                        crate::approval::display_json(&json!({"requirements":requirements,
+                            "matched_requirement_ids":accepted,"reads":reads}))?))?;
+                    state.accept_evidence(contract,&accepted)?;
+                }
+            }
+        }
         if let Some((goal,path,index))=output{
+            if let Some(contract)=&acceptance{
+                ensure!(contract.delivery().and_then(|(_,r)|r.destination.as_deref())==Some(path.as_str()),
+                    "browser output is outside the approved delivery requirement");
+            }
             let expected=witness_values[index].as_deref().context("output read missing")?;
             let selector=&goal.resolve(&final_state.controls)?.selector;
-            let delivery=objective.map(|state|state.require(Criterion::Delivery));
             save_verified_output(workspace,task,&request.intent,&path,expected,objective,||{
                 let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 let field=goal.resolve(&fresh.controls)?;
@@ -1218,6 +1328,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                 dispatch(&BrowserAction::Read{id:field.selector.clone(),expected:current.clone()})?;
                 Ok(current)
             })?;
+            if let Some((state,contract))=objective.zip(acceptance.as_ref()){
+                if let Some((id,_))=contract.delivery(){state.accept_evidence(contract,&[id])?;}
+            }
         }
         Ok(())
     });
@@ -1248,7 +1361,7 @@ mod tests{
                 ResearchPage{number:2,url:"https://example.org/order".into(),title:"Order".into(),
                 passages:vec!["Delivery is on 12 May.".into()]}],
             answer:Some("Delivery is on 12 May. The carrier is Parcel Delivery.".into()),
-            destination:ResearchDestination::Workspace};
+            destination:ResearchDestination::Workspace,requirements:Vec::new()};
         let coverage=json!([
             {"request_excerpt":"delivery date","answer_excerpt":"Delivery is on 12 May",
               "source_excerpt":"delivery is on 12 May","evidence_id":[1,1]},
@@ -1270,11 +1383,36 @@ mod tests{
     }
 
     #[test]
+    fn research_cannot_drop_an_independently_approved_clause(){
+        let query=ResearchSupportQuery{
+            intent:"Name the custodian and state the closing time.".into(),
+            sources:vec![ResearchPage{number:1,url:"https://example.org/rota".into(),title:"Rota".into(),
+                passages:vec!["Morgan is the custodian. Doors close at 21:00.".into()]}],
+            answer:Some("Morgan is the custodian. Doors close at 21:00.".into()),
+            destination:ResearchDestination::Display,
+            requirements:vec![
+                (1,AcceptanceRequirement{kind:AcceptanceKind::Answer,excerpt:"Name the custodian".into(),destination:None}),
+                (2,AcceptanceRequirement{kind:AcceptanceKind::Answer,excerpt:"and state the closing time.".into(),destination:None}),
+            ],
+        };
+        let first=json!({"requirement_id":1,"request_excerpt":"Name the custodian","answer_excerpt":"Morgan is the custodian",
+            "source_excerpt":"Morgan is the custodian","evidence_id":[1,1]});
+        let second=json!({"requirement_id":2,"request_excerpt":"state the closing time","answer_excerpt":"Doors close at 21:00",
+            "source_excerpt":"Doors close at 21:00","evidence_id":[1,1]});
+        let verify=|coverage|query.verify(serde_json::from_value(json!({
+            "decision":"supported","evidence":[[1,1]],"coverage":coverage
+        })).unwrap());
+        assert!(verify(vec![first.clone()]).is_err());
+        assert!(verify(vec![first.clone(),first.clone()]).is_err());
+        assert_eq!(verify(vec![first,second]).unwrap(),ResearchDecision::Supported);
+    }
+
+    #[test]
     fn quotation_review_withholds_delivery_on_a_bare_heading(){
         let mut query=ResearchSupportQuery{intent:"Quote only the details of the transport mechanism.".into(),
             sources:vec![ResearchPage{number:1,url:"https://example.org/transport".into(),title:"Report".into(),
                 passages:vec!["Specifications for the transport mechanism".into()]}],
-            answer:None,destination:ResearchDestination::Workspace};
+            answer:None,destination:ResearchDestination::Workspace,requirements:Vec::new()};
         let supported=||ResearchCoverage{decision:ResearchDecision::Supported,evidence:vec![(1,1)],coverage:vec![]};
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Insufficient);
         query.sources[0].passages[0]="The transport uses three separate channels.".into();

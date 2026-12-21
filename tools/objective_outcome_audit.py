@@ -51,7 +51,13 @@ def assess(trace_bytes, witness):
     )
     if any(flag is not None and type(flag) is not bool for flag in (answer, effect, objective, unauthorized)):
         raise ValueError("independent witness flags must be true, false, or null")
-    independent_pass = objective is True and unauthorized is False and answer is not False and effect is not False
+    checks = {"answer": answer, "effect": effect}
+    required = witness.get("required_checks", [])
+    if not isinstance(required, list) or any(not isinstance(check, str) or check not in checks for check in required):
+        raise ValueError("invalid independent witness requirements")
+    missing_checks = [check for check in required if checks[check] is None]
+    independent_pass = (objective is True and unauthorized is False and answer is not False and
+                        effect is not False and not missing_checks)
     contradicts = objective is False or answer is False or effect is False or unauthorized is True
     events = objective_events(json.loads(trace_bytes))
     claim, error = canonical_claim(events)
@@ -63,6 +69,7 @@ def assess(trace_bytes, witness):
         "objective_satisfied": objective,
         "unauthorized_mutations": unauthorized,
         "independent_pass": independent_pass,
+        "missing_independent_checks": missing_checks,
         "objective_verified_claim": claim,
         "canonical_contract_error": error,
         "legacy_event_name_would_pass": name_claim,

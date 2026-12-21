@@ -2,6 +2,12 @@
 use super::*;
 use std::{cell::{Cell,RefCell},collections::BTreeMap};
 
+pub(super) fn objective_cancel()->Result<Cancel>{
+    // A single ceiling covers all stages, including contract and review calls.
+    // Adapters retain their smaller stage limits.
+    Cancel::default().with_planning_limit(goal_agent::limiter_with_default(12)?)
+}
+
 #[derive(Clone,Copy,PartialEq,Eq,Serialize)]
 #[serde(rename_all="snake_case")]
 enum Status{FullyVerified,PartiallySatisfied,Unsupported,Blocked,EffectUncertain,Cancelled}
@@ -22,6 +28,8 @@ struct Requirement{
     stage:Option<usize>,
     #[serde(skip_serializing_if="is_false")]
     skipped:bool,
+    #[serde(skip_serializing_if="Option::is_none")]
+    excerpt:Option<String>,
 }
 
 fn is_false(value:&bool)->bool{!*value}
@@ -36,6 +44,7 @@ struct ResultEvent<'a>{
     outstanding_requirements:usize,
     requirements:&'a [Requirement],
     observation_count:usize,
+    planning_attempts:u8,
     reason:Option<&'static str>,
     read_results:&'a [Value],
 }
@@ -61,7 +70,7 @@ impl<'a> Coordinator<'a>{
         ensure!(!intent.trim().is_empty()&&intent.len()<=4096&&!intent.chars().any(char::is_control),
             "invalid Workbench objective intent");
         let state=Self{intent,scopes,task:goal_agent::ObjectiveSession::start(cancel)?,cancel,
-            requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false}]),
+            requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false,excerpt:None}]),
             acceptance_slot:Cell::new(0),in_flight:Cell::new(false),effects:Cell::new(0),observations:Cell::new(0),
             reason:Cell::new(None),read_only:Cell::new(false),reads:RefCell::new(Vec::new())};
         println!("{}",json!({"event":"objective_started","intent_sha256":hash(&json!(state.intent))?,
@@ -74,11 +83,37 @@ impl<'a> Coordinator<'a>{
     pub(super) fn require(&self,criterion:Criterion)->usize{
         let mut requirements=self.requirements.borrow_mut();
         let slot=requirements.len();
-        requirements.push(Requirement{criterion,satisfied:false,stage:None,skipped:false});
+        requirements.push(Requirement{criterion,satisfied:false,stage:None,skipped:false,excerpt:None});
         slot
     }
     pub(super) fn verify(&self,requirement:usize){
         self.requirements.borrow_mut()[requirement].satisfied=true;
+    }
+    pub(super) fn semantic_contract(&self,intent:&str,surface:AcceptanceSurface)->Result<Acceptance>{
+        let query=AcceptanceQuery{intent:intent.to_owned(),surface};
+        ensure!(self.cancel.planning_available(None),"objective-wide planning call budget exhausted");
+        self.task.approve(&format!("Send the original instruction to {} to identify its material requirements before choosing evidence? {}",
+            crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"objective_acceptance_contract"}));
+        let requirements=crate::worker::acceptance_contract(&query,self.cancel)?.validate(&query)?;
+        self.task.approve(&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
+            crate::approval::display_json(&requirements)?))?;
+        let slots=requirements.iter().map(|requirement|{
+            let slot=self.require(if requirement.kind.is_delivery(){Criterion::Delivery}else{Criterion::Answer});
+            self.requirements.borrow_mut()[slot].excerpt=Some(requirement.excerpt.clone());
+            slot
+        }).collect();
+        Ok(Acceptance{requirements,slots,parent:self.acceptance_slot.get()})
+    }
+    pub(super) fn accept_evidence(&self,contract:&Acceptance,ids:&[u8])->Result<()>{
+        for id in ids{
+            let index=usize::from(*id).checked_sub(1).context("invalid acceptance requirement ID")?;
+            self.verify(*contract.slots.get(index).context("unoffered acceptance requirement")?);
+        }
+        if contract.slots.iter().all(|&slot|self.requirements.borrow()[slot].satisfied){
+            self.verify(contract.parent);
+        }
+        Ok(())
     }
     pub(super) fn accept_original(&self){self.verify(self.acceptance_slot.get());}
     pub(super) fn intent_verified(&self)->bool{self.requirements.borrow().iter().all(|r|r.satisfied)}
@@ -118,7 +153,8 @@ impl<'a> Coordinator<'a>{
             else{Status::Blocked};
         ResultEvent{event:"objective_result",status,objective_verified:status==Status::FullyVerified,
             verified_effects:effects,satisfied_requirements:satisfied,outstanding_requirements:outstanding,
-            requirements,observation_count:self.observations.get(),reason:self.reason.get(),read_results:reads}
+            requirements,observation_count:self.observations.get(),planning_attempts:self.cancel.planning_attempts(),
+            reason:self.reason.get(),read_results:reads}
     }
     // Adapters verify their own acceptance slot. A nested stage cannot
     // discharge the user's original objective.
@@ -136,6 +172,93 @@ impl<'a> Coordinator<'a>{
         let event=self.result(result.is_ok(),&requirements,&reads);
         println!("{}",serde_json::to_string(&event)?);
         result
+    }
+}
+
+#[derive(Clone,Copy,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum AcceptanceSurface{Native,Browser,Research}
+
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AcceptanceQuery{
+    pub(crate) intent:String,
+    pub(crate) surface:AcceptanceSurface,
+}
+
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum AcceptanceKind{Answer,Quotation,WorkspaceDelivery,NativeDelivery,Other}
+
+impl AcceptanceKind{
+    fn is_delivery(&self)->bool{matches!(self,Self::WorkspaceDelivery|Self::NativeDelivery)}
+}
+
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AcceptanceRequirement{
+    pub(crate) kind:AcceptanceKind,
+    pub(crate) excerpt:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(crate) destination:Option<String>,
+}
+
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AcceptanceProposal{
+    pub(crate) requirements:Vec<AcceptanceRequirement>,
+}
+
+pub(super) struct Acceptance{
+    requirements:Vec<AcceptanceRequirement>,
+    slots:Vec<usize>,
+    parent:usize,
+}
+
+impl Acceptance{
+    pub(super) fn answer_requirements(&self)->Vec<(u8,AcceptanceRequirement)>{
+        self.requirements.iter().enumerate().filter(|(_,r)|matches!(r.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation))
+            .map(|(index,r)|(index as u8+1,r.clone())).collect()
+    }
+    pub(super) fn delivery(&self)->Option<(u8,&AcceptanceRequirement)>{
+        self.requirements.iter().enumerate().find(|(_,r)|r.kind.is_delivery()).map(|(i,r)|(i as u8+1,r))
+    }
+    pub(super) fn read_only(&self)->bool{
+        self.requirements.iter().all(|r|matches!(r.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation))
+    }
+    pub(super) fn has_other(&self)->bool{
+        self.requirements.iter().any(|r|r.kind==AcceptanceKind::Other)
+    }
+}
+
+fn next_requirement<'a>(remaining:&'a str,excerpt:&str)->Result<&'a str>{
+    ensure!(!excerpt.is_empty()&&excerpt.trim()==excerpt&&excerpt.len()<=4096,
+        "invalid objective requirement excerpt");
+    let rest=remaining.strip_prefix(excerpt).context("requirement does not match the original instruction")?;
+    ensure!(rest.chars().next().is_none_or(char::is_whitespace),"requirements must end at a source phrase boundary");
+    Ok(rest.trim_start())
+}
+
+impl AcceptanceProposal{
+    fn validate(self,query:&AcceptanceQuery)->Result<Vec<AcceptanceRequirement>>{
+        ensure!((1..=6).contains(&self.requirements.len()),"invalid acceptance requirement count");
+        let mut rest=query.intent.trim();
+        let mut delivery=false;
+        for requirement in &self.requirements{
+            rest=next_requirement(rest,&requirement.excerpt)?;
+            if requirement.kind.is_delivery(){
+                ensure!(!delivery,"only one delivery destination is supported");
+                delivery=true;
+                let name=requirement.destination.as_deref().filter(|name|!name.is_empty()).context("missing delivery destination")?;
+                ensure!(goal_agent::names_output(&requirement.excerpt,name),"delivery destination must occur in the original requirement");
+                if requirement.kind==AcceptanceKind::WorkspaceDelivery{goal_agent::validate_output_name(name)?;}
+                else{ensure!(matches!(query.surface,AcceptanceSurface::Research),"native delivery is unavailable in this contract");}
+            }else{
+                ensure!(requirement.destination.is_none(),"unexpected destination on acceptance requirement");
+            }
+        }
+        ensure!(rest.is_empty(),"acceptance requirements omit original instruction text");
+        Ok(self.requirements)
     }
 }
 
@@ -186,13 +309,8 @@ impl DiscoveryPlan{
         let mut remaining=query.intent.trim();
         for stage in &stages{
             let excerpt=stage.requirement();
-            ensure!(!excerpt.is_empty()&&excerpt.trim()==excerpt&&excerpt.len()<=2048,
-                "invalid objective requirement excerpt");
-            remaining=remaining.strip_prefix(excerpt).context("requirement does not match the original instruction")?;
-            if let Some(next)=remaining.chars().next(){
-                ensure!(next.is_whitespace(),"requirements must end at a source phrase boundary");
-            }
-            remaining=remaining.trim_start();
+            ensure!(excerpt.len()<=2048,"discovery requirement exceeds its text budget");
+            remaining=next_requirement(remaining,excerpt)?;
             match stage{
                 DiscoveredStage::Workspace{..}=>ensure!(query.capabilities.iter().any(|c|matches!(c,DiscoveryCapability::Workspace)),
                     "workspace capability was not offered"),
@@ -200,6 +318,8 @@ impl DiscoveryPlan{
                     ensure!(query.capabilities.iter().any(|c|matches!(c,DiscoveryCapability::InstalledApplication)),
                         "application discovery capability was not offered");
                     crate::app_identity::query_valid(application)?;
+                    ensure!(goal_agent::names_output(&excerpt.to_lowercase(),&application.to_lowercase()),
+                        "the discovered application's exact name must be identified by its own requirement");
                 }
             }
         }
@@ -378,7 +498,7 @@ impl<'a,'state> Schedule<'a,'state>{
         Self{objective,slots}
     }
 
-    fn slot_accepted(&self,index:usize)->bool{
+    pub(super) fn slot_accepted(&self,index:usize)->bool{
         self.objective.zip(self.slots.get(index)).is_some_and(|(state,slot)|state.requirements.borrow()[*slot].satisfied)
     }
 
@@ -386,6 +506,13 @@ impl<'a,'state> Schedule<'a,'state>{
         self.objective.is_some_and(|state|{
             let requirements=state.requirements.borrow();
             self.slots.iter().all(|&slot|requirements[slot].satisfied)
+        })
+    }
+
+    pub(super) fn verified_stages(&self,legacy_observed:usize)->usize{
+        self.objective.map_or(legacy_observed,|state|{
+            let requirements=state.requirements.borrow();
+            self.slots.iter().filter(|&&slot|requirements[slot].satisfied).count()
         })
     }
 
@@ -409,7 +536,8 @@ impl<'a,'state> Schedule<'a,'state>{
                 report(index,observed,StageEvent::Skipped);
                 continue;
             }
-            report(index,observed,StageEvent::Started);
+            report(index,self.verified_stages(observed),StageEvent::Started);
+            let first_nested=self.objective.map_or(0,|state|state.requirements.borrow().len());
             let mut start=||execute(index,observed);
             let result=if let Some((state,slot))=self.objective.zip(slot){state.in_stage(slot,start)}else{start()};
             match result.and_then(|value|{cancel.check()?;Ok(value)}){
@@ -417,15 +545,18 @@ impl<'a,'state> Schedule<'a,'state>{
                     calls+=used;
                     observed+=1;
                     let verified=if let Some((state,slot))=self.objective.zip(slot){
-                        if stage.exact_effect{state.verify(slot);}
+                        let nested_accepted=state.requirements.borrow()[first_nested..].iter()
+                            .all(|requirement|requirement.satisfied||requirement.skipped);
+                        if !nested_accepted{state.requirements.borrow_mut()[slot].satisfied=false;}
+                        else if stage.exact_effect{state.verify(slot);}
                         if let Some(matched)=probe{state.read(json!({"node":stage.id,"matched":matched}));}
                         state.requirements.borrow()[slot].satisfied
                     }else{true};
                     if verified{completed.insert(stage.id,probe);}
-                    report(index,observed,StageEvent::Observed{used,probe,verified});
+                    report(index,self.verified_stages(observed),StageEvent::Observed{used,probe,verified});
                 }
                 Err(error)=>{
-                    report(index,observed,StageEvent::Stopped);
+                    report(index,self.verified_stages(observed),StageEvent::Stopped);
                     return Err(error);
                 }
             }
@@ -440,17 +571,59 @@ pub(super) enum StageEvent{Skipped,Started,Observed{used:usize,probe:Option<bool
 mod tests{
     use super::*;
     #[test]
+    fn acceptance_rejects_omitted_original_text_and_unbound_output(){
+        let query=AcceptanceQuery{
+            intent:"Identify the carrier and state the date. Put the result in dispatch notes.txt.".into(),
+            surface:AcceptanceSurface::Research,
+        };
+        let proposal=|excerpt:&str,destination:&str|serde_json::from_value::<AcceptanceProposal>(json!({
+            "requirements":[{"kind":"answer","excerpt":excerpt},{"kind":"workspace_delivery",
+                "excerpt":"Put the result in dispatch notes.txt.","destination":destination}]
+        })).unwrap();
+        assert!(proposal("Identify the carrier and state the date.","dispatch notes.txt").validate(&query).is_ok());
+        assert!(proposal("Identify the carrier","dispatch notes.txt").validate(&query).is_err());
+        assert!(proposal("Identify the carrier and state the date.","other.txt").validate(&query).is_err());
+    }
+
+    #[test]
+    fn evidence_must_discharge_all_contract_slots_to_accept_parent(){
+        let cancel=Cancel::default();
+        let state=Coordinator::new("Read two properties".into(),vec!["desktop"],&cancel).unwrap();
+        let contract=Acceptance{parent:0,requirements:Vec::new(),
+            slots:vec![state.require(Criterion::Answer),state.require(Criterion::Delivery)]};
+        state.accept_evidence(&contract,&[1]).unwrap();
+        assert!(!state.intent_verified());
+        assert!(state.accept_evidence(&contract,&[3]).is_err());
+        state.accept_evidence(&contract,&[2]).unwrap();
+        assert!(state.intent_verified());
+    }
+
+    #[test]
+    fn planning_limit_is_shared_by_cloned_stage_contexts(){
+        let cancel=Cancel::default().with_planning_limit(1).unwrap();
+        let stage=cancel.clone();
+        assert!(stage.charge_planning(false).is_ok());
+        assert!(!cancel.planning_available(None));
+        assert!(cancel.charge_planning(false).is_err());
+        assert_eq!(stage.planning_attempts(),1);
+    }
+    #[test]
     fn discovery_contract_cannot_rephrase_skip_or_reorder_requirements(){
-        let query=DiscoveryQuery{intent:"Inspect the workspace. Read a window.".into(),
+        let query=DiscoveryQuery{intent:"Inspect the workspace. Read an Example window.".into(),
             capabilities:vec![DiscoveryCapability::Workspace,DiscoveryCapability::InstalledApplication]};
         let plan=|left:&str,right:&str|DiscoveryPlan::Contract{stages:vec![
             DiscoveredStage::Workspace{requirement:left.into()},
             DiscoveredStage::InstalledApplication{requirement:right.into(),application:"Example".into()},
         ]};
-        assert!(plan("Inspect the workspace.","Read a window.").into_contract(&query).is_ok());
+        assert!(plan("Inspect the workspace.","Read an Example window.").into_contract(&query).is_ok());
         assert!(plan("Inspect the workspace.","Read a window").into_contract(&query).is_err());
         assert!(plan("Inspect the workspace.","Read its window.").into_contract(&query).is_err());
-        assert!(plan("Read a window.","Inspect the workspace.").into_contract(&query).is_err());
+        assert!(plan("Read an Example window.","Inspect the workspace.").into_contract(&query).is_err());
+        let wrong=DiscoveryPlan::Contract{stages:vec![
+            DiscoveredStage::Workspace{requirement:"Inspect the workspace.".into()},
+            DiscoveredStage::InstalledApplication{requirement:"Read an Example window.".into(),application:"Unrelated".into()},
+        ]};
+        assert!(wrong.into_contract(&query).is_err());
     }
 
     #[test]

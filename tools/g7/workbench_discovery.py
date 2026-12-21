@@ -36,10 +36,19 @@ class Gateway(BaseHTTPRequestHandler):
                 stages.extend({"kind": "installed_application", "requirement": text, "application": app}
                               for text, app in zip(CLAUSES[1:], APPS, strict=True))
             proposal = {"kind": "contract", "stages": stages}
+        elif query.get("surface") == "native":
+            proposal = {"requirements": [{"kind": "answer", "excerpt": query["intent"]}]}
         elif "read_review" in query:
             wanted = APPS[query["application"]]
-            matches = [r["id"] for r in query["read_review"]["observations"] if r["automation_id"] == wanted]
-            proposal = {"observation_ids": matches}
+            review = query["read_review"]
+            matches = [row for row in review["observations"] if row["automation_id"] == wanted]
+            proposal = {
+                "observation_ids": [row["id"] for row in matches],
+                "proofs": [
+                    {"requirement_id": requirement, "observation_id": row["id"], "excerpt": row["text"]}
+                    for requirement, _ in review["requirements"] for row in matches
+                ],
+            }
         else:
             wrong = next((row["label"] for row in query["controls"]
                           if row["capability"] == "read" and row["label"] != APPS[query["application"]]), None)
