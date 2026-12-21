@@ -378,8 +378,16 @@ impl ResearchSupportQuery{
         ensure!(coverage.evidence.len()<=9,"research review citation budget");
         let mut cited=BTreeSet::new();
         for &(page,passage) in &coverage.evidence{
-            ensure!(passage>0&&self.sources.iter().any(|source|
-                source.number==page&&passage<=source.passages.len()),"coverage cited an unobserved excerpt");
+            let text=self.sources.iter().find(|source|source.number==page)
+                .and_then(|source|passage.checked_sub(1).and_then(|index|source.passages.get(index)))
+                .context("coverage cited an unobserved excerpt")?;
+            // A bare heading or identifier can be retrieved accurately without
+            // containing a statement. Preserve complete sentences and structured
+            // rows as candidate evidence for the independent semantic check.
+            if self.answer.is_none()&&!text.trim_end().ends_with(['.','!','?'])&&
+                text.matches('|').count()<4{
+                return Ok(ResearchDecision::Insufficient);
+            }
             ensure!(cited.insert((page,passage)),"coverage repeated an excerpt");
         }
         if coverage.decision==ResearchDecision::Supported{
@@ -448,11 +456,11 @@ impl ResearchReceipt{
             let page=&pages[c.page as usize-1];
             excerpts.push((c.page,Self::digest(page,&page.passages[c.passage as usize-1])?));
         }
-        Ok(Self{before_write:true,support_version:2,excerpts,output})
+        Ok(Self{before_write:true,support_version:3,excerpts,output})
     }
 
     fn resolve(self,pages:&[ResearchPage])->Result<BrowserObjective>{
-        ensure!(self.before_write&&self.support_version==2&&(1..=9).contains(&self.excerpts.len()),
+        ensure!(self.before_write&&self.support_version==3&&(1..=9).contains(&self.excerpts.len()),
             "research checkpoint needs verified semantic support");
         let mut citations=Vec::new();
         for (number,digest) in self.excerpts{
@@ -702,7 +710,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         let destination=request.desktop.as_ref().map(|d|(&d.label,&d.window.class));
         let workspace=Workspace::open(workspace)?;
         let template=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(
-            "research-support-v2",template,urls.as_slice(),destination,&application))?);
+            "research-support-v3",template,urls.as_slice(),destination,&application))?);
         let scope=SkillSession::public_research_scope(&workspace,&template)?;
         if (request.learn||SkillSession::has_public_research(cache,&scope)?)&&
             consent("Open the trusted skill cache for this exact public research template?",cancel)?{
@@ -730,7 +738,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                 let checkpoint=crate::workflow_checkpoint::Checkpoint::read(&path,&expected)?;
                 let saved:ResearchReceipt=serde_json::from_str(checkpoint.boundary())
                     .context("invalid research checkpoint receipt")?;
-                ensure!(saved.before_write&&saved.support_version==2,"checkpoint predates complete-outcome verification");
+                ensure!(saved.before_write&&saved.support_version==3,"checkpoint predates complete-outcome verification");
                 receipt=Some(saved);
                 task.approve(&format!("Consume this checkpoint and reobserve the public sources before any write? {}",
                     crate::approval::display_json(&path)?))?;
@@ -753,7 +761,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             Some(saved.resolve(&query.research)?)
         }else{
             let cached=learned_excerpts.as_ref().and_then(|excerpts|ResearchReceipt{
-                before_write:true,support_version:2,excerpts:excerpts.clone(),output:output_parameter.clone(),
+                before_write:true,support_version:3,excerpts:excerpts.clone(),output:output_parameter.clone(),
             }.resolve(&query.research).ok());
             if cached.is_some(){
                 reused=true;
@@ -1127,6 +1135,20 @@ mod tests{
             assert!(verify("supported",evidence).is_err());
         }
         assert!(verify("insufficient",json!([[1,1]])).is_err());
+    }
+
+    #[test]
+    fn quotation_review_withholds_delivery_on_a_bare_heading(){
+        let mut query=ResearchSupportQuery{intent:"Quote the details of the transport mechanism.".into(),
+            sources:vec![ResearchPage{number:1,url:"https://example.org/transport".into(),title:"Report".into(),
+                passages:vec!["Specifications for the transport mechanism".into()]}],
+            answer:None,destination:ResearchDestination::Workspace};
+        let supported=||ResearchCoverage{decision:ResearchDecision::Supported,evidence:vec![(1,1)]};
+        assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Insufficient);
+        query.sources[0].passages[0]="The transport uses three separate channels.".into();
+        assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
+        query.sources[0].passages[0]="| Property | Transport channels | Value | 3 |".into();
+        assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
     }
 
     #[test]
