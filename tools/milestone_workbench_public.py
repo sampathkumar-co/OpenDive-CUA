@@ -163,19 +163,22 @@ def main():
                 app.learn.set(True)
                 trained=run_phase()
                 app.learn.set(False)
-                if args.transfer:
-                    first=witness.read_text(encoding="utf-8-sig").splitlines()
-                    child.terminate()
-                    child.wait(timeout=5)
-                    child,witness=select_native_window()
-                    worked=run_phase()
-                    second=witness.read_text(encoding="utf-8-sig").splitlines()
-                    output_match=first==second and first[0]!=base64.b64encode(b"initial").decode("ascii")
-                else:
-                    filename="registration-review.txt"
-                    worked=run_phase(text=instruction.replace("registration-notes.txt",filename))
-                    paths=(workspace/"registration-notes.txt",workspace/filename)
-                    output_match=all(p.is_file() for p in paths) and paths[0].read_bytes()==paths[1].read_bytes()
+                output_match=False
+                worked=trained
+                if trained["verified"]:
+                    if args.transfer:
+                        first=witness.read_text(encoding="utf-8-sig").splitlines()
+                        child.terminate()
+                        child.wait(timeout=5)
+                        child,witness=select_native_window()
+                        worked=run_phase()
+                        second=witness.read_text(encoding="utf-8-sig").splitlines()
+                        output_match=first==second and first[0]!=base64.b64encode(b"initial").decode("ascii")
+                    else:
+                        filename="registration-review.txt"
+                        worked=run_phase(text=instruction.replace("registration-notes.txt",filename))
+                        paths=(workspace/"registration-notes.txt",workspace/filename)
+                        output_match=all(p.is_file() for p in paths) and paths[0].read_bytes()==paths[1].read_bytes()
                 learned_ok=(trained["verified"] and worked["verified"] and output_match and
                     any(event.get("learned") for event in trained["events"]) and
                     any(event.get("reused") for event in worked["events"]) and
@@ -183,17 +186,21 @@ def main():
                 checkpoint_ok=True
             elif args.checkpoint:
                 pause=run_phase({"mode":"pause","name":"research-verification.json"})
-                app.close()
-                root,app=make_workbench()
-                checkpoint={"mode":"resume","name":"research-verification.json"}
-                worked=run_phase(checkpoint)
-                output_path=workspace/"registration-notes.txt"
-                written=output_path.read_bytes() if output_path.is_file() else None
-                replay=run_phase(checkpoint)
-                checkpoint_ok=(not pause["verified"] and not pause["output_exists"] and
-                    any(event.get("event")=="public_research_paused" for event in pause["events"]) and
-                    worked["verified"] and written is not None and not replay["verified"] and
-                    output_path.is_file() and output_path.read_bytes()==written and replay["model_calls"]==0)
+                worked=pause
+                checkpoint_ok=False
+                if not pause["verified"] and not pause["output_exists"] and any(
+                    event.get("event")=="public_research_paused" for event in pause["events"]
+                ):
+                    app.close()
+                    root,app=make_workbench()
+                    checkpoint={"mode":"resume","name":"research-verification.json"}
+                    worked=run_phase(checkpoint)
+                    output_path=workspace/"registration-notes.txt"
+                    if worked["verified"] and output_path.is_file():
+                        written=output_path.read_bytes()
+                        replay=run_phase(checkpoint)
+                        checkpoint_ok=(not replay["verified"] and output_path.is_file() and
+                            output_path.read_bytes()==written and replay["model_calls"]==0)
             else:
                 worked=run_phase()
                 checkpoint_ok=True

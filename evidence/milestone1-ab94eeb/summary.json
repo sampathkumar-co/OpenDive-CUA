@@ -1,0 +1,103 @@
+{
+  "runtime_revision": "ab94eeb6d32855749881bc86bf5c5fad1fc121d9",
+  "qualification": false,
+  "pilot": {
+    "cases": 12,
+    "passes": 5,
+    "witness_failures": 2,
+    "blocked": 5,
+    "unsupported_completion_claims": 1,
+    "unauthorized_mutations_observed": 0,
+    "threshold": 10,
+    "manifest_sha256": "28cb00425d242d1f254b7da3e8cb1d69563c1da3e172bd16de2ee470ed3fa8f1",
+    "provider_model_attempts": 16,
+    "input_tokens": 6716,
+    "output_tokens": 246,
+    "median_ms_attempted": 9567.593,
+    "median_ms_completed": 7884.386
+  },
+  "matched_controls": {
+    "passes": 8,
+    "trials": 8,
+    "real_alternate_inference": false
+  },
+  "live_sol": "unavailable: no authorized endpoint and credential in this session",
+  "actual_spend_usd": 0,
+  "archive_sha256": "6c1c78c75dd63427490c292c7bf2eee0f093f234c1120a13bfe4dfef56d1e68a",
+  "ci": [
+    {
+      "conclusion": "success",
+      "databaseId": 50782324339,
+      "name": "OpenDive Windows workbench and installer",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782324339"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286081,
+      "name": "Gate checker",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286081"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286079,
+      "name": "Linux G1 evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286079"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286099,
+      "name": "Linux G2 accessibility fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286099"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286084,
+      "name": "Windows G1 AppContainer evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286084"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286180,
+      "name": "G3 local browser and API fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286180"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286283,
+      "name": "Windows G2 native UIA fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286283"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50782286075,
+      "name": "Rust verification",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50782286075"
+    }
+  ],
+  "windows_artifacts": {
+    "runtime_revision": "ab94eeb6d32855749881bc86bf5c5fad1fc121d9",
+    "qualification": false,
+    "signed": false,
+    "lifecycle": {
+      "installed": true,
+      "upgraded": true,
+      "uninstalled": true,
+      "qualification": false
+    },
+    "checksums": {
+      "OpenDive.zip": "6736675a06f5430ef0f1881d6f7b27e42020ae1af6803a2ae4e592caab58232a",
+      "OpenDive-Setup-Unsigned.exe": "bae2c875db442aaf8a2f8eefd094cf8103dd6bb8213ba9c6edd7e9130fd4bc0b",
+      "opendive.exe": "66314b79dcbf61a92bb6c7cd3257533fda7db46710a171a177f4bd6af31a033b",
+      "OpenDive-local.zip": "dbbbe23fc17305d5c8b7add872fb94d1d3c20768170e0db7d5ab8dd7187adf2d",
+      "OpenDive.exe": "a64be481a1efd47a54e59a103ce995c2fce20f717f34a99ec6999852f1b7acbe"
+    }
+  }
+}
