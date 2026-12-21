@@ -500,7 +500,7 @@ const RESEARCH_REVIEW:&str=r#"Review the candidate information itself before del
 
 When the instruction requests only an original quotation and answer is null, the supplied passages are the complete proposed content. A passage that directly states the requested information is sufficient; it does not need a separate summary. When a direct answer, explanation or comparison is requested, require a non-null answer addressing every part, and check its claims against those passages. An irrelevant excerpt, heading, missing fact, contradiction or unsupported inference is insufficient. Return unsupported for an effect outside the approved destination, not for the pending handoff itself.
 
-Return one JSON object: {"decision":"supported","evidence":[[1,1]]} when satisfied. Include a one-based page number and one-based passage position for each supporting source. Otherwise return {"decision":"insufficient","evidence":[]} or {"decision":"unsupported","evidence":[]}."#;
+Return one JSON object: {"decision":"supported","evidence":[[1,1]]} when satisfied. Copy each supporting passage's evidence_id exactly and include at least one from every supplied source. Otherwise return {"decision":"insufficient","evidence":[]} or {"decision":"unsupported","evidence":[]}."#;
 
 #[cfg(feature="model")]
 pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery)
@@ -508,7 +508,9 @@ pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSuppo
     query.validate()?;
     let (coverage,metrics):(crate::adaptive::goal_agent::ResearchCoverage,_)=planning_proposal_with_format(
         RESEARCH_REVIEW,&query.review_view(),true)?;
-    Ok((query.verify(coverage)?,metrics))
+    let decision=query.verify(coverage).map_err(|error|InvalidPlanningReply{
+        message:format!("invalid research review evidence: {error}"),usage:metrics.clone()})?;
+    Ok((decision,metrics))
 }
 
 #[cfg(not(feature="model"))]

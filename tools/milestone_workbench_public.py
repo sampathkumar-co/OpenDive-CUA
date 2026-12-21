@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from time import perf_counter
+from time import perf_counter, sleep
 import tkinter as tk
 from unittest.mock import patch
 from uuid import uuid4
@@ -29,6 +29,7 @@ def main():
     parser.add_argument("--model",default=MODEL)
     parser.add_argument("--local-endpoint",help="owned, literal loopback HTTP test provider")
     parser.add_argument("--recovery-calls",type=int,choices=(0,1,2),default=0)
+    parser.add_argument("--phase-timeout",type=int,default=25)
     args=parser.parse_args()
     if args.learn and args.checkpoint:
         parser.error("choose learning or checkpoint verification")
@@ -123,7 +124,15 @@ def main():
                         app.run_task(checkpoint)
                     else:
                         app.run_button.invoke()
-                    wait(root,review)
+                    deadline=perf_counter()+args.phase_timeout
+                    while app.process and perf_counter()<deadline:
+                        root.update()
+                        if review():
+                            break
+                        sleep(.01)
+                    if app.process:
+                        app.cancel()
+                        wait(root,lambda:app.process is None)
                 phase={"verified":app.final_verified,"checkpoint":checkpoint,
                        "elapsed_ms":(perf_counter()-began)*1000,"status":app.status.get(),
                        "model_calls":sum(event.get("event")=="model_call_attempt" for event in events),

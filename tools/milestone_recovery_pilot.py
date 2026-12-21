@@ -46,7 +46,7 @@ def main():
             else:
                 write(spec,{key:value for key,value in entry.items() if key not in {"route","id"}})
                 command=[str(args.browser_python),"-B",str(code/"milestone_workbench_public.py"),binary,str(raw),
-                    "--case",str(spec),"--model",args.model,"--recovery-calls","2"]
+                    "--case",str(spec),"--model",args.model,"--recovery-calls","2","--phase-timeout","90"]
                 if route in {"transfer","learn"}:
                     command+=["--transfer",str(args.fixture.resolve(strict=True))]
                 if route=="learn":
@@ -55,7 +55,7 @@ def main():
                     command.append("--checkpoint")
             with log.open("wb") as stream:
                 try:
-                    result=subprocess.run(command,stdout=stream,stderr=subprocess.STDOUT,timeout=115)
+                    result=subprocess.run(command,stdout=stream,stderr=subprocess.STDOUT,timeout=315)
                     item["result"]="witness_pass" if result.returncode==0 else "failed"
                 except subprocess.TimeoutExpired:
                     item["result"]="timed_out"

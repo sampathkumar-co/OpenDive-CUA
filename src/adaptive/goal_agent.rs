@@ -365,7 +365,12 @@ impl ResearchSupportQuery{
     }
 
     pub(crate) fn review_view(&self)->Value{
-        json!({"instruction":self.intent,"sources":self.sources,"answer":self.answer,
+        let sources:Vec<_>=self.sources.iter().map(|source|{
+            let passages:Vec<_>=source.passages.iter().enumerate().map(|(index,text)|
+                json!({"evidence_id":[source.number,index+1],"text":text})).collect();
+            json!({"url":source.url,"title":source.title,"passages":passages})
+        }).collect();
+        json!({"instruction":self.intent,"sources":sources,"answer":self.answer,
             "approved_destination":self.destination})
     }
 
