@@ -158,6 +158,7 @@ struct Offer{label:String,capability:Capability}
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
 struct ReadObservation{
+    id:u8,
     label:String,
     accessible_name:String,
     automation_id:String,
@@ -195,6 +196,22 @@ pub(crate) struct NativeObjectiveQuery{
 }
 impl NativeObjectiveQuery{
     pub(crate) fn is_read_review(&self)->bool{self.read_review.is_some()}
+    #[cfg(feature="model")]
+    pub(crate) fn resolve_read_review(&self,ids:Vec<u8>)->Result<NativeObjective>{
+        if ids.is_empty(){return Ok(NativeObjective::Abstain{});}
+        let review=self.read_review.as_ref().context("native read evidence unavailable")?;
+        ensure!(ids.len()<=4&&ids.iter().collect::<BTreeSet<_>>().len()==ids.len(),
+            "native review repeated or exceeded offered read evidence");
+        let mut goals=Vec::with_capacity(ids.len());
+        let output=review.proposed.iter().find_map(NativeGoal::output);
+        ensure!(output.is_none()||ids.len()==1,"a native text export requires one reviewed factual read");
+        for id in ids{
+            let observation=review.observations.iter().find(|row|row.id==id)
+                .context("native review referenced an unknown observation")?;
+            goals.push(NativeGoal::Read{label:observation.label.clone(),output:output.map(str::to_owned)});
+        }
+        Ok(NativeObjective::Controls{goals,follow_up:false})
+    }
     pub(crate) fn application_ready(&self)->bool{self.application_ready}
     pub(crate) fn allows_output(&self)->bool{goal_agent::names_text_output(&self.intent)}
     pub(crate) fn has_public_research(&self)->bool{self.public_research_ready}
@@ -213,7 +230,8 @@ impl NativeObjectiveQuery{
         if let Some(review)=&self.read_review{
             ensure!((1..=4).contains(&review.proposed.len())&&review.proposed.iter().all(|g|
                 matches!(g,NativeGoal::Read{..}))&&(1..=32).contains(&review.observations.len())
-                &&review.observations.iter().all(|row|valid_label(&row.label)&&valid_label(&row.text)
+                &&review.observations.iter().enumerate().all(|(index,row)|usize::from(row.id)==index+1
+                    &&valid_label(&row.label)&&valid_label(&row.text)
                     &&[&row.automation_id,&row.accessible_name].iter().all(|v|v.len()<=160&&!v.chars().any(char::is_control))),
                 "invalid bounded native read evidence");
         }
@@ -657,7 +675,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     let (Target::Uia(target),Some(text))=(&control.target,&control.value) else{continue;};
                     if !valid_label(text)||fresh.iter().filter(|other|other.offer.capability==Capability::Read
                         &&other.offer.label==control.offer.label).count()!=1{continue;}
-                    let observation=ReadObservation{label:control.offer.label.clone(),role:target.role,
+                    let observation=ReadObservation{id:observations.len() as u8+1,label:control.offer.label.clone(),role:target.role,
                         accessible_name:target.name.clone(),automation_id:target.automation_id.clone(),text:text.clone()};
                     if [&observation.accessible_name,&observation.automation_id].iter()
                         .any(|value|value.len()>160||value.chars().any(char::is_control)){continue;}

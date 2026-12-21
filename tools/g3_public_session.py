@@ -241,9 +241,18 @@ class PublicSession(Browser):
                       if(!text||seen.has(text)||utf8.encode(text).length>850)continue;
                       seen.add(text);
                       const normalized=text.toLowerCase();
-                      const score=terms.reduce((sum,term)=>sum+(normalized.includes(term)?(term.includes(".")?8:1):0),0);
-                      result.push({text,score,index:result.length});
+                      const words=normalized.split(/[^\p{L}\p{N}_.-]+/u).filter(Boolean)
+                        .map(word=>word.replace(/^[.-]+|[.-]+$/g,''));
+                      const matches=terms.map(term=>words.reduce((n,word)=>n+Number(word===term),0));
+                      result.push({text,matches,index:result.length});
                     }
+                  }
+                  const frequency=terms.map((_,i)=>result.reduce((n,item)=>n+Number(item.matches[i]>0),0));
+                  for(const item of result){
+                    const weights=item.matches.map((n,i)=>n?
+                        (1+Math.log((result.length+1)/(frequency[i]+1)))*(1+Math.min(n-1,2)/2):0);
+                    item.score=weights.reduce((sum,weight)=>sum+weight,0)+Math.max(0,...weights)/2;
+                    if(/[.!?]$/.test(item.text))item.score+=0.35;
                   }
                   return result.sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,9).map(item=>item.text);
                 }""",terms)

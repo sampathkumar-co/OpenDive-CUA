@@ -545,7 +545,9 @@ fn research_terms(intent:&str)->Vec<String>{
             !matches!(word.as_str(),"this"|"that"|"with"|"from"|"into"|"both"|"page"|"pages"|"same"|"each"|
                 "what"|"when"|"why"|"how"|"the"|"and"|"for"|"can"|"happen"|"define"|"explain"|"quote"|
                 "compare"|"find"|"extract"|"public"|"approved"|"selected"|"save"|"export"|"workspace"|"file"|"copy"|
-                "source"|"sources"|"supporting"|"relevant"|"excerpts"|"paragraph"|"paragraphs"))
+                "source"|"sources"|"supporting"|"relevant"|"excerpts"|"paragraph"|"paragraphs"|
+                "only"|"original"|"passage"|"quotation"|"quotations"|"quoting"|"defining"|"definitive"|
+                "transfer"|"receiving"|"note"|"return"|"output"|"cite"|"counts"))
         .filter(|word|!word.ends_with(".txt")&&seen.insert(word.clone()))
         .take(16).collect()
 }
