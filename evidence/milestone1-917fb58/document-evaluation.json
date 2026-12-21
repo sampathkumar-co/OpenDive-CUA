@@ -1,0 +1,50 @@
+{
+  "runtime_revision": "917fb58219d061651e89183db622eb870f5ad91f",
+  "manifest_sha256": "1e9f0b479b18d0fd78c66953ce1fa3391c0732fc65f02a318a8a86e480db0f6b",
+  "verified_positives": 6,
+  "declared_positives": 6,
+  "verified_negatives": 1,
+  "model_attempts": 0,
+  "reported_tokens": 0,
+  "false_completions_observed": 0,
+  "unauthorized_mutations_observed": 0,
+  "qualification": false,
+  "runs": [
+    {
+      "id": "work-order",
+      "elapsed_ms": 1581.785,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    },
+    {
+      "id": "seating",
+      "elapsed_ms": 1388.565,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    },
+    {
+      "id": "garden",
+      "elapsed_ms": 1342.915,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    },
+    {
+      "id": "linen",
+      "elapsed_ms": 1347.451,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    },
+    {
+      "id": "library",
+      "elapsed_ms": 1348.02,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    },
+    {
+      "id": "loading",
+      "elapsed_ms": 1386.072,
+      "verified": true,
+      "verdict": "edited buffer and new copy independently confirmed"
+    }
+  ]
+}

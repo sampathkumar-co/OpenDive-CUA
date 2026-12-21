@@ -286,3 +286,94 @@ project. [Raw traces](../../evidence/milestone1-7dc68cb/OpenDive-Discovery-Evide
 The exact hosted Windows package passed install, upgrade and uninstall.
 The installer is unsigned. The [build manifest](../../evidence/milestone1-7dc68cb/build-manifest.json)
 records the local and hosted toolchains and checksums.
+
+## Complete-outcome checks and 40-case evaluation
+
+Runtime `2aacd864c6d4353e3d81a4cc288b056ffcf69e4d` passes the full research
+instruction and its numbered clauses to the selector and independent
+reviewer. The broker requires one coverage entry per clause, rejects
+missing or repeated entries, and validates cited positions and exact
+answer excerpts before any delivery. Independent review checks meaning.
+The broker then reobserves sources and separately verifies the effect.
+Previous research receipts cannot stand in for the new coverage review.
+
+The Workbench can use a user-configured HTTPS SearXNG JSON endpoint.
+Search terms and resulting URLs require approval. OpenDive retains
+its pinned transport and isolated read-only tabs. Wikipedia remains the
+available default. Its lookup now resolves article aliases as metadata
+and requests approval for canonical article URLs before reading them.
+No authorized SearXNG instance was available for live verification in
+this pass. [SearXNG Search API](https://docs.searxng.org/dev/search_api.html)
+
+Web discovery can feed one approved Windows field named literally in
+the instruction. With destination discovery enabled, the existing
+Windows catalogue can activate one explicitly named packaged app
+after verifying research support. The destination still needs fresh
+window identity, a unique editable control, exact action consent, and
+independent verification. This route does not implement arbitrary
+multi-application scheduling or unbounded link traversal.
+
+The [declared practical cohort](../../research/milestone-1/objective-coverage-cohort.json)
+was frozen before evaluation. The separate Fresnel regression stopped
+before export when coverage was incomplete. The orbital regression
+reached planning after canonical article resolution, then stopped on
+HTTP 503. The known deterministic document edit-and-copy still passed
+in 1.471 s with zero model calls. These regressions are separate from
+the cohort results.
+
+| Practical capability | Declared | Attempted | Verified |
+| --- | ---: | ---: | ---: |
+| Public discovery | 6 | 6 | 0 |
+| Document editing and export | 6 | 6 | 0 |
+| Browser-to-Windows handoff | 6 | 6 | 0 |
+| Learned handoff replay | 6 | 3 | 0 |
+| Restart recovery | 6 | 0 | 0 |
+| Unfamiliar installed apps | 5 | 0 | 0 |
+| Opaque controls | 5 | 0 | 0 |
+
+The billing-disabled provider returned HTTP 429 during the third
+learning case. The runner stopped model use after 44 attempts and
+23,134 reported tokens. Of 40 declared cases, 21 were attempted and
+none reached independently verified completion. There were no observed
+false completions or unauthorized mutations among those attempts.
+Document paraphrases fell through the local parser to invalid or
+declined native contracts. Research failures included insufficient
+support, malformed reviewer responses, abstention, HTTP 503 and HTTP
+429. The stricter review currently fails closed too often to deliver
+reliable handoff, learning or recovery on fresh inputs. The missing
+19 cases remain in the denominator. [Evaluation results](../../evidence/milestone1-2aacd86/evaluation-summary.json)
+
+Eight local objective tests passed. The hosted x64 package passed
+install, upgrade and uninstall. The test package and its unsigned
+installer are recorded for reproducibility. Milestone 1 remains open,
+and this build should be treated as a failed functional evaluation.
+The original frozen contract, holdouts and historical evidence were
+preserved. [Build manifest](../../evidence/milestone1-2aacd86/build-manifest.json)
+
+### Local document follow-up
+
+Runtime `917fb58219d061651e89183db622eb870f5ad91f` composes a quoted
+replacement with a separately scoped new workspace copy. The parser
+requires the full instruction to match and checks whether the workspace
+scope appears before or after the filename. Unconsumed requests still
+fall through to the normal approval-bound planner. The broker observes
+exactly one old fragment, rechecks the edited buffer and independently
+reads back the new copy.
+
+All six [separately declared document cases](../../research/milestone-1/document-workbench/composition-validation.json)
+passed in the actual Workbench, with unchanged originals and no model
+calls. They took 1.343 to 1.582 s each. This follow-up used no inference
+credentials. The duplicate-fragment probe stopped in 0.554 s without
+editing or writing a copy. Five focused native objective tests passed.
+The original 40-case results remain attached to their
+original revision and were not rescored. General orchestration still
+requires fresh cross-application, browser, visual, reuse and restart
+evidence.
+
+The follow-up Windows package also passed install, upgrade and
+uninstall on its disposable CI runner. The unsigned installer,
+portable package and exact executable are covered by the
+[follow-up checksums](../../evidence/milestone1-917fb58/SHA256SUMS).
+The [document traces](../../evidence/milestone1-917fb58/OpenDive-Local-Document-Evidence.zip)
+include the independently observed buffers, workspace copies and
+ambiguous-fragment refusal.
