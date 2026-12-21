@@ -68,18 +68,19 @@ def main():
                         app.run_button.invoke()
                         def review():
                             if app.pending:
-                                approvals.append(app.review.get("1.0", "end").strip())
+                                approvals.append(app.pending["prompt"])
                                 app.allow.invoke()
                             return app.process is None
                         wait(root, review)
                     actual = target.read_text(encoding="utf-8") if target.is_file() else None
                     should_finish = existing is None
                     verified = app.final_verified and actual == value if should_finish else (
-                        not app.final_verified and actual == existing)
+                        not app.final_verified and actual == existing and
+                        any(prompt.startswith("Create this exact new text file") for prompt in approvals))
                     rows.append({"case": case_id, "instruction": instruction, "verified": verified,
                         "final_verified": app.final_verified, "expected_text": existing or value,
                         "observed_text": actual, "model_calls": app.calls, "status": app.status.get(),
-                        "approval_count": len(approvals), "elapsed_ms": (perf_counter()-start)*1000,
+                        "approvals": approvals, "approval_count": len(approvals), "elapsed_ms": (perf_counter()-start)*1000,
                         "tokens": app.tokens, "events": events,
                         "review": app.review.get("1.0", "end").strip()})
             finally:

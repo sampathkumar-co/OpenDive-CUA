@@ -49,6 +49,7 @@ def main():
     parser.add_argument("output",type=Path)
     parser.add_argument("--existing-pid",type=int,action="append",default=[],
                         help="previously verified disposable Calculator process")
+    parser.add_argument("--export",action="store_true",help="verify a new workspace text export")
     a=parser.parse_args()
     permitted = set(a.existing_pid)
     assert calc_pids() == permitted,"unexpected Calculator sessions are present"
@@ -57,7 +58,9 @@ def main():
     env.update(OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,
                OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT="1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1",
                OPENDIVE_PLANNING_API_KEY=os.environ["GEMINI_API_KEY"])
-    intent="Open Calculator and tell me the value currently displayed. Do not change the calculation."
+    filename="display-reading.txt"
+    intent=("Open Calculator and save the value currently displayed to a new file display-reading.txt. Do not change the calculation."
+            if a.export else "Open Calculator and tell me the value currently displayed. Do not change the calculation.")
     with tempfile.TemporaryDirectory(prefix="opendive-calculator-objective-") as td:
         base=Path(td)
         workspace,cache=base/"workspace",base/"cache"
@@ -99,6 +102,9 @@ def main():
                 if label.startswith("Approve these Windows outcome requirements"):
                     proposed=json.loads(data.split(". ",1)[1])
                     allow=bool(proposed["requirements"]) and all(g["kind"]=="read" for g in proposed["requirements"])
+                if label.startswith("Create this exact new text file"):
+                    output=json.loads(data)["action"]
+                    allow=a.export and output["type"]=="create" and output["path"]==filename
                 entry={"stage":label,"allowed":allow}
                 if label.startswith("Send the approved instruction"):
                     entry["offered_controls"]=json.loads(data)["controls"]
@@ -120,7 +126,9 @@ def main():
         reads = [r["text"] for event in events if event.get("event")=="native_objective_verified"
                  for r in event["reads"]]
         verified = code == 0 and ready and bool(after) and reads == [after] and (pid not in before or before[pid] == after)
-        result={"intent":intent,"verified_application_ready":ready,"verified_display":verified,
+        saved=(workspace/filename).read_text(encoding="utf-8") if (workspace/filename).is_file() else None
+        verified=verified and (saved==after if a.export else saved is None)
+        result={"intent":intent,"output_text":saved,"verified_application_ready":ready,"verified_display":verified,
                 "accessible_display_before":before,"accessible_display_after":after,"exit":code,"elapsed_ms":(perf_counter()-start)*1000,
                 "new_calculator_pids":sorted(current - permitted),"approvals":approvals,"events":events,"diagnostics":diagnostic}
         a.output.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
