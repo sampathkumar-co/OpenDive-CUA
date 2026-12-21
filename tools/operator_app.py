@@ -709,7 +709,7 @@ class Workbench:
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
-            if len(self.route_offer)!=1 or any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
+            if any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"route"},workflow=True)

@@ -6,7 +6,7 @@ use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy}
 pub(crate) mod goal_agent;
 pub(crate) mod native_objective;
 mod coordinator;
-use coordinator::{Coordinator,Criterion,Progress};
+use coordinator::{Coordinator,Criterion,Progress,Schedule,ScheduledStage,StageEvent};
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -404,7 +404,6 @@ fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origi
     Ok(model_calls)
 }
 
-#[cfg(any(target_os="linux",windows))]
 fn file_fill(intent:&str)->Option<(String,String)>{
     let (label,remaining)=quoted_literal(intent.trim().strip_prefix("fill ")?)?;
     let (path,tail)=quoted_literal(remaining.strip_prefix("with the contents of ")?)?;
@@ -442,7 +441,7 @@ fn run_browser_continuation(
             let query=BrowserQuery{intent:(*part).into(),origin:origin.into(),controls:serde_json::from_value(observed["controls"].clone())?};
             let mut source_to_verify=None;
             let local=if let Some((label,path))=file_fill(part){
-                let mut matches=query.controls.iter().filter(|control|control.label==label);
+                let mut matches=query.controls.iter().filter(|control|control.label==label||control.selector==label);
                 let control=matches.next().context("file transfer destination is absent")?;
                 ensure!(matches.next().is_none()&&matches!(control.kind,ControlKind::Edit),
                     "file transfer destination is ambiguous or cannot be filled");
@@ -1079,8 +1078,10 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
         return run_graph(workspace,cache,&r,&q,&graph,cancel,cloud,checkpoint,digest,objective);
     }
     ensure!(checkpoint.is_none(),"checkpointing requires an explicit dependency graph");
-    let (stages,decomposition_calls)=if let Some(stages)=r.stages.take(){
-        (stages,0)
+    let (stages,decomposition_calls,exact_contract)=if let Some(stages)=r.stages.take(){
+        (stages,0,false)
+    }else if let Some(stages)=objective.and_then(|_|explicit_objective_stages(&q)){
+        (stages,0,true)
     }else{
         ensure!(cloud&&q.offers.len()>=2,"supply local stages or explicitly allow model decomposition with multiple scopes");
         ensure!(consent(&format!("Send instruction and offered scope labels to {} for an ordered workflow proposal? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"workflow model consent denied");
@@ -1088,54 +1089,70 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
         println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
         let proposal=worker::workflow_cloud(&q,&cancel)?;
         let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
-        (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1)
+        (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1,false)
     };
     ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
     for stage in &stages{validate_stage(&r,&q,stage)?;}
     ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
-    let mut model_calls=decomposition_calls;
-    for (index,stage) in stages.iter().enumerate(){
+    let names:Vec<_>=(1..=stages.len()).map(|n|n.to_string()).collect();
+    let scheduled:Vec<_>=names.iter().enumerate().map(|(index,id)|ScheduledStage{
+        id,dependencies:if index==0{&[]}else{&names[index-1..index]},condition:None,exact_effect:false,
+    }).collect();
+    let schedule=Schedule::new(objective,scheduled.len());
+    let (finished,skipped,calls)=schedule.run(&scheduled,cancel,|index,_|{
+        Ok((execute_stage(workspace,cache,&r,&stages[index],cancel,cloud,objective)?,None))
+    },|index,completed,event|{
         let number=index+1;
-        println!("{}",json!({"event":"workflow_stage_start","stage":number,"completed_stages":index}));
-        let requirement=objective.map(|state|state.require(Criterion::WorkflowNode));
-        let attempt=(||{
-            cancel.check()?;
-            let calls=execute_stage(workspace,cache,&r,stage,&cancel,cloud)?;
-            cancel.check()?;
-            Ok::<_,anyhow::Error>(calls)
-        })();
-        match attempt{
-            Ok(calls)=>{
-                model_calls+=calls;
-                if let Some((state,slot))=objective.zip(requirement){state.verify(slot);}
-                println!("{}",json!({"event":"workflow_stage_verified","stage":number,"model_calls":calls}));
-            }
-            Err(error)=>{
-                println!("{}",json!({"event":"workflow_stopped","stage":number,"completed_stages":index,
-                    "verified":false,"task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()}));
-                return Err(error.context("workflow stopped; prior effects may persist"));
-            }
+        match event{
+            StageEvent::Started=>println!("{}",json!({"event":"workflow_stage_start","stage":number,"completed_stages":completed})),
+            StageEvent::Observed{used,verified,..}=>println!("{}",json!({
+                "event":if verified{"workflow_stage_verified"}else{"workflow_stage_observed"},
+                "stage":number,"model_calls":used,"verified":verified})),
+            StageEvent::Stopped=>println!("{}",json!({"event":"workflow_stopped","stage":number,"completed_stages":completed,
+                "verified":false,"task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()})),
+            StageEvent::Skipped=>{}
         }
+    }).context("workflow stopped; prior effects may persist")?;
+    if let Some(state)=objective.filter(|_|exact_contract&&calls==0&&finished==stages.len()&&skipped==0){
+        state.accept_original();
     }
-    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":stages.len(),"planned_stages":stages.len(),
-        "stage_execution_verified":true,"task_completed":false,"goal_verified":false,
+    let model_calls=decomposition_calls+calls;
+    println!("{}",json!({"event":"workflow_stages_finished","verified_stages":finished,"planned_stages":stages.len(),
+        "stage_execution_verified":skipped==0&&finished==stages.len(),"task_completed":false,"goal_verified":false,
         "model_calls":model_calls,"decomposition_model_calls":decomposition_calls,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }
 
-fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,cancel:&Cancel,cloud:bool)->Result<usize>{
+fn explicit_objective_stages(query:&RouteQuery)->Option<Vec<LocalStage>>{
+    let parts=split_commands(&query.intent," then ")?;
+    if !(2..=4).contains(&parts.len()){return None;}
+    let offers=|route|query.offers.iter().any(|offer|offer.route==route);
+    let mut stages=Vec::new();
+    for part in parts{
+        let route=if exact_workspace_question(part).is_some()&&offers(Route::Filesystem){
+            Route::Filesystem
+        }else if file_fill(part).is_some()&&offers(Route::Browser)&&offers(Route::Filesystem){
+            Route::Browser
+        }else{return None;};
+        stages.push(LocalStage::Intent{route,intent:part.to_owned()});
+    }
+    Some(stages)
+}
+
+fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,cancel:&Cancel,cloud:bool,objective:Option<&Coordinator<'_>>)->Result<usize>{
     match stage{
         LocalStage::Intent{route,intent}=>{
             let mut local=r.clone();
             local.intent=intent.clone();
-            execute_route(workspace,cache,local,*route,cancel,0,cloud,None)
+            execute_route(workspace,cache,local,*route,cancel,0,cloud,objective)
         }
         LocalStage::Transfer{source,selector}=>{
             #[cfg(any(target_os="linux",windows))]
             {
                 let request=transfer_stage(r,source,selector)?;
                 let browser=r.browser.as_ref().context("missing browser scope")?;
-                run_transfer(workspace,&browser.python,request,cancel)?;
+                run_transfer(workspace,&browser.python,request,cancel,objective)?;
+                if let Some(state)=objective{state.accept_original();}
                 Ok(0)
             }
             #[cfg(not(any(target_os="linux",windows)))]
@@ -1265,7 +1282,9 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
             }
             Mode::Resume{path}=>{
                 let saved=Checkpoint::read(&path,&scope)?;
-                let end=checkpoint_prefix(nodes,&order,saved.boundary())?;
+                let boundary=coordinator::GraphBoundary::from_checkpoint(saved.boundary())?;
+                let end=checkpoint_prefix(nodes,&order,boundary.node())?;
+                boundary.validate_prefix(end)?;
                 resume=Some((end,path));
             }
         }
@@ -1283,45 +1302,44 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
     let mut read_only=r.clone();
     read_only.learn=false;
     let stop_at=pause.as_ref().map_or(order.len(),|(index,..)|*index);
+    let scheduled:Vec<_>=order[..stop_at].iter().map(|&index|{
+        let node=&nodes[index];
+        ScheduledStage{id:&node.id,dependencies:&node.depends_on,
+            condition:node.when.as_ref().map(|when|(when.probe.as_str(),when.equals)),
+            exact_effect:!matches!(node.step,GraphStep::Stage{stage:LocalStage::Intent{..}})}
+    }).collect();
+    let schedule=Schedule::new(objective,scheduled.len());
     let run=|dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>|{
-        use std::collections::BTreeMap;
-        let mut completed=BTreeMap::new();
-        let (mut skipped,mut calls)=(0usize,0usize);
-        for (offset,i) in order[..stop_at].iter().enumerate(){
-            cancel.check()?;
-            let node=&nodes[*i];
-            if node.depends_on.iter().any(|id|!completed.contains_key(id))||
-                node.when.as_ref().is_some_and(|c|completed.get(&c.probe)!=Some(&Some(c.equals))){
-                skipped+=1;
-                println!("{}",json!({"event":"graph_node_skipped","node":node.id}));
-                continue;
-            }
-            println!("{}",json!({"event":"graph_node_started","node":node.id,"completed_nodes":completed.len()}));
+        schedule.run(&scheduled,cancel,|offset,_|{
+            let node=&nodes[order[offset]];
             let (request,allow_cloud)=if offset<prefix_len{(&read_only,false)}else{(r,cloud)};
-            let requirement=objective.map(|state|state.require(Criterion::WorkflowNode));
-            let result=execute_graph_step(workspace,cache,request,&node.step,dispatch,cancel,allow_cloud,objective).and_then(|v|{cancel.check()?;Ok(v)});
-            let (model_calls,probe)=match result{
-                Ok(v)=>v,
-                Err(e)=>{
-                    println!("{}",json!({"event":"graph_stopped","node":node.id,"completed_nodes":completed.len(),
-                        "task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()}));
-                    return Err(e.context("graph stopped; prior effects may persist"));
-                }
-            };
-            calls+=model_calls;
-            completed.insert(node.id.clone(),probe);
-            if let Some((state,slot))=objective.zip(requirement){
-                state.verify(slot);
-                if let Some(matched)=probe{state.read(json!({"node":node.id,"matched":matched}));}
+            // Preserve the established checkpoint prefix predicate. A fresh
+            // negative answer is valid for Workbench, but cannot pass a
+            // previously positive prefix precondition.
+            let state=if offset<prefix_len{None}else{objective};
+            let result=execute_graph_step(workspace,cache,request,&node.step,dispatch,cancel,allow_cloud,state)?;
+            if offset<prefix_len{
+                if let Some(objective)=objective{objective.accept_original();}
             }
-            println!("{}",json!({"event":"graph_node_verified","node":node.id,"probe":probe,"model_calls":model_calls}));
-        }
-        Ok((completed.len(),skipped,calls))
+            Ok(result)
+        },|offset,completed,event|{
+            let id=&nodes[order[offset]].id;
+            match event{
+                StageEvent::Skipped=>println!("{}",json!({"event":"graph_node_skipped","node":id})),
+                StageEvent::Started=>println!("{}",json!({"event":"graph_node_started","node":id,"completed_nodes":completed})),
+                StageEvent::Observed{used,probe,verified}=>println!("{}",json!({
+                    "event":if verified{"graph_node_verified"}else{"graph_node_observed"},
+                    "node":id,"probe":probe,"model_calls":used,"verified":verified})),
+                StageEvent::Stopped=>println!("{}",json!({"event":"graph_stopped","node":id,"completed_nodes":completed,
+                    "task_completed":false,"automatic_replay":false,"cancelled":cancel.check().is_err()})),
+            }
+        }).context("graph stopped; prior effects may persist")
     };
     if let Some((_,node,path,checkpoint))=pause.take(){
         let (verified,skipped,calls)=run(&mut |_|anyhow::bail!("browser is unavailable before checkpoint"))?;
         ensure!(verified==prefix_len&&skipped==0&&calls==0,"checkpoint prefix did not revalidate read-only");
-        checkpoint.write(&path,&node,cancel)?;
+        let boundary=if objective.is_some(){coordinator::GraphBoundary::read_only(&node,verified)?}else{node.clone()};
+        checkpoint.write(&path,&boundary,cancel)?;
         if let Some(state)=objective{state.checkpointed();}
         println!("{}",json!({"event":"workflow_graph_paused","before":node,"verified_read_nodes":verified,
             "task_completed":false,"effects_pending":false}));
@@ -1351,7 +1369,7 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
     objective:Option<&Coordinator<'_>>)->Result<(usize,Option<bool>)>{
     use crate::browser::Action as B;
     match step{
-        GraphStep::Stage{stage}=>Ok((execute_stage(workspace,cache,r,stage,cancel,cloud)?,None)),
+        GraphStep::Stage{stage}=>Ok((execute_stage(workspace,cache,r,stage,cancel,cloud,objective)?,None)),
         GraphStep::Browser{action}=>{
             ensure!(consent(&format!("Approve exact browser workflow action? {}",crate::approval::display_json(action)?),cancel)?,"graph browser action denied");
             let mutation=matches!(action,B::Fill{..}|B::Check{..}|B::Uncheck{..}|B::Select{..});
@@ -1702,10 +1720,11 @@ fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
     ensure!(bytes.len()<=65536,"transfer request budget");
     let r:TransferRequest=serde_json::from_slice(&bytes)?;r.validate()?;
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_transfer(workspace,python,r,&cancel)
+    run_transfer(workspace,python,r,&cancel,None)
  }
  #[cfg(any(target_os="linux",windows))]
- fn run_transfer(workspace:&Path,python:&Path,r:TransferRequest,cancel:&Cancel)->Result<()>{
+ fn run_transfer(workspace:&Path,python:&Path,r:TransferRequest,cancel:&Cancel,
+    objective:Option<&Coordinator<'_>>)->Result<()>{
     let start=Instant::now();let w=Workspace::open(workspace)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
     let read=Action::Read{path:r.source.clone()};
@@ -1734,10 +1753,12 @@ fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
         ensure!(action==&fill,"unexpected transfer action");
         let fresh=worker::action(&w,policy,&read,cancel)?;
         ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
+        if let Some(state)=objective{state.dispatch_mutation()?;}
         Ok(())
     },cancel)?;
     cancel.check()?;
     ensure!(performed.steps.last()==Some(&fill),"verified destination action mismatch");
+    if let Some(state)=objective{state.verify_mutation();}
     println!("{}",json!({"event":"transfer_verified","source":r.source,"destination":d.selector,"value_sha256":digest,"source_reads":3,"model_calls":0,"field_readback_verified":true,"browser_context_disposable":true,"persisted":false,"task_completed":false,"automatic_replay":false,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
  }
@@ -2022,7 +2043,11 @@ fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:
             let request:RoutedRequest=serde_json::from_value(raw)?;
             ensure!(request.stages.is_none()&&request.graph.is_none()&&request.desktop_source.is_none()
                 &&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"operator route requires one bounded intent");
-            let route=request.query()?.local_route()?.context("operator route requires one selected scope")?;
+            let query=request.query()?;
+            if objective.is_some()&&query.offers.len()>1&&explicit_objective_stages(&query).is_some(){
+                return run_workflow_request(workspace,cache,request,cloud,cancel,None,"",objective);
+            }
+            let route=query.local_route()?.context("operator route requires one selected scope")?;
             ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
             execute_route(workspace,cache,request,route,cancel,0,cloud,objective).map(|_|())
         }
