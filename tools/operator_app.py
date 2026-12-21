@@ -28,6 +28,7 @@ BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
+    "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
@@ -460,11 +461,11 @@ class Workbench:
             dialog.destroy()
             self.start(["adaptive","--operator-windows"])
 
-        def use_public_discovery():
+        def use_public_discovery(discover_destination=False):
             if not (self.objective_mode.get() and self.cloud.get()):
                 self.status.set("Enable objective planning and model access for public discovery")
                 return
-            self.set_task_scope("public_research",{"discover":True,
+            self.set_task_scope("public_research",{"discover":True,"discover_destination":discover_destination,
                                "python":str(Path(sys.executable).with_name("python.exe"))})
             dialog.destroy()
 
@@ -485,6 +486,7 @@ class Workbench:
 
         for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Public research pages",use_public),
                              ("Discover public sources",use_public_discovery),("Discover installed application",use_app_discovery),
+                             ("Discover sources and destination app",lambda:use_public_discovery(True)),
                              ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
                              ("Installed Windows application",use_installed)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
@@ -494,8 +496,8 @@ class Workbench:
         selected.pop("launch_app",None)
         selected.pop("discover_app",None)
         if route=="public_research":
-            selected={k:v for k,v in selected.items() if k=="desktop" and not offer.get("discover")}
-        elif route=="desktop" and selected.get("public_research",{}).get("discover"):
+            selected={k:v for k,v in selected.items() if k=="desktop" and not offer.get("discover_destination")}
+        elif route=="desktop" and selected.get("public_research",{}).get("discover_destination"):
             selected.pop("public_research",None)
         elif route!="desktop":
             selected.pop("public_research",None)
@@ -506,7 +508,8 @@ class Workbench:
         selected[route] = offer
         self.route_offer = selected
         self.target.set(" + ".join(
-            ("Discover public sources" if value.get("discover") else f'{len(value["urls"])} public pages') if key=="public_research" else
+            ("Discover sources and destination" if value.get("discover_destination") else
+             "Discover public sources" if value.get("discover") else f'{len(value["urls"])} public pages') if key=="public_research" else
             ("Source: " if key=="desktop_source" else "")+value["label"]
             for key,value in selected.items()))
 

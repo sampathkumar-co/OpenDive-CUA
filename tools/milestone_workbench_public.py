@@ -34,8 +34,8 @@ def main():
     expected="example.com"
     case=None
     if args.case:
-        if args.transfer or args.learn:
-            parser.error("a declared case runs an export or checkpoint test")
+        if args.learn and not args.transfer:
+            parser.error("declared learning cases require an owned destination window")
         case=json.loads(args.case.read_text(encoding="utf-8-sig"))
         if args.checkpoint and (case.get("discover") or case.get("expect_abstention")):
             parser.error("checkpoint testing requires exact source addresses and a positive objective")
@@ -55,7 +55,9 @@ def main():
             app.diagnostics.set(True)
             app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(ENDPOINT)
             app.fields["OPENDIVE_MODEL"].set(MODEL)
-            scope={"discover":True} if case and case.get("discover") else {"urls":urls}
+            scope={"urls":urls}
+            if case and case.get("discover"):
+                scope={"discover":True,"discover_destination":case.get("discover_destination",False)}
             app.set_task_scope("public_research",{**scope,"python":sys.executable})
             return root,app
 
@@ -86,10 +88,11 @@ def main():
             return child,witness
 
         try:
+            if args.transfer:
+                child,witness=select_native_window()
             if case:
                 instruction=case["instruction"]
             elif args.transfer:
-                child,witness=select_native_window()
                 instruction="Find the passage from each approved RFC that names example.com as an example domain. Transfer one relevant excerpt per RFC with source URLs into Receiving note."
             else:
                 instruction="Find the passage from each approved RFC that names example.com as an example domain. Export one relevant excerpt per RFC with source URLs to a new workspace file named registration-notes.txt."

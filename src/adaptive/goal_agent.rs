@@ -5,7 +5,15 @@ use std::{cell::Cell,time::Duration};
 
 #[derive(Clone,Copy,Debug,Deserialize,Serialize)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum DiscoveryScope{Search,InstalledApplication}
+pub(crate) enum DiscoveryScope{Search,PublicWeb,InstalledApplication}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DiscoveryPlan{
+    pub(crate) terms:Vec<String>,
+    #[serde(default)]
+    pub(crate) application:Option<String>,
+}
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -36,7 +44,8 @@ impl ObjectiveQuery{
                 json!({"position":index+1,"text":text})).collect();
             json!({"page":page.number,"title":page.title,"passages":passages})
         }).collect();
-        json!({"instruction":self.observation.intent,"pages":pages})
+        json!({"instruction":self.observation.intent,"requirements":objective_clauses(&self.observation.intent),
+            "quote_only":quote_only(&self.observation.intent),"pages":pages})
     }
     pub(crate) fn is_research(&self)->bool{!self.research.is_empty()}
     pub(crate) fn allows_output(&self)->bool{names_text_output(&self.observation.intent)}
@@ -265,6 +274,21 @@ impl CitationProposal{
 #[serde(deny_unknown_fields)]
 struct ResearchPage{number:u8,url:String,title:String,passages:Vec<String>}
 
+// Keep literal clauses in the contract so the evidence selector cannot silently
+// drop a coordinated request. The independent reviewer gets the full request
+// as well, since clause boundaries alone don't establish meaning.
+fn objective_clauses(intent:&str)->Vec<&str>{
+    intent.split(|ch|matches!(ch,';'|'?'|'\n'))
+        .flat_map(|part|part.split(". ")).flat_map(|part|part.split(" and "))
+        .map(str::trim).filter(|part|!part.is_empty()).collect()
+}
+
+fn quote_only(intent:&str)->bool{
+    let text=intent.to_ascii_lowercase();
+    ["quote only","only original quotations","only the quotation","without a summary"]
+        .iter().any(|phrase|text.contains(phrase))
+}
+
 fn validate_research_answer(answer:&str)->Result<()>{
     ensure!(!answer.trim().is_empty()&&answer.len()<=600&&!answer.chars().any(char::is_control),
         "invalid proposed research answer");
@@ -277,6 +301,26 @@ pub(crate) struct ResearchSupportQuery{
     intent:String,
     sources:Vec<ResearchPage>,
     answer:Option<String>,
+    destination:ResearchDestination,
+}
+
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum ResearchDestination{Display,Workspace,Native}
+
+#[derive(Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResearchCoverage{
+    complete_request:bool,
+    checks:Vec<ClauseCheck>,
+}
+
+#[derive(Debug,Deserialize)]
+#[serde(tag="status",rename_all="snake_case",deny_unknown_fields)]
+enum ClauseCheck{
+    Supported{clause:usize,page:u8,passage:usize,#[serde(default)] answer_excerpt:Option<String>},
+    Delivery{clause:usize},
+    Incomplete{clause:usize},
 }
 
 impl ResearchSupportQuery{
@@ -286,12 +330,49 @@ impl ResearchSupportQuery{
         RouteQuery{intent:self.intent.clone(),offers:vec![RouteOffer{route:Route::Browser,
             label:"Approved public evidence".into()}]}.validate()?;
         if let Some(answer)=&self.answer{validate_research_answer(answer)?;}
+        ensure!((1..=12).contains(&objective_clauses(&self.intent).len()),"research objective clause budget");
         for source in &self.sources{
             crate::browser::public_research_origin(&source.url)?;
             ensure!((1..=3).contains(&source.passages.len())&&source.passages.iter().all(|p|!p.is_empty()&&p.len()<=850),
                 "invalid research support passages");
         }
         Ok(())
+    }
+
+    pub(crate) fn review_view(&self)->Value{
+        json!({"instruction":self.intent,"requirements":objective_clauses(&self.intent),
+            "sources":self.sources,"answer":self.answer,"approved_destination":self.destination})
+    }
+
+    pub(crate) fn verify(&self,coverage:ResearchCoverage)->Result<bool>{
+        let count=objective_clauses(&self.intent).len();
+        if !coverage.complete_request||coverage.checks.len()!=count{return Ok(false);}
+        let mut checked=BTreeSet::new();
+        let mut substantive=false;
+        for check in coverage.checks{
+            let clause=match check{
+                ClauseCheck::Supported{clause,page,passage,answer_excerpt}=>{
+                    ensure!(page>0&&passage>0&&self.sources.iter().any(|source|
+                        source.number==page&&passage<=source.passages.len()),"coverage cited an unobserved excerpt");
+                    if let Some(answer)=&self.answer{
+                        if !answer_excerpt.as_deref().is_some_and(|excerpt|
+                            excerpt.trim().len()>=8&&answer.contains(excerpt)){return Ok(false);}
+                    }else if answer_excerpt.is_some(){return Ok(false);}
+                    substantive=true;
+                    clause
+                }
+                ClauseCheck::Delivery{clause}=>{
+                    if self.destination==ResearchDestination::Display{return Ok(false);}
+                    clause
+                }
+                ClauseCheck::Incomplete{clause}=>{
+                    ensure!((1..=count).contains(&clause),"unknown incomplete clause");
+                    return Ok(false);
+                }
+            };
+            if !(1..=count).contains(&clause)||!checked.insert(clause){return Ok(false);}
+        }
+        Ok(substantive)
     }
 }
 
@@ -303,6 +384,8 @@ struct PublicResearchOffer{
     urls:Vec<String>,
     #[serde(default)]
     discover:bool,
+    #[serde(default)]
+    discover_destination:bool,
     python:std::path::PathBuf,
 }
 
@@ -332,7 +415,7 @@ struct PublicResearchRequest{
 struct ResearchReceipt{
     before_write:bool,
     #[serde(default)]
-    support_checked:bool,
+    support_version:u8,
     excerpts:Vec<(u8,String)>,
     output:Option<String>,
 }
@@ -349,11 +432,11 @@ impl ResearchReceipt{
             let page=&pages[c.page as usize-1];
             excerpts.push((c.page,Self::digest(page,&page.passages[c.passage as usize-1])?));
         }
-        Ok(Self{before_write:true,support_checked:true,excerpts,output})
+        Ok(Self{before_write:true,support_version:2,excerpts,output})
     }
 
     fn resolve(self,pages:&[ResearchPage])->Result<BrowserObjective>{
-        ensure!(self.before_write&&self.support_checked&&(1..=9).contains(&self.excerpts.len()),
+        ensure!(self.before_write&&self.support_version==2&&(1..=9).contains(&self.excerpts.len()),
             "research checkpoint needs verified semantic support");
         let mut citations=Vec::new();
         for (number,digest) in self.excerpts{
@@ -418,19 +501,39 @@ fn query_value(value:&str)->String{
 
 #[cfg(any(windows,target_os="linux"))]
 fn discover_research_sources(
-    python:&Path,intent:&str,task:&ObjectiveSession<'_>,cancel:&Cancel,
-)->Result<Vec<String>>{
+    python:&Path,intent:&str,endpoint:Option<&str>,discover_destination:bool,
+    task:&ObjectiveSession<'_>,cancel:&Cancel,
+)->Result<(Vec<String>,Option<String>)>{
+    if let Some(url)=endpoint{
+        crate::browser::public_research_origin(url)?;
+        ensure!(!url.contains('?'),"search endpoint must have an explicit path and no existing query");
+    }
     task.approve(&format!("Send this instruction to {} to propose public search terms? {}",
         crate::planner::planning_destination()?,crate::approval::display_json(&intent)?))?;
     println!("{}",json!({"event":"model_call_attempt","phase":"public_research_discovery","call":1}));
-    let queries=worker::objective_discovery(intent,DiscoveryScope::Search,cancel)?;
+    let scope=if endpoint.is_some(){DiscoveryScope::PublicWeb}else{DiscoveryScope::Search};
+    let DiscoveryPlan{terms:queries,application}=worker::objective_discovery(intent,scope,discover_destination,cancel)?;
+    ensure!(application.is_some()==discover_destination,"no unambiguous application destination in request");
+    if let Some(name)=&application{crate::app_identity::query_valid(name)?;}
     ensure!((1..=3).contains(&queries.len())&&queries.iter().all(|q|
         !q.trim().is_empty()&&q.len()<=120&&!q.chars().any(char::is_control)),
         "no bounded public search terms were proposed");
-    task.approve(&format!("Send these exact anonymous encyclopedia searches to {PUBLIC_INDEX}? {}",
+    let service=endpoint.unwrap_or(PUBLIC_INDEX);
+    task.approve(&format!("Send these exact anonymous public searches to {service}? {}",
         crate::approval::display_json(&queries)?))?;
     let mut selected=Vec::new();
     for term in queries{
+        if let Some(url)=endpoint{
+            let url=format!("{url}?format=json&categories=general&q={}",query_value(&term));
+            let result=crate::browser::public_json_get(python,&url,cancel)?;
+            ensure!(result["query"]==term,"search response did not match the requested query");
+            let results=result["results"].as_array().context("invalid public search response")?;
+            let source=results.iter().take(10).filter_map(|entry|entry["url"].as_str())
+                .find(|url|crate::browser::public_research_origin(url).is_ok()&&
+                    !selected.iter().any(|old|old==url)).context("public search returned no eligible new result")?;
+            selected.push(source.to_owned());
+            continue;
+        }
         let url=format!("{PUBLIC_INDEX}/w/api.php?action=opensearch&format=json&namespace=0&limit=5&search={}",
             query_value(&term));
         let results=crate::browser::public_json_get(python,&url,cancel)?;
@@ -441,18 +544,42 @@ fn discover_research_sources(
             crate::browser::public_research_origin(first)?==PUBLIC_INDEX,"search candidate is outside the discovery provider");
         if !selected.iter().any(|url|url==first){selected.push(first.to_owned());}
     }
-    task.approve(&format!("Read these exact discovered pages through the encyclopedia text API? {}",
-        crate::approval::display_json(&selected)?))?;
-    Ok(selected)
+    if endpoint.is_none(){
+        task.approve(&format!("Resolve the article identities of these results through the same encyclopedia API? {}",
+            crate::approval::display_json(&selected)?))?;
+        let mut articles=Vec::new();
+        for url in &selected{
+            let title=index_title(url)?;
+            let endpoint=format!("{PUBLIC_INDEX}/w/api.php?action=query&prop=info&inprop=url&redirects=1&titles={title}&format=json&formatversion=2");
+            let response=crate::browser::public_json_get(python,&endpoint,cancel)?;
+            let pages=response["query"]["pages"].as_array().filter(|pages|pages.len()==1)
+                .context("invalid search article identity response")?;
+            ensure!(pages[0]["ns"]==0&&pages[0]["pageid"].as_u64().is_some(),"search result is not an article");
+            let article=pages[0]["fullurl"].as_str().context("search article URL missing")?;
+            index_title(article)?;
+            if !articles.iter().any(|url|url==article){articles.push(article.to_owned());}
+        }
+        selected=articles;
+        task.approve(&format!("Read these exact resolved articles through the encyclopedia text API? {}",
+            crate::approval::display_json(&selected)?))?;
+    }
+    Ok((selected,application))
 }
 
 #[cfg(any(windows,target_os="linux"))]
-fn observe_index_page(python:&Path,index:usize,url:&str,cancel:&Cancel)->Result<ResearchPage>{
+fn index_title(url:&str)->Result<&str>{
+    ensure!(crate::browser::public_research_origin(url)?==PUBLIC_INDEX,"article origin changed");
     let article=url.strip_prefix("https://en.wikipedia.org/wiki/").filter(|name|!name.is_empty()&&
         name.len()<=200&&!name.contains(['?','#','&','/','|'])).context("invalid encyclopedia article")?;
     // The result supplies an encoded path component. Reject encoded reserved
     // separators before carrying it into the fixed query parameter.
     ensure!(!article.to_ascii_lowercase().contains("%7c"),"multi-article API request denied");
+    Ok(article)
+}
+
+#[cfg(any(windows,target_os="linux"))]
+fn observe_index_page(python:&Path,index:usize,url:&str,cancel:&Cancel)->Result<ResearchPage>{
+    let article=index_title(url)?;
     let endpoint=format!("{PUBLIC_INDEX}/w/api.php?action=query&prop=extracts%7Cinfo&inprop=url&explaintext=1&exintro=1&exsentences=5&titles={article}&format=json&formatversion=2");
     let response=crate::browser::public_json_get(python,&endpoint,cancel)?;
     let pages=response["query"]["pages"].as_array().filter(|pages|pages.len()==1).context("invalid extract response")?;
@@ -461,8 +588,17 @@ fn observe_index_page(python:&Path,index:usize,url:&str,cancel:&Cancel)->Result<
         "approved article identity did not match the extract");
     let title=page["title"].as_str().context("missing article title")?.to_owned();
     let body=page["extract"].as_str().context("missing article extract")?;
-    let passages=body.lines().map(|line|line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line|!line.is_empty()&&line.len()<=850).take(9).collect();
+    let mut passages=Vec::new();
+    for line in body.lines(){
+        let clean=line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.is_empty(){continue;}
+        if clean.len()<=850{passages.push(clean);continue;}
+        // Keep long introductions when they contain complete sentences that fit
+        // the excerpt budget. Do not truncate a sentence into an assertion.
+        passages.extend(clean.split_inclusive(". ").map(str::trim)
+            .filter(|sentence|(24..=850).contains(&sentence.len())).map(str::to_owned));
+    }
+    passages.truncate(9);
     Ok(ResearchPage{number:index as u8+1,url:url.to_owned(),title,passages})
 }
 
@@ -506,28 +642,34 @@ fn verify_research_selection(
 #[cfg(any(windows,target_os="linux"))]
 pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Result<()>{
     let request:PublicResearchRequest=serde_json::from_slice(raw)?;
-    let PublicResearchOffer{mut urls,discover,python}=request.public_research;
+    let PublicResearchOffer{mut urls,discover,discover_destination,python}=request.public_research;
     ensure!(python.is_absolute()&&python.is_file(),"explicit absolute browser interpreter required");
     ensure!((discover&&urls.is_empty())||(!discover&&(1..=3).contains(&urls.len())&&
         urls.iter().collect::<BTreeSet<_>>().len()==urls.len()),"choose discovery or one to three exact public pages");
     RouteQuery{intent:request.intent.clone(),offers:vec![RouteOffer{route:Route::Browser,
         label:"Approved public pages".into()}]}.validate()?;
     #[cfg(not(windows))]
-    ensure!(request.desktop.is_none(),"public research to native requires Windows");
+    ensure!(request.desktop.is_none()&&!discover_destination,"public research to native requires Windows");
+    ensure!(!discover_destination||(discover&&request.desktop.is_none()&&!names_text_output(&request.intent)
+        &&request.checkpoint.is_none()),"discovered destination requires web discovery and one native output");
     if let Some(destination)=&request.desktop{
         destination.window.validate()?;
         ensure!(!names_text_output(&request.intent),"choose a native destination or a workspace copy");
     }
     let task=ObjectiveSession::start(cancel)?;
     let plan_budget=usize::from(limiter_with_default(3)?);
-    let destination_calls=usize::from(request.desktop.is_some());
-    ensure!(!discover||request.desktop.is_none(),"public discovery can display or export verified evidence; a named-page objective supports native transfer");
+    // Discovery already spends one planning call. Its native handoff accepts
+    // only an exact editable label named by the user and freshly observed.
+    let destination_calls=usize::from(!discover&&request.desktop.is_some());
     ensure!(plan_budget>=destination_calls,"public research objective exceeds the configured planning budget");
     let start=Instant::now();
     let mut research_calls=usize::from(discover);
+    let search_endpoint=std::env::var("OPENDIVE_PUBLIC_SEARCH_ENDPOINT").ok().filter(|url|!url.is_empty());
+    let mut application=None;
     if discover{
         ensure!(plan_budget>=research_calls+2,"public discovery requires a three-call model budget");
-        urls=discover_research_sources(&python,&request.intent,&task,cancel)?;
+        (urls,application)=discover_research_sources(&python,&request.intent,search_endpoint.as_deref(),
+            discover_destination,&task,cancel)?;
     }
     let origin=crate::browser::public_research_origin(&urls[0])?.to_owned();
     let mut learned=false;
@@ -543,7 +685,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         let destination=request.desktop.as_ref().map(|d|(&d.label,&d.window.class));
         let workspace=Workspace::open(workspace)?;
         let template=crate::workflow_checkpoint::workflow_digest(&serde_json::to_vec(&(
-            "research-support-v1",template,urls.as_slice(),destination))?);
+            "research-support-v2",template,urls.as_slice(),destination,&application))?);
         let scope=SkillSession::public_research_scope(&workspace,&template)?;
         if (request.learn||SkillSession::has_public_research(cache,&scope)?)&&
             consent("Open the trusted skill cache for this exact public research template?",cancel)?{
@@ -571,7 +713,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                 let checkpoint=crate::workflow_checkpoint::Checkpoint::read(&path,&expected)?;
                 let saved:ResearchReceipt=serde_json::from_str(checkpoint.boundary())
                     .context("invalid research checkpoint receipt")?;
-                ensure!(saved.before_write&&saved.support_checked,"checkpoint predates semantic verification");
+                ensure!(saved.before_write&&saved.support_version==2,"checkpoint predates complete-outcome verification");
                 receipt=Some(saved);
                 task.approve(&format!("Consume this checkpoint and reobserve the public sources before any write? {}",
                     crate::approval::display_json(&path)?))?;
@@ -586,14 +728,14 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
     let mut drive=|observe:&mut dyn FnMut(usize)->Result<ResearchPage>|{
         let pages=(0..urls.len()).map(&mut *observe).collect::<Result<Vec<_>>>()?;
         let mut query=ObjectiveQuery{observation:BrowserQuery{intent:request.intent.clone(),origin:origin.clone(),
-            controls:vec![]},verified_requirements:vec![],research:pages,research_destination:request.desktop.is_some()};
+            controls:vec![]},verified_requirements:vec![],research:pages,research_destination:request.desktop.is_some()||discover_destination};
         query.validate()?;
         let resuming=receipt.is_some();
         let proposal=if let Some(saved)=receipt.take(){
             saved.resolve(&query.research)?
         }else{
             let cached=learned_excerpts.as_ref().and_then(|excerpts|ResearchReceipt{
-                before_write:true,support_checked:true,excerpts:excerpts.clone(),output:output_parameter.clone(),
+                before_write:true,support_version:2,excerpts:excerpts.clone(),output:output_parameter.clone(),
             }.resolve(&query.research).ok());
             if let Some(proposal)=cached{
                 reused=true;
@@ -623,6 +765,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         let BrowserObjective::Research{citations,answer,..}=proposal else{
             anyhow::bail!("planner abstained from the public research objective");
         };
+        let answer=answer.filter(|_|!quote_only(&request.intent));
         let citations=citations.iter().map(|proposal|proposal.resolve(&query.research)).collect::<Result<Vec<_>>>()?;
         ensure!(citations.iter().collect::<BTreeSet<_>>().len()==citations.len(),"repeated public excerpt");
         let approved=query.research.iter().map(|page|{
@@ -638,9 +781,11 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
             crate::approval::display_json(&approved)?))?;
         let verified=verify_research_selection(observe,&query.research,&citations,answer.as_deref())?;
         if !reused&&!resuming{
-            let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone()};
+            let destination=if request.desktop.is_some()||discover_destination{ResearchDestination::Native}
+                else if output.is_some(){ResearchDestination::Workspace}else{ResearchDestination::Display};
+            let support=ResearchSupportQuery{intent:request.intent.clone(),sources:approved.clone(),answer:answer.clone(),destination};
             task.approve(&format!("Send the rechecked excerpts to {} for an independent support decision? {}",
-                crate::planner::planning_destination()?,crate::approval::display_json(&support)?))?;
+                crate::planner::planning_destination()?,crate::approval::display_json(&support.review_view())?))?;
             research_calls+=1;
             println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
             ensure!(worker::research_support(&support,cancel)?,
@@ -663,13 +808,20 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
                 verify_research_selection(observe,&query.research,&citations,answer.as_deref()))?;
         }
         #[cfg(windows)]
-        if let Some(destination)=&request.desktop{
+        if request.desktop.is_some()||discover_destination{
             let compact=|text:&str|text.split_whitespace().collect::<Vec<_>>().join(" ");
             let expected=compact(&verified);
             let mut reread=||verify_research_selection(observe,&query.research,&citations,answer.as_deref())
                 .map(|fresh|compact(&fresh));
-            native_objective::research_transfer(workspace,cache,request.intent.clone(),destination.clone(),
-                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread},cancel)?;
+            let activated=application.as_ref().map(|name|native_objective::activate_application(name,&task,cancel)).transpose()?;
+            let destination=match (&request.desktop,&activated){
+                (Some(destination),None)=>destination.clone(),
+                (None,Some((window,_)))=>native_objective::activated_offer(application.as_deref().unwrap(),window),
+                _=>anyhow::bail!("native destination is unavailable"),
+            };
+            native_objective::research_transfer(workspace,cache,request.intent.clone(),destination,
+                activated.as_ref().map(|(window,epoch)|(window,*epoch)),
+                native_objective::ResearchTransfer{expected:&expected,reread:&mut reread,exact_label:discover},cancel)?;
         }
         if session.is_some()&&request.learn&&!reused&&answer.is_none(){
             recipe=Some(ResearchReceipt::from_observations(&query.research,&citations,None)?.excerpts);
@@ -678,7 +830,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Re
         supported_answer=answer;
         Ok(())
     };
-    let result=if discover{
+    let result=if discover&&search_endpoint.is_none(){
         drive(&mut |index|observe_index_page(&python,index,&urls[index],cancel))
     }else{
         crate::browser::public_research_session(&python,&urls,cancel,&mut |dispatch|{
@@ -906,6 +1058,29 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
 mod tests{
     use super::*;
 
+    #[test]
+    fn independent_coverage_requires_each_clause_and_observed_evidence(){
+        let query=ResearchSupportQuery{intent:"State the delivery date and name the carrier. Export the answer.".into(),
+            sources:vec![ResearchPage{number:1,url:"https://example.org/report".into(),title:"Report".into(),
+                passages:vec!["The carrier is Parcel Delivery and delivery is on 12 May.".into()]}],
+            answer:Some("Delivery is on 12 May. The carrier is Parcel Delivery.".into()),
+            destination:ResearchDestination::Workspace};
+        let supported=|clause,excerpt:&str|json!({"clause":clause,"status":"supported","page":1,
+            "passage":1,"answer_excerpt":excerpt});
+        let delivery=json!({"clause":3,"status":"delivery"});
+        let date=supported(1,"Delivery is on 12 May");
+        let carrier=supported(2,"carrier is Parcel Delivery");
+        let verify=|checks:Vec<Value>|query.verify(serde_json::from_value(
+            json!({"complete_request":true,"checks":checks})).unwrap());
+        assert!(verify(vec![date.clone(),carrier.clone(),delivery.clone()]).unwrap());
+        assert!(!verify(vec![date.clone(),delivery.clone()]).unwrap());
+        assert!(!verify(vec![date.clone(),date.clone(),delivery.clone()]).unwrap());
+        assert!(!verify(vec![date.clone(),supported(2,"carrier is someone else"),delivery.clone()]).unwrap());
+        let mut wrong=carrier;
+        wrong["passage"]=json!(2);
+        assert!(verify(vec![date,wrong,delivery]).is_err());
+    }
+
     #[cfg(any(windows,target_os="linux"))]
     #[test]
     fn semantic_research_receipt_requires_support_and_exact_source(){
@@ -913,7 +1088,7 @@ mod tests{
             passages:vec!["Substantive public evidence.".into()]}];
         let receipt=||ResearchReceipt::from_observations(&pages,&[Citation{page:1,passage:1}],None).unwrap();
         let mut unchecked=receipt();
-        unchecked.support_checked=false;
+        unchecked.support_version=1;
         assert!(unchecked.resolve(&pages).is_err());
         let checked=receipt();
         pages[0].url="https://example.org/two".into();

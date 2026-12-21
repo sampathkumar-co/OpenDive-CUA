@@ -211,8 +211,14 @@ class PublicSession(Browser):
                         el.closest('nav,footer,header,form,[contenteditable],[hidden],[inert],[aria-hidden="true"]')||
                         !el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
                     const chunks=el.tagName==='PRE'?(el.innerText||'').split(/\n\s*\n/):[el.innerText||''];
-                    for(const chunk of chunks){
+                    for(let index=0;index<chunks.length;index++){
                       if(result.length>=320)break;
+                      let chunk=chunks[index];
+                      if(el.tagName==='PRE'&&index>0&&chunk.trim().length<=140&&
+                          !/[.!?]\s*$/.test(chunk.trim())&&/[.:]\s*$/.test(chunks[index-1].trim())&&
+                          utf8.encode(chunks[index-1]+chunk).length<=840){
+                        chunk=chunks[index-1]+' '+chunk;
+                      }
                       const text=chunk.replace(/[\x00-\x20\x7f]+/g,' ').trim();
                       if(!text||seen.has(text)||utf8.encode(text).length>850)continue;
                       seen.add(text);

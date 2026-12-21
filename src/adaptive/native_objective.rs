@@ -417,22 +417,24 @@ pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Can
 pub(super) struct ResearchTransfer<'a>{
     pub(super) expected:&'a str,
     pub(super) reread:&'a mut dyn FnMut()->Result<String>,
+    pub(super) exact_label:bool,
 }
 
 #[cfg(windows)]
 pub(super) fn research_transfer(workspace:&Path,cache:&Path,intent:String,
-    desktop:DesktopOffer,source:ResearchTransfer<'_>,cancel:&Cancel)->Result<()>{
+    desktop:DesktopOffer,bound:Option<(&Window,u64)>,source:ResearchTransfer<'_>,cancel:&Cancel)->Result<()>{
     transfer_value(source.expected)?;
     let request=RoutedRequest{intent,learn:false,use_skills:false,filesystem:None,browser:None,
         desktop:Some(desktop),desktop_source:None,stages:None,graph:None};
     request.query()?;
-    run_bound(workspace,cache,&request,None,Some(source),1,cancel)
+    let budget=u8::from(!source.exact_label);
+    run_bound(workspace,cache,&request,bound,Some(source),budget,cancel)
 }
 
 #[cfg(windows)]
 fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,
     mut research:Option<ResearchTransfer<'_>>,budget:u8,cancel:&Cancel)->Result<()>{
-    ensure!(budget>0,"objective planning budget is zero");
+    ensure!(budget>0||research.as_ref().is_some_and(|transfer|transfer.exact_label),"objective planning budget is zero");
     let task=goal_agent::ObjectiveSession::start(cancel)?;
     let start=Instant::now();
     let selected=&request.desktop.as_ref().context("desktop scope missing")?.window;
@@ -513,7 +515,15 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             let document=observed.iter().filter(|c|c.offer.label=="Document text"&&c.offer.capability==Capability::Edit).count()==1;
             let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none()&&research.is_none())
                 .then(||local_document_replacement(&request.intent)).flatten();
-            let plan=if let Some(plan)=local{
+            let plan=if research.as_ref().is_some_and(|transfer|transfer.exact_label){
+                let mut labels=observed.iter().filter(|control|control.offer.capability==Capability::Edit
+                    &&goal_agent::names_output(&request.intent,&control.offer.label));
+                let label=labels.next().context("name the exact editable destination in the approved Windows application")?
+                    .offer.label.clone();
+                ensure!(labels.next().is_none(),"the named editable destination is ambiguous");
+                NativeObjective::Controls{follow_up:false,goals:vec![
+                    NativeGoal::Fill{label,source:NativeSource::PublicResearch{}}]}
+            }else if let Some(plan)=local{
                 println!("{}",json!({"event":"local_document_replacement","model_calls":0}));
                 plan
             }else{
@@ -778,19 +788,33 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
         task.approve(&format!("Send this instruction to {} to propose one installed application name? {}",
             crate::planner::planning_destination()?,crate::approval::display_json(&launch.intent)?))?;
         println!("{}",json!({"event":"model_call_attempt","phase":"installed_application_discovery","call":1}));
-        let mut names=worker::objective_discovery(&launch.intent,goal_agent::DiscoveryScope::InstalledApplication,cancel)?;
+        let mut names=worker::objective_discovery(&launch.intent,goal_agent::DiscoveryScope::InstalledApplication,false,cancel)?.terms;
         ensure!(names.len()==1,"planner did not identify one suitable application");
         names.pop().unwrap()
     };
-    crate::app_identity::query_valid(&app_name)?;
+    let (window,epoch)=activate_application(&app_name,&task,cancel)?;
+    let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
+        desktop:Some(activated_offer(&app_name,&window)),stages:None,graph:None};
+    run_bound(workspace,cache,&request,Some((&window,epoch)),None,budget-discovery_calls,cancel)
+}
+
+#[cfg(windows)]
+pub(super) fn activated_offer(label:&str,window:&Window)->DesktopOffer{
+    DesktopOffer{label:label.to_owned(),window:crate::skills::DesktopWindow{
+        pid:window.pid,class:window.class.clone(),name:window.name.clone()}}
+}
+
+#[cfg(windows)]
+pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSession<'_>,cancel:&Cancel)->Result<(Window,u64)>{
+    crate::app_identity::query_valid(app_name)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
     task.approve(&format!("Discover installed Windows applications matching this approved name? {}",
         crate::approval::display_json(&app_name)?))?;
-    let observed=worker.action(&Action::DesktopAppCatalog{query:app_name.clone()},policy,cancel)?;
+    let observed=worker.action(&Action::DesktopAppCatalog{query:app_name.to_owned()},policy,cancel)?;
     ensure!(observed["verified"]==true&&observed["truncated"]==false,"incomplete installed application catalogue");
     let inventory:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
-    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(&app_name)
+    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(app_name)
         &&app.packaged_id().is_ok());
     let app=matches.next().context("no eligible packaged application has the exact requested name")?;
     ensure!(matches.next().is_none(),"installed application name is ambiguous");
@@ -803,11 +827,7 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
     let epoch=launched["scope_proposal"]["root_process_created"].as_u64().context("missing activated identity")?;
     println!("{}",json!({"event":"native_objective_application_ready","name":app_name,"verified":true,
         "application_pid":launched["scope_proposal"]["pid"],"ready_us":launched["ready_us"]}));
-    let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
-        desktop:Some(DesktopOffer{label:app_name,window:crate::skills::DesktopWindow{
-            pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};
-    // Carry the activated HWND and process epoch into the objective broker.
-    run_bound(workspace,cache,&request,Some((&window,epoch)),None,budget-discovery_calls,cancel)
+    Ok((window,epoch))
 }
 
 #[cfg(test)]

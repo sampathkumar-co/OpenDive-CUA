@@ -21,7 +21,7 @@ enum Request{
     BrowserCloud{query:crate::adaptive::BrowserQuery},
     BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery},
     ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery},
-    ObjectiveDiscovery{intent:String,scope:crate::adaptive::goal_agent::DiscoveryScope},
+    ObjectiveDiscovery{intent:String,scope:crate::adaptive::goal_agent::DiscoveryScope,discover_destination:bool},
     NativeObjectiveCloud{query:crate::adaptive::native_objective::NativeObjectiveQuery},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
@@ -263,8 +263,9 @@ pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSuppo
     query.validate()?;
     planning_reply(&Request::ResearchSupport{query:query.clone()},cancel)
 }
-pub(crate) fn objective_discovery(intent:&str,scope:crate::adaptive::goal_agent::DiscoveryScope,cancel:&Cancel)->Result<Vec<String>>{
-    planning_reply(&Request::ObjectiveDiscovery{intent:intent.to_owned(),scope},cancel)
+pub(crate) fn objective_discovery(intent:&str,scope:crate::adaptive::goal_agent::DiscoveryScope,
+    discover_destination:bool,cancel:&Cancel)->Result<crate::adaptive::goal_agent::DiscoveryPlan>{
+    planning_reply(&Request::ObjectiveDiscovery{intent:intent.to_owned(),scope,discover_destination},cancel)
 }
 pub(crate) fn desktop_cloud(query:&crate::adaptive::DesktopQuery,cancel:&Cancel)->Result<crate::adaptive::DesktopProposal>{
     query.validate()?;
@@ -293,7 +294,8 @@ fn perform(req:Request)->Result<Value>{
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::BrowserObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query)?)?),
         Request::ResearchSupport{query}=>Ok(serde_json::to_value(crate::planner::research_support(&query)?)?),
-        Request::ObjectiveDiscovery{intent,scope}=>Ok(serde_json::to_value(crate::planner::objective_discovery(&intent,scope)?)?),
+        Request::ObjectiveDiscovery{intent,scope,discover_destination}=>Ok(serde_json::to_value(
+            crate::planner::objective_discovery(&intent,scope,discover_destination)?)?),
         Request::NativeObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query)?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
