@@ -421,8 +421,9 @@ pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::Object
             Selection::Research{per_page,answer} if per_page.len()==query.research_pages()&&
                 per_page.iter().all(|positions|(1..=3).contains(&positions.len()))=>{
                 let citations=per_page.into_iter().enumerate().flat_map(|(index,positions)|{
-                    positions.into_iter().map(move |passage|CitationProposal::Index(
-                        Citation{page:index as u8+1,passage}))
+                    let mut seen=std::collections::BTreeSet::new();
+                    positions.into_iter().filter(move |position|seen.insert(*position))
+                        .map(move |passage|CitationProposal::Index(Citation{page:index as u8+1,passage}))
                 }).collect();
                 BrowserObjective::Research{citations,output:None,answer}
             }

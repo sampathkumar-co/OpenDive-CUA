@@ -34,9 +34,11 @@ def main():
     expected="example.com"
     case=None
     if args.case:
-        if args.transfer or args.learn or args.checkpoint:
-            parser.error("an independent case runs one export")
+        if args.transfer or args.learn:
+            parser.error("a declared case runs an export or checkpoint test")
         case=json.loads(args.case.read_text(encoding="utf-8-sig"))
+        if args.checkpoint and (case.get("discover") or case.get("expect_abstention")):
+            parser.error("checkpoint testing requires exact source addresses and a positive objective")
         urls=case["urls"]
         expected=case.get("expected","").casefold()
     with TemporaryDirectory(prefix="opendive-public-research-") as directory:
