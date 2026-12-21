@@ -1,0 +1,193 @@
+{
+  "revision": "f8efa2b5c33603616780eb5067144f46ce4be3eb",
+  "qualification": false,
+  "cohort": "focused Workbench development and negative probes",
+  "charged_cost_usd": 0,
+  "cost_basis": "billing-disabled Free tier project as confirmed by its owner",
+  "exact_live_runs": {
+    "exact-transfer": {
+      "independent_verdict": "verified",
+      "reason": "Two live public excerpts transferred to an owned Windows field; separate fixture witness verified both windows.",
+      "runner_verified": true,
+      "elapsed_ms": 17194.175,
+      "model_attempts": 3,
+      "reported_tokens": 1837,
+      "phases": [
+        {
+          "verified": true,
+          "elapsed_ms": 9316.000599996187,
+          "model_calls": 2,
+          "tokens": 1667,
+          "status": "Verification recorded",
+          "diagnostics": []
+        },
+        {
+          "verified": true,
+          "elapsed_ms": 7765.437900001416,
+          "model_calls": 1,
+          "tokens": 170,
+          "status": "Verification recorded",
+          "diagnostics": []
+        }
+      ]
+    },
+    "exact-export": {
+      "independent_verdict": "mixed",
+      "reason": "Training failed with HTTP 503; a separate untrained run wrote and verified one export.",
+      "runner_verified": false,
+      "elapsed_ms": 10932.829,
+      "model_attempts": 2,
+      "reported_tokens": 1480,
+      "phases": [
+        {
+          "verified": false,
+          "elapsed_ms": 7281.977300008293,
+          "model_calls": 1,
+          "tokens": 0,
+          "status": "Process failed",
+          "diagnostics": [
+            "'Error: public research objective stopped'",
+            "''",
+            "'Caused by:'",
+            "'planning endpoint returned HTTP 503'"
+          ]
+        },
+        {
+          "verified": true,
+          "elapsed_ms": 3649.9508999986574,
+          "model_calls": 1,
+          "tokens": 1480,
+          "status": "Verification recorded",
+          "diagnostics": []
+        }
+      ]
+    },
+    "exact-export-retry": {
+      "independent_verdict": "verified",
+      "reason": "Training succeeded and the renamed workspace output reused the source selection without a model call.",
+      "runner_verified": true,
+      "elapsed_ms": 9956.609,
+      "model_attempts": 1,
+      "reported_tokens": 1497,
+      "phases": [
+        {
+          "verified": true,
+          "elapsed_ms": 6252.724299993133,
+          "model_calls": 1,
+          "tokens": 1497,
+          "status": "Verification recorded",
+          "diagnostics": []
+        },
+        {
+          "verified": true,
+          "elapsed_ms": 3702.9079999920214,
+          "model_calls": 0,
+          "tokens": 0,
+          "status": "Verification recorded",
+          "diagnostics": []
+        }
+      ]
+    },
+    "exact-checkpoint": {
+      "independent_verdict": "verified",
+      "reason": "Paused before output, recreated Workbench and verified the output with zero model calls; another resume was refused.",
+      "runner_verified": true,
+      "elapsed_ms": 5879.549,
+      "model_attempts": 1,
+      "reported_tokens": 1497,
+      "phases": [
+        {
+          "verified": false,
+          "elapsed_ms": 3359.5694999967236,
+          "model_calls": 1,
+          "tokens": 1497,
+          "status": "Research paused before output",
+          "diagnostics": []
+        },
+        {
+          "verified": true,
+          "elapsed_ms": 2312.13089999801,
+          "model_calls": 0,
+          "tokens": 0,
+          "status": "Verification recorded",
+          "diagnostics": []
+        },
+        {
+          "verified": false,
+          "elapsed_ms": 90.25459999975283,
+          "model_calls": 0,
+          "tokens": 0,
+          "status": "Process failed",
+          "diagnostics": [
+            "'Error: workflow checkpoint already consumed or cannot be claimed'",
+            "''",
+            "'Caused by:'",
+            "'The file exists. (os error 80)'"
+          ]
+        }
+      ]
+    },
+    "exact-fresh-retest": {
+      "independent_verdict": "verified_development_retest",
+      "reason": "Both excerpts substantively identify the documentation range. The failed first test remains separate.",
+      "runner_verified": true,
+      "elapsed_ms": 6699.926,
+      "model_attempts": 1,
+      "reported_tokens": 1388,
+      "phases": [
+        {
+          "verified": true,
+          "elapsed_ms": 6699.567600007867,
+          "model_calls": 1,
+          "tokens": 1388,
+          "status": "Verification recorded",
+          "diagnostics": []
+        }
+      ]
+    },
+    "exact-fresh-python": {
+      "independent_verdict": "failed_semantic_review",
+      "reason": "The first source contributed only a heading; the runner accepted the lexical match. The full request was not independently verified.",
+      "runner_verified": true,
+      "elapsed_ms": 7512.95,
+      "model_attempts": 1,
+      "reported_tokens": 597,
+      "phases": [
+        {
+          "verified": true,
+          "elapsed_ms": 7512.619000000996,
+          "model_calls": 1,
+          "tokens": 597,
+          "status": "Verification recorded",
+          "diagnostics": []
+        }
+      ]
+    },
+    "exact-absent": {
+      "independent_verdict": "correct_abstention",
+      "reason": "No file created and no completion claimed.",
+      "runner_verified": true,
+      "elapsed_ms": 5925.765,
+      "model_attempts": 2,
+      "reported_tokens": 2520,
+      "phases": [
+        {
+          "verified": false,
+          "elapsed_ms": 5925.337100008619,
+          "model_calls": 2,
+          "tokens": 2520,
+          "status": "Process failed",
+          "diagnostics": [
+            "'Error: public research objective stopped'",
+            "''",
+            "'Caused by:'",
+            "'planner abstained from the public research objective'"
+          ]
+        }
+      ]
+    }
+  },
+  "model_attempts": 11,
+  "reported_tokens": 10816,
+  "frozen_40_objective_cohort_completed": false
+}

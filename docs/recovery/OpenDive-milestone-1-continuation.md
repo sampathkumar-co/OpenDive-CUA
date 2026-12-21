@@ -189,3 +189,53 @@ from the previously authorized Gemini environment and is never persisted.
 The exact hosted Windows package passed install, upgrade and uninstall.
 The installer signature status is NotSigned. The release manifest and
 checksums cover both the local and hosted builds.
+
+## Scoped public research and restart recovery
+
+Runtime `f8efa2b5c33603616780eb5067144f46ce4be3eb` extends the Workbench
+objective loop through the existing isolated G3 browser and G2 native
+brokers. Open **Task scope → Public research pages** and review up to three
+exact HTTPS addresses. The broker retains a separate tab per approved page.
+The planner selects by passage position. The runtime rechecks the exact
+passages and their source URLs before displaying them, creating a new named
+workspace text file, or filling one approved native field. Destination
+actions require separate review. Browser pages have read-only grants.
+
+| Requirement | Evidence and status |
+| --- | --- |
+| Public tab navigation and verified export | Live RFC and Python.org pages opened in separate tabs. The runtime checked the source documents and the written file. Open-ended search, navigation to newly discovered links, and substantive synthesis remain open. |
+| Multi-application objective and learning | Live RFC excerpts reached the owned Windows field and a separate fixture witness confirmed the exact value. A second window used a fresh native identity and reduced planner calls from two to one. General app discovery and arbitrary cross-app effects remain open. |
+| Parameterized output | A verified learned research recipe reused the selection for a different explicitly named output file. The first successful export took 6.253 s and one call. The reused export took 3.703 s with zero calls. The stored recipe contains source fingerprints. Equivalent-instruction matching across paraphrases remains open. |
+| Restart recovery | Workbench was recreated after a pause before output. A fresh broker session reverified the excerpts and wrote the output in 2.312 s with zero calls. A second resume failed before dispatch. Resuming after an uncertain mutation remains unsupported. |
+| Unfamiliar visual-only controls | The existing G4 route is retained. This pass had no verified, authorized live Sol endpoint and gathered no new unfamiliar icon-only execution evidence. |
+| Balanced application-independence evaluation | Still open. These are focused development checks. The 40-objective cohort and 90% requirement are unverified. Original frozen requirements and holdouts were unchanged. |
+
+The native transfer took 9.316 s with two calls. Replay took 7.765 s with
+one call. An RFC documentation-range task failed its first live evaluation
+when the model omitted a source and passed a development retest in 6.700 s.
+An absent-target task correctly abstained after two calls and created no
+file. The Python.org task finished in 7.513 s, but independent review
+failed it because one alleged supporting passage was only a heading.
+The runtime verified traceability and output fidelity, while the study
+still recorded a semantic failure. One exact-revision training attempt also
+stopped on HTTP 503. The raw traces preserve both failures and the earlier
+IANA header refusal. Across the exact-revision runs, there were 11 model
+attempts and 10,816 reported tokens on the billing-disabled project.
+
+The exact hosted x64 Windows package passed install, upgrade and uninstall
+on its disposable Actions runner. The installer is unsigned. The
+[release manifest](../../evidence/milestone1-f8efa2b/build-manifest.json)
+records separate local and hosted executable hashes, since the toolchains
+differ. Three focused tests passed for read-only grant enforcement and
+validated citations and output names.
+The hosted development checks also passed all five authenticated graph
+cases and all eight checkpoint cases, with zero outside requests.
+
+Run `tools/milestone_workbench_public.py` with the exact executable and a
+new evidence JSON path. `--learn` exercises a renamed output.
+`--transfer` takes the owned Windows fixture compiled from
+`research/milestone-1/ObjectiveWindow.cs`. `--checkpoint` checks restart
+and single-use consent. `--case` takes one of the case files in the
+[evidence bundle](../../evidence/milestone1-f8efa2b/OpenDive-Public-Research-Evidence.zip).
+The test uses its authorized Gemini key from the existing environment and
+does not persist it.
