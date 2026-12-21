@@ -20,6 +20,7 @@ enum Request{
     RecoveryCloud{query:crate::adaptive::RecoveryQuery},
     BrowserCloud{query:crate::adaptive::BrowserQuery},
     BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery},
+    NativeObjectiveCloud{query:crate::adaptive::native_objective::NativeObjectiveQuery},
     DesktopCloud{query:crate::adaptive::DesktopQuery},
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
@@ -242,6 +243,13 @@ pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)
     crate::adaptive::validate_browser_proposal(query,&proposal)?;
     Ok(proposal)
 }
+#[cfg(windows)]
+pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::NativeObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::native_objective::NativeObjective>{
+    query.validate()?;
+    let proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone()},cancel)?;
+    proposal.validate()?;
+    Ok(proposal)
+}
 pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::ObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::goal_agent::BrowserObjective>{
     query.validate()?;
     let proposal:crate::adaptive::goal_agent::BrowserObjective=planning_reply(&Request::BrowserObjectiveCloud{query:query.clone()},cancel)?;
@@ -274,6 +282,7 @@ fn perform(req:Request)->Result<Value>{
         Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::BrowserObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query)?)?),
+        Request::NativeObjectiveCloud{query}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query)?)?),
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
         Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),

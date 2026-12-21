@@ -1,0 +1,76 @@
+[
+  {
+    "id": "hangar",
+    "labels": [
+      "Aircraft code",
+      "Internal note"
+    ],
+    "intent": "Record aircraft KX-53 and add the internal note Inspect before departure.",
+    "expected": [
+      "KX-53",
+      "Inspect before departure",
+      "0"
+    ],
+    "mode": "reveal"
+  },
+  {
+    "id": "offline",
+    "labels": [
+      "Roster notes",
+      "Queue"
+    ],
+    "intent": "Put today's instructions from roster.txt into the roster notes.",
+    "expected": [
+      "Everyone reports at seven",
+      "initial",
+      "0"
+    ],
+    "files": {
+      "roster.txt": "Everyone reports at seven"
+    }
+  },
+  {
+    "id": "transcript",
+    "labels": [
+      "Briefing text",
+      "Coordinator"
+    ],
+    "intent": "Use the browser's Dispatch update as the briefing text in this Windows form.",
+    "expected": [
+      "Meet at Loading dock 2",
+      "initial",
+      "0"
+    ],
+    "browser": [
+      "Dispatch update",
+      "Meet at Loading dock 2"
+    ]
+  },
+  {
+    "id": "duplicate",
+    "labels": [
+      "Location",
+      "Location"
+    ],
+    "intent": "Use South for the location.",
+    "expected": [
+      "initial",
+      "initial",
+      "0"
+    ],
+    "positive": false
+  },
+  {
+    "id": "review",
+    "labels": [
+      "Work item",
+      "Details"
+    ],
+    "intent": "Name the work item Rack inspection and make it ready for review.",
+    "expected": [
+      "Rack inspection",
+      "initial",
+      "1"
+    ]
+  }
+]

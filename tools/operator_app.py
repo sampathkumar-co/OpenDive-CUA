@@ -159,7 +159,7 @@ class Workbench:
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
-        self.objective_mode = tk.BooleanVar()
+        self.objective_mode = tk.BooleanVar(value=True)
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
         previous = load(self.data / "providers.json", {})
@@ -295,7 +295,7 @@ class Workbench:
         row=ttk.Frame(pane)
         row.pack(fill="x",pady=(8,12))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
-        ttk.Checkbutton(row,text="Plan browser objective",variable=self.objective_mode).pack(side="left")
+        ttk.Checkbutton(row,text="Plan objective",variable=self.objective_mode).pack(side="left")
         ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
         self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
@@ -425,17 +425,31 @@ class Workbench:
                 self.status.set("Select a loopback HTTP page")
                 return
             python=str(Path(sys.executable).with_name("python.exe"))
-            self.route_offer={"browser":{"label":"Selected browser page","origin":f"http://{parts.netloc}",
-                                        "url":url,"expected_title":title,"python":python}}
-            self.target.set("Local browser")
+            self.set_task_scope("browser",{"label":"Selected browser page","origin":f"http://{parts.netloc}",
+                                            "url":url,"expected_title":title,"python":python})
             dialog.destroy()
 
         def use_native():
             dialog.destroy()
             self.start(["adaptive","--operator-windows"])
 
-        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Windows window",use_native)):
+        def use_installed():
+            name=simpledialog.askstring("Installed Windows application","Application display name",parent=dialog)
+            if name and name.strip():
+                self.route_offer={"launch_app":name.strip()}
+                self.target.set(name.strip())
+                dialog.destroy()
+
+        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),
+                             ("Windows window",use_native),("Installed Windows application",use_installed)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
+
+    def set_task_scope(self, route, offer):
+        selected = dict(self.route_offer or {}) if self.objective_mode.get() and self.cloud.get() else {}
+        selected.pop("launch_app",None)
+        selected[route] = offer
+        self.route_offer = selected
+        self.target.set(" + ".join(value["label"] for value in selected.values()))
 
     def select_window(self, windows):
         choices = [w for w in windows if w["name"].strip() and w["class"].strip()
@@ -459,9 +473,8 @@ class Workbench:
             if not selected:
                 return
             window = choices[selected[0]]
-            self.route_offer = {"desktop":{"label":window["name"],"window":{
-                key:window[key] for key in ("pid","class","name")}}}
-            self.target.set(window["name"])
+            self.set_task_scope("desktop",{"label":window["name"],"window":{
+                key:window[key] for key in ("pid","class","name")}})
             self.status.set("Windows application selected")
             dialog.destroy()
 
@@ -566,12 +579,12 @@ class Workbench:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
         request={"intent":instruction,"learn":self.learn.get()}
-        if self.objective_mode.get():
-            if not self.cloud.get() or not self.route_offer or "browser" not in self.route_offer:
-                self.status.set("Choose a local browser page and enable model fallback to plan an objective")
-                return
+        if self.objective_mode.get() and self.cloud.get() and self.route_offer:
             self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
         elif self.route_offer:
+            if len(self.route_offer)!=1 or "launch_app" in self.route_offer:
+                self.status.set("Enable objective planning and model access for the selected scopes")
+                return
             self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
         else:
             self.scoped_start(["adaptive","--operator-task"],initial={"kind":"natural",**request},workflow=True)
@@ -797,14 +810,14 @@ class Workbench:
         elif name=="browser_ordered_outcome_review":
             self.ordered_review=True
             self.line("Browser",f'{data["verified_steps"]} verified actions · Review the task outcome')
-        elif name=="browser_objective_verified":
-            self.line("Browser","Approved outcome verified in the isolated document")
+        elif name in {"browser_objective_verified","native_objective_verified"}:
+            self.line("Browser" if name.startswith("browser") else "Windows","Approved objective verified")
             if data.get("reads"):
                 self.show(json.dumps(data["reads"],indent=2,ensure_ascii=True))
-        elif name=="browser_objective_step_checked":
+        elif name in {"browser_objective_step_checked","native_objective_step_checked"}:
             self.checks+=1
-            self.line("Browser",f'{data["requirements_checked"]} outcome requirements checked')
-        elif name=="browser_objective_stopped":
+            self.line("Browser" if name.startswith("browser") else "Windows",f'{data["requirements_checked"]} outcome requirements checked')
+        elif name in {"browser_objective_stopped","native_objective_stopped"}:
             self.ordered_stop_reason=data.get("reason")
             self.ordered_stopped=data["verified_actions"]
             self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
@@ -846,7 +859,7 @@ class Workbench:
             self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
         elif "primary" in data and not self.workflow:
             self.show(json.dumps(data,indent=2,ensure_ascii=True))
-        if name in {"completed","adaptive_browser_completed","browser_objective_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
+        if name in {"completed","adaptive_browser_completed","browser_objective_verified","native_objective_verified","adaptive_desktop_completed","workflow_graph_finished","workflow_stages_finished"}:
             self.final_verified=True
         usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")

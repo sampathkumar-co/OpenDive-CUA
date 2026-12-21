@@ -215,7 +215,7 @@ impl Skill{
     }
 }
 #[cfg(windows)]
-fn exact_window(snapshot:&crate::semantic::Snapshot,selected:&DesktopWindow)->Result<crate::semantic::Window>{
+pub(crate) fn exact_window(snapshot:&crate::semantic::Snapshot,selected:&DesktopWindow)->Result<crate::semantic::Window>{
     snapshot.validate()?;selected.validate()?;
     ensure!(!snapshot.truncated,"incomplete window discovery");
     let mut matches=snapshot.windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);

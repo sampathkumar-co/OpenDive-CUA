@@ -84,7 +84,7 @@ impl BrowserObjective{
     }
 }
 
-fn limiter()->Result<u8>{
+pub(super) fn limiter()->Result<u8>{
     match std::env::var("OPENDIVE_OBJECTIVE_CALL_LIMIT"){
         Ok(value)=>{
             let limit:u8=value.parse().context("invalid objective planning budget")?;
@@ -94,6 +94,41 @@ fn limiter()->Result<u8>{
         Err(std::env::VarError::NotPresent)=>Ok(2),
         Err(error)=>Err(error.into()),
     }
+}
+
+pub(super) struct ObjectiveSession<'a>{
+    cancel:&'a Cancel,
+    started:Instant,
+    approval:Cell<u128>,
+    _deadline:std::sync::mpsc::Sender<()>,
+}
+
+impl<'a> ObjectiveSession<'a>{
+    pub(super) fn start(cancel:&'a Cancel)->Result<Self>{
+        let started=Instant::now();
+        let (live,ended)=std::sync::mpsc::channel();
+        let stop=cancel.clone();
+        std::thread::Builder::new().name("objective-deadline".into()).spawn(move||{
+            if ended.recv_timeout(Duration::from_secs(150))==Err(std::sync::mpsc::RecvTimeoutError::Timeout){
+                stop.stop();
+            }
+        })?;
+        Ok(Self{cancel,started,approval:Cell::new(0),_deadline:live})
+    }
+    fn check(&self)->Result<()>{
+        self.cancel.check()?;
+        ensure!(self.started.elapsed()<Duration::from_secs(150),"objective time limit exceeded");
+        Ok(())
+    }
+    pub(super) fn approve(&self,prompt:&str)->Result<()>{
+        self.check()?;
+        let start=Instant::now();
+        let allowed=consent(prompt,self.cancel)?;
+        self.approval.set(self.approval.get()+start.elapsed().as_micros());
+        ensure!(allowed,"objective approval declined");
+        self.check()
+    }
+    pub(super) fn approval_us(&self)->u128{self.approval.get()}
 }
 
 #[cfg(any(windows,target_os="linux"))]
@@ -106,31 +141,13 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
     }
     let browser=request.browser.context("objective planning requires one selected local browser page")?;
     let start=Instant::now();
-    let (_task_alive,task_end)=std::sync::mpsc::channel::<()>();
-    let deadline_cancel=cancel.clone();
-    std::thread::Builder::new().name("browser-objective-deadline".into()).spawn(move||{
-        if task_end.recv_timeout(Duration::from_secs(150))==Err(std::sync::mpsc::RecvTimeoutError::Timeout){
-            deadline_cancel.stop();
-        }
-    })?;
-    let approval_us=Cell::new(0u128);
+    let task=ObjectiveSession::start(cancel)?;
     let mut model_calls=0u8;
     let mut verified_actions=0usize;
     let mut first_useful=None;
     let mut reads=Vec::new();
-    let within_budget=||{
-        cancel.check()?;
-        ensure!(start.elapsed()<Duration::from_secs(150),"browser objective time limit exceeded");
-        Ok(())
-    };
-    let approve=|prompt:&str|{
-        within_budget()?;
-        let before=Instant::now();
-        let allowed=consent(prompt,cancel)?;
-        approval_us.set(approval_us.get()+before.elapsed().as_micros());
-        ensure!(allowed,"browser objective approval declined");
-        within_budget()
-    };
+    let within_budget=||task.check();
+    let approve=|prompt:&str|task.approve(prompt);
     let attempt=crate::browser::workflow_session(&browser.python,&browser.origin,cancel,&mut |dispatch|{
         let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
         approve(&format!("Open this exact isolated page for the objective? {}",crate::approval::display_json(&navigate)?))?;
@@ -263,13 +280,13 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel)->Result<
     });
     if let Err(error)=attempt{
         println!("{}",json!({"event":"browser_objective_stopped","verified_actions":verified_actions,
-            "task_completed":false,"model_calls":model_calls,"approval_us":approval_us.get(),
+            "task_completed":false,"model_calls":model_calls,"approval_us":task.approval_us(),
             "elapsed_us":start.elapsed().as_micros()}));
         return Err(error.context("browser objective stopped; previously approved effects may persist"));
     }
     within_budget()?;
     println!("{}",json!({"event":"browser_objective_verified","verified":true,"scope":"approved document outcome",
-        "verified_actions":verified_actions,"reads":reads,"model_calls":model_calls,"approval_us":approval_us.get(),
+        "verified_actions":verified_actions,"reads":reads,"model_calls":model_calls,"approval_us":task.approval_us(),
         "first_useful_verified_us":first_useful,"elapsed_us":start.elapsed().as_micros()}));
     Ok(())
 }

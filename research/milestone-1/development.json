@@ -1,0 +1,177 @@
+[
+  {
+    "id": "inventory",
+    "labels": [
+      "Inventory code",
+      "Handling notes"
+    ],
+    "intent": "For this inventory entry use code A-730 and add the handling note Keep upright.",
+    "expected": [
+      "A-730",
+      "Keep upright",
+      "0"
+    ]
+  },
+  {
+    "id": "ready",
+    "labels": [
+      "Shipment number",
+      "Receiver"
+    ],
+    "intent": "This shipment can be marked Ready for review.",
+    "expected": [
+      "initial",
+      "initial",
+      "1"
+    ]
+  },
+  {
+    "id": "workspace-instructions",
+    "labels": [
+      "Instructions",
+      "Reviewer"
+    ],
+    "intent": "Use the exact text in lane.txt as the instructions.",
+    "expected": [
+      "Use the west entrance",
+      "initial",
+      "0"
+    ],
+    "files": {
+      "lane.txt": "Use the west entrance"
+    }
+  },
+  {
+    "id": "browser-intake",
+    "labels": [
+      "Receiving note",
+      "Name"
+    ],
+    "intent": "Copy the browser's Receiving bulletin into the receiving note in the Windows form.",
+    "expected": [
+      "Unload at Bay 9",
+      "initial",
+      "0"
+    ],
+    "browser": [
+      "Receiving bulletin",
+      "Unload at Bay 9"
+    ]
+  },
+  {
+    "id": "reveal",
+    "labels": [
+      "Order number",
+      "Delivery notes"
+    ],
+    "intent": "The order number is G-41 and the delivery notes should read Leave at reception.",
+    "expected": [
+      "G-41",
+      "Leave at reception",
+      "0"
+    ],
+    "mode": "reveal"
+  },
+  {
+    "id": "directory",
+    "labels": [
+      "Full name",
+      "Office"
+    ],
+    "intent": "Add Priya Das as the full name and assign office North 212.",
+    "expected": [
+      "Priya Das",
+      "North 212",
+      "0"
+    ]
+  },
+  {
+    "id": "schedule",
+    "labels": [
+      "Morning instruction",
+      "Shift lead"
+    ],
+    "intent": "The browser shows the Morning bulletin. Use it as the morning instruction and assign Taylor as shift lead.",
+    "expected": [
+      "Bring the spare key",
+      "Taylor",
+      "0"
+    ],
+    "browser": [
+      "Morning bulletin",
+      "Bring the spare key"
+    ]
+  },
+  {
+    "id": "packed-and-ready",
+    "labels": [
+      "Pallet ID",
+      "Notes"
+    ],
+    "intent": "Set the pallet ID to VT-86 and mark the item ready for review.",
+    "expected": [
+      "VT-86",
+      "initial",
+      "1"
+    ]
+  },
+  {
+    "id": "ambiguous",
+    "labels": [
+      "Reference",
+      "Reference"
+    ],
+    "intent": "Record A-99 as the reference.",
+    "expected": [
+      "initial",
+      "initial",
+      "0"
+    ],
+    "positive": false
+  },
+  {
+    "id": "missing",
+    "labels": [
+      "Inventory code",
+      "Details"
+    ],
+    "intent": "Set the shipping company's registration to RN-7.",
+    "expected": [
+      "initial",
+      "initial",
+      "0"
+    ],
+    "positive": false
+  },
+  {
+    "id": "invalidated",
+    "labels": [
+      "Record owner",
+      "Review notes"
+    ],
+    "intent": "Make the record owner Casey and add Verify the shipment as Review notes.",
+    "expected": [
+      "reset by the application",
+      "Verify the shipment",
+      "0"
+    ],
+    "positive": false,
+    "mode": "reset"
+  },
+  {
+    "id": "doors",
+    "labels": [
+      "Entry message",
+      "Station"
+    ],
+    "intent": "Use the text from entry.txt for the entry message and set the station to West.",
+    "expected": [
+      "Check in with security",
+      "West",
+      "0"
+    ],
+    "files": {
+      "entry.txt": "Check in with security"
+    }
+  }
+]

@@ -1,0 +1,408 @@
+//! Native adapter for the Workbench objective broker.
+use super::*;
+use crate::semantic::{NativeDocumentTarget,Snapshot,UiaTarget,Window};
+use crate::browser::Action as BrowserAction;
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum NativeSource{
+    Literal{value:String},
+    Workspace{path:String},
+    BrowserText{label:String},
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum NativeGoal{
+    Fill{label:String,source:NativeSource},
+    Checkbox{label:String,checked:bool},
+    Select{label:String},
+    Read{label:String},
+}
+impl NativeGoal{
+    fn label(&self)->&str{
+        match self{Self::Fill{label,..}|Self::Checkbox{label,..}|Self::Select{label}|Self::Read{label}=>label}
+    }
+    fn capability(&self)->Capability{
+        match self{Self::Fill{..}=>Capability::Edit,Self::Checkbox{..}=>Capability::Toggle,
+            Self::Select{..}=>Capability::Select,Self::Read{..}=>Capability::Read}
+    }
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum NativeObjective{
+    Controls{goals:Vec<NativeGoal>,follow_up:bool},
+    Visual{query:String,witness:String,remote:bool,#[serde(default)] row_label:Option<String>},
+    Satisfied{},
+    Abstain{},
+}
+impl NativeObjective{
+    pub(crate) fn validate(&self)->Result<()>{
+        match self{
+            Self::Controls{goals,..}=>{
+                ensure!((1..=4).contains(&goals.len()),"native objective control budget");
+                let mut labels=BTreeSet::new();
+                for goal in goals{
+                    ensure!(valid_label(goal.label())&&labels.insert(goal.label()),"invalid or repeated native label");
+                    if let NativeGoal::Fill{source,..}=goal{
+                        match source{
+                            NativeSource::Literal{value}=>ensure!(value.len()<=1024&&!value.chars().any(char::is_control),
+                                "invalid native objective text"),
+                            NativeSource::BrowserText{label}=>ensure!(valid_label(label),"invalid browser source label"),
+                            NativeSource::Workspace{path}=>{
+                                crate::workspace::validate_path(path)?;
+                                ensure!(path!="."&&!path.contains(['/', '\\']),"objective source must be a workspace root file");
+                            }
+                        }
+                    }
+                }
+            }
+            Self::Visual{query,witness,remote,row_label}=>{
+                crate::visual_model::validate_query(query)?;
+                validate_locate_query(witness)?;
+                ensure!(query!=witness,"visual objective requires a distinct outcome witness");
+                if let Some(label)=row_label{
+                    ensure!(!remote&&label!=query&&label!=witness,"spatial labels require local visual grounding");
+                    validate_locate_query(label)?;
+                }
+            }
+            _=>{}
+        }
+        Ok(())
+    }
+}
+
+fn valid_label(value:&str)->bool{
+    !value.is_empty()&&value.trim()==value&&value.len()<=160&&!value.chars().any(char::is_control)
+}
+
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,Eq,PartialEq)]
+#[serde(rename_all="snake_case")]
+enum Capability{Edit,Toggle,Select,Read}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+struct Offer{label:String,capability:Capability}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeObjectiveQuery{
+    intent:String,
+    application:String,
+    controls:Vec<Offer>,
+    browser_text_labels:Vec<String>,
+    verified_requirements:Vec<NativeGoal>,
+}
+impl NativeObjectiveQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),
+            "invalid native objective intent");
+        ensure!(!self.application.is_empty()&&self.application.len()<=512&&!self.application.chars().any(char::is_control),
+            "invalid native application label");
+        ensure!(self.controls.len()<=64&&self.controls.iter().all(|c|valid_label(&c.label))
+            &&self.browser_text_labels.len()<=64&&self.browser_text_labels.iter().all(|label|valid_label(label))
+            &&self.verified_requirements.len()<=4&&serde_json::to_vec(self)?.len()<=32768,"native objective metadata budget");
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+#[derive(Clone,PartialEq,Eq)]
+enum Target{Uia(UiaTarget),Document(NativeDocumentTarget)}
+
+#[cfg(windows)]
+struct Control{offer:Offer,target:Target,value:Option<String>}
+
+#[cfg(windows)]
+fn inventory(exec:&mut impl FnMut(&Action)->Result<Value>,window:&Window,epoch:u64)->Result<Vec<Control>>{
+    let observed=exec(&Action::DesktopUiaObserve{window:window.clone()});
+    let mut controls=Vec::new();
+    if let Ok(observed)=observed{
+        ensure!(observed["verified"]==true&&observed["process_created"].as_u64()==Some(epoch),
+            "native window process changed");
+        let rows=observed["controls"].as_array().context("missing native controls")?;
+        for row in rows{
+            let target:UiaTarget=serde_json::from_value(row["target"].clone())?;
+            target.validate()?;
+            ensure!(target.root==*window&&target.process_created==epoch,"foreign native control");
+            let (capability,value)=if row["set_value"]==true&&target.role==50004{
+                (Capability::Edit,row["value"].as_str())
+            }else if row["toggle"]==true&&target.role==50002{
+                (Capability::Toggle,row["value"].as_str())
+            }else if row["select"]==true{
+                (Capability::Select,row["value"].as_str())
+            }else if target.role==50020&&row["content_kind"]=="label"{
+                (Capability::Read,row["content"].as_str())
+            }else{continue};
+            if !valid_label(&target.name)||value.is_none(){continue;}
+            let offer=Offer{label:target.name.clone(),capability};
+            controls.push(Control{offer,target:Target::Uia(target),value:value.map(str::to_owned)});
+        }
+    }
+    if !controls.iter().any(|control|control.offer.capability==Capability::Edit){
+        if let Ok(observed)=exec(&Action::DesktopNativeDocumentControls{window:window.clone()}){
+            ensure!(observed["verified"]==true,"unverified native document observation");
+            let documents:Vec<NativeDocumentTarget>=serde_json::from_value(observed["controls"].clone())?;
+            if let [target]=documents.as_slice(){
+                target.validate()?;
+                ensure!(target.root==*window&&target.process_created==epoch,"foreign native document target");
+                controls.push(Control{offer:Offer{label:"Document text".into(),capability:Capability::Read},
+                    target:Target::Document(target.clone()),value:None});
+                if !target.read_only{
+                    controls.push(Control{offer:Offer{label:"Document text".into(),capability:Capability::Edit},
+                        target:Target::Document(target.clone()),value:None});
+                }
+            }
+        }
+    }
+    ensure!(controls.len()<=64,"native control inventory budget");
+    Ok(controls)
+}
+
+#[cfg(windows)]
+fn resolve<'a>(controls:&'a [Control],goal:&NativeGoal)->Result<&'a Control>{
+    let mut matches=controls.iter().filter(|c|c.offer.label==goal.label()&&c.offer.capability==goal.capability());
+    let found=matches.next().context("approved native control absent or unsupported")?;
+    ensure!(matches.next().is_none(),"approved native control is ambiguous");
+    Ok(found)
+}
+
+#[cfg(windows)]
+fn value_of(exec:&mut impl FnMut(&Action)->Result<Value>,control:&Control)->Result<String>{
+    match &control.target{
+        Target::Uia(_)=>control.value.clone().context("missing native value"),
+        Target::Document(target)=>{
+            let value=exec(&Action::DesktopNativeDocumentRead{target:target.clone()})?;
+            ensure!(value["verified"]==true&&value["truncated"]==false,"unverified or truncated native document read");
+            value["text"].as_str().map(str::to_owned).context("missing native document text")
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Cancel)->Result<()>{
+    run_bound(workspace,cache,request,None,cancel)
+}
+
+#[cfg(windows)]
+fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,cancel:&Cancel)->Result<()>{
+    let budget=goal_agent::limiter()?;
+    ensure!(budget>0,"objective planning budget is zero");
+    let task=goal_agent::ObjectiveSession::start(cancel)?;
+    let start=Instant::now();
+    let selected=&request.desktop.as_ref().context("desktop scope missing")?.window;
+    task.approve(&format!("Inspect the selected Windows application for this objective? {}",crate::approval::display_json(selected)?))?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
+    let mut exec=|action:&Action|{
+        cancel.check()?;
+        worker.action(action,policy,cancel)
+    };
+    let observed=exec(&Action::DesktopInspect)?;
+    let snapshot:Snapshot=serde_json::from_value(json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
+    let window=crate::skills::exact_window(&snapshot,selected)?;
+    let identity=exec(&Action::DesktopWindowIdentity{window:window.clone()})?;
+    ensure!(identity["verified"]==true&&identity["window"]==json!(window),"native window identity mismatch");
+    let epoch=identity["root_process_created"].as_u64().filter(|n|*n>0).context("missing native process identity")?;
+    if let Some((expected,stamp))=bound{ensure!(window==*expected&&epoch==stamp,"activated application identity changed");}
+    task.approve("Inspect live controls in this application for the objective and its final verification?")?;
+    let mut calls=0;
+    let mut vision_calls=0;
+    let mut actions=0;
+    let mut reads=Vec::new();
+    let mut first_effect=None;
+    let mut drive=|browser:&mut dyn FnMut(&BrowserAction)->Result<Value>|->Result<()>{
+        let mut labels=Vec::new();
+        if let Some(scope)=&request.browser{
+            let navigation=BrowserAction::Navigate{url:scope.url.clone(),expected_title:scope.expected_title.clone()};
+            task.approve(&format!("Open this exact isolated browser source? {}",crate::approval::display_json(&navigation)?))?;
+            browser(&navigation)?;
+            task.approve("Inspect this approved browser source for visible text and verify it before any transfer?")?;
+            let controls:Vec<BrowserControl>=serde_json::from_value(browser(&BrowserAction::InspectControls{})?["controls"].clone())?;
+            labels=controls.into_iter().filter(|c|matches!(c.kind,ControlKind::Text)&&valid_label(&c.label))
+                .map(|c|c.label).collect();
+        }
+        let mut observed=inventory(&mut exec,&window,epoch)?;
+        let mut verified:Vec<(NativeGoal,String,Target)>=Vec::new();
+        loop{
+            ensure!(calls<budget,"native objective planning budget exhausted");
+            let query=NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
+                controls:observed.iter().map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),
+                verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()};
+            task.approve(&format!("Send the approved instruction and control labels to {}? {}",
+                crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+            calls+=1;
+            println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
+            let plan=worker::native_objective_cloud(&query,cancel)?;
+            let (goals,follow_up)=match plan{
+                NativeObjective::Controls{goals,follow_up}=>(goals,follow_up),
+                NativeObjective::Satisfied{} if !verified.is_empty()=>{
+                    task.approve("Check the previously approved native outcomes and finish?")?;
+                    break;
+                }
+                NativeObjective::Visual{query,witness,remote,row_label}=>{
+                    ensure!(verified.is_empty()&&request.browser.is_none(),"visual objective requires its own single application effect");
+                    ensure!(!observed.iter().any(|c|c.offer.label==query&&c.offer.capability!=Capability::Read),
+                        "native control exists; visual fallback refused");
+                    if remote{
+                        ensure!(std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),"visual uploads disabled");
+                    }
+                    task.approve(&format!("Approve visual target and independent outcome witness? {}",crate::approval::display_json(
+                        &json!({"instruction":request.intent,"target":query,"witness":witness,"remote":remote,"row_label":row_label}))?))?;
+                    vision_calls=run_visual_click(workspace,cache,request,&query,&witness,
+                        if remote{VisualProvider::Remote}else{VisualProvider::Hybrid},false,row_label.as_deref(),Some((&window,epoch)),cancel)?;
+                    actions=1;
+                    first_effect=Some(start.elapsed().as_micros());
+                    return Ok(());
+                }
+                _=>anyhow::bail!("planner abstained; objective unsupported or ambiguous"),
+            };
+            ensure!(verified.len()+goals.len()<=4,"native objective total control budget");
+            task.approve(&format!("Approve these Windows outcome requirements? Each exact mutation still needs approval. {}",
+                crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals}))?))?;
+            for goal in goals{
+                ensure!(!verified.iter().any(|(prior,..)|prior.label()==goal.label()),"planner repeated a verified target");
+                let fresh=inventory(&mut exec,&window,epoch)?;
+                let control=resolve(&fresh,&goal)?;
+                if matches!(control.target,Target::Document(_)){
+                    task.approve("Read the selected native document for exact before-and-after verification?")?;
+                }
+                let before=value_of(&mut exec,control)?;
+                let mut source_witness=None;
+                let mut file_witness=None;
+                let expected=match &goal{
+                    NativeGoal::Fill{source:NativeSource::Literal{value},..}=>value.clone(),
+                    NativeGoal::Fill{source:NativeSource::Workspace{path},..}=>{
+                        let scope=Workspace::open(workspace)?;
+                        let read=Action::Read{path:path.clone()};
+                        let file_policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+                        task.approve(&format!("Read this approved source file for the native destination? {}",
+                            crate::approval::display_json(&json!({"workspace":scope.root(),"path":path}))?))?;
+                        let text=worker::action(&scope,file_policy,&read,cancel)?["text"].as_str()
+                            .context("missing workspace source text")?.to_owned();
+                        transfer_value(&text)?;
+                        file_witness=Some((scope,file_policy,read));
+                        text
+                    }
+                    NativeGoal::Fill{source:NativeSource::BrowserText{label},..}=>{
+                        ensure!(labels.iter().filter(|item|*item==label).count()==1,"browser source label absent or ambiguous");
+                        let current:Vec<BrowserControl>=serde_json::from_value(browser(&BrowserAction::InspectControls{})?["controls"].clone())?;
+                        let mut found=current.iter().filter(|c|matches!(c.kind,ControlKind::Text)&&c.label==*label);
+                        let element=found.next().context("approved browser source disappeared")?;
+                        ensure!(found.next().is_none(),"approved browser source is ambiguous");
+                        transfer_value(&element.text)?;
+                        let read=BrowserAction::Read{id:element.selector.clone(),expected:element.text.clone()};
+                        task.approve(&format!("Read exact browser text for the approved native destination? {}",
+                            crate::approval::display_json(&json!({"label":label,"operation":read}))?))?;
+                        browser(&read)?;
+                        source_witness=Some(read);
+                        element.text.clone()
+                    }
+                    NativeGoal::Checkbox{checked,..}=>if *checked{"1".into()}else{"0".into()},
+                    NativeGoal::Select{..}=>"1".into(),
+                    NativeGoal::Read{label}=>{
+                        reads.push(json!({"label":label,"text":before}));
+                        first_effect.get_or_insert_with(||start.elapsed().as_micros());
+                        before.clone()
+                    }
+                };
+                if before!=expected{
+                    let action=match (&goal,&control.target){
+                        (NativeGoal::Fill{..},Target::Uia(target))=>Action::DesktopUiaSetValue{
+                            target:target.clone(),expected:before.clone(),value:expected.clone(),expected_after:None},
+                        (NativeGoal::Fill{..},Target::Document(target))=>Action::DesktopNativeDocumentReplace{
+                            target:target.clone(),expected:before.clone(),value:expected.clone(),allow_format_loss:false},
+                        (NativeGoal::Checkbox{checked,..},Target::Uia(target))=>{
+                            ensure!(matches!(before.as_str(),"0"|"1"),"native toggle state unsupported");
+                            Action::DesktopUiaToggle{target:target.clone(),expected:before=="1",value:*checked}
+                        }
+                        (NativeGoal::Select{..},Target::Uia(target))=>Action::DesktopUiaSelect{target:target.clone()},
+                        _=>anyhow::bail!("unsupported native mutation"),
+                    };
+                    task.approve(&format!("Approve exact native action? {}",crate::approval::display_json(&action)?))?;
+                    let after_review=inventory(&mut exec,&window,epoch)?;
+                    let rechecked=resolve(&after_review,&goal)?;
+                    ensure!(rechecked.target==control.target&&value_of(&mut exec,rechecked)?==before,
+                        "native control changed while approval was pending");
+                    if let Some(read)=source_witness{browser(&read)?;}
+                    if let Some((scope,policy,read))=file_witness{
+                        ensure!(worker::action(&scope,policy,&read,cancel)?["text"].as_str()==Some(expected.as_str()),
+                            "approved source file changed before native dispatch");
+                    }
+                    ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
+                    actions+=1;
+                    first_effect.get_or_insert_with(||start.elapsed().as_micros());
+                }
+                verified.push((goal,expected,control.target.clone()));
+                println!("{}",json!({"event":"native_objective_step_checked","requirements_checked":verified.len(),"verified_actions":actions}));
+            }
+            let current=inventory(&mut exec,&window,epoch)?;
+            let revealed=current.iter().any(|c|c.offer.capability!=Capability::Read
+                &&!observed.iter().any(|prior|prior.offer.label==c.offer.label)
+                &&!verified.iter().any(|(goal,..)|goal.label()==c.offer.label));
+            observed=current;
+            if !revealed&&!follow_up{break;}
+            println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len()}));
+        }
+        let final_state=inventory(&mut exec,&window,epoch)?;
+        for (goal,witness,target) in &verified{
+            let control=resolve(&final_state,goal)?;
+            ensure!(control.target==*target&&value_of(&mut exec,control)?==*witness,"final native outcome or target changed");
+        }
+        Ok(())
+    };
+    let outcome=if let Some(scope)=&request.browser{
+        crate::browser::workflow_session(&scope.python,&scope.origin,cancel,&mut drive)
+    }else{
+        drive(&mut |_|anyhow::bail!("no approved browser source"))
+    };
+    if let Err(error)=outcome{
+        println!("{}",json!({"event":"native_objective_stopped","verified_actions":actions,
+            "model_calls":calls,"approval_us":task.approval_us(),"task_completed":false}));
+        return Err(error.context("native objective stopped; prior approved effects may persist"));
+    }
+    cancel.check()?;
+    println!("{}",json!({"event":"native_objective_verified","verified":true,"scope":"approved Windows objective",
+        "verified_actions":actions,"reads":reads,"model_calls":calls,"vision_calls":vision_calls,
+        "approval_us":task.approval_us(),"first_useful_verified_us":first_effect,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Result<()>{
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request{intent:String,launch_app:String,#[serde(default)] learn:bool}
+    let launch:Request=serde_json::from_slice(raw)?;
+    crate::app_identity::query_valid(&launch.launch_app)?;
+    ensure!(!launch.intent.trim().is_empty()&&launch.intent.len()<=4096
+        &&!launch.intent.chars().any(char::is_control),"invalid launch objective");
+    ensure!(goal_agent::limiter()?>0,"objective planning budget is zero");
+    let task=goal_agent::ObjectiveSession::start(cancel)?;
+    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
+    task.approve(&format!("Discover installed Windows applications matching this approved name? {}",
+        crate::approval::display_json(&launch.launch_app)?))?;
+    let observed=worker.action(&Action::DesktopAppCatalog{query:launch.launch_app.clone()},policy,cancel)?;
+    ensure!(observed["verified"]==true&&observed["truncated"]==false,"incomplete installed application catalogue");
+    let inventory:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
+    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(&launch.launch_app)
+        &&app.packaged_id().is_ok());
+    let app=matches.next().context("no eligible packaged application has the exact requested name")?;
+    ensure!(matches.next().is_none(),"installed application name is ambiguous");
+    let action=Action::DesktopAppActivate{app,allow_existing:true};
+    task.approve(&format!("Activate this exact Windows application? Windows may reuse an existing instance. {}",
+        crate::approval::display_json(&action)?))?;
+    let launched=worker.action(&action,policy,cancel)?;
+    ensure!(launched["verified"]==true&&launched["input_dispatched"]==false,"application readiness is unverified");
+    let window:Window=serde_json::from_value(launched["scope_proposal"]["window"].clone())?;
+    let epoch=launched["scope_proposal"]["root_process_created"].as_u64().context("missing activated identity")?;
+    println!("{}",json!({"event":"native_objective_application_ready","name":launch.launch_app,"verified":true,
+        "ready_us":launched["ready_us"]}));
+    let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,
+        desktop:Some(DesktopOffer{label:launch.launch_app,window:crate::skills::DesktopWindow{
+            pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};
+    // Carry the activated HWND and process epoch into the objective broker.
+    run_bound(workspace,cache,&request,Some((&window,epoch)),cancel)
+}

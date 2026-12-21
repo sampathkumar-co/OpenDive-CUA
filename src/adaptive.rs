@@ -4,6 +4,7 @@
 use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy},
     skills::SkillSession,workspace::{validate_path,Workspace},worker};
 pub(crate) mod goal_agent;
+pub(crate) mod native_objective;
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -1273,7 +1274,7 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
         }
         GraphStep::VisualClick{query,witness,provider,require_skill,row_label}=>{
             #[cfg(windows)]
-            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),cancel).map(|calls|(calls,None));
+            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),None,cancel).map(|calls|(calls,None));
             #[cfg(not(windows))]
             anyhow::bail!("visual input unavailable on this platform");
         }
@@ -1303,7 +1304,7 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
 
 #[cfg(windows)]
 fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witness:&str,
-    provider:VisualProvider,require_skill:bool,row_label:Option<&str>,cancel:&Cancel)->Result<usize>{
+    provider:VisualProvider,require_skill:bool,row_label:Option<&str>,bound:Option<(&crate::semantic::Window,u64)>,cancel:&Cancel)->Result<usize>{
     use crate::visual_model::{GroundRequest,ImageRequest,PerceptionFrame,PendingVisionClick,VisionAcceptance};
     let selected=&r.desktop.as_ref().context("missing visual scope")?.window;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:provider==VisualProvider::Remote,cache:false};
@@ -1333,6 +1334,7 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
     let identity=execute(&Action::DesktopWindowIdentity{window:window.clone()})?;
     let created=identity["root_process_created"].as_u64().filter(|n|*n>0).context("missing visual process identity")?;
     ensure!(identity["verified"]==true&&identity["window"]==json!(window),"visual identity mismatch");
+    if let Some((expected,stamp))=bound{ensure!(window==*expected&&created==stamp,"visual fallback scope changed");}
     let request=GroundRequest{capture:ImageRequest{window,process_created:created,region:None},query:query.into()};
     request.validate()?;
     let frame=PerceptionFrame::from_capture(&request.capture,execute(&Action::DesktopVisualModelImage{request:request.capture.clone()})?)?;
@@ -1806,11 +1808,19 @@ pub fn cli()->Result<()>{
         let cloud=a.len()==4;
         if a[0]=="--operator-goal"{
             ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
+            #[cfg(windows)]
+            if serde_json::from_slice::<Value>(&raw)?.get("launch_app").is_some(){
+                return native_objective::launch(workspace,cache,&raw,&cancel);
+            }
             let request:RoutedRequest=serde_json::from_slice(&raw)?;
-            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.desktop.is_none()
-                &&request.filesystem.is_none()&&request.browser.is_some(),
-                "objective planning currently requires one local browser scope");
+            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.filesystem.is_none()
+                &&(request.desktop.is_some()||request.browser.is_some()),
+                "choose an approved Windows or local browser scope for objective planning");
             request.query()?;
+            #[cfg(windows)]
+            if request.desktop.is_some(){
+                return native_objective::run(workspace,cache,&request,&cancel);
+            }
             #[cfg(any(windows,target_os="linux"))]
             return goal_agent::run(workspace,request,&cancel);
             #[cfg(not(any(windows,target_os="linux")))]
