@@ -538,10 +538,12 @@ pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSuppo
     profile:Option<&escalation::Profile>)
     ->Result<(crate::adaptive::goal_agent::ResearchDecision,serde_json::Value)>{
     query.validate()?;
-    let (coverage,metrics):(crate::adaptive::goal_agent::ResearchCoverage,_)=planning_proposal_using(
+    let (coverage,mut metrics):(crate::adaptive::goal_agent::ResearchCoverage,_)=planning_proposal_using(
         RESEARCH_REVIEW,&query.review_view(),true,profile)?;
+    metrics["model_review_decision"]=serde_json::json!(coverage.decision);
     let decision=query.verify(coverage).map_err(|error|InvalidPlanningReply{
         message:format!("invalid research review evidence: {error}"),usage:metrics.clone()})?;
+    metrics["verified_review_decision"]=serde_json::json!(decision);
     Ok((decision,metrics))
 }
 

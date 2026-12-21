@@ -342,6 +342,19 @@ fn validate_research_answer(answer:&str)->Result<()>{
     Ok(())
 }
 
+fn has_complete_research_sentence(text:&str)->bool{
+    let mut start=0;
+    for (index,ch) in text.char_indices(){
+        if !matches!(ch,'.'|'!'|'?'){continue;}
+        let rest=text[index+1..].trim_start_matches([')',']','"','‘','’','“','”','\'']);
+        if !rest.is_empty()&&!rest.starts_with(char::is_whitespace){continue;}
+        if text[start..index].split_whitespace().filter(|word|word.chars().any(char::is_alphabetic))
+            .take(4).count()==4{return true;}
+        start=index+1;
+    }
+    false
+}
+
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResearchSupportQuery{
@@ -358,7 +371,7 @@ enum ResearchDestination{Display,Workspace,Native}
 #[derive(Debug,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResearchCoverage{
-    decision:ResearchDecision,
+    pub(crate) decision:ResearchDecision,
     evidence:Vec<(u8,usize)>,
     #[serde(default)]
     coverage:Vec<AnswerCoverage>,
@@ -413,7 +426,7 @@ impl ResearchSupportQuery{
             // A bare heading or identifier can be retrieved accurately without
             // containing a statement. Preserve complete sentences and structured
             // rows as candidate evidence for the independent semantic check.
-            if self.answer.is_none()&&!text.trim_end().ends_with(['.','!','?'])&&
+            if self.answer.is_none()&&!has_complete_research_sentence(text)&&
                 text.matches('|').count()<4{
                 return Ok(ResearchDecision::Insufficient);
             }
@@ -1225,6 +1238,10 @@ mod tests{
         let supported=||ResearchCoverage{decision:ResearchDecision::Supported,evidence:vec![(1,1)],coverage:vec![]};
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Insufficient);
         query.sources[0].passages[0]="The transport uses three separate channels.".into();
+        assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
+        query.sources[0].passages[0]="The transport uses three channels. The channel assignments follow:".into();
+        assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
+        query.sources[0].passages[0]="(The transport uses three separate channels.)".into();
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
         query.sources[0].passages[0]="| Property | Transport channels | Value | 3 |".into();
         assert_eq!(query.verify(supported()).unwrap(),ResearchDecision::Supported);
