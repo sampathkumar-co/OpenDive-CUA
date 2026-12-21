@@ -164,7 +164,7 @@ impl Plan {
                     crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;
                 },
                 Action::DesktopUiaObserveRole{window,role}=>{
-                    ensure!(matches!(*role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50024|50029),"unsupported observation role");
+                    ensure!(matches!(*role,50000|50002|50003|50004|50007|50011|50013|50019|50020|50024|50029|50030),"unsupported observation role");
                     crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;
                 },
                 Action::DesktopUiaObserve{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,

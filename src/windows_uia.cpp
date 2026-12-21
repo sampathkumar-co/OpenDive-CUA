@@ -131,12 +131,13 @@ bool mapped_combo_state(IUIAutomationElement* e,DWORD pid,bool& expanded){
     if(!root||physical_handle(root,pid,e)!=reinterpret_cast<uintptr_t>(h))return false;
     return native_combo_state(root,pid,h,expanded);
 }
-bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50024||t==50029;}
-bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false){
+bool role_ok(int t){return t==50000||t==50002||t==50003||t==50004||t==50007||t==50011||t==50013||t==50019||t==50020||t==50024||t==50029||t==UIA_DocumentControlTypeId;}
+bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool generic=false,bool include_document=true){
     int p=0,t=0;BOOL password=TRUE,off=TRUE,enabled=FALSE;
     hr(e->get_CurrentProcessId(&p),"UIA PID query");
     if(DWORD(p)!=pid)return false;
-    hr(e->get_CurrentControlType(&t),"UIA type query");if(!role_ok(t)&&!(generic&&t>=50000&&t<=50040))return false;
+    hr(e->get_CurrentControlType(&t),"UIA type query");if(t==UIA_DocumentControlTypeId&&!include_document)return false;
+    if(!role_ok(t)&&!(generic&&t>=50000&&t<=50040))return false;
     hr(e->get_CurrentIsPassword(&password),"UIA password query");if(password)return false;
     hr(e->get_CurrentIsOffscreen(&off),"UIA visibility query");if(off)return false;
     hr(e->get_CurrentIsEnabled(&enabled),"UIA enabled query");if(!enabled)return false;
@@ -145,7 +146,15 @@ bool node(IUIAutomationElement* e,DWORD pid,OdNode& n,bool with_value,bool gener
     Bstr name,id;hr(e->get_CurrentName(&name.p),"UIA name");hr(e->get_CurrentAutomationId(&id.p),"UIA automation ID");
     if(generic){if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p))return false;}else{copy_bstr(n.name,name.p);copy_bstr(n.id,id.p);}
     if(with_value){
-        if(t==50004){auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");if(!ro){Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");if(value_string(n,value.p,generic))n.flags|=2;}}}
+        if(t==50004||t==UIA_DocumentControlTypeId){
+            auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);
+            if(v){BOOL ro=TRUE;hr(v->get_CurrentIsReadOnly(&ro),"UIA read-only");
+                if(!ro||t==UIA_DocumentControlTypeId){
+                    Bstr value;hr(v->get_CurrentValue(&value.p),"UIA value");
+                    if(value_string(n,value.p,generic||t==UIA_DocumentControlTypeId))n.flags|=ro?8:2;
+                }
+            }
+        }
         else if(t==50002){auto v=pattern<IUIAutomationTogglePattern>(e,UIA_TogglePatternId);if(v){ToggleState state;hr(v->get_CurrentToggleState(&state),"UIA toggle state");if(state==ToggleState_On||state==ToggleState_Off){n.value[0]=state==ToggleState_On?'1':'0';n.flags|=4;}}}
         else if(t==50003||t==50011){auto p=pattern<IUIAutomationExpandCollapsePattern>(e,UIA_ExpandCollapsePatternId);if(p){ExpandCollapseState s;hr(p->get_CurrentExpandCollapseState(&s),"expand state");if(s==ExpandCollapseState_Collapsed||s==ExpandCollapseState_Expanded){n.value[0]=s==ExpandCollapseState_Expanded?'1':'0';n.flags|=64;}}
             else if(t==50003){bool state=false;if(mapped_combo_state(e,pid,state)){n.value[0]=state?'1':'0';n.flags|=64;}}}
@@ -196,7 +205,7 @@ std::vector<Item> scan(HWND h,DWORD pid,bool values){
         auto current=queue[i].first;int depth=queue[i].second;
         int cp=0;hr(current->get_CurrentProcessId(&cp),"UIA scope PID");
         if(DWORD(cp)!=pid)continue; // no foreign-process subtree
-        OdNode n{};if(i&&node(current.Get(),pid,n,values)){
+        OdNode n{};if(i&&node(current.Get(),pid,n,values,false,false)){
             // Only snapshots cross the 64-result ABI. Resolution needs every candidate
             // within the bounded tree so ambiguity checks see later matches too.
             if(values){need(out.size()<64,"UIA result budget");n.hwnd=physical_handle(h,pid,current.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(h,pid,current.Get());}out.push_back({current,n});}

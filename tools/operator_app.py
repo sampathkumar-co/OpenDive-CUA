@@ -155,6 +155,7 @@ class Workbench:
         self.workspace, self.task = tk.StringVar(), tk.StringVar()
         self.target = tk.StringVar(value="Workspace files")
         self.route_offer = None
+        self.window_scope_role = "desktop"
         self.window_choices = None
         self.voice_draft_origin = None
         self.last_verified_timing = None
@@ -429,7 +430,11 @@ class Workbench:
                                             "url":url,"expected_title":title,"python":python})
             dialog.destroy()
 
-        def use_native():
+        def use_native(source=False):
+            if source and not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning for a separate Windows source")
+                return
+            self.window_scope_role = "desktop_source" if source else "desktop"
             dialog.destroy()
             self.start(["adaptive","--operator-windows"])
 
@@ -441,17 +446,25 @@ class Workbench:
                 dialog.destroy()
 
         for title,action in (("Workspace files",use_files),("Local browser page",use_browser),
-                             ("Windows window",use_native),("Installed Windows application",use_installed)):
+                             ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
+                             ("Installed Windows application",use_installed)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
 
     def set_task_scope(self, route, offer):
         selected = dict(self.route_offer or {}) if self.objective_mode.get() and self.cloud.get() else {}
         selected.pop("launch_app",None)
+        if route == "browser":
+            selected.pop("desktop_source", None)
+        elif route == "desktop_source":
+            selected.pop("browser", None)
         selected[route] = offer
         self.route_offer = selected
-        self.target.set(" + ".join(value["label"] for value in selected.values()))
+        self.target.set(" + ".join(("Source: " if route=="desktop_source" else "")+value["label"]
+                                   for route,value in selected.items()))
 
     def select_window(self, windows):
+        role = self.window_scope_role
+        self.window_scope_role = "desktop"
         choices = [w for w in windows if w["name"].strip() and w["class"].strip()
                    and all(ch.isprintable() for ch in w["name"] + w["class"])]
         if not choices:
@@ -473,7 +486,7 @@ class Workbench:
             if not selected:
                 return
             window = choices[selected[0]]
-            self.set_task_scope("desktop",{"label":window["name"],"window":{
+            self.set_task_scope(role,{"label":window["name"],"window":{
                 key:window[key] for key in ("pid","class","name")}})
             self.status.set("Windows application selected")
             dialog.destroy()
@@ -579,10 +592,13 @@ class Workbench:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
         request={"intent":instruction,"learn":self.learn.get()}
+        if self.route_offer and "desktop_source" in self.route_offer and "desktop" not in self.route_offer:
+            self.status.set("Select the destination Windows window for this objective")
+            return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
             self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
         elif self.route_offer:
-            if len(self.route_offer)!=1 or "launch_app" in self.route_offer:
+            if len(self.route_offer)!=1 or "launch_app" in self.route_offer or "desktop_source" in self.route_offer:
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
@@ -827,7 +843,8 @@ class Workbench:
         elif name in {"browser_objective_stopped","native_objective_stopped"}:
             self.ordered_stop_reason=data.get("reason")
             self.ordered_stopped=data["verified_actions"]
-            self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
+            self.line("Browser" if name.startswith("browser") else "Windows",
+                      f'Stopped after {self.ordered_stopped} verified actions')
         elif name=="browser_ordered_task_stopped":
             self.ordered_stopped=data["verified_steps"]
             self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
@@ -898,7 +915,7 @@ class Workbench:
         state="Stopped" if self.stopping else "Process failed" if code else "Verification recorded" if self.final_verified else "Finished"
         if code and self.ordered_stopped is not None and not self.stopping:
             state=("Objective planning budget is zero" if self.ordered_stop_reason=="planning_budget_zero"
-                   else f"Stopped after {self.ordered_stopped} verified browser actions")
+                   else f"Stopped after {self.ordered_stopped} verified actions")
         if not code and self.ordered_review and not self.stopping:
             state="Actions verified. Review the task outcome."
         self.status.set(state)

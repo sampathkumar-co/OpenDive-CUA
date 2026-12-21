@@ -839,6 +839,7 @@ struct RoutedRequest{
     #[serde(default)] filesystem:Option<FilesystemOffer>,
     #[serde(default)] browser:Option<BrowserOffer>,
     #[serde(default)] desktop:Option<DesktopOffer>,
+    #[serde(default)] desktop_source:Option<DesktopOffer>,
     #[serde(default)] stages:Option<Vec<LocalStage>>,
     #[serde(default)] graph:Option<Vec<GraphNode>>,
 }
@@ -858,6 +859,13 @@ impl RoutedRequest{
             d.window.validate()?;
             offers.push(RouteOffer{route:Route::Desktop,label:d.label.clone()});
         }
+        if let Some(source)=&self.desktop_source{
+            ensure!(self.desktop.is_some()&&self.browser.is_none()&&self.filesystem.is_none()&&
+                self.stages.is_none()&&self.graph.is_none(),"a Windows source requires one Windows destination");
+            source.window.validate()?;
+            ensure!(!source.label.trim().is_empty()&&source.label.len()<=512&&
+                !source.label.chars().any(char::is_control),"invalid Windows source label");
+        }
         let q=RouteQuery{intent:self.intent.clone(),offers};q.validate()?;Ok(q)
     }
 }
@@ -866,7 +874,7 @@ fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"routing request budget");
     let r:RoutedRequest=serde_json::from_slice(&bytes)?;
-    ensure!(r.stages.is_none()&&r.graph.is_none(),"workflow stages require --workflow");
+    ensure!(r.stages.is_none()&&r.graph.is_none()&&r.desktop_source.is_none(),"use the matching workflow or objective entry point");
     let q=r.query()?;
     let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
     let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
@@ -989,6 +997,7 @@ fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
     std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"workflow request budget");
     let mut r:RoutedRequest=serde_json::from_slice(&bytes)?;
+    ensure!(r.desktop_source.is_none(),"a Windows source requires an objective");
     let q=r.query()?;
     ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
     let cancel=Cancel::default();
@@ -1831,7 +1840,7 @@ pub fn cli()->Result<()>{
         }
         if a[0]=="--operator-route"{
             let request:RoutedRequest=serde_json::from_slice(&raw)?;
-            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),
+            ensure!(request.stages.is_none()&&request.graph.is_none()&&request.desktop_source.is_none()&&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),
                 "operator route requires one bounded intent");
             let route=request.query()?.local_route()?.context("operator route requires one selected scope")?;
             ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
