@@ -96,6 +96,9 @@ def main():
     cases=[case for case in json.loads(a.cases.read_text(encoding="utf-8-sig"))
            if not a.case or case["id"] in a.case]
     assert cases
+    browser_python=a.python.resolve(strict=True)
+    if any("browser" in case for case in cases):
+        subprocess.run([str(browser_python),"-I","-c","import playwright.sync_api"],check=True,timeout=10)
     server=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
     server.cases={}
     Thread(target=server.serve_forever,daemon=True).start()
@@ -104,7 +107,7 @@ def main():
             with a.output.open("x",encoding="utf-8",newline="\n") as stream:
                 for i,case in enumerate(cases):
                     row=run(a.binary.resolve(strict=True),a.fixture.resolve(strict=True),
-                            a.python.resolve(strict=True),server,case,Path(temp),a.legacy)
+                            browser_python,server,case,Path(temp),a.legacy)
                     stream.write(json.dumps(row)+"\n")
                     stream.flush()
                     print(row["case"],row["verified_success"],row["correct_stop"],row["model_calls"],

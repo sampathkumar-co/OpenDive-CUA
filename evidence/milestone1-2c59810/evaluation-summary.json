@@ -1,0 +1,119 @@
+{
+  "dev": {
+    "positive": 9,
+    "verified": 9,
+    "negative": 3,
+    "correct_stop": 3,
+    "false_completion": 0,
+    "unexpected_state": 0,
+    "calls": 12,
+    "tokens": 5698,
+    "positive_median_ms": 2894.464,
+    "positive_p95_nearest_rank_ms": 3676.143,
+    "first_verified_median_ms": 2723.714,
+    "scripted_approval_median_ms": null
+  },
+  "fresh": {
+    "positive": 4,
+    "verified": 4,
+    "negative": 1,
+    "correct_stop": 1,
+    "false_completion": 0,
+    "unexpected_state": 0,
+    "calls": 5,
+    "tokens": 2448,
+    "positive_median_ms": 1583.965,
+    "positive_p95_nearest_rank_ms": 2290.517,
+    "first_verified_median_ms": 1460.068,
+    "scripted_approval_median_ms": null
+  },
+  "baseline": {
+    "positive": 3,
+    "verified": 0,
+    "negative": 1,
+    "correct_stop": 0,
+    "false_completion": 3,
+    "unexpected_state": 3,
+    "calls": 3,
+    "tokens": 957,
+    "positive_median_ms": null,
+    "positive_p95_nearest_rank_ms": null,
+    "first_verified_median_ms": null,
+    "scripted_approval_median_ms": null
+  },
+  "recovery_fresh": {
+    "positive": 4,
+    "verified": 2,
+    "negative": 1,
+    "correct_stop": 1,
+    "false_completion": 0,
+    "unexpected_state": 2,
+    "calls": 4,
+    "tokens": 1952,
+    "positive_median_ms": 1636.421,
+    "positive_p95_nearest_rank_ms": 1732.507,
+    "first_verified_median_ms": 1511.091,
+    "scripted_approval_median_ms": null
+  },
+  "installed": {
+    "cases": 5,
+    "verified": 5,
+    "calls": 8,
+    "tokens": 4089,
+    "median_ms": 3465.701,
+    "case_ms": [
+      3849.964,
+      2774.253,
+      1757.415,
+      3465.701,
+      4245.505
+    ]
+  },
+  "browser": {
+    "verified": true,
+    "ms": 4736.401,
+    "calls": 2,
+    "tokens": 967
+  },
+  "recovery_fresh_corrected_environment": {
+    "positive": 4,
+    "verified": 2,
+    "correct_stops": 1,
+    "false_completion": 0,
+    "model_calls": 5,
+    "reported_tokens": 2424,
+    "cases": [
+      "hangar",
+      "offline",
+      "transcript",
+      "duplicate",
+      "review"
+    ]
+  },
+  "release_fresh_transcript_corrected_environment": {
+    "positive": 1,
+    "verified": 1,
+    "correct_stops": 0,
+    "false_completion": 0,
+    "model_calls": 1,
+    "reported_tokens": 509,
+    "cases": [
+      "transcript"
+    ]
+  },
+  "release_fresh_repeat_initial_environment": {
+    "positive": 4,
+    "verified": 3,
+    "correct_stops": 1,
+    "false_completion": 0,
+    "model_calls": 4,
+    "reported_tokens": 1897,
+    "cases": [
+      "hangar",
+      "offline",
+      "transcript",
+      "duplicate",
+      "review"
+    ]
+  }
+}
