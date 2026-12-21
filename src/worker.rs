@@ -246,7 +246,8 @@ pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)
 #[cfg(windows)]
 pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::NativeObjectiveQuery,cancel:&Cancel)->Result<crate::adaptive::native_objective::NativeObjective>{
     query.validate()?;
-    let proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone()},cancel)?;
+    let mut proposal:crate::adaptive::native_objective::NativeObjective=planning_reply(&Request::NativeObjectiveCloud{query:query.clone()},cancel)?;
+    proposal.coalesce_document_output();
     proposal.validate()?;
     Ok(proposal)
 }

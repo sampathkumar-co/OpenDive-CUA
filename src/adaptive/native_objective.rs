@@ -88,6 +88,19 @@ pub(crate) enum NativeObjective{
     Abstain{},
 }
 impl NativeObjective{
+    #[cfg(any(windows,test))]
+    pub(crate) fn coalesce_document_output(&mut self){
+        let Self::Controls{goals,..}=self else{return};
+        let [NativeGoal::EditDocument{label,edit,output:edited},NativeGoal::Read{label:read,output:copied}]
+            =goals.as_slice() else{return};
+        if label!="Document text"||read!=label||
+            edited.as_ref().zip(copied.as_ref()).is_some_and(|(a,b)|a!=b){
+            return;
+        }
+        let Some(path)=edited.as_ref().or(copied.as_ref()) else{return};
+        *goals=vec![NativeGoal::EditDocument{label:label.clone(),edit:edit.clone(),output:Some(path.clone())}];
+    }
+
     pub(crate) fn validate(&self)->Result<()>{
         match self{
             Self::Controls{goals,..}=>{
@@ -707,6 +720,23 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
 #[cfg(test)]
 mod tests{
     use super::*;
+
+    #[test]
+    fn edit_then_read_copy_uses_one_verified_document_target(){
+        let original=json!({"kind":"controls","follow_up":false,"goals":[
+            {"kind":"edit_document","label":"Document text","edit":{"kind":"append","text":"Extra"}},
+            {"kind":"read","label":"Document text","output":"notes.txt"}
+        ]});
+        let mut proposed:NativeObjective=serde_json::from_value(original.clone()).unwrap();
+        proposed.coalesce_document_output();
+        proposed.validate().unwrap();
+        assert_eq!(serde_json::to_value(proposed).unwrap()["goals"][0]["output"],"notes.txt");
+        let mut conflict=original;
+        conflict["goals"][0]["output"]=json!("other.txt");
+        let mut proposed:NativeObjective=serde_json::from_value(conflict).unwrap();
+        proposed.coalesce_document_output();
+        assert!(proposed.validate().is_err());
+    }
 
     #[test]
     fn local_document_parser_never_discards_other_requirements(){
