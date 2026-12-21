@@ -1825,7 +1825,8 @@ pub fn cli()->Result<()>{
                 return goal_agent::research(workspace,cache,&raw,&cancel);
             }
             #[cfg(windows)]
-            if serde_json::from_slice::<Value>(&raw)?.get("launch_app").is_some(){
+            if serde_json::from_slice::<Value>(&raw)?.as_object().is_some_and(|request|
+                request.contains_key("launch_app")||request.contains_key("discover_app")){
                 return native_objective::launch(workspace,cache,&raw,&cancel);
             }
             let request:RoutedRequest=serde_json::from_slice(&raw)?;

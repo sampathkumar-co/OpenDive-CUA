@@ -50,17 +50,20 @@ def main():
     parser.add_argument("--existing-pid",type=int,action="append",default=[],
                         help="previously verified disposable Calculator process")
     parser.add_argument("--export",action="store_true",help="verify a new workspace text export")
+    parser.add_argument("--discover",action="store_true",help="let the objective infer the application")
     a=parser.parse_args()
     permitted = set(a.existing_pid)
     assert calc_pids() == permitted,"unexpected Calculator sessions are present"
     before = {pid:displayed_value(pid) for pid in permitted}
     env={k:v for k,v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith("OPENDIVE_OPERATOR_")}
     env.update(OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,
-               OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT="1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1",
+               OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT="2" if a.discover else "1",OPENDIVE_BLOCK_VISUAL_UPLOAD="1",
                OPENDIVE_PLANNING_API_KEY=os.environ["GEMINI_API_KEY"])
     filename="display-reading.txt"
     intent=("Open Calculator and save the value currently displayed to a new file display-reading.txt. Do not change the calculation."
             if a.export else "Open Calculator and tell me the value currently displayed. Do not change the calculation.")
+    if a.discover:
+        intent=intent.replace("Open Calculator","Open the Windows arithmetic calculator")
     with tempfile.TemporaryDirectory(prefix="opendive-calculator-objective-") as td:
         base=Path(td)
         workspace,cache=base/"workspace",base/"cache"
@@ -88,14 +91,16 @@ def main():
         errors.start()
         approvals=[]
         try:
-            send({"intent":intent,"launch_app":"Calculator"})
+            scope={"discover_app":True} if a.discover else {"launch_app":"Calculator"}
+            send({"intent":intent,**scope})
             for _ in range(12):
                 prompt=queue.get(timeout=20)
                 if prompt is None:
                     break
                 label,_,data=prompt["prompt"].partition("? ")
                 allow=label.startswith(("Discover installed Windows applications","Inspect the selected Windows application",
-                                        "Inspect live controls in this application","Send the approved instruction"))
+                                        "Inspect live controls in this application","Send the approved instruction",
+                                        "Send this instruction to"))
                 if label.startswith("Activate this exact Windows application"):
                     action=json.loads(data.split(". ",1)[1])
                     allow=action["type"]=="desktop_app_activate" and action["app"]["name"]=="Calculator" and calc_pids() == permitted

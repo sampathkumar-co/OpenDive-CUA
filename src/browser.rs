@@ -380,6 +380,28 @@ pub(crate) fn public_research_origin(url:&str)->Result<&str>{
 }
 
 #[cfg(any(target_os="linux",windows))]
+pub(crate) fn public_json_get(python:&std::path::Path,url:&str,cancel:&Cancel)->Result<Value>{
+    let origin=public_research_origin(url)?;
+    let mut command=std::process::Command::new(python);
+    configure_browser_env(&mut command);
+    const SOURCE:&str=concat!(include_str!("../tools/g3_https_origin.py"),r#"
+import sys
+url,origin=json.load(sys.stdin)
+response=fetch(url,origin,lambda _:True)
+if response["media"]!="application/json":
+    raise ValueError("Public API returned an unexpected media type")
+json.dump(json.loads(response["body"]),sys.stdout)
+"#);
+    // Use a non-main entry when loading the embedded transport; its test runner
+    // is intentionally not part of this operation.
+    let bootstrap=format!("exec({},{{'__name__':'opendive_public_json'}})",serde_json::to_string(SOURCE)?);
+    command.args(["-I","-B","-c",&bootstrap]);
+    let response=crate::worker::supervise(command,&serde_json::to_vec(&(url,origin))?,cancel,
+        std::time::Duration::from_secs(12))?;
+    Ok(serde_json::from_slice(&response)?)
+}
+
+#[cfg(any(target_os="linux",windows))]
 pub(crate) fn public_research_session(
     python:&std::path::Path,urls:&[String],cancel:&Cancel,driver:&mut WorkflowDriver<'_>,
 )->Result<()>{

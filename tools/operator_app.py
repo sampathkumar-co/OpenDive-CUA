@@ -460,6 +460,22 @@ class Workbench:
             dialog.destroy()
             self.start(["adaptive","--operator-windows"])
 
+        def use_public_discovery():
+            if not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning and model access for public discovery")
+                return
+            self.set_task_scope("public_research",{"discover":True,
+                               "python":str(Path(sys.executable).with_name("python.exe"))})
+            dialog.destroy()
+
+        def use_app_discovery():
+            if not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning and model access for application discovery")
+                return
+            self.route_offer={"discover_app":True}
+            self.target.set("Discover an installed Windows application")
+            dialog.destroy()
+
         def use_installed():
             name=simpledialog.askstring("Installed Windows application","Application display name",parent=dialog)
             if name and name.strip():
@@ -468,6 +484,7 @@ class Workbench:
                 dialog.destroy()
 
         for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Public research pages",use_public),
+                             ("Discover public sources",use_public_discovery),("Discover installed application",use_app_discovery),
                              ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
                              ("Installed Windows application",use_installed)):
             ttk.Button(pane,text=title,command=action).pack(fill="x",pady=3)
@@ -475,8 +492,11 @@ class Workbench:
     def set_task_scope(self, route, offer):
         selected = dict(self.route_offer or {}) if self.objective_mode.get() and self.cloud.get() else {}
         selected.pop("launch_app",None)
+        selected.pop("discover_app",None)
         if route=="public_research":
-            selected={k:v for k,v in selected.items() if k=="desktop"}
+            selected={k:v for k,v in selected.items() if k=="desktop" and not offer.get("discover")}
+        elif route=="desktop" and selected.get("public_research",{}).get("discover"):
+            selected.pop("public_research",None)
         elif route!="desktop":
             selected.pop("public_research",None)
         if route == "browser":
@@ -486,7 +506,7 @@ class Workbench:
         selected[route] = offer
         self.route_offer = selected
         self.target.set(" + ".join(
-            f'{len(value["urls"])} public pages' if key=="public_research" else
+            ("Discover public sources" if value.get("discover") else f'{len(value["urls"])} public pages') if key=="public_research" else
             ("Source: " if key=="desktop_source" else "")+value["label"]
             for key,value in selected.items()))
 
@@ -649,7 +669,7 @@ class Workbench:
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
             self.scoped_start(["adaptive","--operator-goal"],initial={**request,**self.route_offer},workflow=True)
         elif self.route_offer:
-            if len(self.route_offer)!=1 or "launch_app" in self.route_offer or "desktop_source" in self.route_offer or "public_research" in self.route_offer:
+            if len(self.route_offer)!=1 or any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
                 self.status.set("Enable objective planning and model access for the selected scopes")
                 return
             self.scoped_start(["adaptive","--operator-route"],initial={**request,**self.route_offer},workflow=True)
@@ -883,7 +903,8 @@ class Workbench:
         elif name in {"browser_objective_verified","native_objective_verified","public_research_verified"}:
             self.line("Windows" if name.startswith("native") else "Browser","Approved objective verified")
             if data.get("reads"):
-                self.show(json.dumps(data["reads"],indent=2,ensure_ascii=True))
+                excerpts=json.dumps(data["reads"],indent=2,ensure_ascii=True)
+                self.show(data["answer"]+"\n\n"+excerpts if data.get("answer") else excerpts)
             if data.get("learned"):
                 self.line("Workflow","Saved a verified reusable recipe")
         elif name=="objective_output_verified":

@@ -53,7 +53,8 @@ def main():
             app.diagnostics.set(True)
             app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(ENDPOINT)
             app.fields["OPENDIVE_MODEL"].set(MODEL)
-            app.set_task_scope("public_research",{"urls":urls,"python":sys.executable})
+            scope={"discover":True} if case and case.get("discover") else {"urls":urls}
+            app.set_task_scope("public_research",{**scope,"python":sys.executable})
             return root,app
 
         root,app=make_workbench()
@@ -171,12 +172,16 @@ def main():
                 output=workspace/filename
                 actual=output.read_text(encoding="utf-8") if output.is_file() else ""
                 untouched=True
+            required=case.get("required",[]) if case else []
+            minimum=case.get("minimum_occurrences",2) if case else 2
             passed=(worked["verified"] and untouched and checkpoint_ok and learned_ok and
-                    all(url in actual for url in urls) and actual.casefold().count(expected)>=2)
+                    all(url in actual for url in urls) and (not expected or actual.casefold().count(expected)>=minimum)
+                    and all(term.casefold() in actual.casefold() for term in required))
             if case and case.get("expect_abstention"):
+                refused=("planner abstained from the public research objective",
+                         "verified source text does not establish the requested research outcome")
                 passed=(not worked["verified"] and not output.exists() and worked["model_calls"]>=1
-                    and any("planner abstained from the public research objective" in item
-                            for item in worked["diagnostics"]))
+                    and any(reason in item for item in worked["diagnostics"] for reason in refused))
             result={"verified":passed,"transfer":bool(args.transfer),"checkpoint":args.checkpoint,"learned_replay":args.learn,
                 "objective":instruction,"actual":actual,"elapsed_ms":elapsed,
                 "model_calls":sum(phase["model_calls"] for phase in attempts),

@@ -207,7 +207,7 @@ class PublicSession(Browser):
                   const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
                   let visited=0,el;
                   while((el=walker.nextNode())&&++visited<=4096&&result.length<320){
-                    if(!el.matches('h1,h2,h3,h4,p,li,dd,dt,blockquote,pre')||
+                    if(!el.matches('p,li,dd,blockquote,pre')||
                         el.closest('nav,footer,header,form,[contenteditable],[hidden],[inert],[aria-hidden="true"]')||
                         !el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
                     const chunks=el.tagName==='PRE'?(el.innerText||'').split(/\n\s*\n/):[el.innerText||''];

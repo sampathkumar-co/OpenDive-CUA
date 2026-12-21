@@ -144,7 +144,8 @@ def fetch(url,origin,approve,*,interactive=False,script=False):
     ip=resolve(host)
     connection=PinnedHTTPS(host,ip)
     try:
-        connection.request("GET",target,headers={"Accept-Encoding":"identity","Accept":"text/html, text/plain, application/json","User-Agent":"OpenDive-HTTPS-pilot/1"})
+        connection.request("GET",target,headers={"Accept-Encoding":"identity","Accept":"text/html, text/plain, application/json",
+            "User-Agent":"OpenDive/1.0 (https://github.com/sampathkumar-co/OpenDive-CUA)"})
         response=connection.getresponse()
         media,raw=bounded_body(response,script=script)
         extra={}

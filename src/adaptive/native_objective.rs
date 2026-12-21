@@ -410,7 +410,7 @@ fn reusable_edit(action:&Action)->Option<crate::skills::DesktopRequest>{
 
 #[cfg(windows)]
 pub(super) fn run(workspace:&Path,cache:&Path,request:&RoutedRequest,cancel:&Cancel)->Result<()>{
-    run_bound(workspace,cache,request,None,None,cancel)
+    run_bound(workspace,cache,request,None,None,goal_agent::limiter()?,cancel)
 }
 
 #[cfg(windows)]
@@ -426,13 +426,12 @@ pub(super) fn research_transfer(workspace:&Path,cache:&Path,intent:String,
     let request=RoutedRequest{intent,learn:false,use_skills:false,filesystem:None,browser:None,
         desktop:Some(desktop),desktop_source:None,stages:None,graph:None};
     request.query()?;
-    run_bound(workspace,cache,&request,None,Some(source),cancel)
+    run_bound(workspace,cache,&request,None,Some(source),1,cancel)
 }
 
 #[cfg(windows)]
 fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&Window,u64)>,
-    mut research:Option<ResearchTransfer<'_>>,cancel:&Cancel)->Result<()>{
-    let budget=goal_agent::limiter()?;
+    mut research:Option<ResearchTransfer<'_>>,budget:u8,cancel:&Cancel)->Result<()>{
     ensure!(budget>0,"objective planning budget is zero");
     let task=goal_agent::ObjectiveSession::start(cancel)?;
     let start=Instant::now();
@@ -761,21 +760,37 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
 pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Result<()>{
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Request{intent:String,launch_app:String,#[serde(default)] learn:bool}
+    struct Request{
+        intent:String,
+        #[serde(default)] launch_app:Option<String>,
+        #[serde(default)] discover_app:bool,
+        #[serde(default)] learn:bool,
+    }
     let launch:Request=serde_json::from_slice(raw)?;
-    crate::app_identity::query_valid(&launch.launch_app)?;
     ensure!(!launch.intent.trim().is_empty()&&launch.intent.len()<=4096
         &&!launch.intent.chars().any(char::is_control),"invalid launch objective");
-    ensure!(goal_agent::limiter()?>0,"objective planning budget is zero");
+    ensure!(launch.discover_app==launch.launch_app.is_none(),"choose explicit app name or application discovery");
+    let discovery_calls=u8::from(launch.discover_app);
+    let budget=goal_agent::limiter()?;
+    ensure!(budget>discovery_calls,"objective planning budget exhausted");
     let task=goal_agent::ObjectiveSession::start(cancel)?;
+    let app_name=if let Some(name)=launch.launch_app{name}else{
+        task.approve(&format!("Send this instruction to {} to propose one installed application name? {}",
+            crate::planner::planning_destination()?,crate::approval::display_json(&launch.intent)?))?;
+        println!("{}",json!({"event":"model_call_attempt","phase":"installed_application_discovery","call":1}));
+        let mut names=worker::objective_discovery(&launch.intent,goal_agent::DiscoveryScope::InstalledApplication,cancel)?;
+        ensure!(names.len()==1,"planner did not identify one suitable application");
+        names.pop().unwrap()
+    };
+    crate::app_identity::query_valid(&app_name)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
     task.approve(&format!("Discover installed Windows applications matching this approved name? {}",
-        crate::approval::display_json(&launch.launch_app)?))?;
-    let observed=worker.action(&Action::DesktopAppCatalog{query:launch.launch_app.clone()},policy,cancel)?;
+        crate::approval::display_json(&app_name)?))?;
+    let observed=worker.action(&Action::DesktopAppCatalog{query:app_name.clone()},policy,cancel)?;
     ensure!(observed["verified"]==true&&observed["truncated"]==false,"incomplete installed application catalogue");
     let inventory:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
-    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(&launch.launch_app)
+    let mut matches=inventory.into_iter().filter(|app|app.name.eq_ignore_ascii_case(&app_name)
         &&app.packaged_id().is_ok());
     let app=matches.next().context("no eligible packaged application has the exact requested name")?;
     ensure!(matches.next().is_none(),"installed application name is ambiguous");
@@ -786,13 +801,13 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel)->Resu
     ensure!(launched["verified"]==true&&launched["input_dispatched"]==false,"application readiness is unverified");
     let window:Window=serde_json::from_value(launched["scope_proposal"]["window"].clone())?;
     let epoch=launched["scope_proposal"]["root_process_created"].as_u64().context("missing activated identity")?;
-    println!("{}",json!({"event":"native_objective_application_ready","name":launch.launch_app,"verified":true,
+    println!("{}",json!({"event":"native_objective_application_ready","name":app_name,"verified":true,
         "application_pid":launched["scope_proposal"]["pid"],"ready_us":launched["ready_us"]}));
     let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
-        desktop:Some(DesktopOffer{label:launch.launch_app,window:crate::skills::DesktopWindow{
+        desktop:Some(DesktopOffer{label:app_name,window:crate::skills::DesktopWindow{
             pid:window.pid,class:window.class.clone(),name:window.name.clone()}}),stages:None,graph:None};
     // Carry the activated HWND and process epoch into the objective broker.
-    run_bound(workspace,cache,&request,Some((&window,epoch)),None,cancel)
+    run_bound(workspace,cache,&request,Some((&window,epoch)),None,budget-discovery_calls,cancel)
 }
 
 #[cfg(test)]
