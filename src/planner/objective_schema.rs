@@ -41,42 +41,45 @@ fn visual()->Value{
     variant("visual",&[("query",text()),("witness",text()),("remote",flag())],&[("row_label",text())])
 }
 
-fn native_controls()->Value{
-    let sources=choices(vec![
-        variant("literal",&[("value",text())],&[]),
-        variant("workspace",&[("path",text())],&[]),
-        variant("browser_text",&[("label",text())],&[]),
-        variant("desktop_text",&[("label",text())],&[]),
-    ]);
-    let edit=choices(vec![
-        variant("replace",&[("old",text()),("new",text())],&[]),
-        variant("append",&[("text",text())],&[]),
-    ]);
-    controls("controls",vec![
-        variant("fill",&[("label",text()),("source",sources)],&[]),
-        variant("checkbox",&[("label",text()),("checked",flag())],&[]),
-        variant("select",&[("label",text())],&[]),
-        variant("read",&[("label",text())],&[("output",text())]),
-        variant("edit_document",&[("label",text()),("edit",edit)],&[("output",text())]),
-    ])
+fn kinds(names:&[&str])->Value{json!({"type":"string","enum":names})}
+
+fn semantic_plan(surface:Proposal)->Value{
+    let (mut proposals,goal,has_verified,allow_visual)=match surface{
+        Proposal::Browser{has_verified}=>{
+            let goal=object(&[("kind",kinds(&["fill","select","fill_from_file","checkbox","read"])),
+                ("label",text())],&[("value",text()),("path",text()),("checked",flag()),("output",text())]);
+            (vec!["form","abstain"],goal,has_verified,false)
+        }
+        Proposal::Native{semantic_only,has_verified}=>{
+            let source=object(&[("kind",kinds(&["literal","workspace","browser_text","desktop_text"]))],
+                &[("value",text()),("path",text()),("label",text())]);
+            let edit=object(&[("kind",kinds(&["replace","append"]))],
+                &[("old",text()),("new",text()),("text",text())]);
+            let goal=object(&[("kind",kinds(&["fill","checkbox","select","read","edit_document"])),
+                ("label",text())],&[("source",source),("checked",flag()),("edit",edit),("output",text())]);
+            (vec!["controls","abstain"],goal,has_verified,!semantic_only)
+        }
+        _=>unreachable!("semantic plan schema requires a native or browser proposal"),
+    };
+    if has_verified{proposals.push("satisfied");}
+    if allow_visual{proposals.push("visual");}
+    let mut optional=vec![("goals",array(goal)),("follow_up",flag())];
+    if allow_visual{
+        optional.extend([("query",text()),("witness",text()),("remote",flag()),("row_label",text())]);
+    }
+    object(&[("kind",kinds(&proposals))],&optional)
 }
 
 impl Proposal{
+    pub(super) fn is_direct(&self)->bool{
+        matches!(self,Self::Browser{..}|Self::Native{..})
+    }
+
     pub(super) fn response_format(self)->Value{
         let abstain=||variant("abstain",&[],&[]);
-        let satisfied=||variant("satisfied",&[],&[]);
         let (name,schema)=match self{
-            Self::Browser{has_verified}=>{
-                let mut variants=vec![controls("form",vec![
-                    variant("fill",&[("label",text()),("value",text())],&[]),
-                    variant("select",&[("label",text()),("value",text())],&[]),
-                    variant("fill_from_file",&[("label",text()),("path",text())],&[]),
-                    variant("checkbox",&[("label",text()),("checked",flag())],&[]),
-                    variant("read",&[("label",text())],&[("output",text())]),
-                ]),abstain()];
-                if has_verified{variants.push(satisfied());}
-                ("browser_objective",choices(variants))
-            }
+            Self::Browser{..}=>return format("browser_objective",semantic_plan(self)),
+            Self::Native{..}=>return format("native_objective",semantic_plan(self)),
             Self::Research=>("research_excerpts",choices(vec![
                 variant("research",&[("per_page",array(array(number())))],&[("answer",text())]),abstain(),
             ])),
@@ -94,12 +97,6 @@ impl Proposal{
                     variant("installed_application",&[("requirement",text()),("application",text())],&[]),
                 ])))],&[]),abstain(),
             ])),
-            Self::Native{semantic_only,has_verified}=>{
-                let mut variants=vec![native_controls(),abstain()];
-                if has_verified{variants.push(satisfied());}
-                if !semantic_only{variants.push(visual());}
-                ("native_objective",choices(variants))
-            }
             Self::NativeRead=>("native_read",choices(vec![
                 controls("controls",vec![variant("read",&[("label",text())],&[])]),abstain(),
             ])),
@@ -111,10 +108,12 @@ impl Proposal{
                     ("excerpt",text())],&[]))),
             ])),
         };
-        json!({"type":"json_schema","json_schema":{
-            "name":name,"schema":object(&[("proposal",schema)],&[])
-        }})
+        format(name,object(&[("proposal",schema)],&[]))
     }
+}
+
+fn format(name:&str,schema:Value)->Value{
+    json!({"type":"json_schema","json_schema":{"name":name,"schema":schema}})
 }
 
 
@@ -123,9 +122,8 @@ mod tests{
     use super::*;
 
     fn kinds(proposal:Proposal)->Vec<String>{
-        proposal.response_format()["json_schema"]["schema"]["properties"]["proposal"]["anyOf"]
-            .as_array().unwrap().iter().map(|branch|
-                branch["properties"]["kind"]["enum"][0].as_str().unwrap().to_owned()).collect()
+        proposal.response_format()["json_schema"]["schema"]["properties"]["kind"]["enum"]
+            .as_array().unwrap().iter().map(|kind|kind.as_str().unwrap().to_owned()).collect()
     }
 
     #[test]

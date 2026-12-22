@@ -377,8 +377,14 @@ fn planning_objective_proposal<T:serde::de::DeserializeOwned>(
             .unwrap_or_else(|_|"https://api.openai.com/v1/chat/completions".into()))?,
     };
     let configured=std::env::var("OPENDIVE_OBJECTIVE_OUTPUT").ok();
-    if !use_structured_acceptance(&endpoint,configured.as_deref())?{
+    // Keep the deployed planner profile until structured surface planning
+    // demonstrates equivalent semantic coverage for the configured provider.
+    if !use_structured_acceptance(&endpoint,Some(configured.as_deref().unwrap_or("json_object")))?{
         return planning_proposal_using(instruction,query,true,profile);
+    }
+    if schema.is_direct(){
+        let prompt=format!("{instruction} Return only the keys belonging to the chosen variant in the examples.");
+        return planning_proposal_with_response_format(&prompt,query,Some(schema.response_format()),profile);
     }
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
