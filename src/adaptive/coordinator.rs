@@ -97,7 +97,7 @@ impl<'a> Coordinator<'a>{
         let attempt=|repair| {
             println!("{}",json!({"event":"model_call_attempt","phase":"objective_acceptance_contract","repair":repair}));
             match crate::worker::acceptance_contract(&query,repair,self.cancel){
-                Ok(proposal)=>Ok(proposal.validate(&query)),
+                Ok(proposal)=>Ok(proposal.requirements_for_review(&query)),
                 Err(error) if error.downcast_ref::<crate::planner::InvalidPlanningReply>()
                     .is_some_and(|invalid|invalid.usage["provider_refused"]!=true)=>Ok(Err(error)),
                 Err(error)=>Err(error),
@@ -316,6 +316,17 @@ fn next_requirement<'a>(remaining:&'a str,excerpt:&str)->Result<&'a str>{
 }
 
 impl AcceptanceProposal{
+    fn requirements_for_review(self,query:&AcceptanceQuery)->Result<Vec<AcceptanceRequirement>>{
+        let requirements=self.validate(query)?;
+        if matches!(query.surface,AcceptanceSurface::Research)&&requirements.iter().any(|item|item.kind.is_delivery()){
+            // The research adapter needs a factual requirement to verify before
+            // delivery. A valid delivery span cannot substitute for that proof.
+            ensure!(requirements.iter().any(|item|matches!(item.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation)),
+                "research delivery requires a separate answer or quotation requirement");
+        }
+        Ok(requirements)
+    }
+
     fn bind_words(query:&AcceptanceQuery,indexed:Vec<IndexedAcceptanceRequirement>)->Result<Vec<AcceptanceRequirement>>{
         let ends=acceptance_words(&query.intent).map(|(end,_)|end).collect::<Vec<_>>();
         let mut start=0;
@@ -726,6 +737,17 @@ mod tests{
         assert!(serde_json::from_value::<AcceptanceProposal>(invalid).is_err());
         let mixed=json!({"requirements_by_word":[{"kind":"answer","through_word":5}],"requirements":[]});
         assert!(serde_json::from_value::<AcceptanceProposal>(mixed).is_err());
+    }
+
+    #[test]
+    fn research_delivery_cannot_replace_the_factual_requirement_at_review(){
+        let query=AcceptanceQuery{intent:"Read the title. Put it in Review note.".into(),
+            surface:AcceptanceSurface::Research};
+        let response=|requirements|serde_json::from_value::<AcceptanceProposal>(json!({"requirements_by_word":requirements})).unwrap();
+        let delivery=json!({"kind":"native_delivery","through_word":8,"destination":"Review note"});
+        let incomplete=response(vec![delivery.clone()]).requirements_for_review(&query).unwrap_err();
+        assert_eq!(incomplete.to_string(),"research delivery requires a separate answer or quotation requirement");
+        assert!(response(vec![json!({"kind":"answer","through_word":3}),delivery]).requirements_for_review(&query).is_ok());
     }
 
     #[test]
