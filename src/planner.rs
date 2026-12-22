@@ -694,7 +694,13 @@ pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::N
         output_prompt=format!("{prompt} {OUTPUT_GUIDANCE}");
         &output_prompt
     }else{prompt};
-    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Native)
+    let semantic_only=query.names_mutable_control();
+    let semantic_prompt;
+    let prompt=if semantic_only{
+        semantic_prompt=format!("{prompt} An exact named mutable control is available in controls. Use the semantic controls contract for that effect. Do not return a visual proposal.");
+        semantic_prompt.as_str()
+    }else{prompt};
+    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Native{semantic_only})
 }
 
 #[cfg(not(feature="model"))]

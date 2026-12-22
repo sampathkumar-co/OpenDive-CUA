@@ -1,6 +1,6 @@
 use serde_json::{Value,json};
 
-pub(super) enum Proposal { Browser, Research, ResearchReview, Discovery, DiscoveryContract, Native, NativeRead, NativeReview, NativeDestination, Visual }
+pub(super) enum Proposal { Browser, Research, ResearchReview, Discovery, DiscoveryContract, Native{semantic_only:bool}, NativeRead, NativeReview, NativeDestination, Visual }
 
 fn object(fields:&[(&str,Value)],optional:&[(&str,Value)])->Value{
     let required:Vec<_>=fields.iter().map(|(name,_)|*name).collect();
@@ -81,7 +81,11 @@ impl Proposal{
                     variant("installed_application",&[("requirement",text()),("application",text())],&[]),
                 ])))],&[]),abstain(),
             ])),
-            Self::Native=>("native_objective",choices(vec![native_controls(),visual(),satisfied(),abstain()])),
+            Self::Native{semantic_only}=>{
+                let mut variants=vec![native_controls(),satisfied(),abstain()];
+                if !semantic_only{variants.push(visual());}
+                ("native_objective",choices(variants))
+            }
             Self::NativeRead=>("native_read",choices(vec![
                 controls("controls",vec![variant("read",&[("label",text())],&[])]),abstain(),
             ])),

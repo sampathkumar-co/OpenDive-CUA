@@ -191,9 +191,11 @@ pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{
 }
 
 pub(super) fn planning_retry_delay(error:&anyhow::Error)->Option<Duration>{
-    recovery_delay(error).or_else(||(crate::planner::repairable_reply(error)
-        ||error.is::<worker::BrowserObjectiveRejected>()
-        ||error.is::<native_objective::NativeContractRejected>()).then_some(Duration::ZERO))
+    let typed_rejection=error.is::<worker::BrowserObjectiveRejected>();
+    #[cfg(windows)]
+    let typed_rejection=typed_rejection||error.is::<native_objective::NativeContractRejected>();
+    recovery_delay(error).or_else(||(crate::planner::repairable_reply(error)||typed_rejection)
+        .then_some(Duration::ZERO))
 }
 
 pub(super) fn wait_for_planning_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{

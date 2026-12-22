@@ -262,6 +262,11 @@ impl NativeObjectiveQuery{
     pub(crate) fn has_desktop_source(&self)->bool{self.desktop_source.is_some()}
     pub(crate) fn has_document(&self)->bool{self.controls.iter().any(|offer|offer.label=="Document text")}
     pub(crate) fn needs_visual(&self)->bool{self.controls.is_empty()}
+    pub(crate) fn names_mutable_control(&self)->bool{
+        let intent=self.intent.to_lowercase();
+        self.controls.iter().any(|control|control.capability!=Capability::Read&&
+            goal_agent::names_output(&intent,&control.label.to_lowercase()))
+    }
 
     pub(crate) fn validate(&self)->Result<()>{
         ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),
