@@ -49,6 +49,14 @@ struct ResultEvent<'a>{
     read_results:&'a [Value],
 }
 
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
+pub(super) enum Confirmation{
+    #[default]
+    Strict,
+    WorkspacePlan,
+    BrowserPlan,
+}
+
 pub(super) struct Coordinator<'a>{
     intent:String,
     scopes:Vec<&'static str>,
@@ -62,6 +70,7 @@ pub(super) struct Coordinator<'a>{
     observations:Cell<usize>,
     reason:Cell<Option<&'static str>>,
     read_only:Cell<bool>,
+    confirmation:Confirmation,
     reads:RefCell<Vec<Value>>,
 }
 
@@ -72,11 +81,17 @@ impl<'a> Coordinator<'a>{
         let state=Self{intent,scopes,task:goal_agent::ObjectiveSession::start(cancel)?,cancel,
             requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false,excerpt:None}]),
             acceptance_slot:Cell::new(0),in_flight:Cell::new(false),effects:Cell::new(0),observations:Cell::new(0),
-            reason:Cell::new(None),read_only:Cell::new(false),reads:RefCell::new(Vec::new())};
+            reason:Cell::new(None),read_only:Cell::new(false),confirmation:Confirmation::Strict,reads:RefCell::new(Vec::new())};
         println!("{}",json!({"event":"objective_started","intent_sha256":hash(&json!(state.intent))?,
             "authorized_scope_kinds":state.scopes}));
         Ok(state)
     }
+    pub(super) fn with_confirmation(mut self,policy:Confirmation)->Self{
+        self.confirmation=policy;
+        self
+    }
+    pub(super) fn workspace_review(&self)->bool{self.confirmation==Confirmation::WorkspacePlan}
+    pub(super) fn browser_review(&self)->bool{self.confirmation==Confirmation::BrowserPlan}
     pub(super) fn session(&self)->&goal_agent::ObjectiveSession<'a>{&self.task}
     pub(super) fn intent(&self)->&str{&self.intent}
     pub(super) fn is_read_only(&self)->bool{self.read_only.get()}
@@ -90,11 +105,21 @@ impl<'a> Coordinator<'a>{
         self.requirements.borrow_mut()[requirement].satisfied=true;
     }
     pub(super) fn semantic_contract(&self,intent:&str,surface:AcceptanceSurface)->Result<Acceptance>{
+        self.semantic_contract_impl(intent,surface,None)
+    }
+    pub(super) fn semantic_workspace_contract(&self,intent:&str,authorization:&workspace_authorization::WorkspaceAuthorization<'_>)->Result<Acceptance>{
+        self.semantic_contract_impl(intent,AcceptanceSurface::Workspace,Some(authorization))
+    }
+    fn semantic_contract_impl(&self,intent:&str,surface:AcceptanceSurface,
+        authorization:Option<&workspace_authorization::WorkspaceAuthorization<'_>>)->Result<Acceptance>{
         let query=AcceptanceQuery{intent:intent.to_owned(),surface};
         ensure!(self.cancel.planning_available(None),"objective-wide planning call budget exhausted");
-        self.task.approve(&format!("Send the original instruction to {} to identify its material requirements before choosing evidence? {}",
-            crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+        if authorization.is_none(){
+            self.task.approve(&format!("Send the original instruction to {} to identify its material requirements before choosing evidence? {}",
+                crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+        }
         let attempt=|repair| {
+            if let Some(authority)=authorization{authority.check_disclosure(self,intent)?;}
             println!("{}",json!({"event":"model_call_attempt","phase":"objective_acceptance_contract","repair":repair}));
             match crate::worker::acceptance_contract(&query,repair,self.cancel){
                 Ok(proposal)=>Ok(proposal.requirements_for_review(&query)),
@@ -112,8 +137,10 @@ impl<'a> Coordinator<'a>{
                 attempt(true)??
             }
         };
-        self.task.approve(&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
-            crate::approval::display_json(&requirements)?))?;
+        if authorization.is_none(){
+            self.task.approve(&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
+                crate::approval::display_json(&requirements)?))?;
+        }
         let slots=requirements.iter().map(|requirement|{
             let slot=self.require(match requirement.kind{
                 AcceptanceKind::WorkspaceDelivery|AcceptanceKind::NativeDelivery=>Criterion::Delivery,
@@ -382,7 +409,11 @@ impl AcceptanceProposal{
                 ensure!(!delivery,"only one delivery destination is supported");
                 delivery=true;
                 let name=requirement.destination.as_deref().filter(|name|!name.is_empty()).context("missing delivery destination")?;
-                ensure!(goal_agent::names_output(&requirement.excerpt,name),"delivery destination must occur in the original requirement");
+                let named=if matches!(query.surface,AcceptanceSurface::Workspace)
+                    &&requirement.kind==AcceptanceKind::WorkspaceDelivery{
+                    super::workspace_targets::binds(&requirement.excerpt,name,&[],false)
+                }else{goal_agent::names_output(&requirement.excerpt,name)};
+                ensure!(named,"delivery destination must occur in the original requirement");
                 if requirement.kind==AcceptanceKind::WorkspaceDelivery{goal_agent::validate_output_name(name)?;}
                 else{ensure!(matches!(query.surface,AcceptanceSurface::Research),"native delivery is unavailable in this contract");}
             }else{
@@ -609,6 +640,7 @@ impl GraphBoundary{
 pub(super) enum StageValue{
     Predicate(bool),
     WorkspaceText{path:String,text:String,identity:[u64;2]},
+    BrowserText{selector:String,text:String},
 }
 
 pub(super) struct ScheduledStage<'a>{

@@ -186,25 +186,90 @@ class VoiceTests(unittest.TestCase):
         controls=Controls()
         worker=Conversation(transport,controls,Mock())
         controls.generation=2
-        controls.frames.put_nowait((2, 25, "digest", "image"))
+        controls.frames.put_nowait((2, 25, "digest", "image", 0, None))
         worker.share_pending_frame(10)
         transport.image.assert_not_called()
         controls.sharing.set()
-        controls.frames.put_nowait((1, 25, "digest", "image"))
+        controls.frames.put_nowait((1, 25, "digest", "image", 0, None))
         worker.share_pending_frame(10)
         transport.image.assert_not_called()
-        controls.frames.put_nowait((2, 10, "digest", "image"))
+        controls.frames.put_nowait((2, 10, "digest", "image", 0, None))
         worker.share_pending_frame(10)
         transport.image.assert_not_called()
-        controls.frames.put_nowait((2, 25, "digest", "image"))
+        controls.frames.put_nowait((2, 25, "digest", "image", 0, None))
         worker.share_pending_frame(10)
         transport.image.assert_called_once_with("image")
-        controls.frames.put_nowait((2, 25, "second", "next"))
+        controls.frames.put_nowait((2, 25, "second", "next", 0, None))
         worker.share_pending_frame(10.2)
         transport.image.assert_called_once()
         controls.sharing.clear()
         worker.share_pending_frame(12)
         transport.image.assert_called_once()
+
+    def test_reenabled_sharing_does_not_send_previous_queue_epoch(self):
+        transport=Mock(active=False, config=Config("gemini-4-live"))
+        controls=Controls()
+        controls.sharing.set()
+        controls.screen_epoch=1
+        controls.frames.put_nowait((0, 25, "digest", "image", 0, None))
+        Conversation(transport,controls,Mock()).share_pending_frame(10)
+        transport.image.assert_not_called()
+
+    def test_repeated_screen_grant_pins_scope_crop_and_content(self):
+        import hashlib
+        from operator_voice import ScreenGrant
+
+        window={"name":"Example","class":"App","pid":42}
+        capture={"window":dict(window,handle=10),"process_created":91}
+        crop={"x":0,"y":0,"width":2,"height":3}
+        grant=ScreenGrant((1,42,"App","Example"),"gemini-4-live",capture,crop,20)
+        watch={"type":"desktop_visual_watch","request":dict(capture,duration_ms=3000,state_events=True)}
+        review={"prompt":"Approve exact scoped visual operation? "+json.dumps(watch)}
+        self.assertTrue(grant.authorizes(review,window,10))
+        self.assertFalse(grant.authorizes(review,window,20))
+        watch["request"]["process_created"]=100
+        self.assertFalse(grant.authorizes({"prompt":"Approve exact scoped visual operation? "+json.dumps(watch)},window,10))
+        encoded=base64.b64encode(bytes.fromhex("89504e470d0a1a0a")).decode()
+        digest=hashlib.sha256(encoded.encode()).hexdigest()
+        details={"destination":"Google Gemini Live","model":"gemini-4-live",**capture,
+                 "crop":crop,"image_sha256_base64":digest,"transfer":"once","authority":"review_only"}
+        event={"prompt":"Share this exact captured window image with the active Gemini Live session? "+json.dumps(details),
+            "image_review":{"sha256_base64":digest,"image":{"png_base64":encoded,"width":2,"height":3}}}
+        self.assertTrue(grant.authorizes(event,window,10))
+        event["image_review"]["image"]["width"]=4
+        self.assertFalse(grant.authorizes(event,window,10))
+        grant.remaining=0
+        self.assertFalse(grant.authorizes(review,window,10))
+
+    def test_screen_delivery_requires_the_approved_frame_digest(self):
+        import hashlib
+        import time
+        from operator_voice import FrameTicket, VoicePanel
+
+        panel=object.__new__(VoicePanel)
+        window={"name":"Example","class":"App","pid":42}
+        controls=Controls(generation=1)
+        controls.sharing.set()
+        panel.controls=controls
+        panel.app=Mock(route_offer={"desktop":{"window":window}})
+        panel.app.upload.get.return_value=True
+        panel.session_model="gemini-4-live"
+        panel.screen_key=panel.screen_digest=None
+        panel.screen_status=Mock()
+        ticket=FrameTicket(controls,(1,42,"App","Example"),window,0,None)
+        encoded=base64.b64encode(bytes.fromhex("89504e470d0a1a0a")).decode()
+        digest=hashlib.sha256(encoded.encode()).hexdigest()
+        frame={"authority":"review_only","input_dispatched":False,"model":panel.session_model,
+               "digest":digest,"image":{"png_base64":encoded},"capture":{"window":window},"crop":{}}
+        panel.accept_frame(ticket,frame,time.monotonic()+10)
+        self.assertTrue(controls.frames.empty())
+        self.assertTrue(panel.record_screen_reply(ticket,{"image_review":{"sha256_base64":digest}}))
+        panel.accept_frame(ticket,frame,time.monotonic()+10)
+        self.assertFalse(controls.frames.empty())
+        controls.frames.get_nowait()
+        controls.screen_epoch+=1
+        panel.accept_frame(ticket,frame,time.monotonic()+10)
+        self.assertTrue(controls.frames.empty())
 
     def test_tool_only_offers_review_after_turn_completes(self):
         transport=Mock(active=False,config=Config("gemini-4-live",task_drafts=True))

@@ -12,7 +12,12 @@ pub fn cli()->Result<()>{
     let foreground_keys=args.last().is_some_and(|a|a=="--foreground-keys");
     if foreground_keys{args.pop();}
     let grants=std::cell::RefCell::new(crate::permissions::Session::default());
+    // Preview-aware clients opt in to receiving exact PNG bytes on their private
+    // broker channel. Existing supervised console clients keep their protocol.
+    let visual_approval_preview=args.last().is_some_and(|a|a=="--visual-approval-preview");
+    if visual_approval_preview{args.pop();}
     let visual_model=args==["--execute","--trusted-desktop-session","--goals","--visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--visual-model","--visual-input"];
+    ensure!(!visual_approval_preview||visual_model,"visual approval preview requires remote visual review");
     let offline=args==["--execute","--trusted-desktop-session","--goals","--local-visual-model"]||args==["--execute","--trusted-desktop-session","--goals","--local-visual-model","--visual-input"];
     let mut local=if offline{Some(crate::visual_local::Session::configured()?)}else{None};
     let remote=if visual_model&&cfg!(feature="model"){Some(crate::perception_provider::Settings::configured()?)}else{None};
@@ -253,7 +258,7 @@ pub fn cli()->Result<()>{
                     }
                 }
                 let mut result=crate::perception_provider::review_remote(remote.as_ref().context("missing perception configuration")?,
-                    &frame,&request.query,policy,&cancel,|mut approval,_image|{
+                    &frame,&request.query,policy,&cancel,|mut approval,image|{
                         let step=steps.get()+1;
                         ensure!(step<=MAX_STEPS,"session action budget exhausted");
                         steps.set(step);
@@ -262,9 +267,15 @@ pub fn cli()->Result<()>{
                         approval["kind"]=serde_json::json!("visual_model_upload");
                         approval["provider"]=approval["destination"]["provider"].clone();
                         approval["model"]=approval["destination"]["model"].clone();
+                        let digest=approval["transmitted_sha256_base64"].as_str()
+                            .context("visual approval missing image digest")?.to_owned();
+                        if visual_approval_preview{
+                            approval["image_review"]=serde_json::json!({"image":image,"sha256_base64":digest});
+                        }
                         emit(approval)?;
                         let answer=read(128)?.context("upload approval input closed")?;
-                        ensure!(std::str::from_utf8(&answer)?.trim()=="y","visual model upload declined");
+                        let expected=if visual_approval_preview{format!("y {step} {digest}")}else{"y".into()};
+                        ensure!(std::str::from_utf8(&answer)?.trim()==expected,"visual model upload declined");
                         Ok(())
                     })?;
                 result["cache_hit"]=serde_json::json!(false);

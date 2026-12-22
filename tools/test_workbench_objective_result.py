@@ -115,6 +115,7 @@ class ObjectiveResults(unittest.TestCase):
         app = workbench()
         app.task = SimpleNamespace(get=lambda: "Check if an approved file exists")
         app.learn = SimpleNamespace(get=lambda: False)
+        app.plan_review = SimpleNamespace(get=lambda: False)
         app.objective_mode = SimpleNamespace(get=lambda: True)
         app.cloud = SimpleNamespace(get=lambda: True)
         app.scoped_start = Mock()
@@ -124,6 +125,12 @@ class ObjectiveResults(unittest.TestCase):
             app.run_task()
             self.assertEqual(app.scoped_start.call_args.args[0], ["adaptive", "--operator-objective"])
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], mode)
+            self.assertNotIn("confirmation",app.scoped_start.call_args.kwargs["initial"])
+        app.plan_review=SimpleNamespace(get=lambda:True)
+        for scope,policy in ((None,"workspace_plan"),({"browser":{"origin":"http://localhost:8000"}},"browser_plan")):
+            app.route_offer=scope
+            app.run_task()
+            self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],policy)
         app.cloud = SimpleNamespace(get=lambda: False)
         app.run_task()
         self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], "route")

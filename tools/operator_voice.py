@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import base64
 import hashlib
+import json
 import os
 import queue
 import threading
@@ -31,6 +32,66 @@ class Controls:
     sharing: threading.Event = field(default_factory=threading.Event)
     frames: queue.Queue = field(default_factory=lambda: queue.Queue(maxsize=1))
     generation: int = 0
+    screen_epoch: int = 0
+
+
+SCREEN_GRANT_SECONDS = 60
+SCREEN_GRANT_FRAMES = 3
+SCREEN_FRAME_BYTES = 436908
+
+
+@dataclass
+class ScreenGrant:
+    key: tuple
+    model: str
+    capture: dict
+    crop: dict
+    deadline: float
+    remaining: int = SCREEN_GRANT_FRAMES
+
+    def authorizes(self, event, window, now):
+        if self.remaining <= 0 or now >= self.deadline:
+            return False
+        try:
+            prompt = event["prompt"]
+            label, wire = prompt.split("? ", 1)
+            value = json.loads(wire)
+            if label == "Discover the exact selected visual window":
+                return value == window
+            if label == "Approve exact scoped visual operation":
+                if value["type"] == "desktop_visual_model_image":
+                    return value["request"] == self.capture
+                if value["type"] == "desktop_visual_watch":
+                    return value["request"] == {
+                        **self.capture, "duration_ms": 3000, "state_events": True,
+                    }
+                return False
+            if label != "Share this exact captured window image with the active Gemini Live session":
+                return False
+            preview = event["image_review"]
+            image = preview["image"]["png_base64"]
+            digest = hashlib.sha256(image.encode("ascii")).hexdigest()
+            return (value == {
+                "destination": "Google Gemini Live", "model": self.model,
+                "window": self.capture["window"], "process_created": self.capture["process_created"],
+                "crop": self.crop, "image_sha256_base64": digest,
+                "transfer": "once", "authority": "review_only",
+            } and preview["sha256_base64"] == digest and 0 < len(image) <= SCREEN_FRAME_BYTES
+                and preview["image"]["width"] == self.crop["width"]
+                and preview["image"]["height"] == self.crop["height"]
+                and base64.b64decode(image, validate=True).startswith(bytes.fromhex("89504e470d0a1a0a")))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+
+
+@dataclass
+class FrameTicket:
+    control: Controls
+    key: tuple
+    window: dict
+    epoch: int
+    grant: ScreenGrant | None
+    approved_digest: str | None = None
 
 
 class Conversation:
@@ -144,10 +205,10 @@ class Conversation:
         if self.waiting or self.client.active or now < self.last_image + 1:
             return
         try:
-            generation, deadline, digest, encoded = self.controls.frames.get_nowait()
+            generation, deadline, digest, encoded, epoch, key = self.controls.frames.get_nowait()
         except queue.Empty:
             return
-        if (generation != self.controls.generation or deadline <= now or
+        if (generation != self.controls.generation or epoch != self.controls.screen_epoch or deadline <= now or
                 not self.controls.sharing.is_set() or self.controls.closed.is_set() or
                 self.controls.muted.is_set()):
             self.publish("screen_status", "Screenshot authorization expired")
@@ -157,7 +218,7 @@ class Conversation:
         # The provider handles modalities independently. Give the approved
         # visual input a lead before accepting the next utterance.
         self.screen_ready_at = now + 1.25
-        self.publish("screen_sent", (generation, digest, len(encoded)))
+        self.publish("screen_sent", (generation, digest, len(encoded), epoch, key))
 
     def capture(self, now, playing):
         armed = self.automatic or self.controls.held.is_set()
@@ -299,6 +360,8 @@ class VoicePanel:
         self.screen_status = tk.StringVar()
         self.screen_digest = None
         self.screen_key = None
+        self.screen_identity = None
+        self.screen_grant = None
         self.screen_frames = self.screen_bytes = 0
         self.multimodal = False
         self.session_model = ""
@@ -374,6 +437,8 @@ class VoicePanel:
         ttk.Checkbutton(vision, text="Enable screen review", variable=self.screen_mode).pack(side="left")
         ttk.Button(vision, text="Share window", command=lambda: self.share_window(False)).pack(side="left", padx=6)
         ttk.Button(vision, text="Share on change", command=lambda: self.share_window(True)).pack(side="left")
+        ttk.Button(vision, text="Authorize repeated changes", command=self.authorize_changes).pack(side="left", padx=6)
+        ttk.Button(vision, text="Revoke sharing", command=self.revoke_screen_sharing).pack(side="left")
         self.screen_mode.trace_add("write", self.refresh_sharing)
         app.upload.trace_add("write", self.refresh_sharing)
         ttk.Separator(pane).pack(fill="x", pady=14)
@@ -431,7 +496,7 @@ class VoicePanel:
         self.controls = Controls()
         self.multimodal = multimodal
         self.session_model = cfg.model
-        self.screen_digest = self.screen_key = None
+        self.screen_digest = self.screen_key = self.screen_identity = self.screen_grant = None
         self.screen_frames = self.screen_bytes = 0
         self.refresh_sharing()
         self.worker_done.clear()
@@ -452,51 +517,142 @@ class VoicePanel:
         self.hold.configure(state="disabled" if self.auto.get() else "normal")
         self.mute_button.configure(state="normal", text="Mute")
 
+    def clear_screen_grant(self):
+        self.screen_grant = self.screen_identity = None
+        if self.controls:
+            self.controls.screen_epoch += 1
+            try:
+                self.controls.frames.get_nowait()
+            except queue.Empty:
+                pass
+        if getattr(self.app, "live_frame", None):
+            self.app.cancel()
+
+    def revoke_screen_sharing(self):
+        self.screen_mode.set(False)
+        self.screen_status.set("Screen sharing revoked")
+
     def refresh_sharing(self, *_):
         if self.controls:
             if self.multimodal and self.screen_mode.get() and self.app.upload.get():
                 self.controls.sharing.set()
             else:
                 self.controls.sharing.clear()
-                try:
-                    self.controls.frames.get_nowait()
-                except queue.Empty:
-                    pass
+                self.clear_screen_grant()
 
-    def share_window(self, wait_for_change):
+    def sharing_context(self):
         control = self.controls
         desktop = (self.app.route_offer or {}).get("desktop")
-        if not (control and control.sharing.is_set() and not control.closed.is_set()
-                and not control.muted.is_set() and control.generation and
-                self.state.get() in ("Ready", "Listening")):
-            self.screen_status.set("Connect with screen review enabled and allow screenshot transmission.")
-            return
-        if not desktop or self.app.process or not control.frames.empty():
-            self.screen_status.set("Select one Windows window in Task and finish any running operation.")
-            return
+        if (not control or not desktop or not self.app.upload.get() or not control.sharing.is_set()
+                or control.closed.is_set() or control.muted.is_set() or not control.generation):
+            return None
         window = desktop["window"]
         key = (control.generation, window["pid"], window["class"], window["name"])
+        return control, window, key
+
+    def authorize_changes(self):
+        context = self.sharing_context()
+        if not context or not self.screen_identity or self.screen_identity[0] != context[2] or self.app.process:
+            self.screen_status.set("Share one reviewed screenshot from the selected window first.")
+            return
+        control, window, key = context
+        _, capture, crop = self.screen_identity
+        epoch = control.screen_epoch
+        if not messagebox.askyesno("Authorize repeated screen changes",
+            f"Send up to {SCREEN_GRANT_FRAMES} changed screenshots of {window['name']!r} "
+            f"to Google Gemini Live ({self.session_model}) for screen review, within "
+            f"{SCREEN_GRANT_SECONDS} seconds? Each capture starts with Share on change. "
+            "Other windows and crops require review. Revoke sharing ends this permission."):
+            return
+        if self.sharing_context() != context or control.screen_epoch != epoch:
+            return
+        self.screen_grant = ScreenGrant(key, self.session_model, capture, crop,
+                                        time.monotonic() + SCREEN_GRANT_SECONDS)
+        self.screen_status.set("Repeated screen changes authorized for 60 seconds.")
+
+    def share_window(self, wait_for_change):
+        context = self.sharing_context()
+        if not context or self.state.get() not in ("Ready", "Listening"):
+            self.screen_status.set("Connect with screen review enabled and select one Windows window.")
+            return
+        control, window, key = context
+        if self.app.process or not control.frames.empty():
+            self.screen_status.set("Finish the current operation before sharing another screenshot.")
+            return
+        grant = self.screen_grant
+        if grant and (grant.key != key or grant.model != self.session_model or
+                      grant.deadline <= time.monotonic() or grant.remaining <= 0 or not wait_for_change):
+            self.screen_grant = grant = None
         previous = self.screen_digest if self.screen_key == key else None
-        self.app.start(["adaptive", "--operator-live-frame"],
-                       initial={"window": window, "wait_for_change": wait_for_change, "previous_digest": previous,
-                                "model": self.session_model},
-                       live_frame=(control, key))
+        request = {"window": window, "wait_for_change": wait_for_change, "previous_digest": previous,
+                   "model": self.session_model}
+        if grant:
+            request["pinned"] = grant.capture
+        ticket = FrameTicket(control, key, window.copy(), control.screen_epoch, grant)
+        self.app.start(["adaptive", "--operator-live-frame"], initial=request, live_frame=ticket)
+
+    def current_frame_ticket(self, ticket):
+        context = self.sharing_context()
+        return (context is not None and context[0] is ticket.control and context[2] == ticket.key
+                and ticket.control.screen_epoch == ticket.epoch)
+
+    def screen_review(self, ticket, event):
+        if not self.current_frame_ticket(ticket):
+            return False
+        grant = ticket.grant
+        if grant is None:
+            return None
+        if (grant is not self.screen_grant or grant.model != self.session_model
+                or not grant.authorizes(event, ticket.window, time.monotonic())):
+            return False
+        if "image_review" in event:
+            if ticket.approved_digest is not None:
+                return False
+            # Count the disclosure only when replying to its exact image prompt.
+            return ticket.approved_digest is None
+        return True
+
+    def record_screen_reply(self, ticket, event):
+        if not self.current_frame_ticket(ticket):
+            return False
+        preview = event.get("image_review")
+        if preview is None:
+            return True
+        if ticket.approved_digest is not None:
+            return False
+        if ticket.grant:
+            if self.screen_review(ticket, event) is not True:
+                return False
+            ticket.grant.remaining -= 1
+        ticket.approved_digest = preview["sha256_base64"]
+        return True
 
     def accept_frame(self, ticket, data, deadline):
-        control, key = ticket
-        if (self.controls is not control or control.generation != key[0] or not control.sharing.is_set() or
-                control.closed.is_set() or control.muted.is_set() or deadline <= time.monotonic() or
-                data.get("authority") != "review_only" or data.get("input_dispatched") is not False):
+        if (not self.current_frame_ticket(ticket) or deadline <= time.monotonic() or
+                data.get("authority") != "review_only" or data.get("input_dispatched") is not False
+                or data.get("model") != self.session_model):
             return
         try:
             image = data["image"]["png_base64"]
             digest = hashlib.sha256(image.encode("ascii")).hexdigest()
-            if (len(image) > 436908 or digest != data["digest"] or
-                    not base64.b64decode(image, validate=True).startswith(b"\x89PNG\r\n\x1a\n")):
+            capture, crop = data["capture"], data["crop"]
+            grant = ticket.grant
+            if ({field: capture["window"][field] for field in ticket.window} != ticket.window
+                    or len(image) > SCREEN_FRAME_BYTES or digest != data["digest"] or digest != ticket.approved_digest
+                    or digest == (self.screen_digest if self.screen_key == ticket.key else None)
+                    or not base64.b64decode(image, validate=True).startswith(bytes.fromhex("89504e470d0a1a0a"))):
                 raise ValueError("invalid frame")
-            control.frames.put_nowait((key[0], deadline, digest, image))
-            self.screen_key = key
+            if grant:
+                if (grant is not self.screen_grant or capture != grant.capture or crop != grant.crop
+                        or ticket.approved_digest != digest):
+                    raise ValueError("unapproved granted frame")
+                deadline = min(deadline, grant.deadline)
+                if deadline <= time.monotonic():
+                    raise ValueError("frame grant expired")
+            ticket.control.frames.put_nowait((ticket.key[0], deadline, digest, image, ticket.epoch, ticket.key))
+            self.screen_key = ticket.key
             self.screen_digest = None
+            self.screen_identity = (ticket.key, capture, crop)
             self.screen_status.set("Approved screenshot queued for this session")
         except (KeyError, AttributeError, TypeError, ValueError, queue.Full):
             self.screen_status.set("Screenshot was rejected or a screenshot is already queued")
@@ -527,6 +683,7 @@ class VoicePanel:
             else:
                 self.controls.held.clear()
                 self.controls.muted.set()
+                self.clear_screen_grant()
                 self.stop_local_speech()
                 self.mute_button.configure(text="Unmute")
                 self.clear()
@@ -599,6 +756,7 @@ class VoicePanel:
         if self.controls:
             self.controls.held.clear()
             self.controls.closed.set()
+            self.clear_screen_grant()
             self.state.set("Stopping")
         self.clear()
 
@@ -661,7 +819,8 @@ class VoicePanel:
                 elif kind == "screen_status":
                     self.screen_status.set(value)
                 elif kind == "screen_sent" and value[0] == self.controls.generation:
-                    self.screen_digest = value[1]
+                    if value[3]==self.controls.screen_epoch and value[4]==self.screen_key:
+                        self.screen_digest = value[1]
                     self.screen_frames += 1
                     self.screen_bytes += value[2]
                     self.screen_status.set(f"Shared {self.screen_frames} screenshot(s) · {self.screen_bytes:,} encoded bytes")

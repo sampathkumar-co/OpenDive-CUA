@@ -1179,6 +1179,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         let mut verified=Vec::new();
         let mut observed_requirements=Vec::new();
         let mut transfer_requirements=BTreeSet::new();
+        let mut approved_effects=BTreeSet::new();
         let mut witness_values=Vec::new();
         let mut output=None;
         loop{
@@ -1237,9 +1238,40 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                     goal.resolve(&query.controls)?;
                 }
             }
-            approve(&format!("Approve these exact outcome requirements for the original instruction? Each mutation and source file still needs approval. {}",
-                crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals,"follow_up":follow_up}))?))?;
-            for goal in &goals{
+            let batch=if objective.is_some_and(Coordinator::browser_review){
+                let contract=acceptance.as_ref().context("browser plan review requires an acceptance contract")?;
+                let mut effects=BTreeSet::new();
+                let bindings=goals.iter().map(|goal|{
+                    let control=goal.resolve(&query.controls).ok()?;
+                    let value=match goal{
+                        FieldGoal::Fill{value,..}|FieldGoal::Select{value,..}=>Some(value.as_str()),
+                        FieldGoal::Checkbox{..}=>None,
+                        _=>return None,
+                    };
+                    let mut matches=contract.requirements().iter().enumerate().filter(|(_,requirement)|
+                        requirement.kind==super::coordinator::AcceptanceKind::Other&&
+                        names_output(&requirement.excerpt.to_lowercase(),&goal.label().to_lowercase())&&
+                        value.is_none_or(|value|requirement.excerpt.contains(value)));
+                    let (index,requirement)=matches.next()?;
+                    let id=u8::try_from(index+1).ok()?;
+                    if matches.next().is_some()||approved_effects.contains(&id)||!effects.insert(id){
+                        return None;
+                    }
+                    Some((control.selector.clone(),json!({"requirement":requirement,"goal":goal,"selector":control.selector})))
+                }).collect::<Option<Vec<_>>>();
+                if let Some(bindings)=bindings{
+                    approve(&format!("Authorize these exact changes in the selected browser document? Review each action and its matching original requirement. {}",
+                        crate::approval::display_json(&json!({"instruction":request.intent,"document":browser.url,
+                            "title":browser.expected_title,"actions":bindings.iter().map(|(_,detail)|detail).collect::<Vec<_>>()}))?))?;
+                    approved_effects.extend(effects);
+                    Some(bindings)
+                }else{None}
+            }else{None};
+            if batch.is_none(){
+                approve(&format!("Approve these exact outcome requirements for the original instruction? Each mutation and source file still needs approval. {}",
+                    crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals,"follow_up":follow_up}))?))?;
+            }
+            for (index,goal) in goals.iter().enumerate(){
                 let slot=objective.map(|state|state.require(Criterion::ObservedOutcome));
                 within_budget()?;
                 let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
@@ -1272,7 +1304,12 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                 };
                 if !matched{
                     if let Some(action)=action{
-                        approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
+                        if let Some(bindings)=&batch{
+                            ensure!(bindings[index].0==id,"reviewed browser target changed before dispatch");
+                            println!("{}",json!({"event":"browser_action_authorized","action_sha256":super::hash(&serde_json::to_value(&action)?)?}));
+                        }else{
+                            approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
+                        }
                         let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                         let fresh_control=goal.resolve(&fresh.controls)?;
                         ensure!(fresh_control.selector==id,"approved browser target changed before dispatch");
@@ -1332,6 +1369,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             for read in &reads{state.read(read.clone());}
             if workspace_transfer{
                 state.accept_evidence(contract,&transfer_requirements.iter().copied().collect::<Vec<_>>())?;
+            }
+            if !approved_effects.is_empty(){
+                state.accept_evidence(contract,&approved_effects.iter().copied().collect::<Vec<_>>())?;
             }
             if verified.iter().all(|goal|matches!(goal,FieldGoal::Read{..})){
                 let requirements=contract.answer_requirements();

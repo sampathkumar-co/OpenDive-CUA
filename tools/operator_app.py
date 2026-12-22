@@ -60,6 +60,7 @@ LEGACY_TERMINAL_EVENTS = {
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
     "Acceptance output (auto, json_object, json_schema)": "OPENDIVE_ACCEPTANCE_OUTPUT",
+    "Workflow output (auto, json_object, json_schema)": "OPENDIVE_WORKFLOW_OUTPUT",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Extra research recovery calls (0–2)": "OPENDIVE_RESEARCH_RECOVERY_CALLS",
@@ -200,6 +201,7 @@ class Workbench:
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.plan_review=tk.BooleanVar()
         self.objective_mode = tk.BooleanVar(value=True)
         self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
@@ -341,6 +343,7 @@ class Workbench:
         ttk.Checkbutton(row,text="Plan objective",variable=self.objective_mode).pack(side="left")
         ttk.Checkbutton(row,text="Discover apps (read-only)",variable=self.auto_discovery).pack(side="left")
         ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
+        ttk.Checkbutton(row,text="Review plan once",variable=self.plan_review).pack(side="left")
         self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
         self.pause_button=ttk.Button(row,text="Pause at review",command=self.pause,state="disabled")
@@ -619,8 +622,9 @@ class Workbench:
             raise ValueError("Remote vision calls per task must be between 0 and 100")
         if "OPENDIVE_PLANNING_ENDPOINT" in profile:
             check_endpoint(profile["OPENDIVE_PLANNING_ENDPOINT"])
-        if profile.get("OPENDIVE_ACCEPTANCE_OUTPUT","auto") not in {"auto","json_object","json_schema"}:
-            raise ValueError("Acceptance output must be auto, json_object or json_schema")
+        for name,key in (("Acceptance output","OPENDIVE_ACCEPTANCE_OUTPUT"),("Workflow output","OPENDIVE_WORKFLOW_OUTPUT")):
+            if profile.get(key,"auto") not in {"auto","json_object","json_schema"}:
+                raise ValueError(f"{name} must be auto, json_object or json_schema")
         if "OPENDIVE_ESCALATION_CONFIG" in profile:
             settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
             limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),
@@ -734,6 +738,8 @@ class Workbench:
             self.status.set("Select the destination Windows window for this objective")
             return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
+            if set(self.route_offer)=={"browser"} and self.plan_review.get():
+                request["confirmation"]="browser_plan"
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
             if any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
@@ -746,6 +752,8 @@ class Workbench:
                 return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,"mode":"discover"},workflow=True)
         else:
+            if self.plan_review.get():
+                request["confirmation"]="workspace_plan"
             self.scoped_start(["adaptive","--operator-objective"],initial={"kind":"natural",**request,"mode":"task"},workflow=True)
 
     def pick_graph(self):
@@ -922,6 +930,8 @@ class Workbench:
         if not self.pending or self.stopping or (allow and self.paused):
             return
         request=self.pending
+        if allow and self.live_frame:
+            allow = self.voice.record_screen_reply(self.live_frame, request)
         self.pending=None
         self.buttons()
         self.show("")
@@ -1210,6 +1220,12 @@ class Workbench:
                     self.cancel(True)
                     continue
                 self.restore_review_window()
+                if self.live_frame and not self.paused:
+                    decision = self.voice.screen_review(self.live_frame, data)
+                    if decision is not None:
+                        self.pending=data
+                        self.reply(decision)
+                        continue
                 try:
                     self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
                                                if self.needs_foreground(data) else ""),data.get("image_review"))

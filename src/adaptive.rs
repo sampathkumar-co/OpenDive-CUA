@@ -6,7 +6,8 @@ use crate::{approval::consent,engine::{Action,Cancel,Plan},policy::{Mode,Policy}
 pub(crate) mod goal_agent;
 pub(crate) mod native_objective;
 pub(crate) mod coordinator;
-use coordinator::{Coordinator,Criterion,Progress,Schedule,ScheduledStage,StageEvent,StageValue};
+mod workspace_authorization;
+use coordinator::{Confirmation,Coordinator,Criterion,Progress,Schedule,ScheduledStage,StageEvent,StageValue};
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -124,6 +125,9 @@ impl Run<'_>{
     }
     fn observe(&mut self,reason:&str)->Result<Vec<String>>{
         ensure!(consent(&format!("Inspect workspace root names locally ({reason})?"),self.cancel)?,"inventory denied");
+        self.root_names()
+    }
+    fn root_names(&mut self)->Result<Vec<String>>{
         let names=entries(self.call(&Action::List{path:".".into()})?)?;
         // Root inventory is complete or rejected; no truncation.
         crate::planner::voice_inventory(names)
@@ -1113,10 +1117,10 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
         let proposal=worker::workflow_cloud(&q,&cancel)?;
         if matches!(proposal,WorkflowProposal::BrowserWorkspaceTransfer{}){
             ensure!(objective.is_some(),"typed transfer requires a Workbench objective");
-            #[cfg(any(windows,target_os="linux"))]
-            return goal_agent::run(workspace,r,cancel,objective);
-            #[cfg(not(any(windows,target_os="linux")))]
-            anyhow::bail!("local browser objective unavailable on this platform");
+            let node=GraphNode{id:"browser-transfer".into(),depends_on:Vec::new(),when:None,
+                step:GraphStep::BrowserWorkspaceObjective};
+            return run_graph(workspace,cache,&r,&q,&[node],cancel,cloud,None,digest,objective,
+                Some(OrderedWorkflow{decomposition_calls:1,completes_intent:true,start}));
         }
         let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
         let reviewed=objective.is_some();
@@ -1237,6 +1241,10 @@ enum GraphStep{
     FileToBrowser{source:String,selector:String},
     WorkspaceRead{path:String},
     BrowserFillFromRead{read:String,selector:String},
+    BrowserRead{selector:String},
+    WorkspaceCreateFromBrowser{read:String,path:String},
+    #[serde(skip)]
+    BrowserWorkspaceObjective,
     VisualClick{query:String,witness:String,provider:VisualProvider,#[serde(default)] require_skill:bool,
         #[serde(default,skip_serializing_if="Option::is_none")] row_label:Option<String>},
 }
@@ -1274,6 +1282,20 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
                 crate::browser::Plan{version:1,steps:vec![B::Fill{id:selector.clone(),value:"validation".into()}]}.validate(&b.origin)?;
                 browser=true;
             }
+            GraphStep::BrowserRead{selector}=>{
+                let b=r.browser.as_ref().context("graph browser scope missing")?;
+                crate::browser::Plan{version:1,steps:vec![B::Read{id:selector.clone(),expected:String::new()}]}.validate(&b.origin)?;
+                browser=true;
+            }
+            GraphStep::WorkspaceCreateFromBrowser{path,..}=>{
+                ensure!(r.filesystem.is_some()&&r.browser.is_some(),"workspace delivery requires offered browser and workspace scopes");
+                goal_agent::validate_output_name(path)?;
+                ensure!(goal_agent::names_output(&r.intent,path),"output file is not explicitly named in the objective");
+                browser=true;
+            }
+            GraphStep::BrowserWorkspaceObjective=>{
+                ensure!(r.filesystem.is_some()&&r.browser.is_some(),"browser transfer requires offered browser and workspace scopes");
+            }
             GraphStep::VisualClick{query,witness,provider,row_label,..}=>{
                 ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"visual click requires selected Windows scope and visual support");
                 crate::visual_model::validate_query(query)?;
@@ -1295,6 +1317,10 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
         if let GraphStep::BrowserFillFromRead{read,..}=&node.step{
             ensure!(dependencies.contains(read)&&matches!(nodes[ids[read.as_str()]].step,GraphStep::WorkspaceRead{..}),
                 "browser fill requires a declared workspace text dependency");
+        }
+        if let GraphStep::WorkspaceCreateFromBrowser{read,..}=&node.step{
+            ensure!(dependencies.contains(read)&&matches!(nodes[ids[read.as_str()]].step,GraphStep::BrowserRead{..}),
+                "workspace delivery requires a declared browser text dependency");
         }
         if let Some(condition)=&node.when{
             ensure!(dependencies.contains(&condition.probe),"condition must depend on its probe");
@@ -1491,6 +1517,38 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
             fill_graph_text(workspace,r,&path,&text,identity,selector,dispatch,cancel,objective)?;
             Ok((0,None))
         }
+        GraphStep::BrowserRead{selector}=>{
+            let b=r.browser.as_ref().context("graph browser scope missing")?;
+            ensure!(consent(&format!("Read this exact visible browser selector for the workflow? {}",
+                crate::approval::display_json(&json!({"url":b.url,"selector":selector}))?),cancel)?,
+                "graph browser read denied");
+            let text=read_graph_browser(b,selector,dispatch)?;
+            Ok((0,Some(StageValue::BrowserText{selector:selector.clone(),text})))
+        }
+        GraphStep::WorkspaceCreateFromBrowser{read,path}=>{
+            let StageValue::BrowserText{selector,text}=resolve(read).context("missing verified browser text")? else{
+                anyhow::bail!("wrong graph input type");
+            };
+            let b=r.browser.as_ref().context("graph browser scope missing")?;
+            let standalone;
+            let task=if let Some(state)=objective{state.session()}else{
+                standalone=goal_agent::ObjectiveSession::start(cancel)?;
+                &standalone
+            };
+            goal_agent::save_verified_output(workspace,task,&r.intent,path,&text,objective,
+                ||read_graph_browser(b,&selector,dispatch))?;
+            Ok((0,None))
+        }
+        GraphStep::BrowserWorkspaceObjective=>{
+            #[cfg(any(target_os="linux",windows))]
+            {
+                let before=cancel.planning_attempts();
+                goal_agent::run(workspace,r.clone(),cancel,objective)?;
+                Ok((usize::from(cancel.planning_attempts().saturating_sub(before)),None))
+            }
+            #[cfg(not(any(windows,target_os="linux")))]
+            anyhow::bail!("local browser objective unavailable on this platform");
+        }
         GraphStep::VisualClick{query,witness,provider,require_skill,row_label}=>{
             #[cfg(windows)]
             return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),None,cancel,objective).map(|calls|(calls,None));
@@ -1503,6 +1561,29 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
             Ok((0,None))
         }
     }
+}
+
+fn read_graph_browser(
+    browser:&BrowserOffer,selector:&str,dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>,
+)->Result<String>{
+    use crate::browser::Action as B;
+    let check_document=|dispatch:&mut dyn FnMut(&B)->Result<Value>|->Result<()>{
+        let document=dispatch(&B::Observe)?;
+        ensure!(document["url"].as_str()==Some(&browser.url)&&document["title"].as_str()==Some(&browser.expected_title),
+            "graph browser read left its selected document");
+        Ok(())
+    };
+    check_document(dispatch)?;
+    let q=BrowserQuery{intent:"Read approved browser text literally".into(),origin:browser.origin.clone(),
+        controls:serde_json::from_value(dispatch(&B::InspectControls{})?["controls"].clone())?};
+    let expected=q.controls.iter().find(|control|control.selector==selector)
+        .context("graph browser read selector is not live")?.text.clone();
+    let read=B::Read{id:selector.into(),expected:expected.clone()};
+    validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![read.clone()]})?
+        .context("graph browser read refused")?;
+    dispatch(&read)?;
+    check_document(dispatch)?;
+    Ok(expected)
 }
 
 fn read_graph_source(workspace:&Path,path:&str,cancel:&Cancel)->Result<(String,[u64;2])>{
@@ -1910,6 +1991,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
         previous_digest: Option<String>,
         wait_for_change: bool,
         model: String,
+        pinned: Option<crate::visual_model::ImageRequest>,
     }
 
     ensure!(cfg!(feature = "visual-ocr")
@@ -1946,6 +2028,10 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
     let process_created = identity["root_process_created"].as_u64().filter(|n| *n > 0)
         .context("missing visual process identity")?;
     let capture = ImageRequest { window: window.clone(), process_created, region: None };
+    if let Some(pinned)=&request.pinned {
+        ensure!(std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Ok("2")&&pinned==&capture,
+            "live sharing window identity changed");
+    }
     let consent_visual = |action: &Action| -> Result<()> {
         ensure!(consent(&format!("Approve exact scoped visual operation? {}",
             crate::approval::display_json(action)?), cancel)?, "visual operation denied");
@@ -1973,7 +2059,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
         println!("{}", json!({"event":"live_frame_skipped","reason":"same_image"}));
         return Ok(());
     }
-    let description = json!({"destination":"Google Gemini Live","model":request.model,"window":frame.window,"crop":frame.region,
+    let description = json!({"destination":"Google Gemini Live","model":request.model,"window":frame.window,"crop":frame.region,"process_created":frame.process_created,
         "image_sha256_base64":frame.digest,"transfer":"once","authority":"review_only"});
     ensure!(crate::approval::consent_image(&format!("Share this exact captured window image with the active Gemini Live session? {}",
         crate::approval::display_json(&description)?), &frame.image, cancel)?, "live image sharing denied");
@@ -1984,6 +2070,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
         && current["root_process_created"].as_u64() == Some(process_created), "live window identity changed");
     cancel.check()?;
     println!("{}", json!({"event":"live_frame_ready","image":frame.image,"digest":frame.digest,"source":frame.source,
+        "capture":capture,"model":request.model,"crop":frame.region,
         "remaining_ms":20000u128.saturating_sub(captured_at.elapsed().as_millis()),
         "authority":"review_only","input_dispatched":false,"raw_frame_files_retained":0}));
     Ok(())
@@ -2055,12 +2142,29 @@ pub fn cli()->Result<()>{
         if a[0]=="--operator-objective"{
             let object=request.as_object_mut().context("objective request must be an object")?;
             let mode=object.remove("mode").context("objective mode is required")?;
+            let confirmation=match object.remove("confirmation").as_ref().map(Value::as_str){
+                None|Some(Some("strict"))=>Confirmation::Strict,
+                Some(Some("workspace_plan"))=>{
+                    ensure!(mode.as_str()==Some("task"),"workspace plan review requires a workspace task");
+                    Confirmation::WorkspacePlan
+                }
+                Some(Some("browser_plan"))=>{
+                    ensure!(mode.as_str()==Some("goal")&&object.contains_key("browser")
+                        &&["filesystem","desktop","desktop_source","public_research","launch_app","discover_app"]
+                            .iter().all(|scope|!object.contains_key(*scope)),
+                        "browser plan review requires one selected browser document");
+                    Confirmation::BrowserPlan
+                }
+                _=>anyhow::bail!("invalid objective confirmation policy"),
+            };
+            ensure!(confirmation==Confirmation::Strict||std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Ok("2"),
+                "scoped plan review requires the session-bound Workbench protocol");
             let intent=object.get("intent").and_then(Value::as_str).context("objective intent missing")?.to_owned();
             let scopes=["filesystem","browser","desktop","desktop_source","public_research","launch_app","discover_app"]
                 .into_iter().filter(|key|object.contains_key(*key)).collect::<Vec<_>>();
             let scopes=if mode.as_str()==Some("discover")&&cfg!(windows){vec!["workspace","installed_application_discovery"]}
                 else if scopes.is_empty(){vec!["workspace"]}else{scopes};
-            let objective=Coordinator::new(intent,scopes,&cancel)?;
+            let objective=Coordinator::new(intent,scopes,&cancel)?.with_confirmation(confirmation);
             let result=mode.as_str().context("invalid Workbench mode").and_then(|mode|
                 run_operator_objective(mode,workspace,cache,request,cloud,&cancel,Some(&objective)));
             return objective.finish(result);
@@ -2218,6 +2322,8 @@ fn exact_workspace_question(intent:&str)->Option<Plan>{
     Some(Plan{version:1,steps:vec![Action::Exists{path}]})
 }
 
+pub(crate) mod workspace_targets;
+
 pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Plan)->Result<()>{
     use coordinator::AcceptanceKind;
     plan.validate()?;
@@ -2228,8 +2334,10 @@ pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Pla
         let source=&requirement.excerpt;
         ensure!(!path.contains('/')&&path.len()<=256,"workspace plan requires an exact root target");
         let listed=query.root_names.iter().any(|name|name==path);
-        ensure!(goal_agent::names_output(source,path)||path=="."&&matches!(action,Action::List{..}),
-            "workspace target is absent from its original requirement");
+        let unique_reference=matches!(action,Action::Read{..}|Action::Exists{..}|Action::List{..});
+        ensure!(path=="."&&matches!(action,Action::List{..})||
+            workspace_targets::binds(source,path,&query.root_names,unique_reference),
+            "workspace target is absent or ambiguous in its original requirement");
         match action{
             Action::List{..}=>ensure!((listed||path==".")&&requirement.kind==AcceptanceKind::Answer,
                 "directory listing does not match the reviewed requirement"),
@@ -2266,11 +2374,14 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     let w=Workspace::open(workspace)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
     policy.validate()?;
-    ensure!(consent("Open dedicated trusted skill cache?",&cancel)?,"cache denied");
+    let authority=objective.filter(|state|state.workspace_review())
+        .map(|state|workspace_authorization::WorkspaceAuthorization::review(state,&w,cache,cloud,cancel)).transpose()?;
+    if authority.is_none(){ensure!(consent("Open dedicated trusted skill cache?",cancel)?,"cache denied");}
     cancel.check()?;
     let mut session=SkillSession::open(cache,&w)?;
     let mut run=Run{w:&w,policy,cancel,dispatches:0,recoveries:0,reviewed:false};
-    let names=run.observe("initial grounding")?;
+    let names=if let Some(authority)=&authority{authority.check()?;run.root_names()?}
+        else{run.observe("initial grounding")?};
     if let Some(objective)=objective{objective.observe();}
     let mut recovery_intent=None;
     let mut reviewed_contract=None;
@@ -2291,7 +2402,9 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 ensure!(p.steps.iter().all(|a|matches!(a,Action::List{..}|Action::Exists{..})),"unsupported supplied action");
                 (p,"supplied_plan",0)
             }else if let Some(p)=crate::skills::grounded_local_sequence(&intent,&names)?
-                .or_else(||objective.and_then(|_|exact_workspace_question(&intent))){
+                .or_else(||objective.and_then(|_|exact_workspace_question(&intent)))
+                .filter(|plan|!plan.steps.iter().filter_map(Action::path)
+                    .any(|path|workspace_targets::competing_reference(&intent,path,&names))){
                 let stored=if use_skills{session.reuse_exact_structure(&p)?}else{None};
                 match stored{
                     Some(stored)=>(stored,"grounded_local_reuse",0),
@@ -2301,11 +2414,19 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 ensure!(cloud,"workspace instruction did not resolve to supported live names");
                 let mut q=session.query(intent.clone(),names.clone(),use_skills)?;
                 if let Some(state)=objective.filter(|_|!model_recovery){
-                    let contract=state.semantic_contract(&intent,coordinator::AcceptanceSurface::Workspace)?;
+                    let contract=if let Some(authority)=&authority{
+                        state.semantic_workspace_contract(&intent,authority)?
+                    }else{
+                        state.semantic_contract(&intent,coordinator::AcceptanceSurface::Workspace)?
+                    };
                     q.workspace_requirements=contract.requirements().to_vec();
                     reviewed_contract=Some(contract);
                 }
+                if let Some((authority,state))=authority.as_ref().zip(objective){
+                    authority.check_disclosure(state,&intent)?;
+                }else{
                 ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
+                }
                 cancel.check()?;
                 println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
                 let proposal=worker::skill_cloud(&q,&cancel)?;
@@ -2316,10 +2437,12 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
             ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
             if let Some((state,contract))=objective.zip(reviewed_contract.as_ref()){
                 policy.preflight(&p)?;
-                let bindings=contract.requirements().iter().zip(&p.steps).collect::<Vec<_>>();
-                state.session().approve(&format!(
-                    "Approve exact workspace requirement bindings before dispatch? Review that each action covers its full requirement. Writes still need separate approval. {}",
-                    crate::approval::display_json(&bindings)?))?;
+                if authority.is_none(){
+                    let bindings=contract.requirements().iter().zip(&p.steps).collect::<Vec<_>>();
+                    state.session().approve(&format!(
+                        "Approve exact workspace requirement bindings before dispatch? Review that each action covers its full requirement. Writes still need separate approval. {}",
+                        crate::approval::display_json(&bindings)?))?;
+                }
                 run.reviewed=true;
             }
             let goals=if reviewed_contract.is_some(){vec![]}else{
@@ -2334,6 +2457,8 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     };
     if reviewed_contract.is_none(){validate_goals(&goals)?;}
     policy.preflight(&plan)?;
+    let scoped_plan=authority.as_ref().map(|authority|
+        authority.authorize_plan(&plan,reviewed_contract.as_ref().map(|contract|contract.requirements()))).transpose()?;
     println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls}));
     let allow_negative=objective.is_some()&&matches!(source,"grounded_local_reuse"|"grounded_local_plan");
     let requirements:Vec<_>=if let Some(objective)=objective{
@@ -2356,9 +2481,9 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
             }
             // This consent describes both the primary read and verification.
             // Exists readback lists root names, explicitly covered here.
-            // The reviewed binding grants only its exact read and readback.
-            // Writes always require an additional exact-action decision.
-            if action.writes(){
+            if let Some(plan)=&scoped_plan{
+                plan.consume(&action)?;
+            }else if action.writes(){
                 ensure!(consent(&format!("Approve exact workspace action and fresh local readback? {}",
                     crate::approval::display_json(&action)?),cancel)?,"workspace write denied");
             }else if reviewed_contract.is_none(){

@@ -32,6 +32,8 @@ def run_graph(binary, python, root, case):
     source = workspace / "reference.txt"
     source.write_text(CONTENTS, encoding="utf-8")
     observed = []
+    export = case.startswith("export-")
+    destination = workspace / "intake.txt"
 
     class Fixture(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -65,12 +67,25 @@ def run_graph(binary, python, root, case):
                 {"probe": "entry", "equals": case != "false-branch"})
             if case == "undeclared-input":
                 transfer["depends_on"].remove("reference")
+            intent = "When intake is open, put the reference into the selected form."
+            graph = [navigation, predicate, read, transfer]
+            if export:
+                intent = "Read the intake status and save it to intake.txt"
+                browser_read = node("status", {"kind":"browser_read","selector":"dom_id:condition"}, ["document"])
+                previous = "status"
+                graph = [navigation, browser_read]
+                if case == "export-stale":
+                    previous = "switch"
+                    graph.append(node("switch", {"kind":"browser","action":{"type":"navigate",
+                        "url":origin+"/other","expected_title":"Dispatch approval"}}, ["status"]))
+                depends = ["status"] if previous == "status" else ["status", previous]
+                graph.append(node("save", {"kind":"workspace_create_from_browser","read":"status","path":"intake.txt"}, depends))
             request_path.write_text(json.dumps({
-                "intent": "When intake is open, put the reference into the selected form.",
+                "intent": intent,
                 "filesystem": {"label": "Reference folder"},
                 "browser": {"label": "Dispatch approval", "origin": origin, "url": origin+"/",
                             "expected_title": "Dispatch approval", "python": str(python)},
-                "graph": [navigation, predicate, read, transfer],
+                "graph": graph,
             }), encoding="utf-8")
             env = {k: v for k, v in os.environ.items() if not k.startswith("OPENDIVE_") and not k.endswith("_API_KEY")}
             env.update(OPENDIVE_OPERATOR_PROTOCOL="2", OPENDIVE_OPERATOR_SESSION=uuid4().hex)
@@ -99,7 +114,11 @@ def run_graph(binary, python, root, case):
                                 "Approve exact browser workflow action?", "Read exact workspace file",
                                 "Inspect live controls in the selected browser document?",
                                 "Approve exact browser fill in the pinned document?",
+                                "Read this exact visible browser selector for the workflow?",
+                                "Create this exact new text file in the selected workspace?",
                             ))
+                            if case == "export-denied" and prompt.startswith("Create this exact new text file"):
+                                allow = False
                             if prompt.startswith("Approve exact browser fill"):
                                 if case == "changed-source":
                                     source.write_text("changed locally", encoding="utf-8")
@@ -122,13 +141,15 @@ def run_graph(binary, python, root, case):
             server.join(timeout=2)
     evidence = {"case": case, "exit": rc, "events": events, "diagnostics": diagnostics,
                 "reviews": reviews, "independent_form_values": observed,
-                "independent_workspace": source.read_text(encoding="utf-8")}
+                "independent_workspace": source.read_text(encoding="utf-8"),
+                "independent_export": destination.read_text(encoding="utf-8") if destination.exists() else None}
     (folder / "evidence.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
     result = next(e for e in events if e.get("event") == "objective_result")
     assert not result["objective_verified"], "a graph without an intent acceptance contract must stay partial"
-    assert result["verified_effects"] == (1 if case == "approved" else 0), evidence
+    assert result["verified_effects"] == (1 if case in {"approved","export-approved"} else 0), evidence
+    assert evidence["independent_export"] == ("Intake open" if case == "export-approved" else None), evidence
     assert observed == ([CONTENTS] if case == "approved" else []), evidence
-    if case in {"approved", "false-branch"}:
+    if case in {"approved", "false-branch", "export-approved"}:
         assert rc == 0 and any(e.get("event") == "workflow_graph_finished" for e in events)
     else:
         assert rc != 0
@@ -137,9 +158,15 @@ def run_graph(binary, python, root, case):
     print(json.dumps({"case": case, "verified_effects": result["verified_effects"], "form": observed}))
 
 
-def run_planned_workflow(binary, python, root):
+def run_planned_workflow(binary, python, root, indexed=False):
     def planner(query):
         if "offers" in query:
+            if indexed:
+                assert len(query["words"]) == 9, query
+                return {"kind":"stages","stages":[
+                    {"route":"filesystem","from_word":1,"through_word":4},
+                    {"route":"browser","from_word":6,"through_word":9},
+                ]}
             return {"kind":"stages","stages":[
                 {"route":"filesystem","intent":"Check if samples.txt exists"},
                 {"route":"browser","intent":"read the Dispatch status"},
@@ -148,12 +175,21 @@ def run_planned_workflow(binary, python, root):
             return {"requirements_by_word":[{"kind":"answer","through_word":len(query["words"]),"destination":None}]}
         return {"kind":"form","goals":[{"kind":"read","label":"Dispatch status"}],"follow_up":False}
     page=b'<title>Local shipping form fixture</title><p id="status" aria-label="Dispatch status">Ready for pickup</p>'
+    if indexed:
+        root=root/"indexed-workflow-profile"
+        root.mkdir()
     row=workbench.trial(binary,root,"transfer-reviewed-read","Check if samples.txt exists and read the Dispatch status",
-        True,None,"answer",False,python,planner=planner,page=page)
+        True,None,"answer",False,python,planner=planner,page=page,
+        env_overrides={"OPENDIVE_WORKFLOW_OUTPUT":"json_schema"} if indexed else None)
     assert row["verified"] and row["model_calls"]==3, row
     assert any(r.get("result",{}).get("exists") is True for r in row["read_results"]), row
     assert any(r.get("text")=="Ready for pickup" for r in row["read_results"]), row
-    print(json.dumps({"case":"planned-cross-scope","verified":True,"model_calls":row["model_calls"]}))
+    if indexed:
+        evidence=json.loads((root/"transfer-reviewed-read"/"evidence.json").read_text(encoding="utf-8"))
+        format_=evidence["provider"][0]["request"]["response_format"]
+        assert format_["json_schema"]["name"]=="scoped_workflow", format_
+    print(json.dumps({"case":"indexed-cross-scope" if indexed else "planned-cross-scope",
+                      "verified":True,"model_calls":row["model_calls"]}))
 
 
 def main():
@@ -165,9 +201,11 @@ def main():
     binary = args.binary.resolve(strict=True)
     root = args.evidence.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    for case in ("approved", "false-branch", "denied-destination", "changed-source", "undeclared-input"):
+    for case in ("approved", "false-branch", "denied-destination", "changed-source", "undeclared-input",
+                 "export-approved", "export-denied", "export-stale"):
         run_graph(binary, args.browser_python.resolve(strict=True), root, case)
     run_planned_workflow(binary,args.browser_python.resolve(strict=True),root)
+    run_planned_workflow(binary,args.browser_python.resolve(strict=True),root,indexed=True)
     caps = {"max_tokens": 8320, "max_microusd": 8192, "text": {
         "input_tokens": 8192, "output_tokens": 128,
         "input_microusd_per_million": 1000000, "output_microusd_per_million": 0,

@@ -1,9 +1,11 @@
 """Controlled Workbench objective protocol regressions using disposable workspace files."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import signal
 from pathlib import Path
 from queue import Empty, Queue
 import subprocess
@@ -60,12 +62,15 @@ TRIALS = {
 }
 
 
-def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None, planner=None, page=PAGE):
+def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None, planner=None, page=PAGE, workspace_files=None, initial_extra=None, decide=None, revocable=False):
     folder = root / name
     workspace, cache = folder / "workspace", folder / "cache"
     workspace.mkdir(parents=True)
     cache.mkdir()
-    (workspace / SOURCE).write_text(MARKER, encoding="utf-8")
+    if workspace_files is None:
+        workspace_files = {SOURCE: MARKER}
+    for filename, text in workspace_files.items():
+        (workspace / filename).write_text(text, encoding="utf-8")
     provider, events, diagnostics, reviews = [], [], [], []
     started = time.monotonic()
     browser = name.startswith("transfer-")
@@ -145,7 +150,8 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
             }).encode()
             self.send(200, data, "application/json")
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Server) as server:
+    with ExitStack() as resources:
+        server=resources.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Server))
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         env = {key: value for key, value in os.environ.items()
@@ -158,6 +164,12 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
         )
         if env_overrides:
             env.update(env_overrides)
+        stopper=None
+        if revocable and os.name=="nt":
+            from operator_app import StopEvent
+            stopper=StopEvent()
+            resources.callback(stopper.close)
+            env["OPENDIVE_OPERATOR_CANCEL_EVENT"]=stopper.name
         command = [str(binary), "adaptive", "--operator-objective", str(workspace), str(cache)]
         if cloud:
             command.append("--cloud")
@@ -184,6 +196,12 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                     "browser": {"label": TITLE, "origin": origin, "url": origin + "/",
                                 "expected_title": TITLE, "python": str(browser_python)},
                 }
+            if initial_extra:
+                for field,value in initial_extra.items():
+                    if value is None:
+                        initial.pop(field,None)
+                    else:
+                        initial[field]=value
             child.stdin.write(json.dumps(initial) + "\n")
             child.stdin.flush()
             closed = 0
@@ -209,6 +227,17 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                         allowed = False
                     if name == "transfer-denied" and prompt.startswith("Approve exact browser action"):
                         allowed = False
+                    if decide is not None:
+                        decision=decide(prompt,allowed,workspace)
+                        if decision=="revoke":
+                            assert revocable
+                            reviews.append({"prompt":prompt,"allow":False,"revoked":True})
+                            if stopper:
+                                assert stopper.signal(stopper.handle)
+                            else:
+                                child.send_signal(signal.SIGINT)
+                            continue
+                        allowed=decision
                     reviews.append({"prompt": prompt, "allow": allowed})
                     frame = {"id": approval["id"], "allow": allowed}
                     if not baseline:
@@ -236,7 +265,7 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
     return dict(name=name, status=result.get("status"), verified=result.get("objective_verified"),
                 steps=[event for event in events if event.get("event") == "verified_step"],
                 read_results=result.get("read_results", []), files=actual,
-                model_calls=len(provider), diagnostics=diagnostics, latency_ms=evidence["latency_ms"],
+                model_calls=len(provider), approvals=len(reviews), diagnostics=diagnostics, latency_ms=evidence["latency_ms"],
                 page_witness=witness, source_transmitted=browser and any(
                     MARKER in json.dumps(exchange["request"]) for exchange in provider),
                 provider_responses=[event for event in events if event.get("event") in
