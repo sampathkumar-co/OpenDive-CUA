@@ -137,6 +137,25 @@ def run_graph(binary, python, root, case):
     print(json.dumps({"case": case, "verified_effects": result["verified_effects"], "form": observed}))
 
 
+def run_planned_workflow(binary, python, root):
+    def planner(query):
+        if "offers" in query:
+            return {"kind":"stages","stages":[
+                {"route":"filesystem","intent":"Check if samples.txt exists"},
+                {"route":"browser","intent":"read the Dispatch status"},
+            ]}
+        if "words" in query:
+            return {"requirements_by_word":[{"kind":"answer","through_word":len(query["words"]),"destination":None}]}
+        return {"kind":"form","goals":[{"kind":"read","label":"Dispatch status"}],"follow_up":False}
+    page=b'<title>Local shipping form fixture</title><p id="status" aria-label="Dispatch status">Ready for pickup</p>'
+    row=workbench.trial(binary,root,"transfer-reviewed-read","Check if samples.txt exists and read the Dispatch status",
+        True,None,"answer",False,python,planner=planner,page=page)
+    assert row["verified"] and row["model_calls"]==3, row
+    assert any(r.get("result",{}).get("exists") is True for r in row["read_results"]), row
+    assert any(r.get("text")=="Ready for pickup" for r in row["read_results"]), row
+    print(json.dumps({"case":"planned-cross-scope","verified":True,"model_calls":row["model_calls"]}))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -148,6 +167,7 @@ def main():
     root.mkdir(parents=True, exist_ok=False)
     for case in ("approved", "false-branch", "denied-destination", "changed-source", "undeclared-input"):
         run_graph(binary, args.browser_python.resolve(strict=True), root, case)
+    run_planned_workflow(binary,args.browser_python.resolve(strict=True),root)
     caps = {"max_tokens": 8320, "max_microusd": 8192, "text": {
         "input_tokens": 8192, "output_tokens": 128,
         "input_microusd_per_million": 1000000, "output_microusd_per_million": 0,

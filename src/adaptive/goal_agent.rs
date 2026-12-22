@@ -1164,11 +1164,10 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
     let approve=|prompt:&str|task.approve(prompt);
     let attempt=crate::browser::workflow_session(&browser.python,&browser.origin,cancel,&mut |dispatch|{
         let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
-        approve(&format!("Open this exact isolated page for the objective? {}",crate::approval::display_json(&navigate)?))?;
+        approve(&format!("Open this exact isolated page for the objective? This also permits up to 16 local control observations of the selected document. Changes and provider disclosures need separate approval. {}",
+            crate::approval::display_json(&navigate)?))?;
         let acceptance=objective.map(|state|state.semantic_contract(&request.intent,AcceptanceSurface::Browser)).transpose()?;
         dispatch(&navigate)?;
-        approve(&format!("Inspect live controls locally for this browser objective? {}",
-            crate::approval::display_json(&json!({"origin":browser.origin,"maximum_observations":16}))?))?;
         let query_from=|value:&Value|->Result<BrowserQuery>{
             let query=BrowserQuery{intent:request.intent.clone(),origin:browser.origin.clone(),
                 controls:serde_json::from_value(value["controls"].clone())?};

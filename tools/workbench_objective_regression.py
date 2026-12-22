@@ -30,6 +30,8 @@ document.querySelector("#parcel").addEventListener("input", ({target}) => {
 </script>"""
 REVIEWS = (
     "Open dedicated trusted skill cache?",
+    "Use selected route ",
+    "Approve this proposed stage order?",
     "Inspect workspace root names locally (initial grounding)?",
     "Send this instruction, exact root names and structural skills to ",
     "Approve exact adaptive action and fresh readback ",
@@ -58,7 +60,7 @@ TRIALS = {
 }
 
 
-def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None):
+def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None, planner=None, page=PAGE):
     folder = root / name
     workspace, cache = folder / "workspace", folder / "cache"
     workspace.mkdir(parents=True)
@@ -83,7 +85,7 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
         def do_GET(self):
             target = urlsplit(self.path)
             if browser and target.path == "/":
-                self.send(200, PAGE, "text/html")
+                self.send(200, page, "text/html")
             elif browser and target.path == "/witness":
                 witness.append(parse_qs(target.query, keep_blank_values=True)["value"][0])
                 self.send(200, b"received", "text/plain")
@@ -94,6 +96,13 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             messages = request["messages"]
             query = json.loads(messages[-1]["content"])
+            if planner is not None:
+                reply=planner(query)
+                provider.append({"request":request,"reply":reply})
+                data=json.dumps({"choices":[{"finish_reason":"stop","message":{"content":json.dumps(reply)}}],
+                    "usage":{"prompt_tokens":20,"completion_tokens":15,"total_tokens":35}}).encode()
+                self.send(200,data,"application/json")
+                return
             if name == "quota-block":
                 provider.append({"request": request, "status": 429})
                 self.send_response(429)
@@ -193,6 +202,9 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                     approval = json.loads(line.split(" ", 1)[1])
                     prompt = approval["prompt"]
                     allowed = prompt.startswith(REVIEWS)
+                    if name == "transfer-reviewed-read" and prompt.startswith("Confirm these freshly checked page values"):
+                        evidence=json.loads(prompt.split("? ",1)[1])
+                        allowed=evidence["reads"]==[{"label":"Dispatch status","text":"Ready for pickup"}]
                     if name == "denied-create" and prompt.startswith("Approve exact workspace action"):
                         allowed = False
                     if name == "transfer-denied" and prompt.startswith("Approve exact browser action"):

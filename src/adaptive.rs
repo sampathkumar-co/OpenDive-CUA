@@ -1142,9 +1142,14 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
 fn bind_ordered_intents(intent:&str,stages:&[WorkflowStage])->Result<()>{
     // Ordered stages do not authorize branches. Preserve every instruction
     // clause and permit only syntactic separators between the approved stages.
-    let control=intent.split(|c:char|!c.is_alphabetic()).any(|word|
-        matches!(word.to_ascii_lowercase().as_str(),"if"|"unless"|"until"|"before"|"after"|"when"|"while"|"otherwise"|"either"));
-    ensure!(!control,"conditional intent requires a typed dependency graph");
+    for stage in stages{
+        // "Check if X exists" is an observation. Its Boolean result does not
+        // control execution of another stage without a declared graph edge.
+        if stage.route==Route::Filesystem&&exact_workspace_question(&stage.intent).is_some(){continue;}
+        let conditional=stage.intent.split(|c:char|!c.is_alphabetic()).any(|word|
+            matches!(word.to_ascii_lowercase().as_str(),"if"|"unless"|"until"|"before"|"after"|"when"|"while"|"otherwise"|"either"));
+        ensure!(!conditional,"conditional intent requires a typed dependency graph");
+    }
     let mut remaining=intent.trim();
     for (index,stage) in stages.iter().enumerate(){
         if index!=0{
