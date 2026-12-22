@@ -60,6 +60,7 @@ impl ObjectiveQuery{
         view
     }
     pub(crate) fn is_research(&self)->bool{!self.research.is_empty()}
+    pub(crate) fn has_verified_requirements(&self)->bool{!self.verified_requirements.is_empty()}
     pub(crate) fn allows_output(&self)->bool{names_text_output(&self.observation.intent)}
 
     pub(crate) fn validate(&self)->Result<()>{

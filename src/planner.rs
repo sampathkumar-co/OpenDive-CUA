@@ -587,7 +587,7 @@ pub(crate) fn browser_objective_cloud(query:&crate::adaptive::goal_agent::Object
         output_prompt=format!("{PROMPT} {OUTPUT_GUIDANCE}");
         &output_prompt
     }else{PROMPT};
-    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Browser)
+    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Browser{has_verified:query.has_verified_requirements()})
 }
 
 #[cfg(not(feature="model"))]
@@ -700,7 +700,7 @@ pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::N
         semantic_prompt=format!("{prompt} An exact named mutable control is available in controls. Use the semantic controls contract for that effect. Do not return a visual proposal.");
         semantic_prompt.as_str()
     }else{prompt};
-    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Native{semantic_only})
+    planning_objective_proposal(prompt,query,profile,objective_schema::Proposal::Native{semantic_only,has_verified:query.has_verified_requirements()})
 }
 
 #[cfg(not(feature="model"))]

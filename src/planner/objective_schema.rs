@@ -1,6 +1,17 @@
 use serde_json::{Value,json};
 
-pub(super) enum Proposal { Browser, Research, ResearchReview, Discovery, DiscoveryContract, Native{semantic_only:bool}, NativeRead, NativeReview, NativeDestination, Visual }
+pub(super) enum Proposal{
+    Browser{has_verified:bool},
+    Research,
+    ResearchReview,
+    Discovery,
+    DiscoveryContract,
+    Native{semantic_only:bool,has_verified:bool},
+    NativeRead,
+    NativeReview,
+    NativeDestination,
+    Visual,
+}
 
 fn object(fields:&[(&str,Value)],optional:&[(&str,Value)])->Value{
     let required:Vec<_>=fields.iter().map(|(name,_)|*name).collect();
@@ -55,15 +66,17 @@ impl Proposal{
         let abstain=||variant("abstain",&[],&[]);
         let satisfied=||variant("satisfied",&[],&[]);
         let (name,schema)=match self{
-            Self::Browser=>("browser_objective",choices(vec![
-                controls("form",vec![
+            Self::Browser{has_verified}=>{
+                let mut variants=vec![controls("form",vec![
                     variant("fill",&[("label",text()),("value",text())],&[]),
                     variant("select",&[("label",text()),("value",text())],&[]),
                     variant("fill_from_file",&[("label",text()),("path",text())],&[]),
                     variant("checkbox",&[("label",text()),("checked",flag())],&[]),
                     variant("read",&[("label",text())],&[("output",text())]),
-                ]),satisfied(),abstain(),
-            ])),
+                ]),abstain()];
+                if has_verified{variants.push(satisfied());}
+                ("browser_objective",choices(variants))
+            }
             Self::Research=>("research_excerpts",choices(vec![
                 variant("research",&[("per_page",array(array(number())))],&[("answer",text())]),abstain(),
             ])),
@@ -81,8 +94,9 @@ impl Proposal{
                     variant("installed_application",&[("requirement",text()),("application",text())],&[]),
                 ])))],&[]),abstain(),
             ])),
-            Self::Native{semantic_only}=>{
-                let mut variants=vec![native_controls(),satisfied(),abstain()];
+            Self::Native{semantic_only,has_verified}=>{
+                let mut variants=vec![native_controls(),abstain()];
+                if has_verified{variants.push(satisfied());}
                 if !semantic_only{variants.push(visual());}
                 ("native_objective",choices(variants))
             }
@@ -100,5 +114,26 @@ impl Proposal{
         json!({"type":"json_schema","json_schema":{
             "name":name,"schema":object(&[("proposal",schema)],&[])
         }})
+    }
+}
+
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    fn kinds(proposal:Proposal)->Vec<String>{
+        proposal.response_format()["json_schema"]["schema"]["properties"]["proposal"]["anyOf"]
+            .as_array().unwrap().iter().map(|branch|
+                branch["properties"]["kind"]["enum"][0].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn completion_and_visual_variants_follow_the_current_evidence(){
+        assert_eq!(kinds(Proposal::Native{semantic_only:true,has_verified:false}),["controls","abstain"]);
+        assert_eq!(kinds(Proposal::Native{semantic_only:false,has_verified:true}),
+            ["controls","abstain","satisfied","visual"]);
+        assert_eq!(kinds(Proposal::Browser{has_verified:false}),["form","abstain"]);
+        assert_eq!(kinds(Proposal::Browser{has_verified:true}),["form","abstain","satisfied"]);
     }
 }

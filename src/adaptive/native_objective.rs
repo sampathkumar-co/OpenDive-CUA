@@ -256,6 +256,7 @@ impl NativeObjectiveQuery{
         Ok(NativeObjective::Controls{goals,follow_up:false})
     }
     pub(crate) fn read_only(&self)->bool{self.read_only}
+    pub(crate) fn has_verified_requirements(&self)->bool{!self.verified_requirements.is_empty()}
     pub(crate) fn application_ready(&self)->bool{self.application_ready}
     pub(crate) fn allows_output(&self)->bool{goal_agent::names_text_output(&self.intent)}
     pub(crate) fn has_public_research(&self)->bool{self.public_research_ready}
