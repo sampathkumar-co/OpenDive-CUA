@@ -55,6 +55,7 @@ pub(super) enum Confirmation{
     Strict,
     WorkspacePlan,
     BrowserPlan,
+    NativePlan,
 }
 
 pub(super) struct Coordinator<'a>{
@@ -92,6 +93,7 @@ impl<'a> Coordinator<'a>{
     }
     pub(super) fn workspace_review(&self)->bool{self.confirmation==Confirmation::WorkspacePlan}
     pub(super) fn browser_review(&self)->bool{self.confirmation==Confirmation::BrowserPlan}
+    pub(super) fn native_review(&self)->bool{self.confirmation==Confirmation::NativePlan}
     pub(super) fn session(&self)->&goal_agent::ObjectiveSession<'a>{&self.task}
     pub(super) fn intent(&self)->&str{&self.intent}
     pub(super) fn is_read_only(&self)->bool{self.read_only.get()}
@@ -339,6 +341,18 @@ pub(super) struct Acceptance{
 
 impl Acceptance{
     pub(super) fn requirements(&self)->&[AcceptanceRequirement]{&self.requirements}
+
+    /// Locate one original effect clause for a concrete target and any
+    /// literal value or outcome. Review and fresh verification are separate.
+    pub(super) fn effect_binding(&self,target:&str,literal:Option<&str>)->Option<(u8,&AcceptanceRequirement)>{
+        let mut matches=self.requirements.iter().enumerate().filter(|(_,requirement)|
+            requirement.kind==AcceptanceKind::Other&&
+            goal_agent::names_output(&requirement.excerpt.to_lowercase(),&target.to_lowercase())&&
+            literal.is_none_or(|value|requirement.excerpt.contains(value)));
+        let (index,requirement)=matches.next()?;
+        if matches.next().is_some(){return None;}
+        Some((u8::try_from(index+1).ok()?,requirement))
+    }
 
     pub(super) fn answer_requirements(&self)->Vec<(u8,AcceptanceRequirement)>{
         self.requirements.iter().enumerate().filter(|(_,r)|matches!(r.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation))

@@ -190,11 +190,13 @@ pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{
     }
 }
 
-fn research_retry_delay(error:&anyhow::Error)->Option<Duration>{
-    recovery_delay(error).or_else(||crate::planner::repairable_reply(error).then_some(Duration::ZERO))
+pub(super) fn planning_retry_delay(error:&anyhow::Error)->Option<Duration>{
+    recovery_delay(error).or_else(||(crate::planner::repairable_reply(error)
+        ||error.is::<worker::BrowserObjectiveRejected>()
+        ||error.is::<native_objective::NativeContractRejected>()).then_some(Duration::ZERO))
 }
 
-pub(super) fn wait_for_research_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{
+pub(super) fn wait_for_planning_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{
     let start=Instant::now();
     while start.elapsed()<delay{
         task.check()?;
@@ -929,11 +931,11 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                             failed.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)
                                 ||error.is::<worker::BrowserObjectiveRejected>());
                         if eligible{selection_failures+=1;}
-                        let delay=match &failed{Ok(_)=>Some(Duration::ZERO),Err(error)=>research_retry_delay(error)};
+                        let delay=match &failed{Ok(_)=>Some(Duration::ZERO),Err(error)=>planning_retry_delay(error)};
                         if let Some(delay)=delay.filter(|_|!retried&&!repair&&
                             research_calls+destination_calls+2<=plan_budget+recovery_budget){
                             task.approve("Selection stopped before any write. Refresh the same approved pages and try again once?")?;
-                            wait_for_research_retry(&task,delay)?;
+                            wait_for_planning_retry(&task,delay)?;
                             for (index,page) in query.research.iter_mut().enumerate(){*page=observe(index)?;}
                             query.validate()?;
                             retried=true;
@@ -983,10 +985,10 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                 let first=match worker::research_support(&support,cancel,None){
                     Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget
                         &&(answer.is_none()||!crate::planner::repairable_reply(&error))=>{
-                        if let Some(delay)=if acceptance.is_some(){recovery_delay(&error)}else{research_retry_delay(&error)}{
+                        if let Some(delay)=if acceptance.is_some(){recovery_delay(&error)}else{planning_retry_delay(&error)}{
                             if crate::planner::repairable_reply(&error){review_failures+=1;}
                             task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
-                            wait_for_research_retry(&task,delay)?;
+                            wait_for_planning_retry(&task,delay)?;
                             retried=true;
                             research_calls+=1;
                             println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
@@ -1180,8 +1182,10 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         let mut observed_requirements=Vec::new();
         let mut transfer_requirements=BTreeSet::new();
         let mut approved_effects=BTreeSet::new();
+        let mut reviewed_selectors=std::collections::BTreeMap::new();
         let mut witness_values=Vec::new();
         let mut output=None;
+        let mut retried=false;
         loop{
             ensure!(model_calls<budget,"browser objective planning budget exhausted before the remaining goal could be verified");
             let planning=ObjectiveQuery{observation:query.clone(),verified_requirements:verified.clone(),
@@ -1191,6 +1195,17 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             model_calls+=1;
             println!("{}",json!({"event":"model_call_attempt","phase":"browser_objective","call":model_calls}));
             let primary=worker::browser_objective_cloud(&planning,cancel,None);
+            if let Some(delay)=primary.as_ref().err().and_then(planning_retry_delay)
+                .filter(|_|!retried&&model_calls<budget){
+                approve("No action from this plan was dispatched. Refresh the same approved page and request one corrected plan?")?;
+                wait_for_planning_retry(&task,delay)?;
+                query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+                if let Some(state)=objective{state.observe();}
+                retried=true;
+                println!("{}",json!({"event":"browser_objective_replan","verified_requirements":verified.len(),
+                    "reason":"pre_dispatch_planning_failure"}));
+                continue;
+            }
             let proposal=if matches!(&primary,Ok(BrowserObjective::Abstain{}))||
                 primary.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)
                     ||error.is::<worker::BrowserObjectiveRejected>()){
@@ -1248,15 +1263,8 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                         FieldGoal::Checkbox{..}=>None,
                         _=>return None,
                     };
-                    let mut matches=contract.requirements().iter().enumerate().filter(|(_,requirement)|
-                        requirement.kind==super::coordinator::AcceptanceKind::Other&&
-                        names_output(&requirement.excerpt.to_lowercase(),&goal.label().to_lowercase())&&
-                        value.is_none_or(|value|requirement.excerpt.contains(value)));
-                    let (index,requirement)=matches.next()?;
-                    let id=u8::try_from(index+1).ok()?;
-                    if matches.next().is_some()||approved_effects.contains(&id)||!effects.insert(id){
-                        return None;
-                    }
+                    let (id,requirement)=contract.effect_binding(goal.label(),value)?;
+                    if approved_effects.contains(&id)||!effects.insert(id){return None;}
                     Some((control.selector.clone(),json!({"requirement":requirement,"goal":goal,"selector":control.selector})))
                 }).collect::<Option<Vec<_>>>();
                 if let Some(bindings)=bindings{
@@ -1264,6 +1272,8 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                         crate::approval::display_json(&json!({"instruction":request.intent,"document":browser.url,
                             "title":browser.expected_title,"actions":bindings.iter().map(|(_,detail)|detail).collect::<Vec<_>>()}))?))?;
                     approved_effects.extend(effects);
+                    reviewed_selectors.extend(goals.iter().zip(&bindings)
+                        .map(|(goal,(selector,_))|(goal.label().to_owned(),selector.clone())));
                     Some(bindings)
                 }else{None}
             }else{None};
@@ -1277,6 +1287,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                 let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 let control=goal.resolve(&current.controls)?;
                 let id=control.selector.clone();
+                if let Some(bindings)=&batch{
+                    ensure!(bindings[index].0==id,"reviewed browser target changed before dispatch");
+                }
                 let mut source=None;
                 let (value,action)=match goal{
                     FieldGoal::Fill{value,..}=>(Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value:value.clone()})),
@@ -1304,8 +1317,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                 };
                 if !matched{
                     if let Some(action)=action{
-                        if let Some(bindings)=&batch{
-                            ensure!(bindings[index].0==id,"reviewed browser target changed before dispatch");
+                        if batch.is_some(){
                             println!("{}",json!({"event":"browser_action_authorized","action_sha256":super::hash(&serde_json::to_value(&action)?)?}));
                         }else{
                             approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
@@ -1355,6 +1367,8 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         for ((goal,value),slot) in verified.iter().zip(&witness_values).zip(&observed_requirements){
             within_budget()?;
             let field=goal.resolve(&final_state.controls)?;
+            ensure!(reviewed_selectors.get(goal.label()).is_none_or(|selector|selector==&field.selector),
+                "reviewed browser target changed during final verification");
             match goal{
                 FieldGoal::Checkbox{checked,..}=>ensure!(field.checked==Some(*checked),"final checkbox outcome changed"),
                 FieldGoal::Read{..}=>ensure!(Some(field.text.as_str())==value.as_deref(),"final text outcome changed"),

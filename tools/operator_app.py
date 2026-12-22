@@ -738,8 +738,11 @@ class Workbench:
             self.status.set("Select the destination Windows window for this objective")
             return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
-            if set(self.route_offer)=={"browser"} and self.plan_review.get():
-                request["confirmation"]="browser_plan"
+            if self.plan_review.get():
+                if set(self.route_offer)=={"browser"}:
+                    request["confirmation"]="browser_plan"
+                elif set(self.route_offer)=={"desktop"}:
+                    request["confirmation"]="native_plan"
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
             if any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):

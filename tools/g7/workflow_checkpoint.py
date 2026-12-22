@@ -18,6 +18,7 @@ def main():
     parser.add_argument("exe",type=Path)
     parser.add_argument("evidence",type=Path)
     parser.add_argument("--coordinated",action="store_true")
+    parser.add_argument("--typed-input",action="store_true")
     args=parser.parse_args()
     args.evidence.mkdir(parents=True,exist_ok=False)
     fixture.SELECTORS="dom"
@@ -50,6 +51,11 @@ def main():
                     {"id":"ready","step":{"kind":"stage","stage":{"kind":"intent","route":"filesystem","intent":"Check if ready.txt exists"}}},
                     {"id":"navigate","depends_on":["ready"],"step":{"kind":"browser","action":{"type":"navigate","url":url,"expected_title":app[1]}}},
                     {"id":"fill","depends_on":["navigate"],"step":{"kind":"browser","action":{"type":"fill","id":"dom_id:editor","value":"resume exactly once"}}}]}
+            if args.typed_input:
+                agreement["intent"]="Copy the current contents of ready.txt into the owned form"
+                agreement["graph"][0]["step"]={"kind":"workspace_read","path":"ready.txt"}
+                agreement["graph"][2].update(depends_on=["navigate","ready"],
+                    step={"kind":"browser_fill_from_read","read":"ready","selector":"dom_id:editor"})
             request=root/"workflow.json"
             raw=json.dumps(agreement)
             request.write_text(raw,encoding="utf-8")
@@ -79,7 +85,8 @@ def main():
             paused=invoke("pause",["--pause-before","navigate",first])
             assert '"workflow_graph_paused"' in paused and fixture.records[token]["navigations"]==0
             assert "ready.txt" not in Path(first).read_text(encoding="utf-8")
-            assert "resume exactly once" not in Path(first).read_text(encoding="utf-8")
+            checkpoint=Path(first).read_text(encoding="utf-8")
+            assert "resume exactly once" not in checkpoint and "initial snapshot" not in checkpoint
             request.write_text(raw+"\n",encoding="utf-8")
             invoke("changed_request",["--resume",first],"checkpoint request or workspace/cache identity changed")
             request.write_text(raw,encoding="utf-8")
@@ -87,14 +94,16 @@ def main():
             assert not Path(first+".claimed").exists()
             invoke("stale_checkpoint",["--pause-before","navigate",stale])
             note.unlink()
-            invoke("stale_refused",["--resume",stale],"workspace instruction did not resolve")
+            invoke("stale_refused",["--resume",stale],
+                "graph stopped" if args.typed_input else "workspace instruction did not resolve")
             assert fixture.records[token]["navigations"]==0 and Path(stale+".claimed").exists()
             note.write_text("fresh snapshot",encoding="utf-8")
             invoke("resume",["--resume",first])
             invoke("consumed_checkpoint",["--resume",first],"workflow checkpoint already consumed")
-            assert fixture.records[token]["events"]==[["filled","resume exactly once"]]
+            expected="fresh snapshot" if args.typed_input else "resume exactly once"
+            assert fixture.records[token]["events"]==[["filled",expected]]
             assert fixture.records[token]["navigations"]==1 and not fixture.outside_requests
-            result={"cases":8,"passed":8,"observed_mutations":1,"outside_requests":0,"qualification":False}
+            result={"cases":8,"passed":8,"observed_mutations":1,"outside_requests":0,"typed_input":args.typed_input,"qualification":False}
             (args.evidence/"summary.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
             print(json.dumps(result))
     finally:

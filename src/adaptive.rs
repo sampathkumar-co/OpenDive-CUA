@@ -1345,7 +1345,8 @@ fn checkpoint_prefix(nodes:&[GraphNode],order:&[usize],boundary:&str)->Result<us
     ensure!(index>0,"checkpoint requires a verified read-only prefix");
     for i in &order[..index]{
         let node=&nodes[*i];
-        ensure!(node.when.is_none()&&matches!(node.step,GraphStep::Stage{stage:LocalStage::Intent{route:Route::Filesystem,..}}),
+        ensure!(node.when.is_none()&&matches!(node.step,GraphStep::WorkspaceRead{..}|
+            GraphStep::Stage{stage:LocalStage::Intent{route:Route::Filesystem,..}}),
             "checkpoint prefix must use unconditional read-only workspace stages");
     }
     Ok(index)
@@ -1424,7 +1425,7 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
                 }
                 _=>execute_graph_step(workspace,cache,request,&node.step,dispatch,cancel,allow_cloud,state,resolve)?,
             };
-            if offset<prefix_len{
+            if offset<prefix_len&&matches!(node.step,GraphStep::Stage{..}){
                 if let Some(objective)=objective{objective.accept_original();}
             }
             Ok(result)
@@ -2154,6 +2155,13 @@ pub fn cli()->Result<()>{
                             .iter().all(|scope|!object.contains_key(*scope)),
                         "browser plan review requires one selected browser document");
                     Confirmation::BrowserPlan
+                }
+                Some(Some("native_plan"))=>{
+                    ensure!(mode.as_str()==Some("goal")&&object.contains_key("desktop")
+                        &&["filesystem","browser","desktop_source","public_research","launch_app","discover_app"]
+                            .iter().all(|scope|!object.contains_key(*scope)),
+                        "native plan review requires one selected Windows application");
+                    Confirmation::NativePlan
                 }
                 _=>anyhow::bail!("invalid objective confirmation policy"),
             };
