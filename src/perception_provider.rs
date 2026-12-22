@@ -1,6 +1,7 @@
 //! Remote provider settings for the supervised worker. Credentials travel in
 //! the selected child's environment.
 use crate::visual_model::{Image, Proposal};
+use anyhow::Context;
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -303,6 +304,16 @@ impl Profile {
                 {"role":"system","content":PROMPT},
                 {"role":"user","content":[{"type":"text","text":query},{"type":"image_url","image_url":{"url":data_url}}]}]}),
         };
+        let mut body=body;
+        if let Some(limits)=crate::planner::budget::Limits::configured()?{
+            let envelope=limits.vision.context("vision requires a configured inference reserve")?;
+            match self.provider{
+                Provider::Openai=>body["max_output_tokens"]=json!(envelope.output_tokens.min(1024)),
+                Provider::Gemini=>body["generationConfig"]["maxOutputTokens"]=json!(envelope.output_tokens.min(1024)),
+                Provider::Anthropic|Provider::Compatible=>body["max_tokens"]=json!(envelope.output_tokens.min(1024)),
+            }
+            envelope.check_input(serde_json::to_vec(&body)?.len())?;
+        }
         Ok(body)
     }
 }
@@ -813,6 +824,9 @@ pub fn infer(profile: &Profile, fallback: bool, query: &str, image: &Image) -> R
         )
     };
     let (proposal, input, output) = parse(profile.provider, &v, profile.structured_schema)?;
+    if let Some(limits)=crate::planner::budget::Limits::configured()?{
+        limits.vision.context("vision requires a configured inference reserve")?.check_usage(input,output,None)?;
+    }
     ensure!(
         !matches!(&proposal.status, crate::visual_model::Status::Target)
             || proposal.identity.is_some(),
@@ -907,7 +921,6 @@ pub fn review_remote(
             &image,
         )?;
         cancel.check()?;
-        cancel.charge_planning(false)?;
         check_call_budget(&REMOTE_ATTEMPTS, limit, true)?;
         inference_calls += 1;
         let mut result =

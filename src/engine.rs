@@ -1,4 +1,4 @@
-use anyhow::{ensure, bail, Result};
+use anyhow::{ensure, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
@@ -165,6 +165,15 @@ impl Action {
             Self::Launch{..}=>ActionClass::DisabledDesktopMutation,
         }
     }
+    pub(crate) fn verify_desktop_receipt(&self,value:&Value)->Result<()>{
+        if matches!(self,Self::DesktopInspect){
+            ensure!(value["observation_complete"]==true&&value["effect_verified"]==false
+                &&value["window_identity_verified"]==false,"incomplete or invalid desktop inventory");
+        }else{
+            ensure!(value["verified"]==true,"desktop did not verify outcome");
+        }
+        Ok(())
+    }
     pub fn writes(&self)->bool{
         matches!(self.class(),ActionClass::WorkspaceMutation|ActionClass::WindowsDesktopMutation|ActionClass::DisabledDesktopMutation)
     }
@@ -323,6 +332,8 @@ struct PlanningBudget {
     remaining:u8,
     attempts:u8,
     escalation:crate::planner::escalation::Budget,
+    inference:Option<crate::planner::budget::Ledger>,
+    inference_blocked:bool,
 }
 
 impl Default for Cancel{
@@ -379,28 +390,48 @@ pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
 impl Cancel {
     pub(crate) fn with_planning_limit(mut self,remaining:u8)->Result<Self>{
         self.planning=Some(Arc::new(std::sync::Mutex::new(PlanningBudget{
-            remaining,attempts:0,escalation:crate::planner::escalation::Budget::load()?,
+            remaining,attempts:0,inference_blocked:false,escalation:crate::planner::escalation::Budget::load()?,
+            inference:crate::planner::budget::Limits::configured()?.map(crate::planner::budget::Ledger::new),
         })));
         Ok(self)
     }
 
     pub(crate) fn planning_available(&self,escalation:Option<u8>)->bool{
         self.planning.as_ref().is_none_or(|budget|budget.lock().is_ok_and(|budget|
-            budget.remaining>0&&escalation.is_none_or(|failures|budget.escalation.available(failures).is_some())))
+            !budget.inference_blocked&&budget.remaining>0&&escalation.is_none_or(|failures|budget.escalation.available(failures).is_some())))
     }
 
     pub(crate) fn charge_planning(&self,escalated:bool)->Result<()>{
+        use crate::planner::budget::Surface;
+        self.charge_inference(if escalated{Surface::Escalation}else{Surface::Text})
+    }
+
+    pub(crate) fn charge_inference(&self,surface:crate::planner::budget::Surface)->Result<()>{
+        use crate::planner::budget::Surface;
         self.check()?;
         if let Some(budget)=&self.planning{
             let mut budget=budget.lock().map_err(|_|anyhow::anyhow!("objective planning budget unavailable"))?;
+            ensure!(!budget.inference_blocked,"inference stopped after provider budget violation");
             ensure!(budget.remaining>0,"objective-wide planning call budget exhausted");
-            if escalated{
-                ensure!(budget.escalation.reserve(u8::MAX).is_some(),"objective-wide reasoning escalation budget exhausted");
-            }
+            let profile=if matches!(surface,Surface::Escalation){
+                Some(budget.escalation.available(u8::MAX).context("objective-wide reasoning escalation budget exhausted")?.0.clone())
+            }else{None};
+            if let Some(ledger)=&mut budget.inference{ledger.charge(surface,profile.as_ref())?;}
+            if profile.is_some(){budget.escalation.reserve(u8::MAX).context("objective-wide escalation reserve changed")?;}
             budget.remaining-=1;
             budget.attempts+=1;
         }
         Ok(())
+    }
+
+    pub(crate) fn block_inference(&self){
+        if let Some(budget)=&self.planning{
+            if let Ok(mut budget)=budget.lock(){budget.inference_blocked=true;}
+        }
+    }
+
+    pub(crate) fn inference_budget_summary(&self)->Option<Value>{
+        self.planning.as_ref()?.lock().ok()?.inference.as_ref().map(crate::planner::budget::Ledger::summary)
     }
 
     pub(crate) fn planning_attempts(&self)->u8{
@@ -472,7 +503,7 @@ impl<D: Desktop> Engine<D> {
             Action::Create{path,text} => {self.workspace.create(path,text)?;json!({"created":path,"bytes":text.len()})},
             _ => {
                 let v = self.desktop.execute(a)?;
-                ensure!(v.get("verified").and_then(Value::as_bool)==Some(true),"desktop did not verify outcome");
+                a.verify_desktop_receipt(&v)?;
                 v
             }
         })

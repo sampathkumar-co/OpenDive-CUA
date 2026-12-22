@@ -58,7 +58,7 @@ TRIALS = {
 }
 
 
-def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python):
+def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None):
     folder = root / name
     workspace, cache = folder / "workspace", folder / "cache"
     workspace.mkdir(parents=True)
@@ -147,6 +147,8 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
             OPENDIVE_PLANNING_ENDPOINT=f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
             OPENDIVE_MODEL="workbench-loopback", OPENDIVE_OBJECTIVE_CALL_LIMIT="3",
         )
+        if env_overrides:
+            env.update(env_overrides)
         command = [str(binary), "adaptive", "--operator-objective", str(workspace), str(cache)]
         if cloud:
             command.append("--cloud")

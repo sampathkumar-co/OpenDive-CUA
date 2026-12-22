@@ -91,6 +91,8 @@ jobs:
           $binary = if ($IsWindows) { 'target/release/opendive.exe' } else { 'target/release/opendive' }
           $interpreter = (Get-Command python).Source
           python tools/workbench_objective_regression.py $binary development-evidence --browser-python $interpreter
+          if ($LASTEXITCODE -ne 0) { throw 'Workbench regression failed' }
+          python tools/decision_workflow_regression.py $binary decision-evidence --browser-python $interpreter
       - name: Package unsigned Windows deliverables
         if: runner.os == 'Windows'
         shell: pwsh
@@ -108,5 +110,6 @@ jobs:
           name: decision-layer-${{ runner.os }}
           path: |
             development-evidence
+            decision-evidence
             development-packages/*.zip
             development-packages/installer/*.exe

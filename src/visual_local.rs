@@ -276,6 +276,9 @@ impl Session {
         let (captured,proposal)=if let Some((_,captured,proposal))=cached {
             (captured,proposal)
         } else {
+            // The local service has no priced usage meter. Its real invocations
+            // still consume the objective call allowance; cache hits do not.
+            cancel.charge_inference(crate::planner::budget::Surface::LocalVision)?;
             let reply=self.run(json!({"model":self.model,"revision":self.revision,"image":image,"query":request.query}),cancel,120)?;
             ensure!(reply.len() <= if self.model==DETECTOR.0 {98304}else{2048}, "oversize point response");
             (start,serde_json::from_slice(&reply).context("invalid offline proposal")?)

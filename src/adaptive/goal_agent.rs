@@ -191,7 +191,7 @@ pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{
 }
 
 fn research_retry_delay(error:&anyhow::Error)->Option<Duration>{
-    recovery_delay(error).or_else(||error.is::<crate::planner::InvalidPlanningReply>().then_some(Duration::ZERO))
+    recovery_delay(error).or_else(||crate::planner::repairable_reply(error).then_some(Duration::ZERO))
 }
 
 pub(super) fn wait_for_research_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{
@@ -287,11 +287,12 @@ pub(super) fn save_verified_output(
     if let Some(state)=objective{state.progress(Progress::ActionApproved);}
     ensure!(observe()?==expected,"approved output source changed before dispatch");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
-    if let Some(state)=objective{state.dispatch_mutation()?;}
-    worker::action(&scope,policy,&action,task.cancel)?;
-    let observed=worker::action(&scope,policy,&Action::Read{path:path.to_owned()},task.cancel)?;
-    ensure!(observed["text"].as_str()==Some(expected),"saved output could not be independently verified");
-    if let Some(state)=objective{state.verify_mutation();}
+    Coordinator::verified_mutation(objective,||{
+        worker::action(&scope,policy,&action,task.cancel)?;
+        let observed=worker::action(&scope,policy,&Action::Read{path:path.to_owned()},task.cancel)?;
+        ensure!(observed["text"].as_str()==Some(expected),"saved output could not be independently verified");
+        Ok(())
+    })?;
     println!("{}",json!({"event":"objective_output_verified","path":path,"bytes":expected.len()}));
     Ok(())
 }
@@ -925,7 +926,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                     Ok(candidate) if !matches!(candidate,BrowserObjective::Abstain{})=>candidate,
                     failed=>{
                         let eligible=matches!(&failed,Ok(BrowserObjective::Abstain{}))||
-                            failed.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()
+                            failed.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)
                                 ||error.is::<worker::BrowserObjectiveRejected>());
                         if eligible{selection_failures+=1;}
                         let delay=match &failed{Ok(_)=>Some(Duration::ZERO),Err(error)=>research_retry_delay(error)};
@@ -981,9 +982,9 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                 println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
                 let first=match worker::research_support(&support,cancel,None){
                     Err(error) if !retried&&research_calls+destination_calls<plan_budget+recovery_budget
-                        &&(answer.is_none()||!error.is::<crate::planner::InvalidPlanningReply>())=>{
+                        &&(answer.is_none()||!crate::planner::repairable_reply(&error))=>{
                         if let Some(delay)=if acceptance.is_some(){recovery_delay(&error)}else{research_retry_delay(&error)}{
-                            if error.is::<crate::planner::InvalidPlanningReply>(){review_failures+=1;}
+                            if crate::planner::repairable_reply(&error){review_failures+=1;}
                             task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
                             wait_for_research_retry(&task,delay)?;
                             retried=true;
@@ -995,18 +996,18 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                     decision=>decision,
                 };
                 if matches!(&first,Ok(ResearchDecision::Insufficient))||
-                    first.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()){
+                    first.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)){
                     review_failures+=1;
                 }
                 let decision=if matches!(&first,Ok(ResearchDecision::Insufficient))||
-                    first.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()){
+                    first.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)){
                     if let Some(profile)=approve_escalation(&task,&mut escalation,review_failures,
                         "public_research_support",&support.review_view())?{
                         worker::research_support(&support,cancel,Some(profile))
                     }else{first}
                 }else{first};
                 let decision=match decision{
-                    Err(error) if answer.is_some()&&error.is::<crate::planner::InvalidPlanningReply>()
+                    Err(error) if answer.is_some()&&crate::planner::repairable_reply(&error)
                         &&!repair&&research_calls+destination_calls+2<=plan_budget+recovery_budget=>{
                         println!("{}",json!({"event":"public_research_coverage_rejected",
                             "reason":"unbound_review_proof","effect_dispatched":false}));
@@ -1191,7 +1192,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             println!("{}",json!({"event":"model_call_attempt","phase":"browser_objective","call":model_calls}));
             let primary=worker::browser_objective_cloud(&planning,cancel,None);
             let proposal=if matches!(&primary,Ok(BrowserObjective::Abstain{}))||
-                primary.as_ref().is_err_and(|error|error.is::<crate::planner::InvalidPlanningReply>()
+                primary.as_ref().is_err_and(|error|crate::planner::repairable_reply(error)
                     ||error.is::<worker::BrowserObjectiveRejected>()){
                 failed_contracts+=1;
                 if let Some(profile)=approve_escalation(&task,&mut escalation,failed_contracts,"browser_objective",&planning)?{
@@ -1287,9 +1288,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                                 .context("missing pre-dispatch value witness")?})?["matched"]==true,
                         };
                         if !now_matched{
-                            if let Some(state)=objective{state.dispatch_mutation()?;}
-                            dispatch(&action)?;
-                            if let Some(state)=objective{state.verify_mutation();}
+                            Coordinator::verified_mutation(objective,||dispatch(&action))?;
                             verified_actions+=1;
                         }
                     }else{

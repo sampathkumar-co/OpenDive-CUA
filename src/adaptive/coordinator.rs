@@ -99,7 +99,7 @@ impl<'a> Coordinator<'a>{
             match crate::worker::acceptance_contract(&query,repair,self.cancel){
                 Ok(proposal)=>Ok(proposal.requirements_for_review(&query)),
                 Err(error) if error.downcast_ref::<crate::planner::InvalidPlanningReply>()
-                    .is_some_and(|invalid|invalid.usage["provider_refused"]!=true)=>Ok(Err(error)),
+                    .is_some_and(|invalid|invalid.usage["provider_refused"]!=true&&invalid.usage["budget_violation"]!=true)=>Ok(Err(error)),
                 Err(error)=>Err(error),
             }
         };
@@ -145,6 +145,18 @@ impl<'a> Coordinator<'a>{
         let mut reads=self.reads.borrow_mut();
         if reads.len()<32{reads.push(value);}
     }
+    /// The broker closure must include its effect witness. Errors after
+    /// dispatch leave the objective uncertain, including late cancellation.
+    pub(super) fn verified_mutation<T>(state:Option<&Self>,perform:impl FnOnce()->Result<T>)->Result<T>{
+        if let Some(state)=state{state.dispatch_mutation()?;}
+        let receipt=perform()?;
+        if let Some(state)=state{
+            state.cancel.check()?;
+            state.verify_mutation();
+        }
+        Ok(receipt)
+    }
+
     pub(super) fn dispatch_mutation(&self)->Result<()>{
         self.cancel.check()?;
         ensure!(!self.read_only.get(),"the discovered objective grants only read-only work");
@@ -190,6 +202,9 @@ impl<'a> Coordinator<'a>{
         let requirements=self.requirements.borrow();
         let reads=self.reads.borrow();
         let event=self.result(result.is_ok(),&requirements,&reads);
+        if let Some(budget)=self.cancel.inference_budget_summary(){
+            println!("{}",json!({"event":"objective_inference_budget","budget":budget}));
+        }
         println!("{}",serde_json::to_string(&event)?);
         result
     }
@@ -522,7 +537,7 @@ pub(super) fn discover(workspace:&Path,cache:&Path,learn:bool,checkpoint:Option<
     let schedule=Schedule::new(Some(state),stages.len());
     state.read_only.set(true);
     let end=if pause.is_some(){1}else{stages.len()};
-    let (observed,skipped,_)=schedule.run(&stages[..end],state.cancel,|index,_|{
+    let (observed,skipped,_)=schedule.run(&stages[..end],state.cancel,|index,_,_|{
         let requirement=contract[index].requirement().to_owned();
         match &contract[index]{
             DiscoveredStage::Workspace{..}=>{
@@ -589,6 +604,13 @@ impl GraphBoundary{
     }
 }
 
+/// Verified runtime values stay local. Only a declared dependency can consume one.
+#[derive(Clone)]
+pub(super) enum StageValue{
+    Predicate(bool),
+    WorkspaceText{path:String,text:String,identity:[u64;2]},
+}
+
 pub(super) struct ScheduledStage<'a>{
     pub(super) id:&'a str,
     pub(super) dependencies:&'a [String],
@@ -634,7 +656,7 @@ impl<'a,'state> Schedule<'a,'state>{
     }
 
     pub(super) fn run(&self,stages:&[ScheduledStage<'_>],cancel:&Cancel,
-        mut execute:impl FnMut(usize,usize)->Result<(usize,Option<bool>)>,
+        mut execute:impl FnMut(usize,usize,&dyn Fn(&str)->Option<StageValue>)->Result<(usize,Option<StageValue>)>,
         mut report:impl FnMut(usize,usize,StageEvent),
     )->Result<(usize,usize,usize)>{
         let mut completed=BTreeMap::new();
@@ -643,8 +665,8 @@ impl<'a,'state> Schedule<'a,'state>{
             cancel.check()?;
             let slot=self.slots.get(index).copied();
             let dependency_missing=stage.dependencies.iter().any(|id|!completed.contains_key(id.as_str()));
-            let branch_inactive=stage.condition.is_some_and(|(id,value)|matches!(completed.get(id),Some(Some(actual)) if *actual!=value));
-            let condition_missing=stage.condition.is_some_and(|(id,_)|!matches!(completed.get(id),Some(Some(_))));
+            let branch_inactive=stage.condition.is_some_and(|(id,value)|matches!(completed.get(id),Some(Some(StageValue::Predicate(actual))) if *actual!=value));
+            let condition_missing=stage.condition.is_some_and(|(id,_)|!matches!(completed.get(id),Some(Some(StageValue::Predicate(_)))));
             if dependency_missing||branch_inactive||condition_missing{
                 skipped+=1;
                 if let Some((state,slot))=self.objective.zip(slot).filter(|_|branch_inactive){
@@ -655,10 +677,15 @@ impl<'a,'state> Schedule<'a,'state>{
             }
             report(index,self.verified_stages(observed),StageEvent::Started);
             let first_nested=self.objective.map_or(0,|state|state.requirements.borrow().len());
-            let mut start=||execute(index,observed);
+            let resolve=|id:&str|{
+                if !stage.dependencies.iter().any(|dep|dep==id){return None;}
+                completed.get(id).and_then(Option::as_ref).cloned()
+            };
+            let mut start=||execute(index,observed,&resolve);
             let result=if let Some((state,slot))=self.objective.zip(slot){state.in_stage(slot,start)}else{start()};
             match result.and_then(|value|{cancel.check()?;Ok(value)}){
-                Ok((used,probe))=>{
+                Ok((used,value))=>{
+                    let probe=match &value{Some(StageValue::Predicate(matched))=>Some(*matched),_=>None};
                     calls+=used;
                     observed+=1;
                     let verified=if let Some((state,slot))=self.objective.zip(slot){
@@ -669,7 +696,7 @@ impl<'a,'state> Schedule<'a,'state>{
                         if let Some(matched)=probe{state.read(json!({"node":stage.id,"matched":matched}));}
                         state.requirements.borrow()[slot].satisfied
                     }else{true};
-                    if verified{completed.insert(stage.id,probe);}
+                    if verified{completed.insert(stage.id,value);}
                     report(index,self.verified_stages(observed),StageEvent::Observed{used,probe,verified});
                 }
                 Err(error)=>{
@@ -834,7 +861,7 @@ mod tests{
         let schedule=Schedule::new(Some(&state),2);
         let stages=[ScheduledStage{id:"first",dependencies:&[],condition:None,exact_effect:false},
             ScheduledStage{id:"second",dependencies:&[],condition:None,exact_effect:false}];
-        assert!(schedule.run(&stages,&cancel,|index,_|{
+        assert!(schedule.run(&stages,&cancel,|index,_,_|{
             if index==1{anyhow::bail!("provider stopped");}
             state.accept_original();
             Ok((0,None))
@@ -852,7 +879,7 @@ mod tests{
         let stages=[ScheduledStage{id:"first",dependencies:&[],condition:None,exact_effect:false},
             ScheduledStage{id:"second",dependencies:&depends,condition:None,exact_effect:true}];
         let schedule=Schedule::new(Some(&state),2);
-        let result=schedule.run(&stages,&cancel,|index,_|{
+        let result=schedule.run(&stages,&cancel,|index,_,_|{
             assert_eq!(index,0,"dependent action must not be dispatched");
             Ok((0,None))
         },|_,_,_|{}).unwrap();

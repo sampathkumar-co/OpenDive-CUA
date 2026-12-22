@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes as W
 from datetime import datetime, timezone
 import hashlib
+from hmac import compare_digest
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,23 @@ BG, PANEL, FIELD = "#111318", "#1a1d24", "#22262f"
 FG, MUTED, BLUE = "#f1f3f7", "#a9b2c1", "#91a9ff"
 BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
+
+def validate_approval_event(event,session,last_id):
+    review_id=event.get("id")
+    prompt=event.get("prompt")
+    if type(review_id) is not int or not last_id<review_id<2**64 or not isinstance(prompt,str):
+        raise ValueError("Invalid runtime approval")
+    digest=hashlib.sha256(session.encode("ascii")+review_id.to_bytes(8,"big")+prompt.encode("utf-8"))
+    if "image_review" in event:
+        image_review=event["image_review"]
+        if not isinstance(image_review,dict) or not re.fullmatch(r"[0-9a-f]{64}",str(image_review.get("sha256_base64",""))):
+            raise ValueError("Invalid runtime image review")
+        digest.update(image_review["sha256_base64"].encode("ascii"))
+    review=event.get("review")
+    if not isinstance(review,str) or not compare_digest(digest.hexdigest(),review):
+        raise ValueError("Runtime approval belongs to another session or prompt")
+    return review_id
+
 OBJECTIVE_STATUS = {
     "fully_verified": "Verification recorded",
     "partially_satisfied": "Objective partially verified",
@@ -46,6 +64,7 @@ PROFILES = {
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Extra research recovery calls (0–2)": "OPENDIVE_RESEARCH_RECOVERY_CALLS",
     "Reasoning escalation profile (JSON)": "OPENDIVE_ESCALATION_CONFIG",
+    "Objective inference budget (JSON)": "OPENDIVE_OBJECTIVE_INFERENCE_BUDGET",
     "Remote vision profile (JSON)": "OPENDIVE_VISION_CONFIG", "Local vision Python": "OPENDIVE_LOCAL_PYTHON",
     "Local vision model": "OPENDIVE_LOCAL_MODEL",
     "Remote vision calls per task (0–100)": "OPENDIVE_VISION_CALL_LIMIT",
@@ -765,8 +784,10 @@ class Workbench:
         if models:
             command=[*command,"--cloud"]
         try:
+            environment=self.environment(models,stopper)
+            approval_session=environment["OPENDIVE_OPERATOR_SESSION"]
             process=subprocess.Popen([str(self.binary),*command],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                                     creationflags=subprocess.CREATE_NO_WINDOW,env=self.environment(models,stopper))
+                                     creationflags=subprocess.CREATE_NO_WINDOW,env=environment)
         except (OSError,ValueError) as error:
             stopper.close()
             self.status.set(str(error))
@@ -803,6 +824,7 @@ class Workbench:
         self.cancel_button.configure(state="normal")
 
         def pump(stream,is_error):
+            last_review=0
             try:
                 while line := stream.readline(4*1024*1024):
                     if not line.endswith(b"\n"):
@@ -814,6 +836,8 @@ class Workbench:
                         event=json.loads(line[len(APPROVAL):] if approval else line)
                         if not isinstance(event,dict):
                             raise ValueError("invalid runtime frame")
+                        if approval:
+                            last_review=validate_approval_event(event,approval_session,last_review)
                         if event.get("event") == "live_frame_ready":
                             age = event.get("remaining_ms")
                             expiry = time.monotonic() + age / 1000 if type(age) is int and 0 < age <= 20000 else 0

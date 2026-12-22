@@ -702,12 +702,12 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 println!("{}",json!({"event":"model_call_attempt","phase":"native_objective","call":calls}));
                 let primary=worker::native_objective_cloud(&query,cancel,None);
                 let eligible=matches!(&primary,Ok(NativeObjective::Abstain{}))||primary.as_ref().is_err_and(|error|
-                    error.is::<NativeContractRejected>()||error.is::<crate::planner::InvalidPlanningReply>());
+                    error.is::<NativeContractRejected>()||crate::planner::repairable_reply(error));
                 if eligible{failed_contracts+=1;}
                 let primary=match primary{
                     Err(error) if !retried_contract&&calls<budget=>{
                         let delay=goal_agent::recovery_delay(&error).or_else(||
-                            (error.is::<NativeContractRejected>()||error.is::<crate::planner::InvalidPlanningReply>())
+                            (error.is::<NativeContractRejected>()||crate::planner::repairable_reply(&error))
                                 .then_some(std::time::Duration::ZERO));
                         if let Some(delay)=delay{
                             task.approve("No proposed native action was dispatched. Refresh the approved application and request one corrected plan?")?;
@@ -964,9 +964,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         ensure!((source.reread)()?==source.expected,
                             "public research changed before native dispatch");
                     }
-                    if let Some(state)=objective{state.dispatch_mutation()?;}
-                    ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
-                    if let Some(state)=objective{state.verify_mutation();}
+                    Coordinator::verified_mutation(objective,||{
+                        ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
+                        Ok(())
+                    })?;
                     actions+=1;
                     if request.learn{reusable.push(reusable_edit(&action));}
                     first_effect.get_or_insert_with(||start.elapsed().as_micros());

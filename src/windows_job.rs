@@ -1,7 +1,7 @@
 //! Windows process-tree lifetime containment, not an ACL sandbox.
 #![cfg(windows)]
 use anyhow::{ensure,Result};
-use std::{ffi::c_void,mem::{size_of,zeroed},os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle},process::Child};
+use std::{ffi::c_void,mem::{size_of,zeroed},os::windows::{io::{AsRawHandle,FromRawHandle,OwnedHandle},process::ChildExt},process::Child};
 type Handle=*mut c_void;
 #[repr(C)]
 struct Basic { process_time:i64,job_time:i64,flags:u32,min_ws:usize,max_ws:usize,active_limit:u32,affinity:usize,priority:u32,scheduling:u32 }
@@ -14,15 +14,8 @@ extern "system" {
     fn AssignProcessToJobObject(job:Handle,process:Handle)->i32;
     fn IsProcessInJob(process:Handle,job:Handle,result:*mut i32)->i32;
     fn OpenProcess(access:u32,inherit:i32,pid:u32)->Handle;
-    fn CreateToolhelp32Snapshot(flags:u32,pid:u32)->Handle;
-    fn Thread32First(snapshot:Handle,entry:*mut ThreadEntry)->i32;
-    fn Thread32Next(snapshot:Handle,entry:*mut ThreadEntry)->i32;
-    fn OpenThread(access:u32,inherit:i32,tid:u32)->Handle;
-    fn GetProcessIdOfThread(thread:Handle)->u32;
     fn ResumeThread(thread:Handle)->u32;
 }
-#[repr(C)]
-struct ThreadEntry{size:u32,usage:u32,thread_id:u32,owner_pid:u32,base_priority:i32,delta_priority:i32,flags:u32}
 pub struct Job(OwnedHandle);
 impl Job {
     pub fn attach(child:&Child)->Result<Self>{
@@ -51,26 +44,12 @@ impl Job {
         ensure!(unsafe{IsProcessInJob(process.as_raw_handle(),self.0.as_raw_handle(),&mut inside)}!=0,"query job membership: {}",std::io::Error::last_os_error());
         Ok(inside!=0)
     }
-    // std::process closes the initial thread handle. A newly CREATE_SUSPENDED
-    // process has one primary thread; enumerate and resume only that thread.
+    // The handle is retained by the pinned Rust toolchain. Resuming through it
+    // avoids a system-wide thread snapshot and never reopens a recycled ID.
     pub fn resume_suspended(child:&Child)->Result<()>{
-        let raw=unsafe{CreateToolhelp32Snapshot(4,0)};
-        ensure!(!raw.is_null()&&raw as isize != -1,"snapshot suspended thread: {}",std::io::Error::last_os_error());
-        let snapshot=unsafe{OwnedHandle::from_raw_handle(raw)};
-        let mut e:ThreadEntry=unsafe{zeroed()};e.size=size_of::<ThreadEntry>() as u32;
-        ensure!(unsafe{Thread32First(snapshot.as_raw_handle(),&mut e)}!=0,"thread enumeration failed");
-        let mut tid=None;
-        loop{
-            if e.owner_pid==child.id(){ensure!(tid.is_none(),"unexpected multiple suspended threads");tid=Some(e.thread_id);}
-            e.size=size_of::<ThreadEntry>() as u32;
-            if unsafe{Thread32Next(snapshot.as_raw_handle(),&mut e)}==0{break;}
-        }
-        let tid=tid.ok_or_else(||anyhow::anyhow!("suspended primary thread missing"))?;
-        let raw=unsafe{OpenThread(0x0802,0,tid)};
-        ensure!(!raw.is_null(),"open suspended thread: {}",std::io::Error::last_os_error());
-        let thread=unsafe{OwnedHandle::from_raw_handle(raw)};
-        ensure!(unsafe{GetProcessIdOfThread(thread.as_raw_handle())}==child.id(),"thread owner mismatch");
-        ensure!(unsafe{ResumeThread(thread.as_raw_handle())}==1,"unexpected primary thread suspend count");
+        let thread=child.main_thread_handle();
+        ensure!(unsafe{ResumeThread(thread.as_raw_handle())}==1,
+            "resume contained worker primary thread: {}",std::io::Error::last_os_error());
         Ok(())
     }
 }

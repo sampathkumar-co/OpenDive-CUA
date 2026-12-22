@@ -65,7 +65,8 @@ impl Drop for Running{
 // A Windows child must be inside the kill-on-close job before any of
 // its user code executes, including runtime initialization. No resume on
 // attachment failure. Running owns cleanup for both error and normal paths.
-fn spawn_contained(mut command:Command)->Result<Running>{
+fn spawn_contained(mut command:Command,cancel:&Cancel)->Result<Running>{
+    cancel.check()?;
     #[cfg(windows)] {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x00000004); // CREATE_SUSPENDED
@@ -76,6 +77,7 @@ fn spawn_contained(mut command:Command)->Result<Running>{
     #[cfg(windows)] {
         let child=running.child.as_ref().unwrap();
         running.job=Some(crate::windows_job::Job::attach(child)?);
+        cancel.check()?;
         crate::windows_job::Job::resume_suspended(child)?;
     }
     Ok(running)
@@ -135,7 +137,7 @@ pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadlin
             Ok(())
         });}
     }
-    let mut running=spawn_contained(command)?;
+    let mut running=spawn_contained(command,cancel)?;
     cancel.check()?;
     let child=running.child.as_mut().unwrap();
     let mut input=child.stdin.take().context("missing worker input")?;
@@ -228,6 +230,7 @@ pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
 pub fn visual_model(profile:&crate::perception_provider::Profile,fallback:bool,query:&str,image:crate::visual_model::Image,policy:Policy,cancel:&Cancel)->Result<Value>{
     policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
     profile.validate()?;
+    cancel.charge_inference(crate::planner::budget::Surface::Vision)?;
     invoke(&Request::VisualModel{profile:profile.clone(),fallback,query:query.into(),image},cancel,crate::perception_provider::worker_timeout(profile))
 }
 pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
@@ -246,6 +249,7 @@ fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel
     cancel.charge_planning(escalated)?;
     let response=invoke(request,cancel,Duration::from_secs(35)).inspect_err(|error|{
         if let Some(invalid)=error.downcast_ref::<crate::planner::InvalidPlanningReply>(){
+            if invalid.usage["budget_violation"]==true{cancel.block_inference();}
             println!("{}",invalid.usage);
         }
         if let Some(status)=error.downcast_ref::<crate::planner::PlanningHttp>(){
@@ -459,7 +463,7 @@ mod tests{
     #[cfg(windows)]
     #[test]
     fn contained_worker_has_job_membership(){
-        let mut running=spawn_contained(fixture()).unwrap();
+        let mut running=spawn_contained(fixture(),&Cancel::default()).unwrap();
         let child=running.child.as_mut().unwrap();
         assert!(running.job.as_ref().unwrap().contains_pid(child.id()).unwrap());
         assert!(child.try_wait().unwrap().is_none());
@@ -590,7 +594,7 @@ impl PersistentDesktop {
     }
     fn open_pipe(cmd:Command,cancel:&Cancel)->Result<Self>{
         use std::io::{BufRead,BufReader};
-        let mut running=spawn_contained(cmd)?;
+        let mut running=spawn_contained(cmd,cancel)?;
         cancel.check()?;
         let child=running.child.as_mut().unwrap();
         let mut input=child.stdin.take().context("missing desktop input")?;
@@ -654,7 +658,8 @@ impl PersistentDesktop {
         };
         self.count+=1;
         let expected_pid=self.running.child.as_ref().context("missing desktop worker")?.id();
-        ensure!(value["verified"].as_bool()==Some(true)&&value["worker_pid"].as_u64()==Some(expected_pid as u64)&&value["session_action_index"].as_u64()==Some(self.count as u64),"desktop response identity mismatch");
+        a.verify_desktop_receipt(&value)?;
+        ensure!(value["worker_pid"].as_u64()==Some(expected_pid as u64)&&value["session_action_index"].as_u64()==Some(self.count as u64),"desktop response identity mismatch");
         Ok(value)
     }
 }
