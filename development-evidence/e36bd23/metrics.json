@@ -1,0 +1,150 @@
+{
+  "source_revision": "e36bd2373d6f85d8db7cfc6a3323501ecdcbbe75",
+  "baseline": "f33c91493796123e6d3e99d864a5a6e494257d20",
+  "evaluator_handoff": false,
+  "ci": {
+    "run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51048352449",
+    "linux": "passed",
+    "windows": "passed",
+    "qualification_jobs": "skipped"
+  },
+  "binary_sha256": "e349bb0ef3ddc70f401981e83a4b80120cd81c75da32bfb8c6607c799b0f2e59",
+  "windows_rust": {
+    "passed": 300,
+    "ignored": 11,
+    "failures": 0
+  },
+  "cancellation_p95_ms": 15.333,
+  "cancellation_limit_ms": 250,
+  "physical_packaged_workbench": [
+    {
+      "batched": false,
+      "verified": true,
+      "approvals": 7,
+      "model_calls": 2,
+      "tokens": 70,
+      "latency_ms": 407
+    },
+    {
+      "batched": true,
+      "verified": true,
+      "approvals": 2,
+      "model_calls": 2,
+      "tokens": 70,
+      "latency_ms": 274
+    }
+  ],
+  "physical_packaged_native": true,
+  "packaged_multitab_evidence": true,
+  "physically_witnessed_visual_clicks": {
+    "positive": 1,
+    "ambiguous": 0
+  },
+  "paired_hosted_workflow_planning": {
+    "baseline": {
+      "correct": 4,
+      "cases": 5,
+      "tokens": 1603,
+      "median_latency_ms": 1261
+    },
+    "indexed": {
+      "correct": 5,
+      "cases": 5,
+      "tokens": 2736,
+      "median_latency_ms": 1226
+    }
+  },
+  "packaged_hosted_workflow": [
+    {
+      "verified": false,
+      "status": "partially_satisfied",
+      "model_calls": 3,
+      "latency_ms": 15746,
+      "provider_responses": [
+        {
+          "calls": 1,
+          "cost": null,
+          "elapsed_us": 6309931,
+          "event": "planning_model_response",
+          "input_tokens": 406,
+          "model": "gemini-3.5-flash-lite",
+          "output_tokens": 39,
+          "request_body_bytes": 2818,
+          "response_body_bytes": 706,
+          "response_format": "json_schema",
+          "total_tokens": 445
+        },
+        {
+          "calls": 1,
+          "cost": null,
+          "elapsed_us": 4937500,
+          "event": "planning_model_response",
+          "input_tokens": 406,
+          "model": "gemini-3.5-flash-lite",
+          "output_tokens": 21,
+          "request_body_bytes": 3020,
+          "response_body_bytes": 641,
+          "response_format": "json_schema",
+          "total_tokens": 427
+        },
+        {
+          "event": "planning_provider_response",
+          "http_status": 503,
+          "retry_after_secs": null
+        }
+      ]
+    },
+    {
+      "verified": true,
+      "status": "fully_verified",
+      "model_calls": 3,
+      "latency_ms": 20963,
+      "provider_responses": [
+        {
+          "calls": 1,
+          "cost": null,
+          "elapsed_us": 1273556,
+          "event": "planning_model_response",
+          "input_tokens": 406,
+          "model": "gemini-3.5-flash-lite",
+          "output_tokens": 39,
+          "request_body_bytes": 2818,
+          "response_body_bytes": 706,
+          "response_format": "json_schema",
+          "total_tokens": 445
+        },
+        {
+          "calls": 1,
+          "cost": null,
+          "elapsed_us": 7522241,
+          "event": "planning_model_response",
+          "input_tokens": 406,
+          "model": "gemini-3.5-flash-lite",
+          "output_tokens": 46,
+          "request_body_bytes": 3020,
+          "response_body_bytes": 691,
+          "response_format": "json_schema",
+          "total_tokens": 452
+        },
+        {
+          "calls": 1,
+          "cost": null,
+          "elapsed_us": 11155045,
+          "event": "planning_model_response",
+          "input_tokens": 400,
+          "model": "gemini-3.5-flash-lite",
+          "output_tokens": 23,
+          "request_body_bytes": 2214,
+          "response_body_bytes": 652,
+          "total_tokens": 423
+        }
+      ]
+    }
+  ],
+  "packaged_hosted_completed_trial_estimated_free_tier_cost_usd": 0,
+  "filename_cases": {
+    "verified": 6,
+    "blocked_controls": 3
+  },
+  "screen_authorization_and_voice_regressions": 17
+}
