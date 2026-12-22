@@ -27,7 +27,7 @@ enum Request{
     RouteCloud{query:crate::adaptive::RouteQuery},
     WorkflowCloud{query:crate::adaptive::RouteQuery},
     ObjectiveContract{query:crate::adaptive::coordinator::DiscoveryQuery},
-    AcceptanceContract{query:crate::adaptive::coordinator::AcceptanceQuery},
+    AcceptanceContract{query:crate::adaptive::coordinator::AcceptanceQuery,#[serde(default)] repair:bool},
 }
 #[derive(Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -324,9 +324,9 @@ pub(crate) fn objective_contract(query:&crate::adaptive::coordinator::DiscoveryQ
     query.validate()?;
     planning_reply(&Request::ObjectiveContract{query:query.clone()},cancel)
 }
-pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::AcceptanceQuery,cancel:&Cancel)
+pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::AcceptanceQuery,repair:bool,cancel:&Cancel)
     ->Result<crate::adaptive::coordinator::AcceptanceProposal>{
-    planning_reply(&Request::AcceptanceContract{query:query.clone()},cancel)
+    planning_reply(&Request::AcceptanceContract{query:query.clone(),repair},cancel)
 }
 pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
     query.validate()?;
@@ -349,7 +349,7 @@ fn perform(req:Request)->Result<Value>{
         Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
         Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
         Request::ObjectiveContract{query}=>Ok(serde_json::to_value(crate::planner::objective_contract(&query)?)?),
-        Request::AcceptanceContract{query}=>Ok(serde_json::to_value(crate::planner::acceptance_contract(&query)?)?),
+        Request::AcceptanceContract{query,repair}=>Ok(serde_json::to_value(crate::planner::acceptance_contract(&query,repair)?)?),
         Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{

@@ -41,6 +41,7 @@ LEGACY_TERMINAL_EVENTS = {
 }
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
+    "Acceptance output (auto, json_object, json_schema)": "OPENDIVE_ACCEPTANCE_OUTPUT",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
     "Objective planning calls (0–3)": "OPENDIVE_OBJECTIVE_CALL_LIMIT",
     "Extra research recovery calls (0–2)": "OPENDIVE_RESEARCH_RECOVERY_CALLS",
@@ -599,6 +600,8 @@ class Workbench:
             raise ValueError("Remote vision calls per task must be between 0 and 100")
         if "OPENDIVE_PLANNING_ENDPOINT" in profile:
             check_endpoint(profile["OPENDIVE_PLANNING_ENDPOINT"])
+        if profile.get("OPENDIVE_ACCEPTANCE_OUTPUT","auto") not in {"auto","json_object","json_schema"}:
+            raise ValueError("Acceptance output must be auto, json_object or json_schema")
         if "OPENDIVE_ESCALATION_CONFIG" in profile:
             settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
             limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),

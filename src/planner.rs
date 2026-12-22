@@ -322,6 +322,7 @@ impl std::error::Error for InvalidPlanningReply{}
 #[cfg(feature="model")]
 fn planning_json(content:&str)->&str{
     let trimmed=content.trim();
+    let trimmed=trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed).trim_start();
     let Some((opener,rest))=trimmed.split_once('\n') else{return trimmed};
     if !matches!(opener.trim_end_matches('\r'),"```json"|"```"){return trimmed;}
     let Some((document,closer))=rest.rsplit_once('\n') else{return trimmed};
@@ -354,6 +355,15 @@ fn planning_proposal_using<T:serde::de::DeserializeOwned>(
     instruction:&str,query:&impl serde::Serialize,json_mode:bool,
     escalation:Option<&escalation::Profile>,
 )->Result<(T,serde_json::Value)>{
+    let format=json_mode.then(||serde_json::json!({"type":"json_object"}));
+    planning_proposal_with_response_format(instruction,query,format,escalation)
+}
+
+#[cfg(feature="model")]
+fn planning_proposal_with_response_format<T:serde::de::DeserializeOwned>(
+    instruction:&str,query:&impl serde::Serialize,format:Option<serde_json::Value>,
+    escalation:Option<&escalation::Profile>,
+)->Result<(T,serde_json::Value)>{
     use serde_json::{json,Value};
     use std::{io::Read,time::{Duration,Instant}};
     let custom=std::env::var_os("OPENDIVE_PLANNING_ENDPOINT");
@@ -380,7 +390,8 @@ fn planning_proposal_using<T:serde::de::DeserializeOwned>(
     let mut payload=json!({"model":model,"messages":[
         {"role":"system","content":instruction},{"role":"user","content":serde_json::to_string(query)?}
     ]});
-    if json_mode{payload["response_format"]=json!({"type":"json_object"});}
+    let schema_requested=format.as_ref().is_some_and(|format|format["type"]=="json_schema");
+    if let Some(format)=format{payload["response_format"]=format;}
     if let Some(profile)=escalation{
         payload["max_completion_tokens"]=json!(profile.output_tokens);
     }
@@ -398,13 +409,12 @@ fn planning_proposal_using<T:serde::de::DeserializeOwned>(
     response.into_reader().take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"planning response exceeds budget");
     let response:Value=serde_json::from_slice(&bytes)?;
-    let content=response.pointer("/choices/0/message/content").and_then(Value::as_str)
-        .ok_or_else(||anyhow::anyhow!("missing planning proposal"))?;
     let usage=|field:&str|response["usage"][field].as_u64();
     let mut metrics=json!({"event":"planning_model_response","model":model,"calls":1,
         "request_body_bytes":body.len(),"response_body_bytes":bytes.len(),"elapsed_us":start.elapsed().as_micros(),
         "input_tokens":usage("prompt_tokens"),"output_tokens":usage("completion_tokens"),
         "total_tokens":usage("total_tokens"),"cost":null});
+    if schema_requested{metrics["response_format"]=json!("json_schema");}
     if let Some(profile)=escalation{
         let cost=usage("prompt_tokens").zip(usage("completion_tokens"))
             .and_then(|(input,output)|profile.quote(input,output));
@@ -415,6 +425,19 @@ fn planning_proposal_using<T:serde::de::DeserializeOwned>(
             return Err(InvalidPlanningReply{message:"provider exceeded configured escalation token reserve".into(),usage:metrics}.into());
         }
     }
+    let reason=response.pointer("/choices/0/finish_reason").and_then(Value::as_str);
+    if reason==Some("content_filter")||response.pointer("/choices/0/message/refusal")
+        .and_then(Value::as_str).is_some_and(|reason|!reason.is_empty()){
+        metrics["provider_refused"]=json!(true);
+        return Err(InvalidPlanningReply{message:"provider declined to produce a planning proposal".into(),
+            usage:metrics}.into());
+    }
+    if schema_requested&&reason.is_some_and(|reason|reason!="stop"){
+        return Err(InvalidPlanningReply{message:"provider returned an incomplete structured proposal".into(),
+            usage:metrics}.into());
+    }
+    let content=response.pointer("/choices/0/message/content").and_then(Value::as_str)
+        .ok_or_else(||InvalidPlanningReply{message:"missing planning proposal".into(),usage:metrics.clone()})?;
     let value=serde_json::from_str(planning_json(content)).map_err(|error|InvalidPlanningReply{
         message:format!("invalid structured planning reply: {error}"),usage:metrics.clone()})?;
     Ok((value,metrics))
@@ -669,20 +692,90 @@ pub(crate) fn objective_contract(_:&crate::adaptive::coordinator::DiscoveryQuery
 }
 
 #[cfg(feature="model")]
-pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::AcceptanceQuery)
+fn use_structured_acceptance(endpoint:&url::Url,selection:Option<&str>)->Result<bool>{
+    match selection{
+        Some("json_schema")=>Ok(true),
+        Some("json_object")=>Ok(false),
+        Some("auto")|None=>Ok(endpoint.scheme()=="https"&&endpoint.port().is_none()&&
+            endpoint.host_str()==Some("generativelanguage.googleapis.com")&&
+            endpoint.path()=="/v1beta/openai/chat/completions"),
+        Some(_)=>bail!("invalid acceptance output profile"),
+    }
+}
+
+#[cfg(all(test,feature="model"))]
+#[test]
+fn acceptance_format_uses_verified_endpoint_capability_or_explicit_profile(){
+    let gemini=planning_endpoint("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions").unwrap();
+    let gateway=planning_endpoint("http://127.0.0.1:8080/v1/chat/completions").unwrap();
+    let impostor=planning_endpoint("https://generativelanguage.googleapis.com.example.test/v1beta/openai/chat/completions").unwrap();
+    assert!(use_structured_acceptance(&gemini,None).unwrap());
+    assert!(!use_structured_acceptance(&gemini,Some("json_object")).unwrap());
+    assert!(!use_structured_acceptance(&gateway,None).unwrap());
+    assert!(!use_structured_acceptance(&impostor,None).unwrap());
+    assert!(use_structured_acceptance(&gateway,Some("json_schema")).unwrap());
+    assert!(use_structured_acceptance(&gemini,Some("unsupported")).is_err());
+}
+
+#[cfg(all(test,feature="model"))]
+#[test]
+fn structured_normalization_preserves_payload_and_rejects_surrounding_prose(){
+    let raw=" \u{feff} ```json\n{\"value\":\"A  B”\"}\n``` ";
+    assert_eq!(planning_json(raw),"{\"value\":\"A  B”\"}");
+    assert!(serde_json::from_str::<serde_json::Value>(planning_json("answer: {\"value\":1}")).is_err());
+    assert!(serde_json::from_str::<serde_json::Value>(planning_json("{\"value\":1} {\"value\":2}")).is_err());
+}
+
+#[cfg(feature="model")]
+fn acceptance_schema(kinds:&[&str],word_count:usize)->serde_json::Value{
+    serde_json::json!({"type":"object","additionalProperties":false,
+        "required":["requirements_by_word"],"properties":{"requirements_by_word":{
+            "type":"array","minItems":1,"maxItems":6,"items":{
+                "type":"object","additionalProperties":false,"required":["kind","through_word","destination"],
+                "properties":{
+                    "kind":{"type":"string","enum":kinds},
+                    "through_word":{"type":"integer","minimum":1,"maximum":word_count,
+                        "description":"Last word of the whole operation, including its scope and preservation constraints."},
+                    "destination":{"type":["string","null"],
+                        "description":"An exact delivery name only; exclude surrounding role words and sentence punctuation. Null for nondelivery."}
+                }
+            }
+        }}
+    })
+}
+
+#[cfg(feature="model")]
+pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::AcceptanceQuery,repair:bool)
     ->Result<(crate::adaptive::coordinator::AcceptanceProposal,serde_json::Value)>{
     let mut allowed_kinds=vec!["answer","quotation","workspace_delivery","other"];
     if matches!(query.surface,crate::adaptive::coordinator::AcceptanceSurface::Research){
         allowed_kinds.push("native_delivery");
     }
-    let source=serde_json::json!({"intent":query.intent,"surface":query.surface,
-        "allowed_kinds":allowed_kinds,"words":query.numbered_words()});
-    planning_proposal_using(r#"Partition only the user's intent into its material acceptance requirements before seeing any answer or control. The user message provides words as [one-based index, original word] pairs. Return only {"requirements_by_word":[{"kind":"answer","through_word":1}]} using the actual source indices and only kinds listed in allowed_kinds. Each record starts at the first unused word and ends at through_word, inclusive. Use one to six records with strictly increasing endpoints. The final endpoint must equal the last supplied word index. Do not return excerpts or rewrite source text. Use a separate record for every independently testable requested fact, condition and delivery. Include any separating conjunction in an adjacent record. Attach scope and leave-unchanged constraints to their related requirement. For ordinary form edits, fills, toggles or other effects use other without a destination. Use answer for factual answers or reads and quotation for original-source quotations. Use workspace_delivery only to deliver the result to a named new workspace file. Its destination is the exact basename ending in .txt, excluding surrounding quotes and sentence punctuation. If allowed, use native_delivery only to deliver public research to an explicitly named editable field, with the exact field name as destination. A destination must occur verbatim within its own requirement. Never infer or discard an operation, condition, or destination. Return no target, answer, or proof."#,
-        &source,true,None)
+    let words=query.numbered_words();
+    ensure!((1..=4096).contains(&words.len())&&query.intent.len()<=4096,"invalid acceptance source");
+    let source=serde_json::json!({"intent":query.intent,"surface":query.surface,"allowed_kinds":allowed_kinds,"words":words});
+    let mut instruction=r#"Partition only the user's intent into its material acceptance requirements before seeing any answer or control. The user message provides words as [one-based index, original word] pairs. Return a requirements_by_word array using the actual source indices and only kinds listed in allowed_kinds. Each record starts at the first unused word and ends at through_word, inclusive. Use one to six records with strictly increasing endpoints. The final endpoint must equal the last supplied word index. Do not return excerpts or rewrite source text. Split independently requested observations, operations, and deliveries. Never split a restriction into a separate operation: when the user requests an operation and says to preserve something, keep the restriction in the operation's span and use the operation's kind. Equally, keep a dependent transfer's source, value and destination together. For example, "Read the version and preserve all settings." is one answer through the last word. "Enable compact layout and leave sorting unchanged." is one other through the last word. Do not stop mid-phrase. Ordinary edits, fills, or toggles use other. Use answer for factual answers or reads and quotation for original-source quotations. Use workspace_delivery only to deliver a result to a named new workspace file. Its destination is the exact basename ending in .txt without quotes or surrounding punctuation. If allowed, use native_delivery only to deliver public research to an explicitly named editable field. The destination is the label itself: "in the Record notes field" names "Record notes", unless a quoted label explicitly includes the generic word. The destination must occur verbatim within its own requirement. Never infer or discard any operation, restriction or destination. Return no target, answer, or proof."#.to_owned();
+    if repair{
+        instruction.push_str(" This is the single correction attempt. Recompute the ordered boundaries from the supplied words. Check the final index, allowed kinds and every destination before replying.");
+    }
+    let raw=std::env::var("OPENDIVE_PLANNING_ENDPOINT").unwrap_or_else(|_|"https://api.openai.com/v1/chat/completions".into());
+    let endpoint=planning_endpoint(&raw)?;
+    let selection=std::env::var("OPENDIVE_ACCEPTANCE_OUTPUT").ok();
+    if use_structured_acceptance(&endpoint,selection.as_deref())?{
+        instruction.push_str(" Include destination: null for nondelivery kinds.");
+        let format=serde_json::json!({"type":"json_schema","json_schema":{
+            "name":"objective_acceptance","strict":true,"schema":acceptance_schema(&allowed_kinds,words.len())}});
+        let (proposal,usage):(crate::adaptive::coordinator::SchemaAcceptanceProposal,_)=
+            planning_proposal_with_response_format(&instruction,&source,Some(format),None)?;
+        Ok((proposal.into(),usage))
+    }else{
+        instruction.push_str(" Return only a JSON object containing requirements_by_word. Each record contains kind and integer through_word. Use destination only for a delivery.");
+        planning_proposal_using(&instruction,&source,true,None)
+    }
 }
 
 #[cfg(not(feature="model"))]
-pub(crate) fn acceptance_contract(_:&crate::adaptive::coordinator::AcceptanceQuery)
+pub(crate) fn acceptance_contract(_:&crate::adaptive::coordinator::AcceptanceQuery,_:bool)
     ->Result<(crate::adaptive::coordinator::AcceptanceProposal,serde_json::Value)>{
     bail!("model feature disabled")
 }

@@ -94,8 +94,24 @@ impl<'a> Coordinator<'a>{
         ensure!(self.cancel.planning_available(None),"objective-wide planning call budget exhausted");
         self.task.approve(&format!("Send the original instruction to {} to identify its material requirements before choosing evidence? {}",
             crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"objective_acceptance_contract"}));
-        let requirements=crate::worker::acceptance_contract(&query,self.cancel)?.validate(&query)?;
+        let attempt=|repair| {
+            println!("{}",json!({"event":"model_call_attempt","phase":"objective_acceptance_contract","repair":repair}));
+            match crate::worker::acceptance_contract(&query,repair,self.cancel){
+                Ok(proposal)=>Ok(proposal.validate(&query)),
+                Err(error) if error.downcast_ref::<crate::planner::InvalidPlanningReply>()
+                    .is_some_and(|invalid|invalid.usage["provider_refused"]!=true)=>Ok(Err(error)),
+                Err(error)=>Err(error),
+            }
+        };
+        let requirements=match attempt(false)?{
+            Ok(requirements)=>requirements,
+            Err(error)=>{
+                if !self.cancel.planning_available(None){return Err(error);}
+                self.task.approve(&format!("Request one corrected acceptance contract from {} using only the same original instruction? {}",
+                    crate::planner::planning_destination()?,crate::approval::display_json(&query)?))?;
+                attempt(true)??
+            }
+        };
         self.task.approve(&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
             crate::approval::display_json(&requirements)?))?;
         let slots=requirements.iter().map(|requirement|{
@@ -236,6 +252,37 @@ pub(crate) struct IndexedAcceptanceRequirement{
 pub(crate) enum AcceptanceProposal{
     Indexed{requirements_by_word:Vec<IndexedAcceptanceRequirement>},
     Verbatim{requirements:Vec<AcceptanceRequirement>},
+}
+
+#[cfg(feature="model")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SchemaAcceptanceProposal{
+    requirements_by_word:Vec<SchemaRequirement>,
+}
+
+#[cfg(feature="model")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SchemaRequirement{
+    kind:AcceptanceKind,
+    through_word:usize,
+    #[serde(deserialize_with="required_destination")]
+    destination:Option<String>,
+}
+
+#[cfg(feature="model")]
+fn required_destination<'de,D:serde::Deserializer<'de>>(deserializer:D)->std::result::Result<Option<String>,D::Error>{
+    Option::deserialize(deserializer)
+}
+
+#[cfg(feature="model")]
+impl From<SchemaAcceptanceProposal> for AcceptanceProposal{
+    fn from(proposal:SchemaAcceptanceProposal)->Self{
+        Self::Indexed{requirements_by_word:proposal.requirements_by_word.into_iter().map(|item|
+            IndexedAcceptanceRequirement{kind:item.kind,through_word:item.through_word,destination:item.destination}
+        ).collect()}
+    }
 }
 
 pub(super) struct Acceptance{
@@ -623,6 +670,22 @@ pub(super) enum StageEvent{Skipped,Started,Observed{used:usize,probe:Option<bool
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[cfg(feature="model")]
+    #[test]
+    fn schema_acceptance_checks_required_fields_and_exact_json_types(){
+        let decode=|raw|serde_json::from_str::<SchemaAcceptanceProposal>(raw);
+        assert!(decode(r#"{"requirements_by_word":[{"kind":"answer","through_word":2,"destination":null}]}"#).is_ok());
+        for raw in [
+            r#"{"requirements_by_word":[{"kind":"answer","through_word":"2","destination":null}]}"#,
+            r#"{"requirements_by_word":[{"kind":"answer","through_word":2}]}"#,
+            r#"{"requirements_by_word":[{"kind":"answer","through_word":2,"destination":false}]}"#,
+            r#"{"requirements_by_word":[{"kind":"answer","through_word":2,"through_word":3,"destination":null}]}"#,
+            r#"{"requirements_by_word":[{"kind":"answer","through_word":2,"destination":null,"excerpt":"extra"}]}"#,
+        ]{
+            assert!(decode(raw).is_err(),"{raw}");
+        }
+    }
+
     #[test]
     fn model_copying_its_instruction_is_rejected_but_source_indices_bind(){
         let query=AcceptanceQuery{intent:"Set the Recheck note to Saffron 18 in the sample form.".into(),
