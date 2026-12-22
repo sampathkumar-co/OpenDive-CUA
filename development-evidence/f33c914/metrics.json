@@ -1,0 +1,81 @@
+{
+  "base": "af5754580846a18a990c22b382d86dd8a71755d9",
+  "revision": "f33c91493796123e6d3e99d864a5a6e494257d20",
+  "ci_run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51043100162",
+  "windows_parallel_tests": {
+    "passed": 296,
+    "failed": 0,
+    "ignored": 11
+  },
+  "worker_cancellation": {
+    "threshold_p95_ms": 250,
+    "baseline_p95_ms": [
+      319.575,
+      404.494
+    ],
+    "post_change_p95_ms": [
+      59.613,
+      14.588
+    ],
+    "trials_in_final_sample": 20,
+    "final_max_ms": 19.268
+  },
+  "windows_workbench_ui_tests": 9,
+  "real_native_app": {
+    "read_verified": true,
+    "effect_count": 0
+  },
+  "real_visual_app": {
+    "local_ocr_positive_verified": true,
+    "local_ocr_negative_verified": true,
+    "network_calls": 0,
+    "effect_count": 0
+  },
+  "combined_development_protocol": {
+    "cases_passed": 8,
+    "provider_calls_in_successful_planned_workflow": 3
+  },
+  "learning_and_compatibility": {
+    "cases": 12,
+    "passed": 12,
+    "cache_privacy": true,
+    "outside_requests": 0,
+    "qualification": false
+  },
+  "restart": {
+    "cases": 8,
+    "passed": 8,
+    "observed_mutations": 1,
+    "outside_requests": 0,
+    "qualification": false
+  },
+  "hosted_workflow": {
+    "attempted": 3,
+    "verified": 0,
+    "abstained": 2,
+    "http_503": 1,
+    "mutations": 0,
+    "reported_prompt_tokens": 620,
+    "reported_completion_tokens": 12,
+    "usage_reports": 2,
+    "estimated_free_tier_cost_usd": 0
+  },
+  "extra_controls": {
+    "approval_controls_passed": 3,
+    "model_calls": 1,
+    "provider_overrun_blocked": true
+  },
+  "evaluator_handoff": false,
+  "ci": {
+    "linux": "passed",
+    "windows": "passed",
+    "qualification": "skipped"
+  },
+  "release_laptop": {
+    "broker_sha256": "244bd0c23702b235efefa81d735c985beee58fc1df3ce466a383398530f58a97",
+    "workflow_tests": 8,
+    "workbench_tests": 9,
+    "character_map_native_verified": true,
+    "character_map_visual_verified": true
+  }
+}
