@@ -660,11 +660,12 @@ class Workbench:
 
     def environment(self,models,stopper):
         reserved=set(PROFILES.values())|set(KEYS.values())|{"OPENAI_API_KEY","OPENDIVE_VISION_MODEL",
-            "OPENDIVE_OPERATOR_PROTOCOL","OPENDIVE_OPERATOR_CANCEL_EVENT","OPENDIVE_BLOCK_VISUAL_UPLOAD",
+            "OPENDIVE_OPERATOR_PROTOCOL","OPENDIVE_OPERATOR_SESSION","OPENDIVE_OPERATOR_CANCEL_EVENT","OPENDIVE_BLOCK_VISUAL_UPLOAD",
             "GEMINI_API_KEY","GOOGLE_API_KEY"}
         env={key:value for key,value in os.environ.items() if key.upper() not in reserved}
         profile=self.validated_profile()
-        env.update(profile,OPENDIVE_OPERATOR_PROTOCOL="1",OPENDIVE_OPERATOR_CANCEL_EVENT=stopper.name)
+        env.update(profile,OPENDIVE_OPERATOR_PROTOCOL="2",OPENDIVE_OPERATOR_SESSION=uuid.uuid4().hex,
+                   OPENDIVE_OPERATOR_CANCEL_EVENT=stopper.name)
         if not self.upload.get():
             env["OPENDIVE_BLOCK_VISUAL_UPLOAD"]="1"
         if models:
@@ -847,10 +848,27 @@ class Workbench:
         except (OSError,ValueError):
             self.cancel(True)
 
-    def show(self,text):
+    def show(self,text,image_review=None):
+        preview=None
+        if image_review is not None:
+            image=image_review["image"]
+            encoded=image["png_base64"]
+            received=hashlib.sha256(encoded.encode("ascii")).hexdigest()
+            if received != image_review["sha256_base64"]:
+                raise ValueError("Visual review image digest mismatch")
+            preview=tk.PhotoImage(data=encoded,format="png")
+            if (preview.width(),preview.height()) != (image["width"],image["height"]):
+                raise ValueError("Visual review image dimensions mismatch")
+            ratio=max(1,(preview.width()+639)//640,(preview.height()+479)//480)
+            if ratio > 1:
+                preview=preview.subsample(ratio)
         self.review.configure(state="normal")
         self.review.delete("1.0","end")
         self.review.insert("end",text)
+        self.review_image=preview
+        if preview is not None:
+            self.review.insert("end","\n\nImage to upload\n")
+            self.review.image_create("end",image=preview)
         self.review.configure(state="disabled")
 
     @staticmethod
@@ -883,7 +901,7 @@ class Workbench:
         self.pending=None
         self.buttons()
         self.show("")
-        response={"id":request["id"],"allow":allow}
+        response={"id":request["id"],"allow":allow,"review":request["review"]}
         if allow and self.needs_foreground(request):
             process=self.process
             self.waiting_for_focus=True
@@ -1163,13 +1181,18 @@ class Workbench:
                 if self.live_frame and self.upload.get():
                     self.voice.accept_frame(self.live_frame, *data)
             elif kind=="approval":
-                if self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str):
+                if (self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(data.get("review","")))):
                     self.cancel(True)
                     continue
                 self.restore_review_window()
+                try:
+                    self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
+                                               if self.needs_foreground(data) else ""),data.get("image_review"))
+                except (KeyError,TypeError,ValueError,tk.TclError):
+                    self.cancel(True)
+                    continue
                 self.pending=data
-                self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
-                                           if self.needs_foreground(data) else ""))
                 self.tabs.select(0)
                 self.status.set("Paused at consent" if self.paused else "Review required")
                 self.buttons()

@@ -115,9 +115,10 @@ fn main()->Result<()>{
             source="voice_grounded";
             p
         }else{
+        let destination=opendive::planner::planning_destination()?;
         let prompt=if let Some(names)=context.as_ref(){
-            format!("Send this voice transcript and exact root names (no contents) to OpenAI? {}",opendive::approval::display_json(&serde_json::json!({"transcript":transcript,"root_names":names}))?)
-        }else{format!("Send only this voice transcript to OpenAI? {}",opendive::approval::display_json(transcript)?)};
+            format!("Send this voice transcript and exact root names (no contents) to {destination}? {}",opendive::approval::display_json(&serde_json::json!({"transcript":transcript,"root_names":names}))?)
+        }else{format!("Send only this voice transcript to {destination}? {}",opendive::approval::display_json(transcript)?)};
         ensure!(consent(&prompt,&cancel)?,"voice network consent denied");
         cancel.check()?;
         source="voice_cloud";
@@ -137,7 +138,7 @@ fn main()->Result<()>{
         else{
             ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
             opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
-            ensure!(consent(&format!("Send this instruction to OpenAI? {}",opendive::approval::display_json(i)?),&cancel)?,"network consent denied");
+            ensure!(consent(&format!("Send this instruction to {}? {}",opendive::planner::planning_destination()?,opendive::approval::display_json(i)?),&cancel)?,"network consent denied");
             cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
         }
     };

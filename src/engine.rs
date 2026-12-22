@@ -85,9 +85,99 @@ pub enum ScopedApp{CharacterMap,WindowsVersion,Notepad,Calculator,Paint}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Plan { pub version: u8, pub steps: Vec<Action> }
+enum ActionClass{
+    WorkspaceObservation,
+    WorkspaceMutation,
+    PortableDesktopObservation,
+    WindowsDesktopObservation,
+    WindowsDesktopMutation,
+    DisabledDesktopMutation,
+}
 impl Action {
-    pub fn writes(&self) -> bool { matches!(self, Self::Mkdir{..}|Self::Create{..}|Self::Launch{..}|Self::DesktopEditSelection{..}|Self::DesktopSetText{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaObservedTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaInvokeDisappear{..}|Self::DesktopUiaSelect{..}|Self::DesktopLegacySelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchRegistered{..}|Self::DesktopLaunchScoped{..}|Self::DesktopAppActivate{..}|Self::DesktopUiaRevealGridCell{..}|Self::DesktopVisualClick{..}|Self::DesktopVisualScroll{..}|Self::DesktopVisualDrag{..}|Self::DesktopVisualType{..}) }
-    pub fn desktop(&self) -> bool { matches!(self, Self::DesktopInspect|Self::DesktopAppCatalog{..}|Self::DesktopClassicAppCatalog{..}|Self::DesktopWindowIdentity{..}|Self::DesktopAppActivate{..}|Self::DesktopWindowGraph|Self::DesktopObserve{..}|Self::Launch{..}|Self::DesktopEditControls{..}|Self::DesktopEditSelection{..}|Self::DesktopSetText{..}|Self::DesktopScopedSelectionObserve{..}|Self::DesktopSelectionObserve{..}|Self::DesktopLegacyObserve{..}|Self::DesktopLegacySelect{..}|Self::DesktopUiaObserveNamed{..}|Self::DesktopUiaObserveRole{..}|Self::DesktopUiaObserve{..}|Self::DesktopUiaPage{..}|Self::DesktopUiaCachedPage{..}|Self::DesktopNativeDocumentControls{..}|Self::DesktopNativeDocumentRead{..}|Self::DesktopNativeDocumentReplace{..}|Self::DesktopDocumentCandidates{..}|Self::DesktopUiaHit{..}|Self::DesktopUiaVisualBounds{..}|Self::DesktopWindowPreview{..}|Self::DesktopVisualDelta{..}|Self::DesktopVisualResolve{..}|Self::DesktopVisualGround{..}|Self::DesktopVisualGroundBatch{..}|Self::DesktopVisualReference{..}|Self::DesktopVisualModelImage{..}|Self::DesktopVisualFrame{..}|Self::DesktopVisualClick{..}|Self::DesktopVisualScroll{..}|Self::DesktopVisualDrag{..}|Self::DesktopVisualType{..}|Self::DesktopVisualFeatureWatch{..}|Self::DesktopVisualWatch{..}|Self::DesktopVisualPrepare|Self::DesktopUiaFindPage{..}|Self::DesktopUiaSearch{..}|Self::DesktopUiaIndexedSearch{..}|Self::DesktopUiaSearchBatch{..}|Self::DesktopUiaWatch{..}|Self::DesktopUiaReadPattern{..}|Self::DesktopUiaRevealGridCell{..}|Self::DesktopUiaGridCell{..}|Self::DesktopHostedDiscover{..}|Self::DesktopHostedObserve{..}|Self::DesktopUiaTransition{..}|Self::DesktopUiaObservedTransition{..}|Self::DesktopUiaSetValue{..}|Self::DesktopUiaToggle{..}|Self::DesktopUiaInvoke{..}|Self::DesktopUiaInvokeAppear{..}|Self::DesktopUiaInvokeDisappear{..}|Self::DesktopUiaSelect{..}|Self::DesktopUiaExpand{..}|Self::DesktopLaunchRegistered{..}|Self::DesktopLaunchScoped{..}) }
+    fn class(&self)->ActionClass{
+        match self{
+            Self::List{..}
+            |Self::Read{..}
+            |Self::Exists{..}=>ActionClass::WorkspaceObservation,
+            Self::Mkdir{..}
+            |Self::Create{..}=>ActionClass::WorkspaceMutation,
+            Self::DesktopInspect
+            |Self::DesktopObserve{..}=>ActionClass::PortableDesktopObservation,
+            Self::DesktopAppCatalog{..}
+            |Self::DesktopClassicAppCatalog{..}
+            |Self::DesktopWindowIdentity{..}
+            |Self::DesktopWindowGraph
+            |Self::DesktopEditControls{..}
+            |Self::DesktopScopedSelectionObserve{..}
+            |Self::DesktopSelectionObserve{..}
+            |Self::DesktopLegacyObserve{..}
+            |Self::DesktopUiaObserveNamed{..}
+            |Self::DesktopUiaObserveRole{..}
+            |Self::DesktopUiaObserve{..}
+            |Self::DesktopUiaPage{..}
+            |Self::DesktopUiaCachedPage{..}
+            |Self::DesktopNativeDocumentControls{..}
+            |Self::DesktopNativeDocumentRead{..}
+            |Self::DesktopDocumentCandidates{..}
+            |Self::DesktopUiaVisualBounds{..}
+            |Self::DesktopUiaHit{..}
+            |Self::DesktopWindowPreview{..}
+            |Self::DesktopVisualDelta{..}
+            |Self::DesktopVisualResolve{..}
+            |Self::DesktopVisualGround{..}
+            |Self::DesktopVisualGroundBatch{..}
+            |Self::DesktopVisualReference{..}
+            |Self::DesktopVisualModelImage{..}
+            |Self::DesktopVisualFrame{..}
+            |Self::DesktopVisualFeatureWatch{..}
+            |Self::DesktopVisualWatch{..}
+            |Self::DesktopVisualPrepare
+            |Self::DesktopUiaFindPage{..}
+            |Self::DesktopUiaSearch{..}
+            |Self::DesktopUiaIndexedSearch{..}
+            |Self::DesktopUiaSearchBatch{..}
+            |Self::DesktopUiaWatch{..}
+            |Self::DesktopUiaReadPattern{..}
+            |Self::DesktopUiaGridCell{..}
+            |Self::DesktopHostedDiscover{..}
+            |Self::DesktopHostedObserve{..}=>ActionClass::WindowsDesktopObservation,
+            Self::DesktopAppActivate{..}
+            |Self::DesktopEditSelection{..}
+            |Self::DesktopSetText{..}
+            |Self::DesktopLegacySelect{..}
+            |Self::DesktopNativeDocumentReplace{..}
+            |Self::DesktopVisualClick{..}
+            |Self::DesktopVisualScroll{..}
+            |Self::DesktopVisualDrag{..}
+            |Self::DesktopVisualType{..}
+            |Self::DesktopUiaRevealGridCell{..}
+            |Self::DesktopUiaTransition{..}
+            |Self::DesktopUiaObservedTransition{..}
+            |Self::DesktopUiaSetValue{..}
+            |Self::DesktopUiaToggle{..}
+            |Self::DesktopUiaInvoke{..}
+            |Self::DesktopUiaInvokeAppear{..}
+            |Self::DesktopUiaInvokeDisappear{..}
+            |Self::DesktopUiaSelect{..}
+            |Self::DesktopUiaExpand{..}
+            |Self::DesktopLaunchRegistered{..}
+            |Self::DesktopLaunchScoped{..}=>ActionClass::WindowsDesktopMutation,
+            Self::Launch{..}=>ActionClass::DisabledDesktopMutation,
+        }
+    }
+    pub fn writes(&self)->bool{
+        matches!(self.class(),ActionClass::WorkspaceMutation|ActionClass::WindowsDesktopMutation|ActionClass::DisabledDesktopMutation)
+    }
+    pub fn desktop(&self)->bool{
+        !matches!(self.class(),ActionClass::WorkspaceObservation|ActionClass::WorkspaceMutation)
+    }
+    pub(crate) fn persistent_desktop(&self)->bool{
+        match self.class(){
+            ActionClass::PortableDesktopObservation=>true,
+            ActionClass::WindowsDesktopObservation|ActionClass::WindowsDesktopMutation=>cfg!(windows),
+            _=>false,
+        }
+    }
     pub fn reusable(&self) -> bool { matches!(self, Self::List{..}|Self::Exists{..}) }
     pub fn path(&self) -> Option<&str> {
         match self {

@@ -253,7 +253,7 @@ pub fn cli()->Result<()>{
                     }
                 }
                 let mut result=crate::perception_provider::review_remote(remote.as_ref().context("missing perception configuration")?,
-                    &frame,&request.query,policy,&cancel,|mut approval|{
+                    &frame,&request.query,policy,&cancel,|mut approval,_image|{
                         let step=steps.get()+1;
                         ensure!(step<=MAX_STEPS,"session action budget exhausted");
                         steps.set(step);

@@ -6,6 +6,9 @@ use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
 const POLL:Duration=Duration::from_millis(20);
 const DEADLINE:Duration=Duration::from_secs(120);
 pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Duration)->Result<bool>{
+    await_frame(rx,cancel,deadline)
+}
+fn await_frame<T>(rx:mpsc::Receiver<Result<T>>,cancel:&Cancel,deadline:Duration)->Result<T>{
     let start=Instant::now();
     loop {
         cancel.check()?;
@@ -18,31 +21,53 @@ pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Durat
         }
     }
 }
-struct Prompt{machine_id:Option<u64>}
+struct Prompt{machine_id:Option<u64>,review:Option<String>}
 
 impl Prompt{
-    fn emit(prompt:&str)->Result<Self>{
+    fn emit(prompt:&str,preview:Option<&crate::visual_model::Image>)->Result<Self>{
         use std::sync::atomic::{AtomicU64,Ordering};
         static NEXT:AtomicU64=AtomicU64::new(1);
-        let machine_id=if std::env::var_os("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Some(std::ffi::OsStr::new("1")){
-            let id=NEXT.fetch_add(1,Ordering::Relaxed);
-            eprintln!("OPENDIVE_APPROVAL {}",serde_json::json!({"id":id,"prompt":prompt}));
-            Some(id)
-        }else{
-            eprintln!("{prompt} [y/N]");
-            None
+        let protocol=std::env::var("OPENDIVE_OPERATOR_PROTOCOL").unwrap_or_default();
+        let mut review=None;
+        let machine_id=match protocol.as_str(){
+            "1"|"2"=>{
+                let id=NEXT.fetch_add(1,Ordering::Relaxed);
+                let mut event=serde_json::json!({"id":id,"prompt":prompt});
+                if protocol=="2"{
+                    use sha2::{Digest,Sha256};
+                    let session=std::env::var("OPENDIVE_OPERATOR_SESSION").map_err(|_|anyhow::anyhow!("missing approval session"))?;
+                    ensure!(session.len()==32&&session.bytes().all(|byte|byte.is_ascii_hexdigit()),
+                        "invalid approval session");
+                    let mut digest=Sha256::new();
+                    digest.update(session.as_bytes());
+                    digest.update(id.to_be_bytes());
+                    digest.update(prompt.as_bytes());
+                    if let Some(image)=preview{
+                        image.validate()?;
+                        let transmitted_hash=format!("{:x}",Sha256::digest(image.png_base64.as_bytes()));
+                        digest.update(transmitted_hash.as_bytes());
+                        event["image_review"]=serde_json::json!({"image":image,"sha256_base64":transmitted_hash});
+                    }
+                    review=Some(format!("{:x}",digest.finalize()));
+                    event["review"]=serde_json::json!(review);
+                }
+                eprintln!("OPENDIVE_APPROVAL {event}");
+                Some(id)
+            }
+            ""=>{eprintln!("{prompt} [y/N]");None}
+            _=>anyhow::bail!("unknown operator approval protocol"),
         };
         io::stderr().flush()?;
-        Ok(Self{machine_id})
+        Ok(Self{machine_id,review})
     }
 
     fn answer(self,line:&[u8])->Result<bool>{
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct Reply{id:u64,allow:bool}
+        struct Reply{id:u64,allow:bool,review:Option<String>}
         if let Some(id)=self.machine_id{
             let reply:Reply=serde_json::from_slice(line)?;
-            ensure!(reply.id==id,"stale operator approval response");
+            ensure!(reply.id==id&&reply.review==self.review,"stale or unrelated operator approval response");
             Ok(reply.allow)
         }else{
             Ok(std::str::from_utf8(line)?.trim()=="y")
@@ -50,14 +75,24 @@ impl Prompt{
     }
 }
 
-#[cfg(target_os="linux")]
 pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
-    let prompt=Prompt::emit(prompt)?;
-    let start=Instant::now();let mut line=Vec::with_capacity(128);
+    let prompt=Prompt::emit(prompt,None)?;
+    prompt.answer(&read_frame(128,cancel)?)
+}
+
+pub(crate) fn consent_image(prompt:&str,image:&crate::visual_model::Image,cancel:&Cancel)->Result<bool>{
+    cancel.check()?;
+    let prompt=Prompt::emit(prompt,Some(image))?;
+    prompt.answer(&read_frame(128,cancel)?)
+}
+
+#[cfg(target_os="linux")]
+pub(crate) fn read_frame(limit:usize,cancel:&Cancel)->Result<Vec<u8>>{
+    let start=Instant::now();let mut line=Vec::with_capacity(limit.min(128));
     // The one-shot CLI exclusively owns stdin. Poll and read at most one
     // byte at a time: no speculative read of a later action's approval.
-    while line.len()<128{
+    while line.len()<limit{
         cancel.check()?;
         let remaining=DEADLINE.saturating_sub(start.elapsed());
         ensure!(!remaining.is_zero(),"approval timed out");
@@ -81,42 +116,49 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
         }
         ensure!(n==1,"approval input incomplete or too long");
         line.push(byte);
-        if byte==b'\n'{cancel.check()?;return prompt.answer(&line);}
+        if byte==b'\n'{cancel.check()?;return Ok(line);}
     }
     anyhow::bail!("approval input incomplete or too long")
 }
 #[cfg(not(target_os="linux"))]
-pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
+pub(crate) fn read_frame(limit:usize,cancel:&Cancel)->Result<Vec<u8>>{
     cancel.check()?;
-    let prompt=Prompt::emit(prompt)?;
     let (tx,rx)=mpsc::sync_channel(1);
-    let reader=std::thread::Builder::new().name("approval-reader".into()).spawn(move||{
-        let result=(||->Result<bool>{
+    let reader=std::thread::Builder::new().name("operator-input".into()).spawn(move||{
+        let result=(||->Result<Vec<u8>>{
             let stdin=io::stdin();
-            let mut reader=stdin.lock().take(128);
+            let mut reader=stdin.lock().take(limit as u64);
             let mut line=Vec::new();
             reader.read_until(b'\n',&mut line)?;
             // Never accept a truncated or unterminated confirmation.
             ensure!(line.last()==Some(&b'\n'),"approval input incomplete or too long");
-            prompt.answer(&line)
+            Ok(line)
         })();
         let _=tx.send(result);
     })?;
-    let result=await_reply(rx,cancel,DEADLINE);
+    let result=await_frame(rx,cancel,DEADLINE);
     if result.is_ok(){reader.join().map_err(|_|anyhow::anyhow!("approval reader panicked"))?;}
     result
 }
 
 /// Serialize for terminal display, not for the machine-readable event stream.
-/// JSON already escapes ASCII controls; additionally escape terminal C1 and
-/// bidi formatting controls. The displayed JSON still round-trips exactly.
+/// Display invisible formatting characters as JSON escapes, including joiners
+/// and variation selectors, while preserving the exact original Unicode text.
 pub fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
     let json=serde_json::to_string(value)?;
     let mut out=String::new();
     for c in json.chars(){
-        if c.is_control()||matches!(c,'\u{061C}'|'\u{200E}'|'\u{200F}'|'\u{202A}'..='\u{202E}'|'\u{2066}'..='\u{2069}'){
+        if c.is_control()||matches!(c,
+            '\u{00AD}'|'\u{034F}'|'\u{061C}'|'\u{115F}'..='\u{1160}'|
+            '\u{17B4}'..='\u{17B5}'|'\u{180B}'..='\u{180F}'|
+            '\u{200B}'..='\u{200F}'|'\u{2028}'..='\u{202E}'|'\u{2060}'..='\u{206F}'|
+            '\u{3164}'|'\u{FE00}'..='\u{FE0F}'|'\u{FEFF}'|'\u{FFA0}'|
+            '\u{FFF0}'..='\u{FFFB}'|'\u{1BCA0}'..='\u{1BCA3}'|
+            '\u{1D173}'..='\u{1D17A}'|'\u{E0000}'..='\u{E0FFF}'){
             use std::fmt::Write as _;
-            write!(&mut out,"\\u{:04x}",c as u32)?;
+            for unit in c.encode_utf16(&mut [0;2]){
+                write!(&mut out,"\\u{unit:04x}")?;
+            }
         }else{out.push(c);}
     }
     Ok(out)
@@ -158,15 +200,25 @@ mod tests{
     use super::*;
     #[test]
     fn machine_approval_is_exact_and_single_request(){
-        assert!(Prompt{machine_id:Some(4)}.answer(br#"{"id":4,"allow":true}"#).unwrap());
-        assert!(Prompt{machine_id:Some(4)}.answer(br#"{"id":3,"allow":true}"#).is_err());
-        assert!(Prompt{machine_id:Some(4)}.answer(b"y\n").is_err());
+        assert!(Prompt{machine_id:Some(4),review:None}.answer(br#"{"id":4,"allow":true}"#).unwrap());
+        assert!(Prompt{machine_id:Some(4),review:None}.answer(br#"{"id":3,"allow":true}"#).is_err());
+        assert!(Prompt{machine_id:Some(4),review:None}.answer(b"y\n").is_err());
+    }
+    #[test]
+    fn workbench_approval_requires_current_review(){
+        let prompt=||Prompt{machine_id:Some(4),review:Some("current".into())};
+        assert!(prompt().answer(br#"{"id":4,"allow":true}"#).is_err());
+        assert!(prompt().answer(br#"{"id":4,"allow":true,"review":"old"}"#).is_err());
+        assert!(prompt().answer(br#"{"id":4,"allow":true,"review":"current"}"#).unwrap());
     }
     #[test]
     fn terminal_json_escapes_controls_without_changing_value(){
-        let s="a\u{202e}\u{0085}\u{001b}\nతెలుగు";
+        let s="a\u{202e}\u{0085}\u{001b}\u{200b}\u{200d}\u{feff}\u{e0100}\nతెలుగు";
         let shown=display_json(s).unwrap();
         assert!(!shown.contains('\u{202e}')&&!shown.contains('\u{0085}')&&!shown.contains('\u{001b}'));
+        for escaped in [r"\u200b",r"\u200d",r"\ufeff",r"\udb40\udd00"]{
+            assert!(shown.contains(escaped));
+        }
         assert_eq!(serde_json::from_str::<String>(&shown).unwrap(),s);
     }
     #[test]

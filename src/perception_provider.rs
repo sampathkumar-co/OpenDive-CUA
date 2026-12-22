@@ -885,7 +885,7 @@ pub fn review_remote(
     query: &str,
     policy: crate::policy::Policy,
     cancel: &crate::engine::Cancel,
-    mut approve: impl FnMut(Value) -> Result<()>,
+    mut approve: impl FnMut(Value, &crate::visual_model::Image) -> Result<()>,
 ) -> Result<Value> {
     use sha2::{Digest, Sha256};
     ensure!(std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),"visual transmission disabled by operator");
@@ -894,6 +894,7 @@ pub fn review_remote(
     let mut attempt = |profile: &Profile, fallback: bool| -> Result<Value> {
         cancel.check()?;
         check_call_budget(&REMOTE_ATTEMPTS, limit, false)?;
+        ensure!(cancel.planning_available(None),"objective-wide inference call budget exhausted");
         let image = resize(&frame.image, profile.max_image_side)?;
         let transmitted_digest = format!("{:x}", Sha256::digest(image.png_base64.as_bytes()));
         let destination = profile.describe(fallback)?;
@@ -903,8 +904,10 @@ pub fn review_remote(
             "observed_region":frame.region,"image_sha256_base64":frame.digest,
             "transmitted_sha256_base64":transmitted_digest,"encoded_bytes":image.png_base64.len(),
             "transmitted_width":image.width,"transmitted_height":image.height,"authority":"review_only"}),
+            &image,
         )?;
         cancel.check()?;
+        cancel.charge_planning(false)?;
         check_call_budget(&REMOTE_ATTEMPTS, limit, true)?;
         inference_calls += 1;
         let mut result =

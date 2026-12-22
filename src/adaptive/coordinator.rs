@@ -115,7 +115,11 @@ impl<'a> Coordinator<'a>{
         self.task.approve(&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
             crate::approval::display_json(&requirements)?))?;
         let slots=requirements.iter().map(|requirement|{
-            let slot=self.require(if requirement.kind.is_delivery(){Criterion::Delivery}else{Criterion::Answer});
+            let slot=self.require(match requirement.kind{
+                AcceptanceKind::WorkspaceDelivery|AcceptanceKind::NativeDelivery=>Criterion::Delivery,
+                AcceptanceKind::Other=>Criterion::ObservedOutcome,
+                AcceptanceKind::Answer|AcceptanceKind::Quotation=>Criterion::Answer,
+            });
             self.requirements.borrow_mut()[slot].excerpt=Some(requirement.excerpt.clone());
             slot
         }).collect();
@@ -193,7 +197,7 @@ impl<'a> Coordinator<'a>{
 
 #[derive(Clone,Copy,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
-pub(crate) enum AcceptanceSurface{Native,Browser,Research}
+pub(crate) enum AcceptanceSurface{Native,Browser,Research,Workspace}
 
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +296,8 @@ pub(super) struct Acceptance{
 }
 
 impl Acceptance{
+    pub(super) fn requirements(&self)->&[AcceptanceRequirement]{&self.requirements}
+
     pub(super) fn answer_requirements(&self)->Vec<(u8,AcceptanceRequirement)>{
         self.requirements.iter().enumerate().filter(|(_,r)|matches!(r.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation))
             .map(|(index,r)|(index as u8+1,r.clone())).collect()

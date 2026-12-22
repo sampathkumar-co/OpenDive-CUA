@@ -34,7 +34,8 @@ impl Desktop for NativeDesktop {
             match action{
                 Action::DesktopInspect=>{
                     let snapshot=crate::windows_discovery::inspect()?;
-                    Ok(serde_json::json!({"verified":!snapshot.truncated,"windows":snapshot.windows,
+                    Ok(serde_json::json!({"verified":!snapshot.truncated,"observation_complete":!snapshot.truncated,
+                        "window_identity_verified":false,"effect_verified":false,"windows":snapshot.windows,
                         "truncated":snapshot.truncated,"adapter":"win32_read_only"}))
                 }
                 Action::DesktopClassicAppCatalog{query}=>crate::windows_classic::discover(query),

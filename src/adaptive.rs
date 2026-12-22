@@ -108,13 +108,15 @@ fn entries(value:Value)->Result<Vec<String>>{
     Ok(names)
 }
 struct Run<'a>{
-    w:&'a Workspace,policy:Policy,cancel:&'a Cancel,dispatches:usize,recoveries:usize,
+    w:&'a Workspace,policy:Policy,cancel:&'a Cancel,dispatches:usize,recoveries:usize,reviewed:bool,
 }
 impl Run<'_>{
     fn call(&mut self,a:&Action)->Result<Value>{
         self.cancel.check()?;
         ensure!(self.dispatches<MAX_DISPATCH,"adaptive dispatch budget exhausted");
-        ensure!(matches!(a,Action::List{..}|Action::Exists{..}),"unsupported adaptive action");
+        ensure!(matches!(a,Action::List{..}|Action::Exists{..})
+            ||self.reviewed&&matches!(a,Action::Read{..}|Action::Mkdir{..}|Action::Create{..}),
+            "unsupported adaptive action");
         self.policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         self.dispatches+=1;
         let result=worker::action(self.w,self.policy,a,self.cancel)?;
@@ -144,6 +146,21 @@ impl Run<'_>{
                 let names=entries(self.call(&Action::List{path:".".into()})?)?;
                 ensure!(exists==(path=="."||names.contains(path)),"existence changed before fresh readback");
                 Ok(json!({"exists":exists}))
+            }
+            Action::Read{path}=>{
+                let fresh=self.call(&Action::Read{path:path.clone()})?;
+                ensure!(fresh["text"].is_string()&&first==fresh,"file changed before fresh readback");
+                Ok(fresh)
+            }
+            Action::Create{path,text}=>{
+                let fresh=self.call(&Action::Read{path:path.clone()})?;
+                ensure!(fresh["text"].as_str()==Some(text),"created file differs from approved content");
+                Ok(json!({"created":path,"sha256":format!("{:x}",Sha256::digest(text.as_bytes()))}))
+            }
+            Action::Mkdir{path}=>{
+                let listing=entries(self.call(&Action::List{path:path.clone()})?)?;
+                ensure!(listing.is_empty(),"created directory is not empty");
+                Ok(json!({"created":path,"empty":true}))
             }
             _=>anyhow::bail!("unsupported verification")
         }
@@ -765,7 +782,7 @@ fn run_desktop_named_selection(
     };
     approve(&Action::DesktopInspect)?;
     let observed=worker.action(&Action::DesktopInspect,policy,cancel)?;
-    ensure!(observed["verified"]==true,"incomplete window inventory");
+    ensure!(observed["observation_complete"]==true,"incomplete window inventory");
     let snapshot:crate::semantic::Snapshot=serde_json::from_value(
         json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
     snapshot.validate()?;
@@ -998,11 +1015,17 @@ fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:
 pub(crate) struct WorkflowStage{route:Route,intent:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum WorkflowProposal{Stages{stages:Vec<WorkflowStage>},Abstain{}}
+pub(crate) enum WorkflowProposal{Stages{stages:Vec<WorkflowStage>},BrowserWorkspaceTransfer{},Abstain{}}
 pub(crate) fn validate_workflow(q:&RouteQuery,p:&WorkflowProposal)->Result<Option<Vec<WorkflowStage>>>{
     q.validate()?;
     match p{
         WorkflowProposal::Abstain{}=>Ok(None),
+        WorkflowProposal::BrowserWorkspaceTransfer{}=>{
+            ensure!(q.offers.len()==2&&[Route::Filesystem,Route::Browser].iter()
+                .all(|route|q.offers.iter().any(|offer|offer.route==*route)),
+                "transfer requires exactly an offered workspace and browser");
+            Ok(None)
+        }
         WorkflowProposal::Stages{stages}=>{
             ensure!((2..=3).contains(&stages.len()),"workflow stage budget");
             let mut routes=BTreeSet::new();
@@ -1087,6 +1110,13 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
         cancel.check()?;
         println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
         let proposal=worker::workflow_cloud(&q,&cancel)?;
+        if matches!(proposal,WorkflowProposal::BrowserWorkspaceTransfer{}){
+            ensure!(objective.is_some(),"typed transfer requires a Workbench objective");
+            #[cfg(any(windows,target_os="linux"))]
+            return goal_agent::run(workspace,r,cancel,objective);
+            #[cfg(not(any(windows,target_os="linux")))]
+            anyhow::bail!("local browser objective unavailable on this platform");
+        }
         let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
         (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1,false)
     };
@@ -1466,8 +1496,8 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
         }
         VisualProvider::Remote=>{
             let settings=crate::perception_provider::Settings::configured()?;
-            let review=crate::perception_provider::review_remote(&settings,&frame,query,policy,cancel,|details|{
-                ensure!(consent(&format!("Upload this exact approved window image for a proposal? {}",crate::approval::display_json(&details)?),cancel)?,
+            let review=crate::perception_provider::review_remote(&settings,&frame,query,policy,cancel,|details,image|{
+                ensure!(crate::approval::consent_image(&format!("Upload this exact approved window image for a proposal? {}",crate::approval::display_json(&details)?),image,cancel)?,
                     "visual upload denied");Ok(())
             })?;
             let calls=review["inference_calls"].as_u64().context("missing perception call count")? as usize;
@@ -1665,8 +1695,8 @@ fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
         let settings=crate::perception_provider::Settings::configured()?;
         let calls=std::cell::Cell::new(0);
         let mut result=crate::perception_provider::review_remote(&settings,&frame,&r.query,
-            Policy{cloud:true,..policy},&cancel,|approval|{
-                ensure!(consent(&format!("Approve this visual upload for review only? {}",crate::approval::display_json(&approval)?),&cancel)?,
+            Policy{cloud:true,..policy},&cancel,|approval,image|{
+                ensure!(crate::approval::consent_image(&format!("Approve this visual upload for review only? {}",crate::approval::display_json(&approval)?),image,&cancel)?,
                     "vision transmission denied");
                 calls.set(calls.get()+1);
                 println!("{}",json!({"event":"model_call_attempt","phase":"vision_grounding"}));
@@ -1786,7 +1816,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
     }
 
     ensure!(cfg!(feature = "visual-ocr")
-        && std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref() == Ok("1")
+        && matches!(std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref(),Ok("1"|"2"))
         && std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),
         "explicit operator visual sharing is required");
     let mut raw = Vec::new();
@@ -1848,8 +1878,8 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
     }
     let description = json!({"destination":"Google Gemini Live","model":request.model,"window":frame.window,"crop":frame.region,
         "image_sha256_base64":frame.digest,"transfer":"once","authority":"review_only"});
-    ensure!(consent(&format!("Share this exact captured window image with the active Gemini Live session? {}",
-        crate::approval::display_json(&description)?), cancel)?, "live image sharing denied");
+    ensure!(crate::approval::consent_image(&format!("Share this exact captured window image with the active Gemini Live session? {}",
+        crate::approval::display_json(&description)?), &frame.image, cancel)?, "live image sharing denied");
     cancel.check()?;
     ensure!(captured_at.elapsed() < std::time::Duration::from_secs(20), "approved Live image expired");
     let current = worker.action(&identity_op, policy, cancel)?;
@@ -1904,7 +1934,7 @@ pub fn cli()->Result<()>{
             let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
             let mut worker=crate::worker::PersistentDesktop::start(policy,&cancel)?;
             let observation=worker.action(&Action::DesktopInspect,policy,&cancel)?;
-            ensure!(observation["verified"]==true,"incomplete window inventory");
+            ensure!(observation["observation_complete"]==true,"incomplete window inventory");
             let snapshot:crate::semantic::Snapshot=serde_json::from_value(
                 json!({"windows":observation["windows"],"truncated":observation["truncated"]}))?;
             snapshot.validate()?;
@@ -1917,13 +1947,10 @@ pub fn cli()->Result<()>{
         anyhow::bail!("window discovery requires Windows");
     }
     if a.first().is_some_and(|x|matches!(x.to_str(),Some("--operator-task"|"--operator-route"|"--operator-goal"|"--operator-objective"))){
-        use std::io::BufRead;
         ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-objective WORKSPACE CACHE [--cloud]");
         let cancel=if a[0]=="--operator-objective"{coordinator::objective_cancel()?}else{Cancel::default()};
         crate::engine::install_cli_signal_handler(&cancel)?;
-        let mut raw=Vec::new();
-        std::io::stdin().lock().take(16385).read_until(b'\n',&mut raw)?;
-        ensure!(raw.len()<=16384&&raw.last()==Some(&b'\n'),"invalid operator task frame");
+        let raw=crate::approval::read_frame(16384,&cancel).context("invalid operator task frame")?;
         let workspace=Path::new(&a[1]);
         let cache=Path::new(&a[2]);
         let cloud=a.len()==4;
@@ -2089,6 +2116,42 @@ fn exact_workspace_question(intent:&str)->Option<Plan>{
     Some(Plan{version:1,steps:vec![Action::Exists{path}]})
 }
 
+pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Plan)->Result<()>{
+    use coordinator::AcceptanceKind;
+    plan.validate()?;
+    ensure!(plan.steps.len()==query.workspace_requirements.len(),"workspace plan does not cover every reviewed requirement");
+    let mut destinations=BTreeSet::new();
+    for (action,requirement) in plan.steps.iter().zip(&query.workspace_requirements){
+        let path=action.path().context("workspace plan cannot dispatch a desktop action")?;
+        let source=&requirement.excerpt;
+        ensure!(!path.contains('/')&&path.len()<=256,"workspace plan requires an exact root target");
+        let listed=query.root_names.iter().any(|name|name==path);
+        ensure!(goal_agent::names_output(source,path)||path=="."&&matches!(action,Action::List{..}),
+            "workspace target is absent from its original requirement");
+        match action{
+            Action::List{..}=>ensure!((listed||path==".")&&requirement.kind==AcceptanceKind::Answer,
+                "directory listing does not match the reviewed requirement"),
+            Action::Exists{..}=>ensure!(path!="."&&requirement.kind==AcceptanceKind::Answer,
+                "existence check does not match the reviewed requirement"),
+            Action::Read{..}=>ensure!(listed&&matches!(requirement.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation),
+                "file read does not match the reviewed requirement"),
+            Action::Create{text,..}=>{
+                ensure!(!listed&&path!="."&&destinations.insert(path),"create destination must be a new exact root name");
+                ensure!(match requirement.kind{
+                    AcceptanceKind::WorkspaceDelivery=>requirement.destination.as_deref()==Some(path),
+                    AcceptanceKind::Other=>true,
+                    _=>false,
+                },"file creation does not match the reviewed requirement");
+                ensure!(text.is_empty()||source.contains(text),"file contents are absent from the original requirement");
+            }
+            Action::Mkdir{..}=>ensure!(!listed&&path!="."&&destinations.insert(path)&&requirement.kind==AcceptanceKind::Other,
+                "directory creation does not match the reviewed requirement"),
+            _=>anyhow::bail!("unsupported workspace action"),
+        }
+    }
+    Ok(())
+}
+
 fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize,
     objective:Option<&Coordinator<'_>>)->Result<usize>{
     ensure!(!cloud||matches!(&request,Request::Natural{..}),"structured mode is offline");
@@ -2104,10 +2167,11 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     ensure!(consent("Open dedicated trusted skill cache?",&cancel)?,"cache denied");
     cancel.check()?;
     let mut session=SkillSession::open(cache,&w)?;
-    let mut run=Run{w:&w,policy,cancel,dispatches:0,recoveries:0};
+    let mut run=Run{w:&w,policy,cancel,dispatches:0,recoveries:0,reviewed:false};
     let names=run.observe("initial grounding")?;
     if let Some(objective)=objective{objective.observe();}
     let mut recovery_intent=None;
+    let mut reviewed_contract=None;
     let (plan,goals,learn,source,mut model_calls)=match request{
         Request::Structured{goals,learn,use_skills}=>{
             let p=plan_goals(&goals,&names)?;
@@ -2133,7 +2197,12 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 }
             }else{
                 ensure!(cloud,"workspace instruction did not resolve to supported live names");
-                let q=session.query(intent,names.clone(),use_skills)?;
+                let mut q=session.query(intent.clone(),names.clone(),use_skills)?;
+                if let Some(state)=objective.filter(|_|!model_recovery){
+                    let contract=state.semantic_contract(&intent,coordinator::AcceptanceSurface::Workspace)?;
+                    q.workspace_requirements=contract.requirements().to_vec();
+                    reviewed_contract=Some(contract);
+                }
                 ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
                 cancel.check()?;
                 println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
@@ -2143,46 +2212,72 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 (p,source,1)
             };
             ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
-            let goals=p.steps.iter().map(|a|match a{
-                Action::List{path}=>Goal{operation:Op::List,alternatives:vec![path.clone()]},
-                Action::Exists{path}=>Goal{operation:Op::Exists,alternatives:vec![path.clone()]},
-                _=>unreachable!("validated read-only proposal")
-            }).collect::<Vec<_>>();
+            if let Some((state,contract))=objective.zip(reviewed_contract.as_ref()){
+                policy.preflight(&p)?;
+                let bindings=contract.requirements().iter().zip(&p.steps).collect::<Vec<_>>();
+                state.session().approve(&format!(
+                    "Approve exact workspace requirement bindings before dispatch? Review that each action covers its full requirement. Writes still need separate approval. {}",
+                    crate::approval::display_json(&bindings)?))?;
+                run.reviewed=true;
+            }
+            let goals=if reviewed_contract.is_some(){vec![]}else{
+                p.steps.iter().map(|a|match a{
+                    Action::List{path}=>Goal{operation:Op::List,alternatives:vec![path.clone()]},
+                    Action::Exists{path}=>Goal{operation:Op::Exists,alternatives:vec![path.clone()]},
+                    _=>unreachable!("validated read-only proposal")
+                }).collect()
+            };
             (p,goals,learn,source,calls)
         }
     };
-    validate_goals(&goals)?;policy.preflight(&plan)?;
+    if reviewed_contract.is_none(){validate_goals(&goals)?;}
+    policy.preflight(&plan)?;
     println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls}));
     let allow_negative=objective.is_some()&&matches!(source,"grounded_local_reuse"|"grounded_local_plan");
     let requirements:Vec<_>=if let Some(objective)=objective{
-        goals.iter().map(|_|objective.require(Criterion::Answer)).collect()
+        plan.steps.iter().map(|action|objective.require(if action.writes(){Criterion::ObservedOutcome}else{Criterion::Answer})).collect()
     }else{vec![]};
     let mut completed=Vec::new();
-    for (i,g) in goals.iter().enumerate(){
-        let mut current=plan.steps[i].path().context("missing planned path")?.to_owned();
+    for (i,planned) in plan.steps.iter().enumerate(){
+        let goal=goals.get(i);
+        let mut current=planned.path().context("missing planned path")?.to_owned();
         let mut tried=BTreeSet::new();
         let mut prior_names=names.clone();
         let mut approved_model_target=None::<String>;
         loop{
             cancel.check()?;
-            ensure!((g.alternatives.contains(&current)||approved_model_target.as_ref()==Some(&current))&&tried.insert(current.clone()),"invalid or repeated recovery target");
-            let action=g.action(&current);
+            ensure!((goal.is_none_or(|g|g.alternatives.contains(&current))||approved_model_target.as_ref()==Some(&current))&&tried.insert(current.clone()),"invalid or repeated recovery target");
+            let action=goal.map_or_else(||planned.clone(),|g|g.action(&current));
             if let Some(state)=objective{
                 state.progress(Progress::TargetIdentified);
                 state.progress(Progress::ActionProposed);
             }
             // This consent describes both the primary read and verification.
             // Exists readback lists root names, explicitly covered here.
-            ensure!(consent(&format!("Approve exact adaptive action and fresh readback (existence rechecked by root listing)? {}",crate::approval::display_json(&action)?),&cancel)?,"action denied");
-            if let Some(state)=objective{state.progress(Progress::ActionApproved);}
+            // The reviewed binding grants only its exact read and readback.
+            // Writes always require an additional exact-action decision.
+            if action.writes(){
+                ensure!(consent(&format!("Approve exact workspace action and fresh local readback? {}",
+                    crate::approval::display_json(&action)?),cancel)?,"workspace write denied");
+            }else if reviewed_contract.is_none(){
+                ensure!(consent(&format!("Approve exact adaptive action and fresh readback (existence rechecked by root listing)? {}",crate::approval::display_json(&action)?),cancel)?,"action denied");
+            }
+            if let Some(state)=objective{
+                state.progress(Progress::ActionApproved);
+                if action.writes(){state.dispatch_mutation()?;}
+            }
             cancel.check()?;
-            let attempt=run.try_action(&action,allow_negative);
+            let attempt=run.try_action(&action,allow_negative||reviewed_contract.is_some());
             cancel.check()?; // Cancelled/denied operations never recover.
             match attempt{
                 Ok(value)=>{
                     println!("{}",json!({"event":"verified_step","step":i+1,"action":action,
                         "observation_sha256":hash(&value)?,"attempt":tried.len()}));
                     if let Some(objective)=objective{
+                        if action.writes(){objective.verify_mutation();}
+                        if let Some(contract)=reviewed_contract.as_ref(){
+                            objective.accept_evidence(contract,&[u8::try_from(i+1)?])?;
+                        }
                         objective.verify(requirements[i]);
                         objective.observe();
                         objective.read(json!({"action":action,"result":value}));
@@ -2193,6 +2288,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 Err(_)=>{
                     // Preserve failure event, but do not log raw observations.
                     println!("{}",json!({"event":"attempt_failed","step":i+1,"action":action,"attempt":tried.len()}));
+                    let g=goal.context("reviewed workspace action failed; no automatic replay")?;
                     ensure!(current!="."&&(g.alternatives.iter().any(|p|!tried.contains(p))||recovery_intent.is_some())&&run.recoveries<MAX_RECOVERIES,
                         "adaptive attempt failed; no permitted recovery");
                     let fresh=run.observe("confirm failed target absent before recovery")?;

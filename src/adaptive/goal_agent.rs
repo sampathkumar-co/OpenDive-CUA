@@ -262,7 +262,7 @@ pub(crate) fn names_text_output(intent:&str)->bool{
         intent.split_whitespace().any(|word|word.trim_matches(['"', '\'', '`', '.', ',', ':', '(', ')']).ends_with(".txt"))
 }
 
-pub(super) fn names_output(intent:&str,path:&str)->bool{
+pub(crate) fn names_output(intent:&str,path:&str)->bool{
     intent.match_indices(path).any(|(start,_)|{
         let end=start+path.len();
         let boundary=|c:char|c.is_whitespace()||matches!(c,'"'|'\''|'`'|','|':'|'('|')');
@@ -1145,6 +1145,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             "verified_actions":0,"task_completed":false,"model_calls":0}));
         anyhow::bail!("objective planning requires one model call and the configured budget is zero");
     }
+    let workspace_transfer=request.filesystem.is_some();
     let browser=request.browser.context("objective planning requires one selected local browser page")?;
     let start=Instant::now();
     let standalone;
@@ -1177,6 +1178,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         if let Some(state)=objective{state.observe();}
         let mut verified=Vec::new();
         let mut observed_requirements=Vec::new();
+        let mut transfer_requirements=BTreeSet::new();
         let mut witness_values=Vec::new();
         let mut output=None;
         loop{
@@ -1207,6 +1209,24 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             };
             ensure!(verified.len()+goals.len()<=4,"total browser objective field budget");
             goals[0].resolve(&query.controls)?;
+            if workspace_transfer{
+                let contract=acceptance.as_ref().context("workspace transfer requires a reviewed objective")?;
+                ensure!(!follow_up&&verified.is_empty()&&goals.len()==contract.requirements().len(),
+                    "transfer must cover the entire reviewed objective in one plan");
+                for goal in &goals{
+                    let FieldGoal::FillFromFile{path,label}=goal else{
+                        anyhow::bail!("workspace transfer requires a typed source and field");
+                    };
+                    goal.resolve(&query.controls)?;
+                    let mut matches=contract.requirements().iter().enumerate().filter(|(_,req)|
+                        req.kind==super::coordinator::AcceptanceKind::Other&&
+                        names_output(&req.excerpt,path)&&
+                        names_output(&req.excerpt.to_lowercase(),&label.to_lowercase()));
+                    let (index,_)=matches.next().context("source and destination must share a reviewed transfer requirement")?;
+                    ensure!(matches.next().is_none()&&transfer_requirements.insert(u8::try_from(index+1)?),
+                        "transfer must map uniquely to one reviewed requirement");
+                }
+            }
             for (index,goal) in goals.iter().enumerate(){
                 if let FieldGoal::Read{output:Some(path),..}=goal{
                     ensure!(output.is_none()&&names_output(&request.intent,path),"invalid or repeated objective output");
@@ -1292,7 +1312,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                     &&!verified.iter().any(|goal|goal.label()==control.label)
             });
             query=fresh;
-            if !revealed&&!follow_up{break;}
+            if workspace_transfer||!revealed&&!follow_up{break;}
             println!("{}",json!({"event":"browser_objective_replan","newly_visible_controls":revealed,
                 "verified_requirements":verified.len()}));
         }
@@ -1312,6 +1332,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         }
         if let Some((state,contract))=objective.zip(acceptance.as_ref()){
             for read in &reads{state.read(read.clone());}
+            if workspace_transfer{
+                state.accept_evidence(contract,&transfer_requirements.iter().copied().collect::<Vec<_>>())?;
+            }
             if verified.iter().all(|goal|matches!(goal,FieldGoal::Read{..})){
                 let requirements=contract.answer_requirements();
                 let accepted:Vec<_>=requirements.iter().filter(|(_,requirement)|

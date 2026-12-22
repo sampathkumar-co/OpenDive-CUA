@@ -884,12 +884,14 @@ impl SkillCandidate{
 #[serde(deny_unknown_fields)]
 pub(crate) struct SkillQuery{
     pub(crate) intent:String,pub(crate) root_names:Vec<String>,pub(crate) candidates:Vec<SkillCandidate>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub(crate) workspace_requirements:Vec<crate::adaptive::coordinator::AcceptanceRequirement>,
 }
 impl SkillQuery{
     pub(crate) fn validate(&self)->Result<()>{
         ensure!(!self.intent.trim().is_empty()&&self.intent.len()<=4096&&!self.intent.chars().any(char::is_control),"invalid model intent");
         ensure!(crate::planner::voice_inventory(self.root_names.clone())?==self.root_names,"invalid model inventory");
-        ensure!(self.candidates.len()<=32&&serde_json::to_vec(self)?.len()<=32768,"skill model payload budget");
+        ensure!(self.candidates.len()<=32&&self.workspace_requirements.len()<=6&&serde_json::to_vec(self)?.len()<=32768,"skill model payload budget");
         let mut handles=BTreeSet::new();
         for c in &self.candidates{c.validate()?;ensure!(handles.insert(&c.handle),"duplicate candidate handle");}
         Ok(())
@@ -954,7 +956,11 @@ pub(crate) fn validate_skill_proposal(q:&SkillQuery,p:&SkillProposal)->Result<Op
             c.instantiate(bindings)?
         }
     };
-    validate_agent_plan(&plan,&q.root_names)?;
+    if q.workspace_requirements.is_empty(){
+        validate_agent_plan(&plan,&q.root_names)?;
+    }else{
+        crate::adaptive::validate_workspace_plan(q,&plan)?;
+    }
     Ok(Some(plan))
 }
 impl Store{
@@ -1022,7 +1028,7 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
                 (p,"grounded_local_reuse",0,false)
             }else{
             let candidates=if use_skills{st.model_candidates(&scope)?}else{vec![]};
-            let q=SkillQuery{intent,root_names:names,candidates};q.validate()?;
+            let q=SkillQuery{intent,root_names:names,candidates,workspace_requirements:vec![]};q.validate()?;
             ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
             cancel.check()?;
             println!("{}",serde_json::json!({"event":"model_call_attempt","candidate_count":q.candidates.len()}));
@@ -1170,7 +1176,7 @@ impl SkillSession{
         self.store.insert_verified(&id,s)
     }
     pub(crate) fn query(&self,intent:String,root_names:Vec<String>,use_skills:bool)->Result<SkillQuery>{
-        let q=SkillQuery{intent,root_names,candidates:if use_skills{self.store.model_candidates(&self.scope)?}else{vec![]}};
+        let q=SkillQuery{intent,root_names,candidates:if use_skills{self.store.model_candidates(&self.scope)?}else{vec![]},workspace_requirements:vec![]};
         q.validate()?;Ok(q)
     }
     pub(crate) fn materialize(&self,q:&SkillQuery,p:&SkillProposal)->Result<Option<Plan>>{
@@ -1439,7 +1445,7 @@ mod tests{
         let p=Plan{version:1,steps:vec![Action::List{path:"reports".into()},Action::Exists{path:"index.txt".into()}]};
         let (s,_)=Skill::induce_filesystem(&p,"a".repeat(64)).unwrap();
         let candidate=SkillCandidate::from_skill(&s).unwrap().unwrap();
-        let q=SkillQuery{intent:"Inspect reports and verify index".into(),root_names:vec!["index.txt".into(),"reports".into()],candidates:vec![candidate.clone()]};
+        let q=SkillQuery{intent:"Inspect reports and verify index".into(),root_names:vec!["index.txt".into(),"reports".into()],candidates:vec![candidate.clone()],workspace_requirements:vec![]};
         let b:Bindings=serde_json::from_value(serde_json::json!({"s1_path":"reports","s2_path":"index.txt"})).unwrap();
         let reuse=SkillProposal::Reuse{handle:candidate.handle.clone(),bindings:b.clone()};
         assert_eq!(validate_skill_proposal(&q,&reuse).unwrap(),Some(p.clone()));
