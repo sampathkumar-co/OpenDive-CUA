@@ -62,7 +62,7 @@ def main():
             def invoke(name,extra,error=None,answers="y\n"*30):
                 mode="--operator-workflow" if args.coordinated else "--workflow"
                 proc=subprocess.run([str(args.exe.resolve()),"adaptive",mode,str(workspace),str(cache),str(request),*extra],
-                    input=answers,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=60)
+                    input=answers,env={**os.environ,"OPENDIVE_SUPERVISED_STDIN":"1"},capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=60)
                 (args.evidence/(name+".json")).write_text(json.dumps({
                     "exit":proc.returncode,"stdout":proc.stdout,"stderr":proc.stderr,
                     "observed_mutations":fixture.records[token]["events"]},indent=2),encoding="utf-8")

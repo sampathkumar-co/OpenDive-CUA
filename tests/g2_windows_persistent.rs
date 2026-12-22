@@ -11,7 +11,8 @@ fn persistent_windows_observation_cli(){
     let run=|approval:&[u8]| {
         let mut child=Command::new(env!("CARGO_BIN_EXE_opendive")).arg(d.path())
             .args(["--execute","--trusted-workspace","--desktop","--plan"]).arg(&plan)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+            .env("OPENDIVE_SUPERVISED_STDIN","1")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(approval).unwrap();
         let result=child.wait_with_output().unwrap();
         let events=String::from_utf8(result.stdout).unwrap().lines().map(|l|serde_json::from_str::<Value>(l).unwrap()).filter(|v|v["route"]=="desktop").collect::<Vec<_>>();
@@ -27,6 +28,10 @@ fn persistent_windows_observation_cli(){
         assert_eq!(e["observation"]["worker_pid"],pid);
         assert_eq!(e["observation"]["session_action_index"],i+1);
         assert_eq!(e["observation"]["adapter"],"win32_read_only");
+        assert_eq!(e["observation"]["observation_complete"],true);
+        assert_eq!(e["observation"]["window_identity_verified"],false);
+        assert_eq!(e["observation"]["effect_verified"],false);
+        assert!(e["observation"].get("verified").is_none());
     }
     let (ok,events)=run(b"y\nn\n");
     assert!(!ok);

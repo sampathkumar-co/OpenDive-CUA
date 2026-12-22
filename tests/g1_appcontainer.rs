@@ -5,6 +5,7 @@ use std::{fs,io::Write,path::Path,process::{Command,Stdio,Output}};
 fn invoke(exe:&Path,root:&Path,plan:&Path,steps:serde_json::Value,answer:&str,extra:&[&str])->Output{
     fs::write(plan,serde_json::to_vec(&serde_json::json!({"version":1,"steps":steps})).unwrap()).unwrap();
     let mut child=Command::new(exe).arg(root).args(["--execute","--isolated","--plan"]).arg(plan).args(extra)
+        .env("OPENDIVE_SUPERVISED_STDIN","1")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     println!("G1_WINDOWS_BROKER_PID {}",child.id());
     let mut stdin=child.stdin.take().unwrap();if !answer.is_empty(){let _=stdin.write_all(answer.as_bytes());}drop(stdin);

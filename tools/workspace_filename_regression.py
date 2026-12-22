@@ -19,6 +19,10 @@ def main():
         "arrival.txt,": "literal trailing comma",
         "freight log; west.txt": "quoted name and punctuation",
         "handover.txt": "plain bare filename",
+        "handover\u200b.txt": "different file with a zero-width separator",
+        "handover\u00ad.txt": "different file with a soft hyphen",
+        "తెలుగు\u200dపేరు.txt": "multilingual fixture",
+
     }
     cases = [
         ("sentence-question", "Can you tell me what is in handover.txt?", "handover.txt", True),
@@ -28,6 +32,9 @@ def main():
         ("ambiguous-comma", "Please tell me what arrival.txt, contains.", "arrival.txt", False),
         ("wrong-quoted-name", 'Please tell me what "arrival.txt," contains.', "arrival.txt", False),
         ("ambiguous-offline", "Exists arrival.txt,", "arrival.txt", False),
+        ("hidden-separator-denied", 'Please tell me the contents of "handover\u200b.txt".', "handover\u200b.txt", False),
+        ("soft-hyphen-denied", 'Please tell me the contents of "handover\u00ad.txt".', "handover\u00ad.txt", False),
+        ("telugu-joiner", 'Please tell me the contents of "తెలుగు\u200dపేరు.txt".', "తెలుగు\u200dపేరు.txt", True),
         ("report-existing", "Report whether handover.txt exists?", "handover.txt", True),
     ]
     rows = []

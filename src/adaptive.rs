@@ -1641,7 +1641,7 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
     let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
     let inventory:crate::semantic::Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     inventory.validate()?;
-    ensure!(!inventory.truncated,"incomplete window inventory");
+    ensure!(initial["observation_complete"]==true,"incomplete window inventory");
     let window=if let Some((expected,_))=bound{
         ensure!(inventory.windows.iter().any(|window|window==expected),"the approved visual window disappeared");
         expected.clone()
@@ -1796,7 +1796,7 @@ fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
     let worker=worker.as_mut().context("desktop worker unavailable")?;
     let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
     let snap:Snapshot=serde_json::from_value(json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
-    snap.validate()?;ensure!(!snap.truncated,"incomplete window inventory");
+    snap.validate()?;ensure!(initial["observation_complete"]==true,"incomplete window inventory");
     let candidates=snap.windows.iter().filter(|w|w.pid==r.window.pid&&w.class==r.window.class&&w.name==r.window.name).collect::<Vec<_>>();
     ensure!(candidates.len()==1,"selected window absent or ambiguous");
     let window=candidates[0].clone();
@@ -2018,7 +2018,7 @@ fn operator_live_frame(cancel: &Cancel) -> Result<()> {
         "windows":inventory["windows"], "truncated":inventory["truncated"]
     }))?;
     snapshot.validate()?;
-    ensure!(!snapshot.truncated, "incomplete window inventory");
+    ensure!(inventory["observation_complete"]==true, "incomplete window inventory");
     let mut matches = snapshot.windows.into_iter().filter(|window|
         window.pid == request.window.pid && window.class == request.window.class && window.name == request.window.name);
     let window = matches.next().context("selected window is absent")?;
@@ -2230,7 +2230,8 @@ pub fn cli()->Result<()>{
         "usage: opendive adaptive --trusted-workspace WORKSPACE CACHE REQUEST [--cloud]");
     let cloud=a.len()==5;
     let request=read_request(Path::new(&a[3]))?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
+    let cancel=if cloud{coordinator::objective_cancel()?}else{Cancel::default()};
+    crate::engine::install_cli_signal_handler(&cancel)?;
     run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0,None).map(|_| ())
 }
 fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:bool,cancel:&Cancel,
@@ -2370,6 +2371,31 @@ pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Pla
     Ok(())
 }
 
+fn workspace_planning<T>(cancel:&Cancel,phase:&str,calls:&mut usize,
+    mut request:impl FnMut(bool)->Result<T>,before_retry:impl FnOnce()->Result<()>,
+)->Result<T>{
+    let mut attempt=|repair|{
+        cancel.check()?;
+        *calls+=1;
+        println!("{}",json!({"event":"model_call_attempt","phase":phase,"repair":repair}));
+        request(repair)
+    };
+    match attempt(false){
+        Err(error) if cancel.planning_retry_available()=>{
+            let Some(delay)=goal_agent::planning_retry_delay(&error) else{return Err(error);};
+            let repair=crate::planner::repairable_reply(&error);
+            let destination=crate::planner::planning_destination()?;
+            ensure!(consent(&format!("Request one corrected workspace proposal from {destination} using the same approved metadata?"),cancel)?,
+                "workspace planning retry denied");
+            goal_agent::wait_for_planning_retry(cancel,delay)?;
+            ensure!(crate::planner::planning_destination()?==destination,"workspace planning destination changed");
+            before_retry()?;
+            attempt(repair)
+        }
+        result=>result,
+    }
+}
+
 fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize,
     objective:Option<&Coordinator<'_>>)->Result<usize>{
     ensure!(!cloud||matches!(&request,Request::Natural{..}),"structured mode is offline");
@@ -2435,12 +2461,17 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                 }else{
                 ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
                 }
-                cancel.check()?;
-                println!("{}",json!({"event":"model_call_attempt","phase":"initial"}));
-                let proposal=worker::skill_cloud(&q,&cancel)?;
+                let mut calls=0;
+                let proposal=workspace_planning(cancel,"initial",&mut calls,
+                    |repair|worker::skill_cloud(&q,cancel,repair),||{
+                        if let Some((authority,state))=authority.as_ref().zip(objective){
+                            authority.check_disclosure(state,&intent)?;
+                        }
+                        Ok(())
+                    })?;
                 let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
                 let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
-                (p,source,1)
+                (p,source,calls)
             };
             ensure!(p.steps.len()<=MAX_GOALS,"adaptive goal budget");
             if let Some((state,contract))=objective.zip(reviewed_contract.as_ref()){
@@ -2536,14 +2567,12 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                         q.validate()?;
                         ensure!(!q.candidates().is_empty(),"no newly observed eligible replacement");
                         ensure!(consent(&format!("Send exact recovery request and before/after root names to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"recovery model consent denied");
-                        cancel.check()?;
-                        model_calls+=1;
-                        println!("{}",json!({"event":"model_call_attempt","phase":"recovery","step":i+1}));
-                        let proposal=worker::recovery_cloud(&q,&cancel)?;
+                        let proposal=workspace_planning(cancel,"recovery",&mut model_calls,
+                            |repair|worker::recovery_cloud(&q,cancel,repair),||Ok(()))?;
                         cancel.check()?;
                         let next=validate_recovery(&q,&proposal)?.context("model abstained from recovery")?;
                         ensure!(consent(&format!("Model proposes changing target from {} to {}. Confirm this is the intended replacement, not just a similar name?",
-                            serde_json::to_string(&current)?,serde_json::to_string(&next)?),&cancel)?,"model replacement declined");
+                            crate::approval::display_json(&current)?,crate::approval::display_json(&next)?),&cancel)?,"model replacement declined");
                         cancel.check()?;
                         approved_model_target=Some(next.clone());
                         (next,"model_confirmed_replacement")

@@ -62,7 +62,7 @@ TRIALS = {
 }
 
 
-def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None, planner=None, page=PAGE, workspace_files=None, initial_extra=None, decide=None, revocable=False):
+def trial(binary, root, name, intent, cloud, action, requirement, baseline, browser_python, env_overrides=None, planner=None, page=PAGE, workspace_files=None, initial_extra=None, decide=None, revocable=False, provider_fault=None, supervised_recovery=None):
     folder = root / name
     workspace, cache = folder / "workspace", folder / "cache"
     workspace.mkdir(parents=True)
@@ -101,6 +101,20 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             messages = request["messages"]
             query = json.loads(messages[-1]["content"])
+            fault = provider_fault(query) if provider_fault is not None else None
+            if fault is not None:
+                status, retry_after, content = fault
+                provider.append({"request": request, "status": status, "injected": True})
+                payload = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": content}}],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 15, "total_tokens": 35}}).encode() if status==200 else b"{}"
+                self.send_response(status)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(payload)))
+                if retry_after is not None:
+                    self.send_header("Retry-After",str(retry_after))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             if planner is not None:
                 reply=planner(query)
                 provider.append({"request":request,"reply":reply})
@@ -171,6 +185,11 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
             resources.callback(stopper.close)
             env["OPENDIVE_OPERATOR_CANCEL_EVENT"]=stopper.name
         command = [str(binary), "adaptive", "--operator-objective", str(workspace), str(cache)]
+        if supervised_recovery is not None:
+            recovery_request=folder/"supervised-request.json"
+            recovery_request.write_text(json.dumps({"kind": "natural", "intent": intent, **supervised_recovery}),
+                                        encoding="utf-8")
+            command=[str(binary), "adaptive", "--trusted-workspace", str(workspace), str(cache), str(recovery_request)]
         if cloud:
             command.append("--cloud")
         child = subprocess.Popen(
@@ -202,8 +221,9 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                         initial.pop(field,None)
                     else:
                         initial[field]=value
-            child.stdin.write(json.dumps(initial) + "\n")
-            child.stdin.flush()
+            if supervised_recovery is None:
+                child.stdin.write(json.dumps(initial) + "\n")
+                child.stdin.flush()
             closed = 0
             deadline = time.monotonic() + 40
             while closed < 2:

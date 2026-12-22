@@ -4,9 +4,12 @@ pub const MAX_FILE_BYTES: usize=65536;
 const MAX_READ: u64=MAX_FILE_BYTES as u64;
 pub fn validate_path(s:&str)->Result<()> {
     ensure!(!s.is_empty() && s.len()<=512 && !s.contains(['\\',':']) && !s.chars().any(char::is_control), "invalid relative path");
-    // Reject directional formatting controls in paths without blocking
-    // ordinary RTL text or script joiners (e.g. Telugu ZWNJ/ZWJ).
-    ensure!(!s.chars().any(|c| matches!(c, '\u{061C}'|'\u{200E}'|'\u{200F}'|'\u{202A}'..='\u{202E}'|'\u{2066}'..='\u{2069}')), "bidirectional control in path");
+    // Keep script joiners and variation selectors, which are escaped in reviews.
+    // Reject other invisible formatting in actionable names without normalizing identities.
+    ensure!(!s.chars().any(|c| crate::approval::review_escape(c)&&
+        !matches!(c,'\u{200C}'|'\u{200D}'|'\u{180B}'..='\u{180D}'|'\u{180F}'|
+            '\u{FE00}'..='\u{FE0F}'|'\u{E0100}'..='\u{E01EF}')),
+        "invisible or directional formatting in path");
     if s=="." {return Ok(());}
     for p in s.split('/') {
         ensure!(!p.is_empty() && p!="." && p!=".." && !p.ends_with(['.',' ']), "unsafe path component");
@@ -492,4 +495,20 @@ mod directory_boundary_tests{
         fs::create_dir_all(d.path().join("parent/child")).unwrap();
         assert!(w.verify_linux_directory("parent/child",&parent,&original).is_err());
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn filename_formatting_keeps_script_joiners_without_hidden_separator_aliases(){
+    for hidden in ['\u{00ad}','\u{200b}','\u{2060}','\u{feff}']{
+        assert!(validate_path(&format!("doc{hidden}.txt")).is_err());
+    }
+    for path in ["తెలుగు.txt","తెలుగు\u{200d}పేరు.txt","نام\u{200c}نامه.txt","東京.txt"]{
+        assert!(validate_path(path).is_ok(),"{path}");
+    }
+    let path="తెలుగు\u{200d}పేరు.txt";
+    let rendered=crate::approval::display_json(path).unwrap();
+    assert!(rendered.contains(r"\u200d"));
+    assert_eq!(serde_json::from_str::<String>(&rendered).unwrap(),path);
 }

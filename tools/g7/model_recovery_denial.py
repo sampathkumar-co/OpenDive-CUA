@@ -17,6 +17,7 @@ def main():
         f=root/'request.json';f.write_text(json.dumps({'kind':'natural','intent':'List my current reports directory',
             'initial_plan':{'version':1,'steps':[{'type':'list','path':old.name}]},'model_recovery':True,'learn':True}))
         env=os.environ.copy();env.pop('OPENDIVE_API_KEY',None);env.pop('OPENDIVE_MODEL',None)
+        env['OPENDIVE_SUPERVISED_STDIN']='1'
         cmd=[str(exe),'adaptive','--trusted-workspace',str(w),str(c),str(f),'--cloud']
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf8',errors='replace',env=env,bufsize=1)
         q=queue.Queue();out=[];err=[]

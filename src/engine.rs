@@ -434,6 +434,11 @@ impl Cancel {
         self.planning.as_ref()?.lock().ok()?.inference.as_ref().map(crate::planner::budget::Ledger::summary)
     }
 
+    pub(crate) fn planning_retry_available(&self)->bool{
+        self.check().is_ok()&&self.planning.as_ref().is_none_or(|budget|
+            budget.lock().is_ok_and(|budget|budget.remaining>0&&!budget.inference_blocked))
+    }
+
     pub(crate) fn planning_attempts(&self)->u8{
         self.planning.as_ref().and_then(|budget|budget.lock().ok().map(|budget|budget.attempts)).unwrap_or(0)
     }

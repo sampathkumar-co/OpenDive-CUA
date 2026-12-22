@@ -2,7 +2,7 @@
 //! A blocked stdin reader may live until process exit; cancellation is terminal.
 use anyhow::{ensure,Result};
 use crate::engine::Cancel;
-use std::{io::{self,BufRead,Read,Write},sync::mpsc,time::{Duration,Instant}};
+use std::{io::{self,BufRead,IsTerminal,Read,Write},sync::mpsc,time::{Duration,Instant}};
 const POLL:Duration=Duration::from_millis(20);
 const DEADLINE:Duration=Duration::from_secs(120);
 pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Duration)->Result<bool>{
@@ -28,6 +28,7 @@ impl Prompt{
         use std::sync::atomic::{AtomicU64,Ordering};
         static NEXT:AtomicU64=AtomicU64::new(1);
         let protocol=std::env::var("OPENDIVE_OPERATOR_PROTOCOL").unwrap_or_default();
+        let prompt=visible_text(prompt);
         let mut review=None;
         let machine_id=match protocol.as_str(){
             "1"|"2"=>{
@@ -54,7 +55,13 @@ impl Prompt{
                 eprintln!("OPENDIVE_APPROVAL {event}");
                 Some(id)
             }
-            ""=>{eprintln!("{prompt} [y/N]");None}
+            ""=>{
+                ensure!(io::stdin().is_terminal()&&io::stderr().is_terminal()||
+                    std::env::var("OPENDIVE_SUPERVISED_STDIN").as_deref()==Ok("1"),
+                    "interactive approval required; use the operator protocol or explicitly enable supervised stdin");
+                eprintln!("{prompt} [y/N]");
+                None
+            }
             _=>anyhow::bail!("unknown operator approval protocol"),
         };
         io::stderr().flush()?;
@@ -142,26 +149,33 @@ pub(crate) fn read_frame(limit:usize,cancel:&Cancel)->Result<Vec<u8>>{
 }
 
 /// Serialize for terminal display, not for the machine-readable event stream.
-/// Display invisible formatting characters as JSON escapes, including joiners
-/// and variation selectors, while preserving the exact original Unicode text.
-pub fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
-    let json=serde_json::to_string(value)?;
-    let mut out=String::new();
-    for c in json.chars(){
-        if c.is_control()||matches!(c,
-            '\u{00AD}'|'\u{034F}'|'\u{061C}'|'\u{115F}'..='\u{1160}'|
-            '\u{17B4}'..='\u{17B5}'|'\u{180B}'..='\u{180F}'|
-            '\u{200B}'..='\u{200F}'|'\u{2028}'..='\u{202E}'|'\u{2060}'..='\u{206F}'|
-            '\u{3164}'|'\u{FE00}'..='\u{FE0F}'|'\u{FEFF}'|'\u{FFA0}'|
-            '\u{FFF0}'..='\u{FFFB}'|'\u{1BCA0}'..='\u{1BCA3}'|
-            '\u{1D173}'..='\u{1D17A}'|'\u{E0000}'..='\u{E0FFF}'){
-            use std::fmt::Write as _;
+/// Format characters that could be lost or reordered in terminal or GUI review.
+pub(crate) fn review_escape(c:char)->bool{
+    c.is_control()||matches!(c,
+        '\u{00AD}'|'\u{034F}'|'\u{061C}'|'\u{115F}'..='\u{1160}'|
+        '\u{17B4}'..='\u{17B5}'|'\u{180B}'..='\u{180F}'|
+        '\u{200B}'..='\u{200F}'|'\u{2028}'..='\u{202E}'|'\u{2060}'..='\u{206F}'|
+        '\u{3164}'|'\u{FE00}'..='\u{FE0F}'|'\u{FEFF}'|'\u{FFA0}'|
+        '\u{FFF0}'..='\u{FFFB}'|'\u{1BCA0}'..='\u{1BCA3}'|
+        '\u{1D173}'..='\u{1D17A}'|'\u{E0000}'..='\u{E0FFF}')
+}
+
+fn visible_text(text:&str)->String{
+    use std::fmt::Write as _;
+    let mut out=String::with_capacity(text.len());
+    for c in text.chars(){
+        if review_escape(c){
             for unit in c.encode_utf16(&mut [0;2]){
-                write!(&mut out,"\\u{unit:04x}")?;
+                write!(&mut out,"\\u{unit:04x}").expect("formatting a string cannot fail");
             }
         }else{out.push(c);}
     }
-    Ok(out)
+    out
+}
+
+/// Escape formatting without changing the original Unicode path or literal.
+pub fn display_json<T:serde::Serialize+?Sized>(value:&T)->Result<String>{
+    Ok(visible_text(&serde_json::to_string(value)?))
 }
 
 /// Large create requests require a deliberate review followed by fresh

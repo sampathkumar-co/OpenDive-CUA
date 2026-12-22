@@ -32,3 +32,8 @@ Windows builds use x64 MSVC and the installed Windows SDK. Populate the locked C
 ## Status
 
 This is an unsigned engineering release. Native and browser fixtures verify specific actions and workflows. General visual grounding, attended voice, production readiness and competitive performance depend on separate qualification evidence. Review the [completion report](docs/recovery/OpenDive-V1-completion.md), [frozen contract](gates/contract-v1.json), and [G4 research evidence](docs/recovery/G4-architectural-recovery.md) before interpreting development results.
+
+
+Workbench enables **Review plan once** for eligible workspace tasks and single-document browser or single-window native objectives. Clear it for strict confirmation. Supervised integrations can continue to set the objective confirmation mode explicitly. Frames without a mode selection for confirmation retain strict confirmation.
+
+Plain CLI approvals require an interactive terminal. For a deliberately supervised legacy integration whose controller owns the input pipe, set `OPENDIVE_SUPERVISED_STDIN=1` only for that OpenDive child process. Workbench uses its existing session-bound operator protocol.

@@ -135,7 +135,7 @@ pub(crate) fn inventory(&self)->Result<serde_json::Value>{
         let app=api.child(root.p,i)?;
         applications.push(serde_json::json!({"pid":api.pid(app.p)?,"name":api.string(app.p,api.name,512)?}));
     }
-    Ok(serde_json::json!({"verified":true,"observation_complete":true,"window_identity_verified":false,
+    Ok(serde_json::json!({"observation_complete":true,"window_identity_verified":false,
         "effect_verified":false,"adapter":"linux_atspi_read_only","applications":applications}))
 }
 pub(crate) fn observe(&self,pid:u32,samples:u8)->Result<serde_json::Value>{

@@ -201,7 +201,7 @@ class Workbench:
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
-        self.plan_review=tk.BooleanVar()
+        self.plan_review=tk.BooleanVar(value=True)
         self.objective_mode = tk.BooleanVar(value=True)
         self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
@@ -731,7 +731,7 @@ class Workbench:
         if not instruction or len(instruction.encode())>4096:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
-        request={"intent":instruction,"learn":self.learn.get()}
+        request={"intent":instruction,"learn":self.learn.get(),"confirmation":"strict"}
         if checkpoint is not None:
             request["checkpoint"]=checkpoint
         if self.route_offer and "desktop_source" in self.route_offer and "desktop" not in self.route_offer:

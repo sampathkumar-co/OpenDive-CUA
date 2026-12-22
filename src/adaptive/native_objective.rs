@@ -597,6 +597,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         Ok(result)
     };
     let observed=exec(&Action::DesktopInspect)?;
+    ensure!(observed["observation_complete"]==true,"incomplete window inventory");
     let snapshot:Snapshot=serde_json::from_value(json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
     let window=if let Some((expected,_))=bound{
         snapshot.validate()?;
@@ -726,7 +727,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         let delay=goal_agent::planning_retry_delay(&error);
                         if let Some(delay)=delay{
                             task.approve("No proposed native action was dispatched. Refresh the approved application and request one corrected plan?")?;
-                            goal_agent::wait_for_planning_retry(&task,delay)?;
+                            goal_agent::wait_for_planning_retry(cancel,delay)?;
                             observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
                             retried_contract=true;
                             println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len(),

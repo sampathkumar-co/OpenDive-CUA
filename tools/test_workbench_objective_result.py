@@ -125,7 +125,7 @@ class ObjectiveResults(unittest.TestCase):
             app.run_task()
             self.assertEqual(app.scoped_start.call_args.args[0], ["adaptive", "--operator-objective"])
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], mode)
-            self.assertNotIn("confirmation",app.scoped_start.call_args.kwargs["initial"])
+            self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],"strict")
         app.plan_review=SimpleNamespace(get=lambda:True)
         for scope,policy in ((None,"workspace_plan"),({"browser":{"origin":"http://localhost:8000"}},"browser_plan"),
                              ({"desktop":{"label":"Owned app"}},"native_plan")):

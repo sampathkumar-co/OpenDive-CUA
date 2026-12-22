@@ -279,6 +279,7 @@ fn execute_desktop_inner(requests:&[DesktopRequest],selected:&DesktopWindow,alte
     cancel.check()?;
     let mut worker=PersistentDesktop::start(policy,cancel)?;
     let initial=worker.action(&Action::DesktopInspect,policy,cancel)?;
+    ensure!(initial["observation_complete"]==true,"incomplete window inventory");
     let snap:Snapshot=serde_json::from_value(serde_json::json!({"windows":initial["windows"],"truncated":initial["truncated"]}))?;
     let window=exact_window(&snap,selected)?;
     let mut process_created=None;
@@ -1032,7 +1033,7 @@ fn agent_cli(a:&[std::ffi::OsString])->Result<()>{
             ensure!(consent(&format!("Send this instruction, exact root names and structural skill candidates to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
             cancel.check()?;
             println!("{}",serde_json::json!({"event":"model_call_attempt","candidate_count":q.candidates.len()}));
-            let proposal=crate::worker::skill_cloud(&q,&cancel)?;
+            let proposal=crate::worker::skill_cloud(&q,&cancel,false)?;
             cancel.check()?;
             let plan=validate_skill_proposal(&q,&proposal)?.context("model abstained; no action")?;
             let source=if let SkillProposal::Reuse{handle,bindings}=&proposal{

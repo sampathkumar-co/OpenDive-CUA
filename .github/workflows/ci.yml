@@ -98,6 +98,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Scoped authorization regression failed' }
           python tools/workspace_filename_regression.py $binary filename-evidence
           if ($LASTEXITCODE -ne 0) { throw 'Workspace filename regression failed' }
+          python tools/workspace_planning_retry_regression.py $binary workspace-retry-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace planning retry regression failed' }
           python tools/test_voice_live.py
           if ($LASTEXITCODE -ne 0) { throw 'Voice and screen review regression failed' }
           python tools/test_workbench_objective_result.py
@@ -121,5 +123,6 @@ jobs:
             decision-evidence
             authorization-evidence
             filename-evidence
+            workspace-retry-evidence
             development-packages/*.zip
             development-packages/installer/*.exe

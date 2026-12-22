@@ -16,8 +16,8 @@ enum Request{
     Cloud{intent:String},
     VisualModel{profile:crate::perception_provider::Profile,fallback:bool,query:String,image:crate::visual_model::Image},
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
-    SkillCloud{query:crate::skills::SkillQuery},
-    RecoveryCloud{query:crate::adaptive::RecoveryQuery},
+    SkillCloud{query:crate::skills::SkillQuery,repair:bool},
+    RecoveryCloud{query:crate::adaptive::RecoveryQuery,repair:bool},
     BrowserCloud{query:crate::adaptive::BrowserQuery},
     BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
     ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery,profile:Option<crate::planner::escalation::Profile>},
@@ -261,15 +261,15 @@ fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel
     println!("{metrics}");
     Ok(proposal)
 }
-pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel)->Result<crate::skills::SkillProposal>{
+pub(crate) fn skill_cloud(query:&crate::skills::SkillQuery,cancel:&Cancel,repair:bool)->Result<crate::skills::SkillProposal>{
     query.validate()?;
-    let proposal=planning_reply(&Request::SkillCloud{query:query.clone()},cancel)?;
+    let proposal=planning_reply(&Request::SkillCloud{query:query.clone(),repair},cancel)?;
     crate::skills::validate_skill_proposal(query,&proposal)?;
     Ok(proposal)
 }
-pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cancel)->Result<crate::adaptive::RecoveryProposal>{
+pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cancel,repair:bool)->Result<crate::adaptive::RecoveryProposal>{
     query.validate()?;
-    let proposal=planning_reply(&Request::RecoveryCloud{query:query.clone()},cancel)?;
+    let proposal=planning_reply(&Request::RecoveryCloud{query:query.clone(),repair},cancel)?;
     crate::adaptive::validate_recovery(query,&proposal)?;
     Ok(proposal)
 }
@@ -342,8 +342,8 @@ fn perform(req:Request)->Result<Value>{
     match req{
         Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
         Request::VisualModel{profile,fallback,query,image}=>crate::perception_provider::infer(&profile,fallback,&query,&image),
-        Request::SkillCloud{query}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query)?)?),
-        Request::RecoveryCloud{query}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query)?)?),
+        Request::SkillCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query,repair)?)?),
+        Request::RecoveryCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query,repair)?)?),
         Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
         Request::BrowserObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query,profile.as_ref())?)?),
         Request::ResearchSupport{query,profile}=>Ok(serde_json::to_value(crate::planner::research_support(&query,profile.as_ref())?)?),

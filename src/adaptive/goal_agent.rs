@@ -199,13 +199,13 @@ pub(super) fn planning_retry_delay(error:&anyhow::Error)->Option<Duration>{
         .then_some(Duration::ZERO))
 }
 
-pub(super) fn wait_for_planning_retry(task:&ObjectiveSession<'_>,delay:Duration)->Result<()>{
+pub(super) fn wait_for_planning_retry(cancel:&Cancel,delay:Duration)->Result<()>{
     let start=Instant::now();
     while start.elapsed()<delay{
-        task.check()?;
+        cancel.check()?;
         std::thread::sleep(delay.saturating_sub(start.elapsed()).min(Duration::from_millis(20)));
     }
-    task.check()
+    cancel.check()
 }
 
 pub(super) struct ObjectiveSession<'a>{
@@ -938,7 +938,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                         if let Some(delay)=delay.filter(|_|!retried&&!repair&&
                             research_calls+destination_calls+2<=plan_budget+recovery_budget){
                             task.approve("Selection stopped before any write. Refresh the same approved pages and try again once?")?;
-                            wait_for_planning_retry(&task,delay)?;
+                            wait_for_planning_retry(cancel,delay)?;
                             for (index,page) in query.research.iter_mut().enumerate(){*page=observe(index)?;}
                             query.validate()?;
                             retried=true;
@@ -991,7 +991,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
                         if let Some(delay)=if acceptance.is_some(){recovery_delay(&error)}else{planning_retry_delay(&error)}{
                             if crate::planner::repairable_reply(&error){review_failures+=1;}
                             task.approve("The reviewer did not return a usable decision. Retry the same independent review once?")?;
-                            wait_for_planning_retry(&task,delay)?;
+                            wait_for_planning_retry(cancel,delay)?;
                             retried=true;
                             research_calls+=1;
                             println!("{}",json!({"event":"model_call_attempt","phase":"public_research_support","call":research_calls}));
@@ -1201,7 +1201,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             if let Some(delay)=primary.as_ref().err().and_then(planning_retry_delay)
                 .filter(|_|!retried&&model_calls<budget){
                 approve("No action from this plan was dispatched. Refresh the same approved page and request one corrected plan?")?;
-                wait_for_planning_retry(&task,delay)?;
+                wait_for_planning_retry(cancel,delay)?;
                 query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
                 if let Some(state)=objective{state.observe();}
                 retried=true;

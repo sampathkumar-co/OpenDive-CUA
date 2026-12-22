@@ -3,8 +3,12 @@ use opendive::{engine::{Action,Plan,Cancel,Desktop,Engine},workspace::Workspace}
 use anyhow::Result;
 use serde_json::Value;
 fn cli(root:&Path,args:&[&str],input:&str)->Output{
+    cli_with_supervision(root,args,input,true)
+}
+fn cli_with_supervision(root:&Path,args:&[&str],input:&str,supervised:bool)->Output{
     let mut child=Command::new(env!("CARGO_BIN_EXE_opendive"))
-        .arg(root).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .arg(root).args(args).env_remove("OPENDIVE_OPERATOR_PROTOCOL")
+        .env("OPENDIVE_SUPERVISED_STDIN",if supervised{"1"}else{"0"}).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().unwrap();
     let mut stdin=child.stdin.take().unwrap();
     let early_close=if input.is_empty(){false}else{match stdin.write_all(input.as_bytes()){
@@ -19,6 +23,18 @@ fn cli(root:&Path,args:&[&str],input:&str)->Output{
     assert!(!early_close||!output.status.success(),"unexpected successful early input closure");
     output
 }
+#[test]
+fn redirected_plain_approval_requires_explicit_supervision(){
+    let d=tempfile::tempdir().unwrap();
+    let args=["--execute","--trusted-workspace","--intent","mkdir reviewed"];
+    let denied=cli_with_supervision(d.path(),&args,"y\n",false);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("interactive approval required"));
+    assert!(!d.path().join("reviewed").exists());
+    assert!(cli(d.path(),&args,"y\n").status.success());
+    assert!(d.path().join("reviewed").is_dir());
+}
+
 #[test]
 fn session_groups_reviewed_workspace_steps_only(){
     let d=tempfile::tempdir().unwrap();
@@ -162,6 +178,7 @@ fn sigint_during_blocked_approval_stops_process() {
     for _ in 0..20 {
         let mut child=Command::new(env!("CARGO_BIN_EXE_opendive")).arg(d.path())
             .args(["--execute","--isolated","--intent","mkdir out"])
+            .env("OPENDIVE_SUPERVISED_STDIN","1")
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
         let stderr=child.stderr.take().unwrap();let (tx,rx)=mpsc::channel();
         std::thread::spawn(move||{
