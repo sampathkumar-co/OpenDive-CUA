@@ -872,32 +872,31 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 }
             }
             if let Some(state)=objective{state.progress(Progress::ActionProposed);}
-            let mut batch=None;
-            if native_review{
-                if let Some(contract)=&acceptance{
-                    let mut effects=BTreeSet::new();
-                    let bindings=goals.iter().map(|goal|{
-                        let control=resolve(&observed,goal).ok()?;
-                        let Target::Uia(target)=&control.target else{return None;};
-                        let literal=match goal{
-                            NativeGoal::Fill{source:NativeSource::Literal{value},..}=>Some(value.as_str()),
-                            NativeGoal::Checkbox{..}|NativeGoal::Select{..}=>None,
-                            _=>return None,
-                        };
-                        let (id,requirement)=contract.effect_binding(goal.label(),literal)?;
-                        if approved_effects.contains(&id)||!effects.insert(id){return None;}
-                        Some((control.target.clone(),json!({"requirement":requirement,"effect":goal,"target":target})))
-                    }).collect::<Option<Vec<_>>>();
-                    if let Some(bindings)=bindings{
-                        task.approve(&format!("Authorize these exact changes in the selected Windows application? Confirm that each exact change fully satisfies its matching original requirement. {}",
-                            crate::approval::display_json(&json!({"instruction":request.intent,"window":window,
-                                "process_created":epoch,"actions":bindings.iter().map(|(_,detail)|detail).collect::<Vec<_>>()}))?))?;
-                        approved_effects.extend(effects);
-                        batch=Some(bindings);
-                    }
-                }
-            }
-            if batch.is_none(){
+            let mut effects=BTreeSet::new();
+            let bindings=acceptance.as_ref().and_then(|contract|goals.iter().map(|goal|{
+                let control=resolve(&observed,goal).ok()?;
+                let Target::Uia(target)=&control.target else{return None;};
+                let literal=match goal{
+                    NativeGoal::Fill{source:NativeSource::Literal{value},..}=>Some(value.as_str()),
+                    NativeGoal::Checkbox{..}|NativeGoal::Select{..}=>None,
+                    _=>return None,
+                };
+                let (id,requirement)=contract.effect_binding(goal.label(),literal)?;
+                if approved_effects.contains(&id)||!effects.insert(id){return None;}
+                Some((control.target.clone(),json!({"requirement":requirement,"effect":goal,"target":target})))
+            }).collect::<Option<Vec<_>>>());
+            let batch=native_review&&bindings.is_some();
+            if let Some(bindings)=&bindings{
+                let prompt=if batch{
+                    "Authorize these exact changes in the selected Windows application? Confirm that each exact change fully satisfies its matching original requirement."
+                }else{
+                    "Approve these Windows outcome requirements? Confirm that each proposed change fully satisfies its matching original requirement. Each exact mutation still needs approval."
+                };
+                task.approve(&format!("{prompt} {}",crate::approval::display_json(&json!({
+                    "instruction":request.intent,"window":window,"process_created":epoch,
+                    "actions":bindings.iter().map(|(_,detail)|detail).collect::<Vec<_>>() }))?))?;
+                approved_effects.extend(effects);
+            }else{
                 task.approve(&format!("Approve these Windows outcome requirements? Each exact mutation still needs approval. {}",
                     crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals}))?))?;
             }
@@ -912,7 +911,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 ensure!(!verified.iter().any(|(prior,..)|prior.label()==goal.label()),"planner repeated a verified target");
                 let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
                 let control=resolve(&fresh,&goal)?;
-                if let Some(bindings)=&batch{
+                if let Some(bindings)=&bindings{
                     ensure!(control.target==bindings[index].0,"reviewed native target changed before dispatch");
                 }
                 if let Some(state)=objective{state.progress(Progress::TargetIdentified);}
@@ -1006,7 +1005,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     let approval=if matches!(control.target,Target::DocumentValue(_)){
                         "Approve exact native action using the document text provider (formatting may change)?"
                     }else{"Approve exact native action?"};
-                    if batch.is_none(){
+                    if !batch{
                         task.approve(&format!("{approval} {}",crate::approval::display_json(&action)?))?;
                     }else{
                         println!("{}",json!({"event":"native_action_authorized","action_sha256":hash(&serde_json::to_value(&action)?)?}));
