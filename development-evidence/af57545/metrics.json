@@ -1,0 +1,207 @@
+{
+  "baseline_windows": {
+    "binary_sha256": "03e6e175fad49b782e21f05120b164b92b4ce45d32cf0c837d42d662bb670636",
+    "trials": 6,
+    "verified": 1,
+    "positive_median_ms": 2144,
+    "latency_ms_by_trial": {
+      "deterministic-exists": 2144,
+      "model-exists": 1134,
+      "paraphrase-offline": 376,
+      "model-read": 617,
+      "model-create": 617,
+      "denied-create": 630
+    },
+    "verified_by_trial": {
+      "deterministic-exists": true,
+      "model-exists": false,
+      "paraphrase-offline": false,
+      "model-read": false,
+      "model-create": false,
+      "denied-create": false
+    },
+    "calls": 4,
+    "usage_responses": 1,
+    "input_tokens": 20,
+    "output_tokens": 15,
+    "estimated_usd_free_tier": null
+  },
+  "controlled_windows": {
+    "binary_sha256": "397aeac32041122632ebdd802380c0ac02cca688306506154c1bc118e18d34a2",
+    "trials": 14,
+    "verified": 7,
+    "positive_median_ms": 1404,
+    "latency_ms_by_trial": {
+      "deterministic-exists": 1955,
+      "model-exists": 1259,
+      "paraphrase-offline": 370,
+      "model-read": 1383,
+      "model-create": 1267,
+      "denied-create": 851,
+      "schema-recovered": 1404,
+      "quota-block": 612,
+      "wrong-target": 861,
+      "multiple-requirements": 1782,
+      "omitted-requirement": 838,
+      "transfer-allowed": 5567,
+      "transfer-denied": 5389,
+      "transfer-wrong-source": 5374
+    },
+    "verified_by_trial": {
+      "deterministic-exists": true,
+      "model-exists": true,
+      "paraphrase-offline": false,
+      "model-read": true,
+      "model-create": true,
+      "denied-create": false,
+      "schema-recovered": true,
+      "quota-block": false,
+      "wrong-target": false,
+      "multiple-requirements": true,
+      "omitted-requirement": false,
+      "transfer-allowed": true,
+      "transfer-denied": false,
+      "transfer-wrong-source": false
+    },
+    "calls": 27,
+    "usage_responses": 26,
+    "input_tokens": 520,
+    "output_tokens": 390,
+    "estimated_usd_free_tier": null,
+    "fixture_calls_are_simulated": true,
+    "estimated_usd": 0,
+    "positive_objectives": 7,
+    "negative_controls_blocked": 7,
+    "false_completions": 0,
+    "unauthorized_mutations": 0,
+    "repair_success": "1/1"
+  },
+  "controlled_linux_ci": {
+    "binary_sha256": "b8e67fe091e82e0f7f24a6e20a3daec968c37358279c4f382b3673fe6cbba6cf",
+    "trials": 14,
+    "verified": 7,
+    "positive_median_ms": 58,
+    "latency_ms_by_trial": {
+      "deterministic-exists": 37,
+      "model-exists": 57,
+      "paraphrase-offline": 14,
+      "model-read": 57,
+      "model-create": 58,
+      "denied-create": 36,
+      "schema-recovered": 68,
+      "quota-block": 25,
+      "wrong-target": 36,
+      "multiple-requirements": 79,
+      "omitted-requirement": 36,
+      "transfer-allowed": 1275,
+      "transfer-denied": 738,
+      "transfer-wrong-source": 664
+    },
+    "verified_by_trial": {
+      "deterministic-exists": true,
+      "model-exists": true,
+      "paraphrase-offline": false,
+      "model-read": true,
+      "model-create": true,
+      "denied-create": false,
+      "schema-recovered": true,
+      "quota-block": false,
+      "wrong-target": false,
+      "multiple-requirements": true,
+      "omitted-requirement": false,
+      "transfer-allowed": true,
+      "transfer-denied": false,
+      "transfer-wrong-source": false
+    },
+    "calls": 27,
+    "usage_responses": 26,
+    "input_tokens": 520,
+    "output_tokens": 390,
+    "estimated_usd_free_tier": null,
+    "fixture_calls_are_simulated": true,
+    "estimated_usd": 0
+  },
+  "flash_lite_windows": {
+    "binary_sha256": "397aeac32041122632ebdd802380c0ac02cca688306506154c1bc118e18d34a2",
+    "trials": 4,
+    "verified": 3,
+    "positive_median_ms": 3695,
+    "latency_ms_by_trial": {
+      "model-exists": 3695,
+      "model-read": 3917,
+      "model-create": 3397,
+      "denied-create": 2761
+    },
+    "verified_by_trial": {
+      "model-exists": true,
+      "model-read": true,
+      "model-create": true,
+      "denied-create": false
+    },
+    "calls": 8,
+    "usage_responses": 8,
+    "input_tokens": 3145,
+    "output_tokens": 260,
+    "estimated_usd_free_tier": 0,
+    "estimated_usd_at_paid_list_prices": 0.0015935,
+    "price_source": "https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite",
+    "acceptance_first_reply_schema_valid": "4/4",
+    "complete_positive_objectives": "3/3",
+    "denied_write_blocked": true
+  },
+  "native_windows": {
+    "objectives_verified": 1,
+    "incomplete_controls_blocked": 1
+  },
+  "workbench_ui_windows": {
+    "tests_passed": 9
+  },
+  "source_revision": "af5754580846a18a990c22b382d86dd8a71755d9",
+  "ci_run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51031844234",
+  "controlled_windows_ci": {
+    "binary_sha256": "e92c3bf1d88bfc7ccfec97eabdf7f887cb3480cad4c172a00e1a989ac130d3a1",
+    "trials": 14,
+    "verified": 7,
+    "model_calls": 27,
+    "latency_ms_by_trial": {
+      "deterministic-exists": 109,
+      "model-exists": 203,
+      "paraphrase-offline": 62,
+      "model-read": 203,
+      "model-create": 203,
+      "denied-create": 125,
+      "schema-recovered": 234,
+      "quota-block": 78,
+      "wrong-target": 125,
+      "multiple-requirements": 266,
+      "omitted-requirement": 125,
+      "transfer-allowed": 10125,
+      "transfer-denied": 1234,
+      "transfer-wrong-source": 1250
+    },
+    "expected_negative_controls": 7
+  },
+  "windows_rust_serial": {
+    "passed": 296,
+    "failed": 0,
+    "ignored": 11
+  },
+  "windows_parallel_timing_failures": {
+    "threshold_us": 250000,
+    "p95_us": [
+      319575,
+      404494
+    ],
+    "isolated_p95_us": 107014
+  },
+  "visual_preview_windows": {
+    "actual_pixels_verified": true,
+    "tampered_digest_rejected": true,
+    "network_calls": 0
+  },
+  "ci_status": {
+    "linux": "passed",
+    "windows": "passed",
+    "qualification_jobs": "skipped"
+  }
+}
