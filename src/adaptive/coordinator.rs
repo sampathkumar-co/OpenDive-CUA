@@ -186,6 +186,25 @@ pub(crate) struct AcceptanceQuery{
     pub(crate) surface:AcceptanceSurface,
 }
 
+// A boundary is the end of a whitespace-delimited word in the original UTF-8
+// source. Punctuation and spacing inside a requirement are never normalized.
+fn acceptance_words(intent:&str)->impl Iterator<Item=(usize,&str)>{
+    let mut offset=0;
+    intent.split_inclusive(char::is_whitespace).filter_map(move |part|{
+        let start=offset;
+        offset+=part.len();
+        let word=part.trim_end();
+        (!word.is_empty()).then_some((start+word.len(),word))
+    })
+}
+
+impl AcceptanceQuery{
+    #[cfg(feature="model")]
+    pub(crate) fn numbered_words(&self)->Vec<(usize,&str)>{
+        acceptance_words(&self.intent).enumerate().map(|(index,(_,word))|(index+1,word)).collect()
+    }
+}
+
 #[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
 pub(crate) enum AcceptanceKind{Answer,Quotation,WorkspaceDelivery,NativeDelivery,Other}
@@ -205,8 +224,18 @@ pub(crate) struct AcceptanceRequirement{
 
 #[derive(Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct AcceptanceProposal{
-    pub(crate) requirements:Vec<AcceptanceRequirement>,
+pub(crate) struct IndexedAcceptanceRequirement{
+    kind:AcceptanceKind,
+    through_word:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    destination:Option<String>,
+}
+
+#[derive(Serialize,Deserialize)]
+#[serde(untagged,deny_unknown_fields)]
+pub(crate) enum AcceptanceProposal{
+    Indexed{requirements_by_word:Vec<IndexedAcceptanceRequirement>},
+    Verbatim{requirements:Vec<AcceptanceRequirement>},
 }
 
 pub(super) struct Acceptance{
@@ -240,11 +269,35 @@ fn next_requirement<'a>(remaining:&'a str,excerpt:&str)->Result<&'a str>{
 }
 
 impl AcceptanceProposal{
+    fn bind_words(query:&AcceptanceQuery,indexed:Vec<IndexedAcceptanceRequirement>)->Result<Vec<AcceptanceRequirement>>{
+        let ends=acceptance_words(&query.intent).map(|(end,_)|end).collect::<Vec<_>>();
+        let mut start=0;
+        let mut previous=0;
+        let mut requirements=Vec::with_capacity(indexed.len());
+        for requirement in indexed{
+            ensure!(requirement.through_word>previous,"acceptance word boundaries must strictly advance");
+            let end=*ends.get(requirement.through_word-1).context("acceptance word boundary outside original instruction")?;
+            requirements.push(AcceptanceRequirement{kind:requirement.kind,
+                excerpt:query.intent[start..end].trim_start().to_owned(),destination:requirement.destination});
+            previous=requirement.through_word;
+            start=end;
+        }
+        ensure!(previous==ends.len(),"acceptance requirements omit original instruction text");
+        Ok(requirements)
+    }
+
     fn validate(self,query:&AcceptanceQuery)->Result<Vec<AcceptanceRequirement>>{
-        ensure!((1..=6).contains(&self.requirements.len()),"invalid acceptance requirement count");
+        let requirements=match self{
+            Self::Indexed{requirements_by_word}=>{
+                ensure!((1..=6).contains(&requirements_by_word.len()),"invalid acceptance requirement count");
+                Self::bind_words(query,requirements_by_word)?
+            }
+            Self::Verbatim{requirements}=>requirements,
+        };
+        ensure!((1..=6).contains(&requirements.len()),"invalid acceptance requirement count");
         let mut rest=query.intent.trim();
         let mut delivery=false;
-        for requirement in &self.requirements{
+        for requirement in &requirements{
             rest=next_requirement(rest,&requirement.excerpt)?;
             if requirement.kind.is_delivery(){
                 ensure!(!delivery,"only one delivery destination is supported");
@@ -258,7 +311,7 @@ impl AcceptanceProposal{
             }
         }
         ensure!(rest.is_empty(),"acceptance requirements omit original instruction text");
-        Ok(self.requirements)
+        Ok(requirements)
     }
 }
 
@@ -570,6 +623,63 @@ pub(super) enum StageEvent{Skipped,Started,Observed{used:usize,probe:Option<bool
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn model_copying_its_instruction_is_rejected_but_source_indices_bind(){
+        let query=AcceptanceQuery{intent:"Set the Recheck note to Saffron 18 in the sample form.".into(),
+            surface:AcceptanceSurface::Native};
+        let provider_reply=json!({"requirements":[{"kind":"answer",
+            "excerpt":"Identify the material acceptance requirements before seeing any candidate answer or control."}]});
+        let error=serde_json::from_value::<AcceptanceProposal>(provider_reply).unwrap().validate(&query).unwrap_err();
+        assert_eq!(error.to_string(),"requirement does not match the original instruction");
+        let indexed=json!({"requirements_by_word":[{"kind":"other","through_word":11}]});
+        let bound=serde_json::from_value::<AcceptanceProposal>(indexed).unwrap().validate(&query).unwrap();
+        assert_eq!(bound[0].excerpt,query.intent);
+        assert_eq!(bound[0].kind,AcceptanceKind::Other);
+    }
+
+    #[test]
+    fn indexed_acceptance_keeps_original_utf8_punctuation_and_spacing(){
+        let query=AcceptanceQuery{intent:"  Read café  notes.\u{2003}Save to report.txt.  ".into(),
+            surface:AcceptanceSurface::Research};
+        let proposal=json!({"requirements_by_word":[{"kind":"answer","through_word":3},
+            {"kind":"workspace_delivery","through_word":6,"destination":"report.txt"}]});
+        let bound=serde_json::from_value::<AcceptanceProposal>(proposal).unwrap().validate(&query).unwrap();
+        assert_eq!(bound[0].excerpt,"Read café  notes.");
+        assert_eq!(bound[1].excerpt,"Save to report.txt.");
+        assert_eq!(bound[1].destination.as_deref(),Some("report.txt"));
+    }
+
+    #[test]
+    fn indexed_acceptance_rejects_gaps_invalid_boundaries_and_foreign_destinations(){
+        let query=AcceptanceQuery{intent:"Read status. Save to report.txt.".into(),surface:AcceptanceSurface::Research};
+        let proposal=|first,last,destination|json!({"requirements_by_word":[{"kind":"answer","through_word":first},
+            {"kind":"workspace_delivery","through_word":last,"destination":destination}]});
+        for invalid in [proposal(0,5,"report.txt"),proposal(2,4,"report.txt"),proposal(5,5,"report.txt"),
+            proposal(5,2,"report.txt"),proposal(2,6,"report.txt"),proposal(2,5,"wrong.txt"),
+            proposal(2,5,"../report.txt"),proposal(2,5,"status")]{
+            assert!(serde_json::from_value::<AcceptanceProposal>(invalid).unwrap().validate(&query).is_err());
+        }
+        let invalid=json!({"requirements_by_word":[{"kind":"answer","through_word":5,"excerpt":"fabricated"}]});
+        assert!(serde_json::from_value::<AcceptanceProposal>(invalid).is_err());
+        let mixed=json!({"requirements_by_word":[{"kind":"answer","through_word":5}],"requirements":[]});
+        assert!(serde_json::from_value::<AcceptanceProposal>(mixed).is_err());
+    }
+
+    #[test]
+    fn indexed_acceptance_keeps_delivery_scope_and_filename_rules(){
+        let native=AcceptanceQuery{intent:"Write to Receiving note.".into(),surface:AcceptanceSurface::Native};
+        let proposal=json!({"requirements_by_word":[{"kind":"native_delivery",
+            "through_word":4,"destination":"Receiving note"}]});
+        assert!(serde_json::from_value::<AcceptanceProposal>(proposal.clone()).unwrap().validate(&native).is_err());
+        let research=AcceptanceQuery{surface:AcceptanceSurface::Research,..native};
+        assert!(serde_json::from_value::<AcceptanceProposal>(proposal).unwrap().validate(&research).is_ok());
+        let query=AcceptanceQuery{intent:"Save this to report.txt.".into(),surface:AcceptanceSurface::Research};
+        let proposal=|destination|json!({"requirements_by_word":[{"kind":"workspace_delivery",
+            "through_word":4,"destination":destination}]});
+        assert!(serde_json::from_value::<AcceptanceProposal>(proposal("report.txt.")).unwrap().validate(&query).is_err());
+        assert!(serde_json::from_value::<AcceptanceProposal>(proposal("report.txt")).unwrap().validate(&query).is_ok());
+    }
+
     #[test]
     fn acceptance_rejects_omitted_original_text_and_unbound_output(){
         let query=AcceptanceQuery{
