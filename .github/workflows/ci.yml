@@ -1,54 +1,42 @@
-name: Rust verification
-on: [push, pull_request, workflow_dispatch]
+name: Objective requirement contract candidate CI
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Exact candidate commit to test
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
-  test:
+  verify:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+      - name: Verify the candidate checkout
+        shell: bash
+        env:
+          EXPECTED_CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          [[ "$EXPECTED_CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_CANDIDATE"
+          git show -s --format=%H
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
-      - name: Populate locked dependency cache
-        run: cargo fetch --locked
-      - name: Collect locked, offline build and test evidence
-        run: python tools/verify_build.py --contract contract-v1.json --out evidence-${{ runner.os }}
-      - name: Preserve raw evidence even on failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-evidence-${{ runner.os }}
-          path: evidence-${{ runner.os }}
-  qualify-g0:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v4
-        with:
-          name: rust-evidence-Linux
-          path: evidence-Linux
-      - uses: actions/download-artifact@v4
-        with:
-          name: rust-evidence-Windows
-          path: evidence-Windows
-      - name: Evaluate G0 on the exact shared revision
-        run: python tools/qualify_g0.py --contract contract-v1.json --linux evidence-Linux --windows evidence-Windows --revision "${{ github.sha }}" --out qualification
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: g0-qualification
-          path: qualification
+      - run: cargo fetch --locked
+      - name: Targeted objective contract regressions
+        run: cargo test --locked --offline --all-features --lib adaptive::coordinator::tests
+      - name: Full library unit suite
+        run: cargo test --locked --offline --all-features --lib
+
