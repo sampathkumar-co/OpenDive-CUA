@@ -1,0 +1,151 @@
+{
+  "source_revision": "3d526f939518670421fa7dedce38f8e5b25b7a87",
+  "baseline": "e36bd2373d6f85d8db7cfc6a3323501ecdcbbe75",
+  "ci_url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51057074609",
+  "qualification_started": false,
+  "source_lines": {
+    "rust": [
+      27919,
+      28214
+    ],
+    "native": [
+      2762,
+      2762
+    ],
+    "python": [
+      26806,
+      26819
+    ]
+  },
+  "windows_rust": {
+    "passed": 301,
+    "failed": 0,
+    "ignored": 11
+  },
+  "cancellation": {
+    "scope": "isolated worker supervisor development test",
+    "trials": 20,
+    "p95_ms": 8.02,
+    "unchanged_threshold_ms": 250,
+    "preserved_historical_parallel_p95_ms": [
+      319.575,
+      404.494
+    ]
+  },
+  "hosted_exact": [
+    {
+      "trial": "3d526-hosted-edit-175853",
+      "objective_verified": true,
+      "verified_effects": 1,
+      "status": "fully_verified",
+      "review_count": 5,
+      "calls": 2,
+      "failure": [],
+      "provider_status": [
+        200,
+        200
+      ],
+      "reported_input_tokens": 880,
+      "reported_output_tokens": 56,
+      "reported_total_tokens": 936,
+      "estimated_billing_disabled_usd": 0,
+      "latency_ms": 10246
+    },
+    {
+      "trial": "3d526-hosted-read-175853",
+      "objective_verified": true,
+      "verified_effects": 0,
+      "status": "fully_verified",
+      "review_count": 8,
+      "calls": 3,
+      "failure": [],
+      "provider_status": [
+        200,
+        200,
+        200
+      ],
+      "reported_input_tokens": 1211,
+      "reported_output_tokens": 84,
+      "reported_total_tokens": 1295,
+      "estimated_billing_disabled_usd": 0,
+      "latency_ms": 8504
+    },
+    {
+      "trial": "3d526-hosted-workflows-175857/transfer-new-label",
+      "objective_verified": true,
+      "verified_effects": 1,
+      "status": "fully_verified",
+      "review_count": 8,
+      "calls": 3,
+      "failure": [],
+      "provider_status": [
+        200,
+        200,
+        200
+      ],
+      "reported_input_tokens": 1253,
+      "reported_output_tokens": 126,
+      "reported_total_tokens": 1379,
+      "estimated_billing_disabled_usd": 0,
+      "latency_ms": 14162
+    },
+    {
+      "trial": "3d526-hosted-workflows-175857/transfer-reviewed-read",
+      "objective_verified": false,
+      "verified_effects": 0,
+      "status": "partially_satisfied",
+      "review_count": 8,
+      "calls": 2,
+      "failure": [
+        "    1: planning endpoint returned HTTP 503"
+      ],
+      "provider_status": [
+        200,
+        503
+      ],
+      "reported_input_tokens": 406,
+      "reported_output_tokens": 39,
+      "reported_total_tokens": 445,
+      "estimated_billing_disabled_usd": 0,
+      "latency_ms": 11099
+    }
+  ],
+  "hosted_exact_summary": {
+    "objectives": 4,
+    "fully_verified": 3,
+    "calls": 10,
+    "reported_tokens": 4055,
+    "estimated_billing_disabled_usd": 0
+  },
+  "approved_review_comparison": {
+    "strict": 7,
+    "scoped": 5,
+    "independently_verified_both": true,
+    "denied_mutations": 0
+  },
+  "evaluation_disposition": "development evidence only, no qualification handoff",
+  "browser_recovery_control": {
+    "verified": true,
+    "injected_http_503": 1,
+    "authorized_retries": 1,
+    "live_model_calls": 2,
+    "reported_tokens": 846,
+    "latency_ms": 10158,
+    "observed_mutations": 0
+  },
+  "ci": {
+    "linux": "passed",
+    "windows": "passed",
+    "qualification": "skipped"
+  },
+  "artifacts": {
+    "OpenDive-portable.zip": "b7b0128d840d9000f3d3f6e5c5dd0761230c6e9c9c5727f4b3172c5e4935c530",
+    "OpenDive-Setup-Unsigned.exe": "900c8e7aa36b639157513c91ac01c45ab1b66808611e0ccadaf4b330aad554c2",
+    "opendive.exe": "09ad413ff087cee04b169da291ed2e6e20c5e5b587334174da6526e6c514a13f"
+  },
+  "packaged_windows_checks": {
+    "local_visual_positive_clicks": 1,
+    "local_visual_ambiguous_clicks": 0,
+    "typed_checkpoint_cases_passed": 8
+  }
+}
