@@ -1533,7 +1533,8 @@ mod tests{
             std::thread::sleep(Duration::from_millis(1100));
         }
         assert!(cancel.review_time()>=Duration::from_secs(1));
-        assert!(!overdue(long,&cancel)&&overdue(ancient,&cancel));
+        // 149 seconds plus this review is past the limit in wall time only.
+        assert!(recent.elapsed()>ACTIVE_LIMIT&&!overdue(recent,&cancel)&&overdue(ancient,&cancel));
     }
 
     #[test]
