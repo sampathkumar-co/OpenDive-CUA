@@ -28,6 +28,7 @@ installer and report. The owner is away, so what needs their click, voice or tas
   After the first fix 3 of 4. The last one is now asked back once before Telugu letters are typed.
 - Real model, tasks over two programs (`live_apps.py`, Calculator, Edge and Chrome with an empty profile, Notepad): first score
   **0 of 3**, then after fixes 0, 1 and 2 of 3 (in the last run Edge wrote the number twice; the check had missed it at first).
+  The same three in other words, first try: 2 of 3 (the model pressed Seven for Two, its Clear was declined). Telugu check now 4 of 4.
   Causes, all general: browsers describe nothing while covered, so the window in use is now shown in front without taking the
   keyboard; an open Store application was started a second time; the planner did not know which windows it had used; small
   differences in the form of a reply ended the task.
