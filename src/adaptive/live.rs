@@ -468,8 +468,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let live:Vec<&str>=last.iter().filter(|element|element.sort!=Sort::Text).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
     let mut acts:Vec<Act<'_>>=standing.iter().map(|(element,what)|{
         // The only text area is what "the document" means, whatever its own name.
-        let label=if element.sort==Sort::Field&&means_document(&said[0])&&!wording::names(&said[0],&element.name)
-            &&last.iter().filter(|other|other.sort==Sort::Field).count()==1{"Document text"}else{element.name.as_str()};
+        let alone=element.sort==Sort::Field&&!wording::names(&said[0],&element.name)&&last.iter().filter(|other|other.sort==Sort::Field).count()==1;
+        let label=wording::document_word(&said[0]).filter(|_|alone).unwrap_or(&element.name);
         match what{
             Do::Set(text)|Do::Append(text)|Do::Choose(text)=>Act{kind:Kind::Put,label,value:Some(text)},
             Do::Turn(on)=>Act{kind:Kind::State(*on),label,value:None},
@@ -702,6 +702,14 @@ mod tests{
         assert!(matches!(ask("put milk in Note and touch nothing else",&element(Sort::Field,"Name",""),Do::Set("milk".into()),false),Permit::Ask(_)));
         let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,own:false,earlier:&BTreeSet::new(),condition_met:false};
         assert!(matches!(permit(&several,&element(Sort::Field,"Name",""),&Do::Set("x".into())),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn the_only_text_area_answers_to_document(){
+        let said="Write amber 41 in the document";
+        let word=wording::document_word(said).unwrap();
+        let act=Act{kind:Kind::Put,label:word,value:Some("amber 41")};
+        assert_eq!(wording::account(said,&[act],&["Text Editor"],&["window","document"]),Reading::Full);
     }
 
     #[test]
