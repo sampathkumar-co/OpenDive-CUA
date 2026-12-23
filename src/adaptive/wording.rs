@@ -298,7 +298,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
     for at in 0..count{
         if named(at){protected[at]=guarding;direction[at]=asked;continue;}
         let word=list[at].plain.as_str();
-        if begins_change(at){guarding=false;asked=None;}
+        if begins_change(at)||opens(at)&&matches!(word,"leave"|"keep"){guarding=false;asked=None;}
         let next=list.get(at+1).map(|word|word.plain.as_str());
         if NEGATORS.contains(&word)&&!matches!(next,Some("forget"|"forgetting"|"hesitate"))
             &&!(matches!(word,"keep"|"leave")&&asked.is_some()){
@@ -462,6 +462,7 @@ mod tests{
         for clause in ["Copy the Dispatch status into the Parcel note box","Put the Dispatch status in Parcel note"]{assert_eq!(page(clause,&copy),Reading::Full,"{clause}");}
         assert_eq!(page("Tick Hold shipment and Urgent",&[state("Hold shipment",true),state("Urgent",true)]),Reading::Full);
         assert_eq!(page("Tick Hold shipment and untick Urgent",&[state("Hold shipment",true),state("Urgent",false)]),Reading::Full);
+        assert_eq!(page("Turn off Urgent and tick Hold shipment but leave Gate code alone",&[state("Urgent",false),state("Hold shipment",true)]),Reading::Full);
         for clause in ["Turn Urgent off","Turn off Urgent","Set Urgent to off","Make sure Urgent is unticked","Don't forget to untick Urgent"]{
             assert_eq!(page(clause,&[state("Urgent",false)]),Reading::Full,"{clause}");
         }

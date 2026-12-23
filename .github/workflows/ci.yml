@@ -107,6 +107,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Development cohort failed' }
           python tools/evaluation_runner.py $binary tools/remediation_ledger.json remediation-evidence --browser-python $interpreter
           if ($LASTEXITCODE -ne 0) { throw 'Fresh development cases failed' }
+          python tools/make_mutation_ledger.py mutations.json 20261223 14
+          python tools/evaluation_runner.py $binary mutations.json mutation-evidence --browser-python $interpreter
+          if ($LASTEXITCODE -ne 0) { throw 'A damaged plan was not stopped' }
           python tools/evaluation_runner.py $binary tools/audit_ledger.json audit-evidence --browser-python $interpreter --report-only
           if ($LASTEXITCODE -ne 0) { throw 'Audit rerun failed to complete' }
           python tools/check_audit_rerun.py audit-evidence/summary.json
@@ -153,6 +156,7 @@ jobs:
             cohort-evidence
             remediation-evidence
             audit-evidence
+            mutation-evidence
             public-evidence
             native-evidence
             supervised-evidence
