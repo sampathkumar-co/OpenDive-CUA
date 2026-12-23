@@ -164,6 +164,12 @@ fn heard_as(clause:&str,text:&str)->bool{
     };
     said.windows(wanted.len()).any(|part|part.iter().zip(&wanted).all(|(said,wanted)|fits(said,wanted)))
 }
+/// The user's words are in Telugu letters.
+pub(super) fn spoken_script(text:&str)->bool{text.chars().any(|c|('\u{c00}'..='\u{c7f}').contains(&c))}
+/// One text in Telugu letters and the other in English letters say the same words.
+pub(super) fn sounds_like(left:&str,right:&str)->bool{
+    left.split_whitespace().count()==right.split_whitespace().count()&&(heard_as(left,right)||heard_as(right,left))
+}
 fn telugu_sound(word:&str)->String{
     let mut sound=String::new();
     for c in word.chars(){

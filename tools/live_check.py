@@ -98,8 +98,12 @@ class LivePlanner:
             # A caption can read the same as the control it belongs to.
             usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
             return (usable or rows or [64])[0]
-        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done")}
-        reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text[0]} if text else {}), **({"old": text[1]} if len(text) > 1 else {})} for verb, ref, *text in turn.get("acts", [])]
+        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep")}
+        # Something that was read off the screen, not known beforehand.
+        if "keep_value" in turn:
+            reply["keep"] = next(str(row.get("value")) for row in query["screen"] if row["name"] == turn["keep_value"])
+        text_of = lambda text: query["kept"][-1] if text == "$kept" else text
+        reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text_of(text[0])} if text else {}), **({"old": text[1]} if len(text) > 1 else {})} for verb, ref, *text in turn.get("acts", [])]
         reply.setdefault("done", False)
         if "from" in turn:
             reply["from"] = [number(ref) for ref in turn["from"]]

@@ -717,6 +717,27 @@ extern "C" const char* od_uia_press(uintptr_t h,uint32_t pid,const OdNode* targe
         }
         else if(how==4){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle unavailable");ready();hr(p->Toggle(),"toggle failed");}
         else if(how==5){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"select unavailable");ready();hr(p->Select(),"select failed");}
+        else if(how==7){
+            // The one key that goes to whatever has the keyboard, so that has to be this field.
+            BOOL secret=TRUE;hr(t.e->get_CurrentIsPassword(&secret),"field state");need(!secret,"password field refused");
+            HWND top=GetAncestor(root,GA_ROOT);
+            if(GetForegroundWindow()!=top)SetForegroundWindow(top);
+            hr(t.e->SetFocus(),"focus failed");
+            bool focused=false;
+            for(int tries=0;tries<40&&!focused;++tries){
+                ComPtr<IUIAutomationElement> now_focused;BOOL equal=FALSE;
+                focused=GetForegroundWindow()==top&&SUCCEEDED(session().uia->GetFocusedElement(now_focused.GetAddressOf()))&&now_focused
+                    &&SUCCEEDED(session().uia->CompareElements(t.e.Get(),now_focused.Get(),&equal))&&equal;
+                if(!focused)Sleep(10);
+            }
+            need(focused,"the field could not take the keyboard");
+            for(int key:{VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN})need(!(GetAsyncKeyState(key)&0x8000),"another key is held down");
+            INPUT keys[2]{};keys[0].type=keys[1].type=INPUT_KEYBOARD;keys[0].ki.wVk=keys[1].ki.wVk=VK_RETURN;keys[1].ki.dwFlags=KEYEVENTF_KEYUP;
+            ready();
+            UINT sent=SendInput(2,keys,sizeof(INPUT));
+            if(sent==1)SendInput(1,&keys[1],sizeof(INPUT)); // release only
+            need(sent==2,"key delivery incomplete");
+        }
         else throw std::runtime_error("unknown press");
         if(how==5)tell_list_owner(root,pid,t.e.Get());
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();

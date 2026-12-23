@@ -43,6 +43,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopAppCatalog{query}=>crate::windows_apps::discover(query),
                 Action::DesktopWindowIdentity{window}=>crate::windows_apps::window_identity(window),
                 Action::DesktopAppActivate{app,allow_existing}=>crate::windows_apps::activate(app,*allow_existing),
+                Action::DesktopAppOpen{app}=>crate::windows_apps::open(app),
                 Action::DesktopWindowGraph=>crate::windows_discovery::graph(),
                 Action::DesktopEditControls{window}=>crate::windows_edit::observe(window),
                 Action::DesktopEditSelection{target,expected,before,selection}=>crate::windows_edit::select_text(target,expected,*before,selection),

@@ -108,7 +108,9 @@ class Real:
 
     def decide(self, prompt):
         # The person agreed to the opening review for these test windows. Nothing else is allowed.
-        return prompt.startswith("Start Live here?")
+        # Live can turn to other windows, so the review has to name one of this test.
+        mine = [self.window["window"]["name"].lstrip("*").split(" - ")[0], *(place["title"] for place in getattr(self, "others", {}).values())]
+        return prompt.startswith("Start Live here?") and any(title in prompt for title in mine)
 
     def score(self, exit_code, timed_out):
         row = super().score(exit_code, timed_out)

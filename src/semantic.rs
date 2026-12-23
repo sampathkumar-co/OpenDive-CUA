@@ -339,13 +339,13 @@ pub fn validate_long_text(expected:&str,value:&str)->Result<()>{
 /// How one exact control is activated. The caller observes what it did.
 #[derive(Debug,Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
-pub enum UiaPress{#[default]Invoke,Open,PageDown,PageUp,Toggle,Select,Close}
+pub enum UiaPress{#[default]Invoke,Open,PageDown,PageUp,Toggle,Select,Close,Enter}
 impl UiaPress{
     pub fn validate(self,target:&UiaTarget)->Result<()>{
         target.validate()?;
         // Everything beyond a plain button needs the exact place it was seen at.
         ensure!(self==Self::Invoke&&target.role==50000||target.tree_path.is_some(),"not a button");
-        ensure!(!matches!(target.role,50004|50020|50030),"text is not pressed");Ok(())
+        ensure!(if self==Self::Enter{matches!(target.role,50004|50030)}else{!matches!(target.role,50004|50020|50030)},"text is not pressed");Ok(())
     }
 }
 pub fn validate_tree_path(path:&[u32])->Result<()>{
