@@ -13,6 +13,8 @@ use crate::browser::Action as BrowserAction;
 use std::time::Duration;
 
 const MAX_ACTS:usize=3;
+/// A form is filled faster when every step only types into a field the user named.
+const MAX_FIELDS:usize=6;
 /// More than this is not a next step but a runaway reply.
 const MOST_PROPOSED:usize=16;
 /// Longest text of one control shown to the planner.
@@ -106,10 +108,12 @@ impl LiveReply{
         ensure!(!self.acts.is_empty()||self.done||self.open.is_some(),"the reply neither acts nor finishes");
         Ok(())
     }
-    /// Keep only the first three actions. The rest wait for a new look, so the
-    /// reply cannot also be the last one.
-    fn next_steps(mut self)->Self{
-        if self.acts.len()>MAX_ACTS{self.acts.truncate(MAX_ACTS);self.done=false;}
+    /// Keep only the first actions. The rest wait for a new look, so the reply
+    /// cannot also be the last one.
+    fn next_steps(mut self,named_field:impl Fn(usize)->bool)->Self{
+        let typing=self.acts.iter().take(MAX_FIELDS).all(|step|matches!(step.verb,Verb::Set|Verb::Append)&&named_field(step.n));
+        let most=if typing{MAX_FIELDS}else{MAX_ACTS};
+        if self.acts.len()>most{self.acts.truncate(most);self.done=false;}
         self
     }
 }
@@ -408,7 +412,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 }
             }
         };
-        let Some(reply)=reply.map(LiveReply::next_steps) else{continue;};
+        let Some(reply)=reply else{continue;};
+        let reply=reply.next_steps(|n|n.checked_sub(1).and_then(|index|picked.get(index)).is_some_and(|&at|screen[at].sort==Sort::Field&&wording::names(&intent,&screen[at].name)));
         if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
             note=Some("Your last reply was not usable. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false.".into());
             continue;
@@ -814,10 +819,17 @@ mod tests{
         let reply=|count:usize|serde_json::from_value::<LiveReply>(json!({"acts":(1..=count).map(|n|json!({"n":n,"do":"set","text":"x"})).collect::<Vec<_>>(),"done":true})).unwrap();
         let six=reply(6);
         assert!(six.validate().is_ok());
-        let six=six.next_steps();
+        let six=six.next_steps(|_|false);
         assert_eq!(six.acts.iter().map(|step|step.n).collect::<Vec<_>>(),[1,2,3]);
         assert!(!six.done,"work that was put off is not finished");
-        assert!(reply(3).next_steps().done);
+        assert!(reply(3).next_steps(|_|false).done);
+        // Six are allowed only when every one of them types into a named field.
+        assert!(reply(6).next_steps(|_|true).done);
+        assert_eq!(reply(7).next_steps(|_|true).acts.len(),6);
+        assert_eq!(reply(6).next_steps(|n|n!=5).acts.len(),3);
+        let mut pressing=reply(6);
+        pressing.acts[5].verb=Verb::Press;
+        assert_eq!(pressing.next_steps(|_|true).acts.len(),3);
         assert!(reply(MOST_PROPOSED+1).validate().is_err());
     }
 
