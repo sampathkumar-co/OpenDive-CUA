@@ -19,3 +19,7 @@ A controlled replay on Windows reproduced an unexpected field value when the pla
 Gemini 4 Live completed six exact synthetic-audio transcripts, a context-resumption exchange and provider interruption. Median provider output onset was 302 ms after audio ended, and interruption was observed at 455 ms. These timings exclude microphone and speaker hardware. Voice transport regression passed 19 tests. Provider snapshots include reused context and cannot be summed as billed tokens. No live microphone or screen upload was exercised.
 
 The proposed voice lifetime increase was rejected by automatic approval review because it interpreted the change as a broader resource-use authorization. The existing five-minute consent limit remains active. G4 visual fallback is not wired into the Live loop. General menus, document witness coverage, multi-application continuity, and remaining physical application tests are incomplete. No competitive benchmark or sealed qualification was run.
+
+## Exact release verification
+
+The focused Live CI and package-producing CI passed on Windows and Linux. The final CI executable, portable ZIP and unsigned installer matched the CI logs and the embedded portable manifest. The exact CI executable passed 12 visible Workbench checks on the physical laptop, including strict denial and spoken-event correction. The stop event closed that session in 61 ms. The installer was built and hash-verified without installing it.

@@ -1,0 +1,3 @@
+cb7f690cccbe2e19cd675c260141b811ea244b2c6c876987afabab2ae9225c57  OpenDive-Setup-Unsigned.exe
+4ec4d82d401a252081dbda1061582ab6ecfaa437d1e97d69152a68c0cbabd7ff  OpenDive-portable.zip
+4912f9825930e563d7456af83dc945b2fced61187d12db446896e0e7e3e49381  opendive.exe

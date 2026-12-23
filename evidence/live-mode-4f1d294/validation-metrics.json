@@ -81,5 +81,18 @@
     "workbench_stop_ms": 78,
     "careful_positive": 4,
     "careful_control": 1
+  },
+  "exact_release": {
+    "jobs": {
+      "Windows": "passed",
+      "Linux": "passed"
+    },
+    "workbench_checks": 12,
+    "spoken_event_stop_ms": 61,
+    "sha256": {
+      "OpenDive-Setup-Unsigned.exe": "cb7f690cccbe2e19cd675c260141b811ea244b2c6c876987afabab2ae9225c57",
+      "OpenDive-portable.zip": "4ec4d82d401a252081dbda1061582ab6ecfaa437d1e97d69152a68c0cbabd7ff",
+      "opendive.exe": "4912f9825930e563d7456af83dc945b2fced61187d12db446896e0e7e3e49381"
+    }
   }
 }
