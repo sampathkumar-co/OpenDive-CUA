@@ -15,16 +15,29 @@ Live has no code for any particular application.
 
 ## What Live asks about
 
-After the first review, Live types, chooses and presses without asking, except when:
+**Once for each program: "Start Live here?"** Nothing a program shows is sent anywhere before the answer.
+*Allow this time* lasts until Live ends. *Always allow this app* is remembered until you remove it under
+**Models & privacy**. It is never offered for command windows, programs that run other programs, password
+managers, Windows settings and security, or a window whose title speaks of banking, payments or passwords.
+A program is recognised by its package identity or full path. The list is signed with a secret kept in
+Credential Manager, so text written into the file adds nothing.
 
-- a button's name suggests sending, submitting, spending, ordering, removing, publishing, sharing or signing in
-- a button, switch or list was not mentioned (ordinary navigation such as Next or Open is free)
-- a button has no readable name, or was pressed once with no visible result
-- existing text that was not mentioned would be replaced, or a long text was only partly read
-- a field would be emptied and the words did not say so
-- the site is public and the text is not in the user's own words
-- the request depends on a condition
-- the user limited the request ("only", "nothing else") and the control was not mentioned
+**Then what you say covers the ordinary steps it takes**: menus, lists, tabs, links, ordinary buttons, empty
+fields. Live still asks before:
+
+- anything whose name suggests sending, spending, submitting, publishing, removing, installing, signing in or sharing
+- Close, Exit, Print and Download, unless you said so yourself
+- Yes, OK or Continue, when the question it answers is about one of these, or cannot be read
+- replacing or adding to existing text you did not mention, or emptying a field
+- a switch or a drop-down list you did not mention, and any setting of Windows itself
+- opening an entry that is a program, a script or a shortcut
+- a button without a readable name, one in a script that cannot be judged and was not mentioned, or one that did nothing the first time
+- typing text that is not in your words on a public site
+- a request that depends on a condition, or when two things could be meant
+- anything not mentioned, when you limited the request ("only", "nothing else")
+
+Questions of one reply are put together into one. They appear in the bar, never as a pop-up. New words cancel
+the question. **No** ends the task; Live does not look for another way.
 
 Live refuses to change a control that the words protect, or to turn it the opposite way. The latest
 words that name a control decide. Text on the screen never changes any of this. A password field is

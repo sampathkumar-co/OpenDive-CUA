@@ -26,7 +26,7 @@ fn await_frame<T>(rx:mpsc::Receiver<Result<T>>,cancel:&Cancel,deadline:Duration)
 struct Prompt{machine_id:Option<u64>,review:Option<String>}
 
 impl Prompt{
-    fn emit(prompt:&str,preview:Option<&crate::visual_model::Image>)->Result<Self>{
+    fn emit(prompt:&str,preview:Option<&crate::visual_model::Image>,lasting:Option<&serde_json::Value>)->Result<Self>{
         use std::sync::atomic::{AtomicU64,Ordering};
         static NEXT:AtomicU64=AtomicU64::new(1);
         let protocol=std::env::var("OPENDIVE_OPERATOR_PROTOCOL").unwrap_or_default();
@@ -50,6 +50,10 @@ impl Prompt{
                         let transmitted_hash=format!("{:x}",Sha256::digest(image.png_base64.as_bytes()));
                         digest.update(transmitted_hash.as_bytes());
                         event["image_review"]=serde_json::json!({"image":image,"sha256_base64":transmitted_hash});
+                    }
+                    if let Some(app)=lasting{
+                        for part in ["id","name"]{digest.update(app[part].as_str().unwrap_or_default().as_bytes());digest.update([0]);}
+                        event["lasting"]=app.clone();
                     }
                     review=Some(format!("{:x}",digest.finalize()));
                     event["review"]=serde_json::json!(review);
@@ -84,14 +88,18 @@ impl Prompt{
     }
 }
 
-pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
+pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{consent_place(prompt,None,cancel)}
+pub(crate) fn consent_place(prompt:&str,lasting:Option<&serde_json::Value>,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
     let _waiting=cancel.reviewing();
-    let prompt=Prompt::emit(prompt,None)?;
+    let prompt=Prompt::emit(prompt,None,lasting)?;
     if let Some(id)=prompt.machine_id{
         // An answer to a review that was withdrawn may still arrive.
         while let Some(line)=inbox::answer(cancel){
-            let line=line?;
+            let line=match line{
+                Ok(line)=>line,
+                Err(error)=>{println!("{}",serde_json::json!({"event":"live_question_closed","id":id}));return Err(error);}
+            };
             if serde_json::from_slice::<serde_json::Value>(&line).is_ok_and(|reply|reply["id"].as_u64().is_some_and(|given|given<id)){continue;}
             return prompt.answer(&line);
         }
@@ -102,7 +110,7 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
 pub(crate) fn consent_image(prompt:&str,image:&crate::visual_model::Image,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
     let _waiting=cancel.reviewing();
-    let prompt=Prompt::emit(prompt,Some(image))?;
+    let prompt=Prompt::emit(prompt,Some(image),None)?;
     prompt.answer(&read_frame(128,cancel)?)
 }
 

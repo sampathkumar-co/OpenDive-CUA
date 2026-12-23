@@ -11,6 +11,7 @@ mod planning;
 mod plan_memory;
 mod wording;
 mod journal;
+mod app_access;
 pub(crate) mod live;
 pub(crate) mod read_review;
 pub(crate) mod workflow;

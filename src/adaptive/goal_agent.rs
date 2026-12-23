@@ -243,6 +243,13 @@ impl<'a> ObjectiveSession<'a>{
         ensure!(consent(prompt,self.cancel)?,"objective approval declined");
         self.check()
     }
+    /// A review that may also offer to allow one program for good. Only the operator's
+    /// window stores that choice, when the user makes it.
+    pub(super) fn approve_place(&self,prompt:&str,lasting:Option<&serde_json::Value>)->Result<()>{
+        self.check()?;
+        ensure!(crate::approval::consent_place(prompt,lasting,self.cancel)?,"objective approval declined");
+        self.check()
+    }
     pub(super) fn approval_us(&self)->u128{self.cancel.review_time().saturating_sub(self.reviewed).as_micros()}
 }
 

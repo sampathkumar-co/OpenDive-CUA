@@ -32,6 +32,7 @@ DisableProgramGroupPage=yes
 [Files]
 Source: "{#StageDir}\opendive.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\operator_app.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\live_bar.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\operator_voice.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\voice_audio.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\voice_live.py"; DestDir: "{app}"; Flags: ignoreversion

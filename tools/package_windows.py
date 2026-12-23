@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
     "operator_app.py": "tools/operator_app.py",
+    "live_bar.py": "tools/live_bar.py",
     "operator_console.py": "tools/operator_console.py",
     "operator_voice.py": "tools/operator_voice.py",
     "voice_audio.py": "tools/voice_audio.py",

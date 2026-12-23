@@ -222,7 +222,8 @@ public static class Fixture {
                 Row(rows, label, box);
             } else if (args[i] == "checkbox") {
                 var box = new CheckBox { Content = label, IsChecked = value == "true", Margin = new Thickness(8) };
-                box.Click += (sender, e) => Report(label, box.IsChecked == true ? "true" : "false");
+                box.Checked += (sender, e) => Report(label, "true");
+                box.Unchecked += (sender, e) => Report(label, "false");
                 rows.Children.Add(box);
             } else if (args[i] == "button") {
                 var box = new Button { Content = label, Width = 200, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };

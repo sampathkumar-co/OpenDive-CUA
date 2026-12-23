@@ -707,6 +707,15 @@ class VoicePanel:
                 self.mute_button.configure(text="Unmute")
                 self.clear()
 
+    def toggle(self):
+        """The Talk button and shortcut: start talking, or finish."""
+        if not self.controls:
+            self.start()
+        elif self.controls.held.is_set():
+            self.controls.held.clear()
+        else:
+            self.press(None)
+
     def interrupt(self):
         self.stop_local_speech()
         self.chat_cancel.set()

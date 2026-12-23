@@ -20,6 +20,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import uuid
 from urllib.parse import urlsplit
 
+from live_bar import START, AllowedApps, LiveBar
 from operator_console import Console
 from operator_voice import VOICE_KEY, VoicePanel
 
@@ -39,6 +40,12 @@ def validate_approval_event(event,session,last_id):
         if not isinstance(image_review,dict) or not re.fullmatch(r"[0-9a-f]{64}",str(image_review.get("sha256_base64",""))):
             raise ValueError("Invalid runtime image review")
         digest.update(image_review["sha256_base64"].encode("ascii"))
+    if "lasting" in event:
+        app=event["lasting"]
+        if not prompt.startswith(START) or not isinstance(app,dict) or set(app)!={"id","name"} or not all(isinstance(text,str) and text for text in app.values()):
+            raise ValueError("Invalid runtime application")
+        for part in ("id","name"):
+            digest.update(app[part].encode("utf-8")+b"\0")
     review=event.get("review")
     if not isinstance(review,str) or not compare_digest(digest.hexdigest(),review):
         raise ValueError("Runtime approval belongs to another session or prompt")
@@ -193,6 +200,8 @@ class Workbench:
         self.data = data or Path(os.environ["LOCALAPPDATA"]) / "OpenDive"
         self.data.mkdir(parents=True, exist_ok=True)
         self.vault = Vault()
+        self.allowed = AllowedApps(self.data,self.vault)
+        self.closed_question = 0
         self.process = self.stop_event = self.pending = None
         self.waiting_for_focus = False
         self.events = queue.Queue(maxsize=1024)
@@ -226,6 +235,8 @@ class Workbench:
         root.bind("<Control-Return>", lambda _:self.run_task())
         self.layout()
         self.render_history()
+        self.bar = LiveBar(self)
+        self.watch_bar()
 
     def layout(self):
         style = ttk.Style(self.root)
@@ -414,6 +425,36 @@ class Workbench:
             ("Show runtime diagnostics during this session",self.diagnostics),
         ],base+3):
             ttk.Checkbutton(pane,text=label,variable=flag).grid(row=i,column=0,columnspan=2,sticky="w",pady=4)
+        base+=6
+        ttk.Label(pane,text="Apps Live may always use",style="Section.TLabel").grid(row=base,column=0,sticky="w",pady=(14,6))
+        row=ttk.Frame(pane)
+        row.grid(row=base+1,column=0,columnspan=2,sticky="ew")
+        self.allowed_list=tk.Listbox(row,height=5,bg=FIELD,fg=FG,relief="flat",selectbackground=PRESSED,exportselection=False)
+        self.allowed_list.pack(side="left",fill="x",expand=True)
+        ttk.Button(row,text="Remove",command=self.forget_app).pack(side="left",padx=8)
+        ttk.Label(pane,text="You add an app here by choosing \"Always allow this app\" when Live asks. Command windows, password managers, banking and Windows settings always ask.",
+                  style="Muted.TLabel",wraplength=700).grid(row=base+2,column=0,columnspan=2,sticky="w",pady=(6,0))
+        self.show_allowed()
+
+    def show_allowed(self):
+        self.allowed_shown=self.allowed.read()
+        self.allowed_list.delete(0,"end")
+        for app in self.allowed_shown:
+            self.allowed_list.insert("end",f'{app["name"]}  ·  {app["id"].split(":",1)[-1]}')
+
+    def forget_app(self):
+        chosen=self.allowed_list.curselection()
+        if not chosen:
+            return
+        try:
+            self.allowed.remove(self.allowed_shown[chosen[0]]["id"])
+        except OSError as error:
+            self.status.set(str(error))
+            return
+        self.show_allowed()
+        # A running session was started with the old list.
+        if self.live_session and self.process:
+            self.cancel()
 
     def skills_panel(self,pane):
         ttk.Label(pane,text="Recipes in the selected workspace cache",style="Heading.TLabel").pack(anchor="w",pady=(0,8))
@@ -763,13 +804,14 @@ class Workbench:
             return
         # Whatever was under review came from the earlier words. Starting Live is
         # still the person's to approve, and these words wait for it.
-        if not (self.pending and self.pending["prompt"].startswith("Start Live here?")):
+        if not (self.pending and self.pending["prompt"].startswith(START)):
             self.pending=None
             self.buttons()
             self.show("")
         self.instruction_started=origin
         self.line("You",instruction[:200])
         self.status.set("Working")
+        self.bar.tell("Thinking",instruction[:60])
         self.send({"say":" ".join(instruction.split())})
 
     def run_live(self,instruction,origin=None):
@@ -791,12 +833,27 @@ class Workbench:
         if set(offer)-{"browser","desktop"} or len(offer)>1:
             self.status.set("Live works in one page or one window. With neither selected, name the application to open.")
             return
-        request={"stay":True,"visible":True,"strict":APPROVALS[self.approvals.get()]=="strict",**offer}
+        request={"stay":True,"visible":True,"strict":APPROVALS[self.approvals.get()]=="strict","operator_pid":os.getpid(),
+                 "allowed":[app["id"] for app in self.allowed.read()],**offer}
         if instruction:
             request["intent"]=" ".join(instruction.split())
         self.start(["adaptive","--operator-live"],initial=request,workflow=True)
         if self.process:
             self.task.set("")
+            self.closed_question=0
+            self.bar.tell("Thinking" if instruction else "Working","" if instruction else "getting ready")
+            self.bar.show()
+
+    def toggle_talk(self):
+        self.voice.toggle()
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+
+    def watch_bar(self):
+        self.bar.poll()
+        self.root.after(40,self.watch_bar)
 
     def run_task(self,checkpoint=None):
         instruction=self.task.get().strip()
@@ -1000,13 +1057,23 @@ class Workbench:
     def buttons(self):
         foreground=self.pending and self.needs_foreground(self.pending)
         label="Approve and return to target" if foreground else "Approve once"
+        if self.live_session:
+            self.bar.ask(self.pending)
+            if self.pending:
+                self.bar.tell("Your answer","")
         self.allow.configure(text=label,state="normal" if self.pending and not self.paused and not self.stopping else "disabled")
         self.deny.configure(state="normal" if self.pending and not self.stopping else "disabled")
 
-    def reply(self,allow):
+    def reply(self,allow,always=False):
         if not self.pending or self.stopping or (allow and self.paused):
             return
         request=self.pending
+        if allow and always and request.get("lasting"):
+            try:
+                self.allowed.add(request["lasting"])
+                self.show_allowed()
+            except (OSError,ValueError) as error:
+                self.line("Runtime",f"This app could not be remembered: {error}")
         if allow and self.live_frame:
             allow = self.voice.record_screen_reply(self.live_frame, request)
         self.pending=None
@@ -1031,6 +1098,8 @@ class Workbench:
             self.root.after(3500,release)
             return
         self.status.set("Executing approved operation" if allow else "Declined")
+        if self.live_session:
+            self.bar.tell("Working","")
         self.send(response)
 
     def pause(self):
@@ -1046,6 +1115,7 @@ class Workbench:
         process=self.process
         if not process:
             return
+        self.bar.tell("Stopped","")
         self.stopping=True
         self.pending=None
         self.buttons()
@@ -1063,6 +1133,7 @@ class Workbench:
     def close(self):
         self.voice.stop()
         self.closing=True
+        self.bar.close()
         if self.process:
             self.cancel()
         else:
@@ -1213,10 +1284,22 @@ class Workbench:
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
 
     def live_event(self,name,data):
-        if name=="live_said":
+        if name=="live_question_closed":
+            # New words or a stop withdrew it. An answer would come too late.
+            self.closed_question=max(self.closed_question,int(data["id"]))
+            if self.pending and self.pending["id"]<=self.closed_question:
+                self.pending=None
+                self.buttons()
+                self.show("")
+        elif name=="live_doing":
+            self.bar.tell("Working",str(data["step"]))
+        elif name=="live_app_allowed":
+            self.line("Live",f'Using {data["name"]}, which you always allow')
+        elif name=="live_said":
             self.line("Live",str(data["text"])[:200])
         elif name=="live_step":
             self.checks+=int(data["seen"])
+            self.bar.tell("Thinking","")
             self.line("Live",(data["step"] if data["seen"] else f'{data["step"]}: nothing visible changed')[:200])
         elif name=="live_step_refused":
             self.line("Live",f'Not done: {data["reason"]}'[:200])
@@ -1231,6 +1314,7 @@ class Workbench:
             self.line("Live",f'Could not finish: {data["reason"]}'[:300])
         elif name=="live_finished":
             left=data["not_kept"]+data["unclear"]
+            self.finished_text=" ".join(str(data.get("say") or "").split())
             self.line("Live",f'{data["steps"]} steps in {data["elapsed_ms"]/1000:.1f}s'
                       +("" if data["changes_checked"] else " · Please check: "+"; ".join(left)[:160]))
             if data.get("estimated_cost_usd") is not None:
@@ -1241,6 +1325,7 @@ class Workbench:
                 self.show(data["say"]+(f"\n\nNot verified, the model says: {note}" if note else ""))
         elif name=="live_ready":
             self.status.set("Live is on. Type or say what to do.")
+            self.bar.tell("Ready",getattr(self,"finished_text",""))
 
     def render_history(self):
         self.history_table.delete(*self.history_table.get_children())
@@ -1265,6 +1350,9 @@ class Workbench:
         live,self.live_session=self.live_session,False
         self.run_button.configure(text="Run task")
         self.buttons()
+        if live:
+            self.bar.ask(None)
+            self.bar.tell("Stopped" if self.stopping else "Off","" if self.stopping else "say or type to start again")
         for button in (self.cancel_button,self.pause_button):
             button.configure(state="disabled")
         self.run_button.configure(state="normal")
@@ -1346,6 +1434,8 @@ class Workbench:
                     or not re.fullmatch(r"[0-9a-f]{64}", str(data.get("review","")))):
                     self.cancel(True)
                     continue
+                if self.live_session and data["id"]<=self.closed_question:
+                    continue
                 self.restore_review_window()
                 if self.live_frame and not self.paused:
                     decision = self.voice.screen_review(self.live_frame, data)
@@ -1361,10 +1451,6 @@ class Workbench:
                     continue
                 self.pending=data
                 self.tabs.select(0)
-                if self.live_session:
-                    # The person is looking at the other window.
-                    self.root.attributes("-topmost",True)
-                    self.root.attributes("-topmost",False)
                 self.status.set("Paused at consent" if self.paused else "Review required")
                 self.buttons()
             elif kind=="diagnostic":

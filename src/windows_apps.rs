@@ -49,6 +49,8 @@ fn image_path(h:&OwnedHandle)->Result<std::path::PathBuf>{
  ensure!(unsafe{QueryFullProcessImageNameW(h.as_raw_handle(),0,buf.as_mut_ptr(),&mut n)}!=0&&n>0&&(n as usize)<buf.len(),"process image unavailable");
  Ok(std::path::PathBuf::from(String::from_utf16(&buf[..n as usize])?))
 }
+/// The whole path tells programs with equal file names apart.
+fn image_full(h:&OwnedHandle)->Result<String>{Ok(image_path(h)?.to_str().context("process image path unavailable")?.to_lowercase())}
 fn image(h:&OwnedHandle)->Result<String>{
  let path=image_path(h)?;
  Ok(path.file_name().and_then(|p|p.to_str()).context("process image name unavailable")?.to_owned())
@@ -57,17 +59,17 @@ fn live(h:&OwnedHandle)->Result<()>{ensure!(unsafe{WaitForSingleObject(h.as_raw_
 pub fn window_identity(root:&Window)->Result<Value>{
  crate::windows_edit::root_check(root)?;
  let(h,created)=crate::windows_edit::process(root.pid)?;
- let (pid,process_created,app_id,image_name,hosted)=if root.class=="ApplicationFrameWindow"{
+ let (pid,process_created,app_id,image_name,path,hosted)=if root.class=="ApplicationFrameWindow"{
   let value=crate::windows_hosted::discover(root)?;
   let scope:crate::semantic::HostedScope=serde_json::from_value(value["scope"].clone())?;
   let(child,child_created)=crate::windows_edit::process(scope.child.pid)?;
   ensure!(scope.child_created==child_created&&scope.host_created==created,"hosted identity changed");
-  let app_id=identity(&child)?;let name=image(&child)?;
+  let app_id=identity(&child)?;let name=image(&child)?;let path=image_full(&child)?;
   live(&child)?;crate::windows_hosted::verify(&scope)?;
-  (scope.child.pid,child_created,app_id,name,Some(scope))
- }else{(root.pid,created,identity(&h)?,image(&h)?,None)};
+  (scope.child.pid,child_created,app_id,name,path,Some(scope))
+ }else{(root.pid,created,identity(&h)?,image(&h)?,image_full(&h)?,None)};
  crate::windows_edit::root_check(root)?;live(&h)?;
- Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
+ Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"image_path":path,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
 }
 pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
  app.packaged_id()?;ensure!(allow_existing,"activation may reuse existing application; explicit acknowledgement required");

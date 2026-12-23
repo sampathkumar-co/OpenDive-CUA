@@ -144,6 +144,11 @@ class RealNote(Real, live_check.Live):
             close_tabs(self.notepad.handle, "^" + self.notepad.offer["window"]["name"].split(".txt")[0].lstrip("*") + r"\.txt")
             self.notepad.user.PostMessageW(ctypes.c_void_p(self.notepad.handle), 0x0010, 0, 0)
             time.sleep(1)
+            # The older Notepad asks whether to save, and holds one file per process. This one was started here.
+            process, older = self.notepad.process, self.notepad.user.FindWindowExW(ctypes.c_void_p(self.notepad.handle), None, "Edit", None)
+            if older and process.poll() is None and process.pid == self.notepad.offer["window"]["pid"]:
+                process.kill()
+                process.wait(10)
 
     def score(self, exit_code, timed_out):
         text = self.notepad.text()

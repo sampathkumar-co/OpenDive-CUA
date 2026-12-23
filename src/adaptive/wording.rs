@@ -178,6 +178,8 @@ pub(super) fn conditional(text:&str)->bool{
     let list=words(&text);
     list.iter().enumerate().any(|(index,word)|match word.plain.as_str(){
         "when" if asks_when(&list,index)=>false,
+        // "Nothing else" limits the request. Only "or else" depends on something.
+        "else" if index>0&&matches!(list[index-1].plain.as_str(),"nothing"|"anything"|"something"|"everything"|"nobody"|"anybody"|"somebody"|"nowhere"|"anywhere"|"somewhere"|"one"|"what"|"where"|"who")=>false,
         "should"=>index==0||list[index-1].ends&&!list[index-1].plain.is_empty(),
         // "as long as", "so long as", "in case", "either ... or".
         "long"=>list.get(index+1).is_some_and(|next|next.plain=="as"),

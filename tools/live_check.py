@@ -124,7 +124,7 @@ class Live(base.Run):
     def __init__(self, case, folder, binary, python, think_ms):
         super().__init__({"scopes": [case["place"]], **case}, folder, binary, python, {})
         self.planner = LivePlanner(case["turns"], think_ms)
-        self.stopped = None
+        self.stopped, self.shown, self.lasting = None, [], []
 
     def drive(self, timeout):
         server = self.server()
@@ -138,7 +138,7 @@ class Live(base.Run):
             event = kernel.CreateEventW(None, True, False, name)
             env["OPENDIVE_OPERATOR_CANCEL_EVENT"] = name
         request = self.request(server.server_port)
-        request = {key: request[key] for key in ("intent", "browser", "desktop") if key in request}
+        request = {key: request[key] for key in ("intent", "browser", "desktop", "allowed", "strict", "operator_pid") if key in request}
         if self.case.get("stay"):
             request["stay"] = True
         if not request["intent"]:
@@ -189,6 +189,8 @@ class Live(base.Run):
                     closed += 1
                 elif line.startswith("OPENDIVE_APPROVAL "):
                     review = json.loads(line.split(" ", 1)[1])
+                    self.shown.append(review["prompt"])
+                    self.lasting.append(review.get("lasting"))
                     if react("review " + review["prompt"]):
                         self.reviews.append({"prompt": review["prompt"], "allow": None})
                         continue

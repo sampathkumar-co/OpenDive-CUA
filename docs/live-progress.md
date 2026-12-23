@@ -2,6 +2,19 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## Full plan of 2026-12-23 (replaces the earlier steps)
+
+Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4 test, 5 optimise, then CI,
+installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
+
+- CI on `bb33820`: Linux passed. Windows passed all Live cases and failed only in the practice-task runner: the
+  older Notepad there asked whether to save, stayed open, and two tasks were skipped. The runner now ends that
+  Notepad, which it started itself.
+- **1.1 Fewer questions: done.** 349 unit tests, 105 of 105 scripted window cases, 10 checks of per-app access and
+  14 of the bar. Real model, practice tasks: calculator sum with no question, Notepad menu, Explorer delete (asked,
+  declined), Settings (only read): 4 of 4. Not tested: the bar in a session with the owner.
+- Known: in WPF programs, a switch turned through Windows accessibility changes state but may not run a click handler.
+
 ## 2026-12-23: step 4 finished, step 5a (more kinds of controls)
 
 CI on `63ac8dc` failed one Notepad case: "Write a note about amber 41" counted as done once only "amber 41" was written. The word

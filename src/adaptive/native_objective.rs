@@ -1359,6 +1359,8 @@ pub(super) struct WindowSurface{
     cancel:Cancel,worker:Option<worker::PersistentDesktop>,
     place:Option<(Window,u64)>,known:BTreeSet<u64>,hosted:Option<HostedScope>,
     spots:Vec<Spot>,system:bool,
+    /// The program behind the window, and the one that Live itself is run from.
+    app:Option<super::app_access::App>,operator:Option<u32>,
     /// Choices of drop-downs that were opened, by control.
     choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
 }
@@ -1368,8 +1370,8 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 #[cfg(windows)]
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
-    pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![]};
+    pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![]};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1393,12 +1395,15 @@ impl WindowSurface{
         Ok(snapshot.windows)
     }
     fn identify(&mut self,window:&Window)->Result<(u64,Option<HostedScope>)>{
+        // Its own questions are answered by the user alone.
+        ensure!(self.operator!=Some(window.pid),"Live does not use the window of OpenDive itself");
         let identity=self.run(&Action::DesktopWindowIdentity{window:window.clone()})?;
         ensure!(identity["verified"]==true&&identity["window"]==json!(window),"window identity changed");
         let epoch=identity["root_process_created"].as_u64().filter(|created|*created>0).context("missing window identity")?;
         // Programs that set up the computer itself. A change there always asks.
         self.system=identity["image_name"].as_str().is_some_and(|name|["systemsettings.exe","control.exe","mmc.exe","regedit.exe","rundll32.exe","msconfig.exe","taskmgr.exe","useraccountcontrolsettings.exe"]
             .iter().any(|known|name.eq_ignore_ascii_case(known)));
+        self.app=Some(super::app_access::App::new(identity["app_id"].as_str(),identity["image_path"].as_str().context("missing program path")?,&window.name));
         Ok((epoch,serde_json::from_value(identity["hosted"].clone())?))
     }
     fn enter(&mut self,window:Window,windows:&[Window])->Result<()>{
@@ -1609,6 +1614,7 @@ impl live::Surface for WindowSurface{
         if let Some(target)=first{let _=self.run(&Action::DesktopUiaPress{target,how:crate::semantic::UiaPress::Close});}
     }
     fn system(&self)->bool{self.system}
+    fn app(&self)->Option<super::app_access::App>{self.app.clone()}
 }
 
 #[cfg(test)]

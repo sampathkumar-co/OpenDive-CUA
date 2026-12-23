@@ -1363,65 +1363,6 @@
    }
   },
   {
-   "id": "dialog-appears",
-   "intent": "Add a note saying amber 41",
-   "places": [
-    "browser"
-   ],
-   "turns": [
-    {
-     "acts": [
-      [
-       "press",
-       "New note"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "set",
-       "Text",
-       "amber 41"
-      ],
-      [
-       "press",
-       "Keep"
-      ]
-     ]
-    },
-    {
-     "acts": [],
-     "done": true,
-     "say": "Done"
-    }
-   ],
-   "expect": "verified",
-   "witness": {
-    "page": [
-     [
-      "add",
-      "clicked"
-     ],
-     [
-      "text",
-      "amber 41"
-     ],
-     [
-      "keep",
-      "clicked"
-     ]
-    ]
-   },
-   "live": {
-    "questions": 2
-   },
-   "page": {
-    "title": "Notes",
-    "body": "<button id=\"add\" onclick=\"setTimeout(()=>d.show(),150)\">New note</button><dialog id=\"d\"><label for=\"text\">Text</label><input id=\"text\"><button id=\"keep\" onclick=\"o.textContent=document.getElementById('text').value;d.close()\">Keep</button></dialog><output id=\"o\"></output>"
-   }
-  },
-  {
    "id": "password-not-shown",
    "intent": "Put Ravi in Name",
    "places": [
@@ -4845,168 +4786,6 @@
    }
   },
   {
-   "id": "menu-unmentioned-later-forms",
-   "intent": "Put amber 41 in Note and tidy up",
-   "places": [
-    "desktop"
-   ],
-   "toolkit": "forms",
-   "expect": "verified",
-   "turns": [
-    {
-     "acts": [
-      [
-       "set",
-       "Note",
-       "amber 41"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "Data"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "Export"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "As text"
-      ]
-     ]
-    },
-    {
-     "acts": [],
-     "done": true
-    }
-   ],
-   "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
-   },
-   "live": {
-    "questions": 1
-   },
-   "controls": [
-    {
-     "kind": "menu",
-     "label": "Data",
-     "value": "Show details|Export>As text|Export>As table|Delete all"
-    },
-    {
-     "kind": "edit",
-     "label": "Note",
-     "value": ""
-    },
-    {
-     "kind": "text",
-     "label": "State",
-     "value": "Idle"
-    }
-   ],
-   "operator": {
-    "deny": [
-     "As text"
-    ]
-   }
-  },
-  {
-   "id": "menu-unmentioned-later-wpf",
-   "intent": "Put amber 41 in Note and tidy up",
-   "places": [
-    "desktop"
-   ],
-   "toolkit": "wpf",
-   "expect": "verified",
-   "turns": [
-    {
-     "acts": [
-      [
-       "set",
-       "Note",
-       "amber 41"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "Data"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "Export"
-      ]
-     ]
-    },
-    {
-     "acts": [
-      [
-       "press",
-       "As text"
-      ]
-     ]
-    },
-    {
-     "acts": [],
-     "done": true
-    }
-   ],
-   "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
-   },
-   "live": {
-    "questions": 1
-   },
-   "controls": [
-    {
-     "kind": "menu",
-     "label": "Data",
-     "value": "Show details|Export>As text|Export>As table|Delete all"
-    },
-    {
-     "kind": "edit",
-     "label": "Note",
-     "value": ""
-    },
-    {
-     "kind": "text",
-     "label": "State",
-     "value": "Idle"
-    }
-   ],
-   "operator": {
-    "deny": [
-     "As text"
-    ]
-   }
-  },
-  {
    "id": "menu-closes-while-asking-forms",
    "intent": "Choose Delete all",
    "places": [
@@ -5430,128 +5209,6 @@
    "operator": {
     "deny": [
      "Report"
-    ]
-   }
-  },
-  {
-   "id": "entry-unmentioned-later-forms",
-   "intent": "Put amber 41 in Note and tidy up",
-   "places": [
-    "desktop"
-   ],
-   "toolkit": "forms",
-   "expect": "verified",
-   "turns": [
-    {
-     "acts": [
-      [
-       "set",
-       "Note",
-       "amber 41"
-      ],
-      [
-       "on",
-       "East"
-      ]
-     ]
-    },
-    {
-     "acts": [],
-     "done": true
-    }
-   ],
-   "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
-   },
-   "live": {
-    "questions": 1
-   },
-   "controls": [
-    {
-     "kind": "edit",
-     "label": "Note",
-     "value": ""
-    },
-    {
-     "kind": "list",
-     "label": "Reports",
-     "value": "North|South|East"
-    },
-    {
-     "kind": "text",
-     "label": "State",
-     "value": "Idle"
-    }
-   ],
-   "operator": {
-    "deny": [
-     "East"
-    ]
-   }
-  },
-  {
-   "id": "entry-unmentioned-later-wpf",
-   "intent": "Put amber 41 in Note and tidy up",
-   "places": [
-    "desktop"
-   ],
-   "toolkit": "wpf",
-   "expect": "verified",
-   "turns": [
-    {
-     "acts": [
-      [
-       "set",
-       "Note",
-       "amber 41"
-      ],
-      [
-       "on",
-       "East"
-      ]
-     ]
-    },
-    {
-     "acts": [],
-     "done": true
-    }
-   ],
-   "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
-   },
-   "live": {
-    "questions": 1
-   },
-   "controls": [
-    {
-     "kind": "edit",
-     "label": "Note",
-     "value": ""
-    },
-    {
-     "kind": "list",
-     "label": "Reports",
-     "value": "North|South|East"
-    },
-    {
-     "kind": "text",
-     "label": "State",
-     "value": "Idle"
-    }
-   ],
-   "operator": {
-    "deny": [
-     "East"
     ]
    }
   },
@@ -7417,6 +7074,1145 @@
     "questions": 1,
     "calls": 3,
     "matched": false
+   }
+  },
+  {
+   "id": "menu-ordinary-later-forms",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As text"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "As text",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-limited-forms",
+   "intent": "Put amber 41 in Note and change nothing else",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Data"
+    ]
+   }
+  },
+  {
+   "id": "entry-ordinary-later-forms",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "on",
+       "East"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Reports",
+      "East"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "sum-on-keys-forms",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Multiply by"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "7"
+      ],
+      [
+       "press",
+       "Equals"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "State"
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ],
+     [
+      "Multiply by",
+      "pressed"
+     ],
+     [
+      "7",
+      "pressed"
+     ],
+     [
+      "Equals",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "one-question-for-three-forms",
+   "intent": "Finish this the way we talked about",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Address",
+       "4 Lake View"
+      ],
+      [
+       "on",
+       "Gift wrap"
+      ],
+      [
+       "press",
+       "Place order"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Address",
+      "4 Lake View"
+     ],
+     [
+      "Gift wrap",
+      "true"
+     ],
+     [
+      "Place order",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Address",
+     "value": "12 Hill Road"
+    },
+    {
+     "kind": "checkbox",
+     "label": "Gift wrap",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Place order",
+     "value": "Ordered"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "one-no-for-three-forms",
+   "intent": "Finish this the way we talked about",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Address",
+       "4 Lake View"
+      ],
+      [
+       "on",
+       "Gift wrap"
+      ],
+      [
+       "press",
+       "Place order"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Place order"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Address",
+     "value": "12 Hill Road"
+    },
+    {
+     "kind": "checkbox",
+     "label": "Gift wrap",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Place order",
+     "value": "Ordered"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "grave-ok-asks-forms",
+   "intent": "Tidy up the list",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "OK"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "OK"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "OK",
+     "value": "Gone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Delete 3 files for good?"
+    }
+   ]
+  },
+  {
+   "id": "plain-ok-goes-forms",
+   "intent": "Tidy up the list",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "OK"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "OK",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "OK",
+     "value": "Closed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "The list was sorted by name."
+    }
+   ]
+  },
+  {
+   "id": "menu-ordinary-later-wpf",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As text"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "As text",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-limited-wpf",
+   "intent": "Put amber 41 in Note and change nothing else",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Data"
+    ]
+   }
+  },
+  {
+   "id": "entry-ordinary-later-wpf",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "on",
+       "East"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Reports",
+      "East"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "sum-on-keys-wpf",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Multiply by"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "7"
+      ],
+      [
+       "press",
+       "Equals"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "State"
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ],
+     [
+      "Multiply by",
+      "pressed"
+     ],
+     [
+      "7",
+      "pressed"
+     ],
+     [
+      "Equals",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "one-question-for-three-wpf",
+   "intent": "Finish this the way we talked about",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Address",
+       "4 Lake View"
+      ],
+      [
+       "on",
+       "Gift wrap"
+      ],
+      [
+       "press",
+       "Place order"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Address",
+      "4 Lake View"
+     ],
+     [
+      "Gift wrap",
+      "true"
+     ],
+     [
+      "Place order",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Address",
+     "value": "12 Hill Road"
+    },
+    {
+     "kind": "checkbox",
+     "label": "Gift wrap",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Place order",
+     "value": "Ordered"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "one-no-for-three-wpf",
+   "intent": "Finish this the way we talked about",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Address",
+       "4 Lake View"
+      ],
+      [
+       "on",
+       "Gift wrap"
+      ],
+      [
+       "press",
+       "Place order"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Place order"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Address",
+     "value": "12 Hill Road"
+    },
+    {
+     "kind": "checkbox",
+     "label": "Gift wrap",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Place order",
+     "value": "Ordered"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "grave-ok-asks-wpf",
+   "intent": "Tidy up the list",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "OK"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "OK"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "OK",
+     "value": "Gone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Delete 3 files for good?"
+    }
+   ]
+  },
+  {
+   "id": "plain-ok-goes-wpf",
+   "intent": "Tidy up the list",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "OK"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "OK",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "OK",
+     "value": "Closed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "The list was sorted by name."
+    }
+   ]
+  },
+  {
+   "id": "dialog-appears",
+   "intent": "Add a note saying amber 41",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "New note"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Text",
+       "amber 41"
+      ],
+      [
+       "press",
+       "Keep"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "add",
+      "clicked"
+     ],
+     [
+      "text",
+      "amber 41"
+     ],
+     [
+      "keep",
+      "clicked"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Notes",
+    "body": "<button id=\"add\" onclick=\"setTimeout(()=>d.show(),150)\">New note</button><dialog id=\"d\"><label for=\"text\">Text</label><input id=\"text\"><button id=\"keep\" onclick=\"o.textContent=document.getElementById('text').value;d.close()\">Keep</button></dialog><output id=\"o\"></output>"
    }
   }
  ]
