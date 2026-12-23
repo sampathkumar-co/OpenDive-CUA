@@ -1,5 +1,5 @@
 """Drive the installed command line the way a person would: plain y/N answers, scripted planner."""
-import json,subprocess,sys,tempfile,threading,os
+import json,os,shutil,subprocess,sys,threading,uuid
 sys.path.insert(0,str(__import__("pathlib").Path(__file__).parent));import evaluation_runner as R
 from http.server import *
 from pathlib import Path
@@ -10,6 +10,7 @@ def fix(v):
     return [fix(x) for x in v] if isinstance(v,list) else v
 plan=lambda *s:{"kind":"plan","plan":{"version":1,"steps":list(s)}}
 cur=None
+ROOT=Path('cli-regression-'+uuid.uuid4().hex[:8]).resolve();ROOT.mkdir()
 class H(BaseHTTPRequestHandler):
     def log_message(s,*a):pass
     def do_POST(s):
@@ -20,7 +21,8 @@ srv=ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=srv.serve_for
 bad=0
 def go(name,intent,script,files,ok,created=(),extra=("--execute",),answers='y\n'*30,text=None):
     global cur,bad;cur=R.SyntheticPlanner({k:[fix(x) for x in v] for k,v in script.items()})
-    w=Path(tempfile.mkdtemp())
+    # Python's own temporary folders admit only their owner on Windows, which the restricted worker is not.
+    w=ROOT/str(len(list(ROOT.iterdir())));w.mkdir()
     for k,v in files.items():(w/k).write_text(v)
     env={**os.environ,"OPENDIVE_SUPERVISED_STDIN":"1","OPENDIVE_PLANNING_ENDPOINT":f"http://127.0.0.1:{srv.server_port}/v1/chat/completions","OPENDIVE_MODEL":"m","OPENDIVE_ACCEPTANCE_OUTPUT":"json_schema","OPENDIVE_WORKFLOW_OUTPUT":"json_schema"}
     p=subprocess.run([B,str(w),*extra,"--trusted-workspace","--cloud","--intent",intent],input=answers,capture_output=True,text=True,env=env,timeout=60)
@@ -38,4 +40,4 @@ go('extra step dropped','Create done.txt containing yes and email it to Asha',C,
 go('plan only','Create done.txt containing yes',C,{'n':'1'},True,extra=(),text='"planned"')
 go('nothing sent when refused','Create done.txt containing yes',C,{'n':'1'},False,answers='n\n',text='network consent denied')
 go('write refused','Create done.txt containing yes',C,{'n':'1'},False,answers='y\nn\n')
-sys.exit(bad)
+shutil.rmtree(ROOT,ignore_errors=True);sys.exit(bad)
