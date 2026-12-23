@@ -521,6 +521,11 @@ def main():
             else:
                 print(json.dumps({key: row[key] for key in ("id", "expect", "passed", "claimed", "achieved", "status",
                                                              "approvals", "model_calls", "latency_ms")}), flush=True)
+                if not row["passed"]:
+                    print(json.dumps({"id": row["id"], "effects": run.page_events, "stopped_by": run.diagnostics[-6:], "last_events": [
+                        event for event in run.events if event.get("event") in {"objective_plan_rejected", "browser_press_observed", "native_press_observed",
+                            "condition_rechecked", "objective_requirement_unfinished", "objective_result"}][-4:],
+                        "last_provider": run.provider[-1:]}, ensure_ascii=False)[:6000], flush=True)
     summary = summarize(rows, ledger, ledger_hash, binary, args.sealed)
     # A skipped case is missing evidence, so it can never meet a threshold.
     summary["skipped_on_this_platform"] = len(skipped)

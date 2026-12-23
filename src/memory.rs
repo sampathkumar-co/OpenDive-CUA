@@ -19,6 +19,15 @@ fn regular(m:&fs::Metadata)->bool{
 // defend against damaged entries and obvious links, not hostile concurrent
 // replacement of the cache directory or a malicious same-user writer.
 pub(crate) fn open_entry(p:&Path)->Result<fs::File>{open_cache_file(p,false)}
+/// Write one whole entry in place. Windows refuses a rename into a directory
+/// that another task has pinned, so a crash can leave an unfinished entry:
+/// every reader must treat one as absent or unknown, never as valid.
+pub(crate) fn write_entry(p:&Path,bytes:&[u8])->Result<()>{
+    let mut file=open_cache_file(p,true)?;
+    file.set_len(0)?;
+    file.write_all(bytes)?;
+    Ok(file.sync_all()?)
+}
 fn open_cache_file(p:&Path,create:bool)->Result<fs::File>{
     match fs::symlink_metadata(p){
         Ok(m)=>{ensure!(regular(&m),"unsafe cache object");check_owner(&m)?;},

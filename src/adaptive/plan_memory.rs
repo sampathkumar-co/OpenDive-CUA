@@ -8,7 +8,7 @@
 use super::{hash,json,Value};
 use anyhow::{ensure,Context,Result};
 use serde::{de::DeserializeOwned,Deserialize,Serialize};
-use std::{cell::RefCell,io::{Read,Write},path::{Path,PathBuf}};
+use std::{cell::RefCell,io::Read,path::{Path,PathBuf}};
 
 const MAX_RECIPE:u64=32768;
 const MAX_RECIPES:usize=64;
@@ -280,10 +280,7 @@ impl PlanMemory{
         }
         let name=hash(&json!([recipe.scope,recipe.template]))?;
         let path=self.directory.join(name).with_extension(EXTENSION);
-        let mut file=tempfile::Builder::new().prefix(".opendive-objective-").tempfile_in(&self.directory)?;
-        file.write_all(&raw)?;
-        file.as_file().sync_all()?;
-        file.persist(&path).map_err(|error|error.error).context("objective recipe could not be stored")?;
+        crate::memory::write_entry(&path,&raw).context("objective recipe could not be stored")?;
         println!("{}",json!({"event":"objective_plan_learned","steps":recipe.steps.len()}));
         Ok(true)
     }

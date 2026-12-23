@@ -1496,7 +1496,9 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                             "dialogs":reply["dialogs"],"page_reports_failure":failure.is_some()}));
                         let after=view(&dispatch(&inspect)?)?;
                         if let (Some(url),Some(title))=(reply["url"].as_str(),reply["title"].as_str()){*location=Some((url.to_owned(),title.to_owned()));}
-                        reads.push(json!({"pressed":goal.label(),"page_now_shows":added}));
+                        let mut news=added.clone();
+                        if let Some(text)=expect.as_deref().filter(|text|shown(&after.controls,text)&&!news.iter().any(|item|item.contains(text))){news.insert(0,text);}
+                        reads.push(json!({"pressed":goal.label(),"page_now_shows":news}));
                         ensure!(reply["changed"]==true,"pressing {} changed nothing visible, so its outcome is unknown",goal.label());
                         match expect{
                             Some(text)=>ensure!(shown(&after.controls,text)&&!before,"the page does not show {text:?} as a result of pressing {}",goal.label()),

@@ -1,7 +1,9 @@
 //! Native adapter for the Workbench objective broker.
 use super::*;
 #[cfg(any(windows,test))]
-use super::wording::{self,Act,Kind,Reading};
+use super::wording::{self,Act,Kind};
+#[cfg(windows)]
+use super::wording::Reading;
 #[cfg(windows)]
 use super::{planning::{limiter,rejected},read_review::{in_request_order,Observation,ReadReview},coordinator::AcceptanceRequirement};
 #[cfg(windows)]

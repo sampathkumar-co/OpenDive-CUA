@@ -618,7 +618,12 @@ impl Store{
             let m=fs::symlink_metadata(e.path())?;
             ensure!(regular(&m)&&m.len()<=MAX_RECORD as u64,"unsafe cache record");
             let text=root.read(&name)?;
-            let rec:Record=serde_json::from_str(&text)?;rec.validate(id)?;
+            // Cut off by a crash while it was written, so it was never confirmed.
+            let rec:Record=match serde_json::from_str(&text){
+                Err(error) if error.is_eof()=>{fs::remove_file(e.path())?;continue;}
+                other=>other?,
+            };
+            rec.validate(id)?;
             entries.insert(id.to_owned(),(m.modified().unwrap_or(SystemTime::UNIX_EPOCH),m.len()));
             handles.entry((rec.skill.scope.clone(),rec.skill.handle()?)).or_default().insert(id.to_owned());
             recipes.insert(id.to_owned(),rec.skill);
@@ -679,11 +684,10 @@ impl Store{
             self.remove_locked(&oldest)?;
         }
         let p=self.root.root().join(format!("{k}.skill"));
-        // Complete or absent: a crash here cannot leave a damaged record.
-        let mut f=tempfile::Builder::new().prefix(".opendive-skill-").tempfile_in(self.root.root())?;
+        // A crash here leaves a cut-off record, which the next open discards.
+        let mut f=OpenOptions::new().write(true).create_new(true).open(&p).context("skill record could not be stored")?;
         f.write_all(&bytes)?;
-        f.as_file().sync_all()?;
-        let f=f.persist_noclobber(&p).map_err(|error|error.error).context("skill record could not be stored")?;
+        f.sync_all()?;
         self.entries.insert(k.clone(),(f.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH),bytes.len() as u64));
         self.handles.entry((s.scope.clone(),s.handle()?)).or_default().insert(k.clone());
         self.recipes.insert(k,s);
@@ -1509,7 +1513,11 @@ mod tests{
         fs::write(cache.join("unknown.txt"),"never delete").unwrap();assert!(Store::open(&cache,&w).is_err());
         assert!(cache.join("unknown.txt").exists());fs::remove_file(cache.join("unknown.txt")).unwrap();
         let st=Store::open(&cache,&w).unwrap();drop(st);
-        fs::write(cache.join(format!("{}.skill",key("skill",&sc).unwrap())),"{}").unwrap();
+        let record=cache.join(format!("{}.skill",key("skill",&sc).unwrap()));
+        let whole=fs::read(&record).unwrap();
+        fs::write(&record,&whole[..whole.len()/2]).unwrap();
+        assert!(Store::open(&cache,&w).unwrap().load("skill",&sc).unwrap().is_none()&&!record.exists());
+        fs::write(&record,"{}").unwrap();
         assert!(Store::open(&cache,&w).is_err());
     }
     #[test]

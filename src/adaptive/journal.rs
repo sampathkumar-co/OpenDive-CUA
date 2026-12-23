@@ -6,22 +6,23 @@
 //! instead of silently repeating it.
 use super::{hash,json,Value};
 use anyhow::{Context,Result};
-use std::{io::Write,path::{Path,PathBuf}};
+use std::path::{Path,PathBuf};
 
-pub(super) struct Journal{path:PathBuf,earlier:Vec<String>}
+pub(super) struct Journal{path:PathBuf,earlier:Vec<String>,unreadable:bool}
 
 impl Journal{
     pub(super) fn open(cache:&Path,objective:&Value)->Result<Self>{
         // The skill store ignores names with our prefix.
         let path=cache.join(format!(".opendive-run-{}.json",hash(objective)?));
-        let earlier=match crate::memory::open_entry(&path){
-            Ok(file)=>serde_json::from_reader(file).unwrap_or_default(),
-            Err(_)=>Vec::new(),
+        let found=match crate::memory::open_entry(&path){
+            Ok(file)=>serde_json::from_reader(file).ok(),
+            Err(_)=>Some(Vec::new()),
         };
-        Ok(Self{path,earlier})
+        Ok(Self{path,unreadable:found.is_none(),earlier:found.unwrap_or_default()})
     }
-    /// Whether an earlier, unfinished run of this objective already did this.
-    pub(super) fn repeats(&self,act:&str)->bool{self.earlier.iter().any(|known|known==act)}
+    /// Whether an earlier, unfinished run of this objective already did this,
+    /// or may have: a crash can cut the record short.
+    pub(super) fn repeats(&self,act:&str)->bool{self.unreadable||self.earlier.iter().any(|known|known==act)}
     /// Write an act down before it is dispatched.
     pub(super) fn note(&self,act:&str)->Result<()>{
         let mut acts=match crate::memory::open_entry(&self.path){
@@ -29,12 +30,7 @@ impl Journal{
             Err(_)=>Vec::new(),
         };
         acts.push(act.to_owned());
-        let directory=self.path.parent().context("journal directory missing")?;
-        let mut file=tempfile::Builder::new().prefix(".opendive-run-").tempfile_in(directory)?;
-        file.write_all(json!(acts).to_string().as_bytes())?;
-        file.as_file().sync_all()?;
-        file.persist(&self.path).map_err(|error|error.error).context("the press could not be recorded, so it was not made")?;
-        Ok(())
+        crate::memory::write_entry(&self.path,json!(acts).to_string().as_bytes()).context("the press could not be recorded, so it was not made")
     }
     pub(super) fn finish(&self){let _=std::fs::remove_file(&self.path);}
 }
@@ -52,6 +48,8 @@ mod tests{
         first.note("press \"Next\"").unwrap();
         let again=open("submit it");
         assert!(again.repeats("press \"Submit\"")&&again.repeats("press \"Next\"")&&!open("another").repeats("press \"Submit\""));
+        std::fs::write(&first.path,"[\"pre").unwrap();
+        assert!(open("submit it").repeats("press \"Submit\""));
         again.finish();
         assert!(!open("submit it").repeats("press \"Submit\""));
     }
