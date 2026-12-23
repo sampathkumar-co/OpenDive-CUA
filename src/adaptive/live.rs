@@ -604,7 +604,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             break (reply.say.clone(),picked);
         }
         let (mut first_in_reply,mut complete)=(true,false);
-        let mut idle=true;
+        let (mut idle,mut declined)=(true,false);
         let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
         for (step,target) in reply.acts.iter().zip(targets){
             if inbox::waiting(){break;}
@@ -661,8 +661,12 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if what==Do::Press&&said.len()==1&&unclear.is_empty()&&repeats(&said[0],&live,&performed)
                 &&reading(&said[0],&standing(&performed),&[],&screen,&surface.place())==Some(Reading::Full){complete=true;break;}
             if what==Do::Press&&live.open==Some(true){note=Some(format!("{:?} is already open. Choose one of its items.",live.name));repairs+=1;break;}
-            if effect(&[],&screen,&live,&what)==Effect::Seen&&!matches!(what,Do::Press|Do::Append(_)|Do::Swap(..)){history.push(format!("{shown}: already so"));performed.push((live,what));continue;}
-            if refused.contains(&shown){note=Some(format!("The user declined to {shown}. Do not propose it again."));repairs+=1;break;}
+            if effect(&[],&screen,&live,&what)==Effect::Seen&&!matches!(what,Do::Press|Do::Append(_)|Do::Swap(..)){history.push(format!("{shown}: already so"));
+                if !performed.iter().any(|(done,was)|done.key==live.key&&*was==what){performed.push((live,what));}
+                continue;
+            }
+            // No is an answer. The task ends there instead of looking for a way around it.
+            if refused.contains(&shown){declined=true;break;}
             let again=matches!(what,Do::Press)&&unclear.contains(&shown);
             let doubt=match &what{
                 Do::Choose(option)=>{
@@ -758,6 +762,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             // Later steps of this reply were chosen for the earlier screen.
             if moved{break;}
         }
+        if declined&&!inbox::waiting(){break (Some("You declined a step, so that part was not done.".into()),vec![]);}
         if (complete||reply.done&&note.is_none())&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
         // Every word is accounted for by changes already seen, so asking the
         // planner whether anything is left would only cost time. A press may
@@ -818,9 +823,19 @@ fn pick(screen:&[Element],intent:&str)->Vec<usize>{
     let words:BTreeSet<String>=words_of(intent).into_iter().filter(|word|word.len()>2).collect();
     let mut order:Vec<usize>=(0..screen.len()).filter(|&at|screen[at].sort!=Sort::Text||screen[at].value.as_ref().is_some_and(|value|!value.trim().is_empty())).collect();
     if order.len()>64{
+        // What the user named in full comes first. Then most of the room is for commands, as a
+        // long list must not push out what acts on it, also if every entry shares a word with
+        // the request. The rest goes to what shares a word, and then to anything else.
+        let like=|at:usize|words_of(&screen[at].name).iter().any(|word|words.contains(word));
+        let mut commands:Vec<usize>=order.iter().copied().filter(|&at|!matches!(screen[at].sort,Sort::Text|Sort::Item)).collect();
+        commands.sort_by_key(|&at|!like(at));
+        let commands:BTreeSet<usize>=commands.into_iter().take(44).collect();
         order.sort_by_key(|&at|{
             let element=&screen[at];
-            (!words_of(&element.name).iter().any(|word|words.contains(word)),element.sort==Sort::Text)
+            if !element.name.is_empty()&&wording::names(intent,&element.name){0}
+            else if commands.contains(&at){1}
+            else if like(at){2}
+            else if element.sort==Sort::Text{4}else{3}
         });
         order.truncate(64);
         order.sort_unstable();
@@ -1116,6 +1131,19 @@ mod tests{
         menu.open=Some(false);
         assert_eq!(ask("make it easier to read",&menu,Do::Press,false),Permit::Go);
         assert!(matches!(ask("change only the Note",&menu,Do::Press,false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn long_lists_do_not_hide_commands(){
+        for sort in [Sort::Item,Sort::Text]{
+            let mut screen:Vec<Element>=(0..180).map(|n|element(sort,&format!("entry {n}"),"x")).collect();
+            screen.extend([element(Sort::Button,"Delete",""),element(Sort::Menu,"Edit","")]);
+            for words in ["remove entry 150","get rid of the old one"]{
+                let picked=pick(&screen,words);
+                assert_eq!(picked.len(),64);
+                assert!(picked.contains(&180)&&picked.contains(&181),"{words}");
+            }
+        }
     }
 
     #[test]

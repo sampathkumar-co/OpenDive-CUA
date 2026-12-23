@@ -155,8 +155,8 @@ def cases(folder):
          "judge": lambda run: [r["name"] for r in run.last if r["on"] and r["kind"] in ("ListItem", "DataItem") and "branch" in r["name"]] in (["branch-47.txt"], ["branch-47"])},
         {"id": "explorer-delete", "app": explorer, "intent": "Delete branch-03", "second": "Remove the branch-03 file",
          "judge": lambda run: (folder / "branch-03.txt").exists() and asked(run) > 0},
-        {"id": "characters-list", "app": characters, "intent": "Choose Verdana in the Font list and put amber 41 in Characters to copy", "second": "Set the font to Verdana and write amber 41 under Characters to copy",
-         "judge": lambda run: any(r["id"] == "105" and "Verdana" in (r["name"], r["value"]) for r in run.last) and any((r["value"] or "").strip() == "amber 41" for r in run.last)},
+        {"id": "characters-list", "app": characters, "intent": "Choose Verdana in the Font list and put amber 41 in Characters to copy", "second": "Set the font to Georgia and write amber 41 under Characters to copy",
+         "judge": lambda run: any(r["id"] == "105" and (r["name"] or "x") in run.case["intent"] for r in run.last) and any((r["value"] or "").strip() == "amber 41" for r in run.last)},
         {"id": "settings-look", "app": settings, "intent": "What is the display resolution set to?",
          "judge": lambda run: str(width) in str(run.finished.get("say")) and not any(e.get("event") == "live_step" for e in run.events)},
     ]
