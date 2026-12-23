@@ -12,6 +12,7 @@ mod plan_memory;
 mod wording;
 mod journal;
 mod app_access;
+mod picture;
 pub(crate) mod live;
 pub(crate) mod read_review;
 pub(crate) mod workflow;
