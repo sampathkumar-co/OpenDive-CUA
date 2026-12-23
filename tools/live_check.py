@@ -86,6 +86,9 @@ class LivePlanner:
         self.turns, self.think_ms = list(turns), think_ms
 
     def reply(self, query):
+        # An answer to the words before a correction, when a slow computer let the correction come first.
+        while len(self.turns) > 1 and self.turns[0].get("outdated") and len(query["said"]) > 1:
+            self.turns.pop(0)
         turn = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
         time.sleep(turn.get("think_ms", self.think_ms) / 1000)
         return "live", turn
