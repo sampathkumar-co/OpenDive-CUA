@@ -48,6 +48,21 @@ a question only if the user named it.
 
 ## Using it (Windows)
 
+### Start it
+
+Open **OpenDive Live** from the Start menu, or run `python operator_app.py opendive.exe --live`.
+The small bar opens on top with Live on and your saved settings. The main window waits in the
+taskbar, and **☰** on the bar opens it. Type what you want in the bar and name the application, or
+press **Talk**. Opening it starts no task, sends nothing and leaves the microphone off. Live still
+asks before it uses an application, unless you chose to always allow that one.
+
+If the model, endpoint or key is missing, the main window opens at **Models & privacy** and says
+what to enter. The bar appears when it is saved. Opening OpenDive Live again brings back the copy
+that is already open. To close it, close the main window. [Windows setup](windows-setup.md) shows
+how to make a shortcut without the installer.
+
+### Step by step
+
 1. In **Models & privacy**, enter a planning endpoint and model, save, then save the key under
    *Planning gateway*. *Live model* can name a faster model at the same endpoint.
 2. In **Task**, choose a window or page under **Scope**. With neither, name an application to open.
