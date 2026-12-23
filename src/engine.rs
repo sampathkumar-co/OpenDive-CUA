@@ -394,7 +394,10 @@ pub fn install_cli_signal_handler(cancel:&Cancel)->Result<()>{
         sa.sa_sigaction=cli_interrupt as *const () as usize;
         sa.sa_flags=0; // interrupt poll/read instead of restarting them
         ensure!(unsafe{libc::sigemptyset(&mut sa.sa_mask)}==0,"initialize signal mask");
-        ensure!(unsafe{libc::sigaction(libc::SIGINT,&sa,std::ptr::null_mut())}==0,"install SIGINT handler: {}",std::io::Error::last_os_error());
+        // An ordinary termination request stops like Ctrl+C, so workers are cleaned up.
+        for signal in [libc::SIGINT,libc::SIGTERM]{
+            ensure!(unsafe{libc::sigaction(signal,&sa,std::ptr::null_mut())}==0,"install signal handler: {}",std::io::Error::last_os_error());
+        }
     }
     #[cfg(not(target_os="linux"))]
     {let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;}

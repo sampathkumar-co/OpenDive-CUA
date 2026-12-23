@@ -61,7 +61,8 @@ def run(binary, root, phase, case):
                 env_overrides={"OPENDIVE_OBJECTIVE_CALL_LIMIT": str((1 if recovery else 2) if case == "budget" else 3)},
                 initial_extra=initial, workspace_files=files, planner=planner, decide=decide,
                 revocable=case == "cancel", provider_fault=fault, supervised_recovery=recovery_input)
-    succeeded = case in {"malformed", "transient"}
+    # A rate limit that names a short wait is retried once, like any brief provider fault.
+    succeeded = case in {"malformed", "transient", "quota"}
     assert len(planning_calls) == (2 if succeeded or case == "still-invalid" else 1), row
     assert len(approvals) == int(succeeded or case in {"still-invalid", "denied", "cancel"}), row
     if case == "transient":

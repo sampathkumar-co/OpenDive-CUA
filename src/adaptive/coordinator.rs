@@ -6,8 +6,9 @@ use std::{cell::{Cell,OnceCell,RefCell},collections::BTreeMap,time::Duration};
 pub(super) fn objective_cancel()->Result<Cancel>{
     // A single ceiling covers all stages, including contract and review calls.
     // Adapters retain their smaller stage limits.
-    Cancel::default().with_planning_limit(planning::limiter_with_default(12)?)
+    limited(Cancel::default())
 }
+pub(super) fn limited(cancel:Cancel)->Result<Cancel>{cancel.with_planning_limit(planning::limiter_with_default(12)?)}
 
 #[derive(Clone,Copy,PartialEq,Eq,Serialize)]
 #[serde(rename_all="snake_case")]
@@ -104,6 +105,7 @@ pub(super) struct Coordinator<'a>{
     observations:Cell<usize>,
     reason:Cell<Option<&'static str>>,
     read_only:Cell<bool>,
+    preview:bool,
     confirmation:Confirmation,
     grant:RefCell<Option<Grant>>,
     memory:OnceCell<plan_memory::PlanMemory>,
@@ -124,7 +126,7 @@ impl<'a> Coordinator<'a>{
         let state=Self{intent,scopes,task:goal_agent::ObjectiveSession::start(cancel)?,cancel,
             requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false,excerpt:None}]),
             acceptance_slot:Cell::new(0),in_flight:Cell::new(false),effects:Cell::new(0),observations:Cell::new(0),
-            reason:Cell::new(None),read_only:Cell::new(false),confirmation:Confirmation::Strict,
+            reason:Cell::new(None),read_only:Cell::new(false),preview:false,confirmation:Confirmation::Strict,
             grant:RefCell::new(None),memory:OnceCell::new(),reads:RefCell::new(Vec::new()),
             guard:RefCell::new(None),guard_fresh:Cell::new(false),background:RefCell::new(BTreeSet::new()),journal:OnceCell::new()};
         println!("{}",json!({"event":"objective_started","intent_sha256":hash(&json!(state.intent))?,
@@ -135,6 +137,13 @@ impl<'a> Coordinator<'a>{
         self.confirmation=policy;
         self
     }
+    pub(super) fn with_limits(mut self,read_only:bool,preview:bool)->Self{
+        self.read_only.set(read_only);
+        self.preview=preview;
+        self
+    }
+    /// Show the plan and stop before doing any of it.
+    pub(super) fn is_preview(&self)->bool{self.preview}
     pub(super) fn scoped_review(&self)->bool{self.confirmation!=Confirmation::Strict}
     pub(super) fn instructed_review(&self)->bool{self.confirmation==Confirmation::Instructed}
     /// Whether the reviewed instruction already authorizes these acts: ordinary
@@ -359,7 +368,7 @@ impl<'a> Coordinator<'a>{
         Ok(())
     }
     pub(super) fn accept_original(&self){self.verify(self.acceptance_slot.get());}
-    pub(super) fn intent_verified(&self)->bool{self.requirements.borrow().iter().all(|r|r.satisfied)}
+    pub(super) fn intent_verified(&self)->bool{self.requirements.borrow().iter().all(|r|r.satisfied||r.skipped)}
     pub(super) fn observe(&self){self.observations.set(self.observations.get()+1);}
     pub(super) fn progress(&self,phase:Progress){
         println!("{}",json!({"event":"objective_progress","phase":phase}));

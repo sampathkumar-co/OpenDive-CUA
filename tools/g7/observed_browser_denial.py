@@ -47,7 +47,8 @@ def main():
                 observed_edit=controls.get('dom_id:editor',{}).get('kind')=='edit',
                 observed_checkbox=controls.get('dom_id:option',{}).get('checked') is False,
                 observed_select=app[5] in controls.get('dom_id:choice',{}).get('options',[]),
-                observed_text=controls.get('dom_id:summary',{}).get('text')==app[2],
+                # Text without a name of its own stays on this computer.
+                unnamed_text_kept_local='dom_id:summary' not in controls and app[2] not in lines[0],
                 no_password_or_input_value=bool(payload) and all(s not in json.dumps(payload) for s in ('PRIVATE_FIXTURE','PRIVATE_EXISTING_VALUE','dom_id:password')),
                 only_the_contract_was_sent=r.stdout.count('model_call_attempt')==1 and len(contracts)==1,no_mutation=not rec['events'] and rec['navigations']==1,
                 no_completion='"objective_verified":true' not in r.stdout,no_learning=not list(c.iterdir()),outside_requests=len(g3.outside_requests))

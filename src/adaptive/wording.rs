@@ -51,10 +51,10 @@ const EDIT:[&str;27]=["replace","change","swap","substitute","correct","fix","up
     "phrase","sentence","line","paragraph","instead","becomes","open","current","content","contents"];
 /// What people call the text of an open editor.
 const DOCUMENT:[&str;6]=["document","editor","draft","file","note","text"];
-const ASK:[&str;40]=["what","what's","whats","which","who","who's","where","when","read","tell","show","give","get","find","report","say","says",
+const ASK:[&str;45]=["retrieve","fetch","print","present","contain","what","what's","whats","which","who","who's","where","when","read","tell","show","give","get","find","report","say","says",
     "see","does","do","did","has","have","currently","current","shown","displayed","display","return","let","know","look","up","check","listed",
     "the","about","status","message","label"];
-const EXIST:[&str;25]=["exist","exists","existing","present","available","missing","absent","there","any","have","has","does","do","check","see",
+const EXIST:[&str;26]=["report","exist","exists","existing","present","available","missing","absent","there","any","have","has","does","do","check","see",
     "tell","find","found","know","let","if","whether","verify","confirm","look"];
 const CREATE:[&str;18]=["create","make","add","write","save","start","containing","contains","saying","reading","words","word","literal","empty",
     "blank","should","put","include"];

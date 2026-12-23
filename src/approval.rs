@@ -4,7 +4,9 @@ use anyhow::{ensure,Result};
 use crate::engine::Cancel;
 use std::{io::{self,BufRead,IsTerminal,Read,Write},sync::mpsc,time::{Duration,Instant}};
 const POLL:Duration=Duration::from_millis(20);
-const DEADLINE:Duration=Duration::from_secs(120);
+/// People read long plans. Waiting is not charged as work, and the total
+/// objective limit still ends an abandoned review.
+const DEADLINE:Duration=Duration::from_secs(900);
 pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Duration)->Result<bool>{
     await_frame(rx,cancel,deadline)
 }
@@ -13,7 +15,7 @@ fn await_frame<T>(rx:mpsc::Receiver<Result<T>>,cancel:&Cancel,deadline:Duration)
     loop {
         cancel.check()?;
         let remaining=deadline.saturating_sub(start.elapsed());
-        ensure!(!remaining.is_zero(),"approval timed out");
+        ensure!(!remaining.is_zero(),"nobody answered the review in time, so nothing more was done; start the task again to continue");
         match rx.recv_timeout(remaining.min(POLL)){
             Ok(result)=>{cancel.check()?;return result;}
             Err(mpsc::RecvTimeoutError::Timeout)=>{},
@@ -104,7 +106,7 @@ pub(crate) fn read_frame(limit:usize,cancel:&Cancel)->Result<Vec<u8>>{
     while line.len()<limit{
         cancel.check()?;
         let remaining=DEADLINE.saturating_sub(start.elapsed());
-        ensure!(!remaining.is_zero(),"approval timed out");
+        ensure!(!remaining.is_zero(),"nobody answered the review in time, so nothing more was done; start the task again to continue");
         let mut p=libc::pollfd{fd:libc::STDIN_FILENO,events:libc::POLLIN,revents:0};
         let ms=remaining.min(POLL).as_millis().max(1) as libc::c_int;
         let rc=unsafe{libc::poll(&mut p,1,ms)};

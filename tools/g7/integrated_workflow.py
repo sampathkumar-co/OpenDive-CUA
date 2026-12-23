@@ -171,6 +171,7 @@ def main():
                 stop = [e for e in trace if e.get("event") == "workflow_stopped"]
                 if error:
                     expected_prefix = 0 if name in {"workspace_read", "invalid_graph"} else 1
+                    # A plan refused before dispatch earns one corrected attempt.
                     passed = call.returncode != 0 and error in call.stderr and not events and not end
                     passed &= (not stop and not any(e.get("event") == "workflow_stage_start" for e in trace)) if name == "invalid_graph" else (
                         len(stop) == 1 and stop[0]["completed_stages"] == expected_prefix
@@ -218,7 +219,7 @@ def main():
                 else:
                     reason = "objective approval declined" if name == "provider_denied" else "approved objective label is absent"
                     passed = call.returncode != 0 and not events and reason in call.stderr
-                    passed &= len(new_requests) == (1 if name == "provider_denied" else 2)
+                    passed &= len(new_requests) == (1 if name == "provider_denied" else 3)
                 passed &= planner_url in call.stderr and all(not sent["authenticated"] for sent in new_requests)
                 row = {"case": name, "passed": bool(passed), "exit": call.returncode,
                        "form_events": events, "protocol_requests": new_requests, "synthetic_model": True}

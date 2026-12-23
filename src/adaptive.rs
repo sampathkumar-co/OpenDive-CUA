@@ -1627,6 +1627,7 @@ fn fill_graph_text(workspace:&Path,r:&RoutedRequest,path:&str,value:&str,identit
     validate_browser_steps(&q,std::slice::from_ref(&fill))?;
     ensure!(consent(&format!("Approve exact browser fill in the pinned document? {}",crate::approval::display_json(&fill)?),cancel)?,"graph transfer denied");
     ensure!(worker::action(&scope,policy,&read,cancel)?["text"].as_str()==Some(value),"graph transfer source changed");
+    objective.recheck(Some(&mut *dispatch))?;
     Coordinator::verified_mutation(Some(objective),||dispatch(&fill))?;
     Ok(())
 }
@@ -2129,6 +2130,27 @@ fn confirmation_policy(name:Option<&Value>,mode:&str,selected:&[&str])->Result<C
     Ok(Confirmation::Scoped)
 }
 
+/// Run one instruction from the command line or a voice transcript through the
+/// objective lifecycle. Without `execute` it stops after showing its plan.
+pub fn instruction(workspace:&Path,cache:Option<&Path>,intent:&str,read_only:bool,execute:bool,cancel:&Cancel)->Result<()>{
+    ensure!(cfg!(feature="model"),"model feature not enabled");
+    let cancel=coordinator::limited(cancel.clone())?;
+    let temporary=if cache.is_none(){Some(tempfile::tempdir()?)}else{None};
+    let store=cache.or(temporary.as_ref().map(|directory|directory.path())).context("missing cache")?;
+    let objective=Coordinator::new(intent.to_owned(),vec!["workspace"],&cancel)?.with_confirmation(Confirmation::Scoped).with_limits(read_only,!execute);
+    let result=(||{
+        objective.authorize_objective(&json!({"workspace":workspace,"read_only":read_only,"plan_only":!execute}),Some(workspace)).context("network consent denied")?;
+        if cache.is_some(){objective.remember_plans(workspace,store,&json!(["workspace"]),true)?;}
+        let learn=cache.is_some()&&execute;
+        let request=json!({"kind":"natural","intent":intent,"learn":learn,"use_skills":cache.is_some()});
+        run_operator_objective("task",workspace,store,request,true,&cancel,&objective)?;
+        if learn{objective.learn_plan()?;}
+        ensure!(!execute||objective.intent_verified(),"the instruction was not completed and verified");
+        Ok(())
+    })();
+    objective.finish(result)
+}
+
 fn operator_objective_cli(workspace:&Path,cache:&Path,raw:&[u8],cloud:bool,cancel:&Cancel)->Result<()>{
     let mut request:Value=serde_json::from_slice(raw)?;
     let object=request.as_object_mut().context("objective request must be an object")?;
@@ -2379,6 +2401,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                     }else{
                         state.semantic_contract(&intent,coordinator::AcceptanceSurface::Workspace)?
                     };
+                    ensure!(!state.is_read_only()||contract.read_only(),"this request changes something, but it may only read");
                     q.workspace_requirements=contract.requirements().to_vec();
                     reviewed_contract=Some(contract);
                 }
@@ -2453,6 +2476,10 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
             println!("{}",json!({"event":"effect_already_present","step":index+1,"path":path}));
             present.insert(index);
         }
+    }
+    if objective.is_some_and(Coordinator::is_preview){
+        println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls,"executed":false}));
+        return Ok(model_calls);
     }
     let scoped_plan=authority.as_ref().map(|authority|
         authority.authorize_plan(&plan,reviewed_contract.as_ref().map(|contract|(contract.requirements(),owners.as_slice())))).transpose()?;

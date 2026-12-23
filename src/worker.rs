@@ -13,9 +13,7 @@ const REAP_GRACE:Duration=Duration::from_millis(100);
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 enum Request{
     Action{root:PathBuf,identity:[u64;2],isolated:bool,desktop:bool,action:Action},
-    Cloud{intent:String},
     VisualModel{profile:crate::perception_provider::Profile,fallback:bool,query:String,image:crate::visual_model::Image},
-    VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     SkillCloud{query:crate::skills::SkillQuery,repair:bool},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery,repair:bool},
     ReadReview{query:crate::adaptive::read_review::ReadReview},
@@ -224,25 +222,11 @@ pub fn action(workspace:&Workspace,policy:Policy,a:&Action,cancel:&Cancel)->Resu
     cancel.check()?;
     invoke(&Request::Action{root:workspace.root().to_owned(),identity:workspace.identity()?,isolated:policy.mode==Mode::Isolated,desktop:policy.desktop,action:a.clone()},cancel,Duration::from_secs(15))
 }
-pub fn cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
-    ensure!(intent.len()<=4096,"intent exceeds limit");
-    Ok(serde_json::from_value(invoke(&Request::Cloud{intent:intent.into()},cancel,Duration::from_secs(35))?)?)
-}
 pub fn visual_model(profile:&crate::perception_provider::Profile,fallback:bool,query:&str,image:crate::visual_model::Image,policy:Policy,cancel:&Cancel)->Result<Value>{
     policy.validate()?;ensure!(policy.cloud&&policy.desktop&&policy.mode==Mode::TrustedWorkspace,"explicit visual model cloud permission required");
     profile.validate()?;
     cancel.charge_inference(crate::planner::budget::Surface::Vision)?;
     invoke(&Request::VisualModel{profile:profile.clone(),fallback,query:query.into(),image},cancel,crate::perception_provider::worker_timeout(profile))
-}
-pub fn voice_cloud(intent:&str,cancel:&Cancel)->Result<Plan>{
-    voice_cloud_with_context(intent,None,cancel)
-}
-pub fn voice_cloud_with_context(intent:&str,context:Option<&[String]>,cancel:&Cancel)->Result<Plan>{
-    ensure!(intent.len()<=120,"voice transcript exceeds limit");
-    if let Some(names)=context{ensure!(crate::planner::voice_inventory(names.to_vec())?==names,"invalid context inventory");}
-    let plan:Plan=serde_json::from_value(invoke(&Request::VoiceCloud{intent:intent.into(),context:context.map(|n|n.to_vec())},cancel,Duration::from_secs(35))?)?;
-    crate::planner::validate_voice_context_plan(&plan,context)?;
-    Ok(plan)
 }
 fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel)->Result<T>{
     let escalated=matches!(request,Request::BrowserObjectiveCloud{profile:Some(_),..}
@@ -329,7 +313,6 @@ pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,repair:bool,canc
 }
 fn perform(req:Request)->Result<Value>{
     match req{
-        Request::Cloud{intent}=>Ok(serde_json::to_value(crate::planner::cloud(&intent)?)?),
         Request::VisualModel{profile,fallback,query,image}=>crate::perception_provider::infer(&profile,fallback,&query,&image),
         Request::SkillCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query,repair)?)?),
         Request::RecoveryCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query,repair)?)?),
@@ -343,7 +326,6 @@ fn perform(req:Request)->Result<Value>{
         Request::ObjectiveContract{query}=>Ok(serde_json::to_value(crate::planner::objective_contract(&query)?)?),
         Request::AcceptanceContract{query,repair}=>Ok(serde_json::to_value(crate::planner::acceptance_contract(&query,repair)?)?),
         Request::WorkflowCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query,repair)?)?),
-        Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};
             let plan=Plan{version:1,steps:vec![action]};

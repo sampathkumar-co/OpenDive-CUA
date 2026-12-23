@@ -1,7 +1,6 @@
-use anyhow::{ensure,Result};
-use opendive::{desktop::NativeDesktop,engine::{Cancel,Engine,Plan},memory::{Memory,BUDGET},planner,workspace::Workspace,policy::{Mode,Policy}};
+use anyhow::{ensure,Context,Result};
+use opendive::{desktop::NativeDesktop,engine::{Cancel,Engine,Plan},planner,workspace::Workspace,policy::{Mode,Policy}};
 use std::{env,path::PathBuf};
-use opendive::approval::consent;
 mod workspace_grants;
 
 fn main()->Result<()>{
@@ -94,53 +93,22 @@ fn main()->Result<()>{
     ensure!(voice_helper.is_none(),"local voice helper is Windows-only");
 
     let direct=intent.as_deref().and_then(planner::offline);
-    // Dry-run never opens/creates/evicts cache entries.
-    let memory=if !execute || direct.is_some() || plan_path.is_some() { None } else { cache.as_deref().map(|p|Memory::open(p,BUDGET)).transpose()? };
+    // Anything that needs a model runs as one objective: the same planning,
+    // authorization, condition checks and verification as the Workbench.
+    // Speech may ask for information, but it never changes anything.
+    if let Some(instruction)=voice_transcript.as_ref().or(intent.as_ref().filter(|_|direct.is_none())){
+        ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
+        if !signal_installed{opendive::engine::install_cli_signal_handler(&cancel)?;}
+        return opendive::adaptive::instruction(workspace.root(),cache.as_deref(),instruction,voice_transcript.is_some(),execute,&cancel);
+    }
     let mut source="explicit";
-    let plan=if let Some(transcript)=voice_transcript.as_deref(){
-        ensure!(voice_cloud,"voice network permission missing");
-        cancel.check()?;
-        let context=if voice_context{
-            ensure!(consent("Inspect selected workspace root names locally (no file contents)?",&cancel)?,
-                "voice context inspection denied");
-            cancel.check()?;
-            let observation=opendive::worker::action(&workspace,policy,&opendive::engine::Action::List{path:".".into()},&cancel)?;
-            cancel.check()?;
-            let entries:Vec<String>=serde_json::from_value(observation.get("entries").cloned().ok_or_else(||anyhow::anyhow!("missing root names"))?)?;
-            Some(opendive::planner::voice_inventory(entries)?)
-        }else{None};
-        let grounded=if let Some(names)=context.as_deref(){planner::grounded_voice_literal(transcript,names)?}else{None};
-        if let Some(p)=grounded{
-            cancel.check()?;
-            source="voice_grounded";
-            p
-        }else{
-        let destination=opendive::planner::planning_destination()?;
-        let prompt=if let Some(names)=context.as_ref(){
-            format!("Send this voice transcript and exact root names (no contents) to {destination}? {}",opendive::approval::display_json(&serde_json::json!({"transcript":transcript,"root_names":names}))?)
-        }else{format!("Send only this voice transcript to {destination}? {}",opendive::approval::display_json(transcript)?)};
-        ensure!(consent(&prompt,&cancel)?,"voice network consent denied");
-        cancel.check()?;
-        source="voice_cloud";
-        let p=opendive::worker::voice_cloud_with_context(transcript,context.as_deref(),&cancel)?;
-        cancel.check()?;
-        opendive::planner::validate_voice_context_plan(&p,context.as_deref())?;
-        p
-        }
-    }else if let Some(path)=plan_path{
+    let plan=if let Some(path)=plan_path{
         use std::io::Read;
         let mut b=Vec::new();std::fs::File::open(path)?.take(262145).read_to_end(&mut b)?;
         ensure!(b.len()<=262144,"plan file too large");serde_json::from_slice::<Plan>(&b)?
     }else{
-        let i=intent.as_deref().unwrap();
-        if let Some(p)=direct{source="offline";p}
-        else if let Some(p)=memory.as_ref().map(|m|m.recall(i,workspace.root())).transpose()?.flatten(){source="cache";p}
-        else{
-            ensure!(cloud,"unknown offline intent; cloud requires explicit --cloud");
-            opendive::engine::install_cli_signal_handler(&cancel)?;signal_installed=true;
-            ensure!(consent(&format!("Send this instruction to {}? {}",opendive::planner::planning_destination()?,opendive::approval::display_json(i)?),&cancel)?,"network consent denied");
-            cancel.check()?;source="cloud";let p=opendive::worker::cloud(i,&cancel)?;cancel.check()?;p
-        }
+        source="offline";
+        direct.context("missing instruction")?
     };
     policy.preflight(&plan)?;
     use sha2::{Digest,Sha256};
@@ -167,9 +135,5 @@ fn main()->Result<()>{
         })?;
     #[cfg(any(target_os="linux",windows))]
     drop(persistent);
-    if let (Some(m),Some(i))=(memory.as_ref(),intent.as_deref()){
-        let stored=m.remember_verified(i,engine.workspace.root(),&plan)?;
-        let (entries,bytes)=m.stats()?;println!("{}",serde_json::json!({"learned":stored,"entries":entries,"bytes":bytes}));
-    }
     Ok(())
 }

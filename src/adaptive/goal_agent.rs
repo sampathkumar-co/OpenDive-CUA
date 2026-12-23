@@ -202,7 +202,7 @@ fn research_recovery_budget()->Result<usize>{
 }
 
 const ACTIVE_LIMIT:Duration=Duration::from_secs(150);
-const TOTAL_LIMIT:Duration=Duration::from_secs(900);
+const TOTAL_LIMIT:Duration=Duration::from_secs(3600);
 
 /// Bounds the runtime's own work. Time spent waiting for the operator is
 /// bounded by each review's timeout and by the total, not charged as work.
@@ -232,7 +232,7 @@ impl<'a> ObjectiveSession<'a>{
     pub(super) fn cancel(&self)->&'a Cancel{self.cancel}
     fn check(&self)->Result<()>{
         self.cancel.check()?;
-        ensure!(!overdue(self.started,self.cancel),"objective time limit exceeded");
+        ensure!(!overdue(self.started,self.cancel),"objective time limit exceeded; verified results are kept, so start the task again to continue");
         Ok(())
     }
     pub(super) fn approve(&self,prompt:&str)->Result<()>{
@@ -1705,7 +1705,7 @@ mod tests{
         let cancel=Cancel::default();
         let ago=|seconds|Instant::now().checked_sub(Duration::from_secs(seconds));
         // A machine that booted moments ago cannot represent these instants.
-        let (Some(recent),Some(long),Some(ancient))=(ago(149),ago(151),ago(901)) else{return;};
+        let (Some(recent),Some(long),Some(ancient))=(ago(149),ago(151),ago(3601)) else{return;};
         assert!(!overdue(recent,&cancel)&&overdue(long,&cancel));
         {
             let _waiting=cancel.reviewing();
