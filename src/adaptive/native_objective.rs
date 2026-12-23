@@ -1363,6 +1363,8 @@ pub(super) struct WindowSurface{
     app:Option<super::app_access::App>,operator:Option<u32>,
     /// Choices of drop-downs that were opened, by control.
     choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
+    /// Windows this session worked in, with the names they went by, oldest first.
+    visited:Vec<(Window,u64,Vec<String>)>,said:String,
 }
 /// One control as Live sees it, and how to reach it.
 #[cfg(windows)]
@@ -1371,7 +1373,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![]};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1409,8 +1411,38 @@ impl WindowSurface{
     fn enter(&mut self,window:Window,windows:&[Window])->Result<()>{
         let (epoch,hosted)=self.identify(&window)?;
         self.known=windows.iter().map(|w|w.handle).filter(|handle|*handle!=window.handle).collect();
+        self.note(&window,epoch,None);
         (self.place,self.hosted)=(Some((window,epoch)),hosted);
         Ok(())
+    }
+    /// Remember a window, and what it is called.
+    fn note(&mut self,window:&Window,epoch:u64,name:Option<&str>){
+        let mut names=self.visited.iter().position(|(known,created,_)|known.handle==window.handle&&known.pid==window.pid&&*created==epoch).map(|at|self.visited.remove(at).2).unwrap_or_default();
+        for name in [Some(window.name.as_str()),self.app.as_ref().map(|app|app.name.as_str()),name].into_iter().flatten(){if !names.iter().any(|known|known==name){names.push(name.to_owned());}}
+        self.visited.push((window.clone(),epoch,names));
+        if self.visited.len()>16{self.visited.remove(0);}
+    }
+    /// The windows this session used that go by this name, newest first. Not the current one.
+    fn recall(&self,name:&str)->Vec<(Window,u64)>{
+        let here=self.place.as_ref().map(|(window,_)|window.handle);
+        self.visited.iter().rev().filter(|(window,_,names)|Some(window.handle)!=here&&names.iter().any(|known|known.eq_ignore_ascii_case(name)||known.len()>name.len()&&wording::names(known,name)))
+            .map(|(window,epoch,_)|(window.clone(),*epoch)).collect()
+    }
+    /// Continue in a window that is open already. False if it is gone.
+    fn turn_to(&mut self,wanted:&Window,epoch:Option<u64>)->Result<bool>{
+        let windows=self.windows()?;
+        let Some(window)=windows.iter().find(|w|w.handle==wanted.handle&&w.pid==wanted.pid&&w.class==wanted.class).cloned() else{return Ok(false);};
+        self.enter(window,&windows)?;
+        ensure!(epoch.is_none_or(|epoch|self.place.as_ref().is_some_and(|(_,created)|*created==epoch)),"the window now belongs to another program");
+        Ok(true)
+    }
+    /// Of several windows, the one whose title the user said.
+    fn meant(&self,name:&str,found:Vec<Window>)->Result<Window>{
+        if let [only]=found.as_slice(){return Ok(only.clone());}
+        // What every one of them is called tells none of them apart.
+        let said:Vec<&Window>=found.iter().filter(|window|window.name.split(" - ").next().is_some_and(|title|!title.eq_ignore_ascii_case(name)&&wording::names(&self.said,title.trim_end_matches(['*',' '])))).collect();
+        if let [only]=said.as_slice(){return Ok((*only).clone());}
+        Err(live::Several(name.to_owned()).into())
     }
     fn look(&mut self)->Result<()>{
         let Some((window,epoch))=self.place.clone() else{self.spots.clear();return Ok(());};
@@ -1543,13 +1575,64 @@ impl WindowSurface{
             target:Target::Document(target.clone()),press:Default::default()});
         Ok(())
     }
+    fn called(&mut self,name:&str){if let Some((window,epoch))=self.place.clone(){self.note(&window,epoch,Some(name));}}
     fn spot(&self,element:&live::Element)->Result<&Spot>{self.spots.get(element.at).filter(|spot|spot.element.key==element.key).context("stale control")}
 }
 #[cfg(windows)]
 impl live::Surface for WindowSurface{
     fn place(&self)->String{self.place.as_ref().map_or_else(||"no application is open yet".into(),|(window,_)|format!("window {:?}",window.name))}
     fn can_open(&self)->bool{true}
+    fn focus(&mut self,said:&str){self.said=said.to_owned();}
+    fn knows(&self,name:&str)->bool{!self.recall(name).is_empty()}
+    fn revisit(&mut self,element:&live::Element)->Result<bool>{
+        let handle=element.key.split('|').next().and_then(|handle|handle.parse::<u64>().ok());
+        let here=|place:&Option<(Window,u64)>,hosted:&Option<HostedScope>|place.as_ref().is_some_and(|(window,_)|Some(window.handle)==handle)||hosted.as_ref().is_some_and(|scope|Some(scope.child.handle)==handle);
+        if here(&self.place,&self.hosted){return Ok(true);}
+        // A hosted program is listed by its frame, so each used window is tried.
+        for (window,epoch,_) in self.visited.clone().into_iter().rev(){
+            if Some(window.handle)!=handle&&window.class!="ApplicationFrameWindow"{continue;}
+            if self.turn_to(&window,Some(epoch))?&&here(&self.place,&self.hosted){return Ok(true);}
+        }
+        Ok(false)
+    }
     fn open(&mut self,name:&str,ask:&dyn Fn(&str)->Result<()>)->Result<()>{
+        for (window,epoch) in self.recall(name){if self.turn_to(&window,Some(epoch))?{return Ok(());}}
+        crate::app_identity::query_valid(name)?;
+        ask(&format!("Look for this application among the open windows and in the Start menu? {}",crate::approval::display_json(&name)?))?;
+        let observed=self.run(&Action::DesktopAppCatalog{query:name.to_owned()})?;
+        ensure!(observed["verified"]==true,"the Start menu could not be read");
+        let apps:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
+        let programs:Vec<Option<String>>=serde_json::from_value(observed["programs"].clone())?;
+        // "Chrome" is how people call Google Chrome, as long as nothing else fits.
+        let exact:Vec<usize>=(0..apps.len()).filter(|&at|apps[at].name.eq_ignore_ascii_case(name)).collect();
+        let close:Vec<usize>=(0..apps.len()).filter(|&at|programs[at].is_some()&&wording::names(&apps[at].name,name)&&apps[at].name.split_whitespace().count()<=name.split_whitespace().count()+1).collect();
+        let chosen=match (exact.as_slice(),close.as_slice()){([only],_)|([],[only])=>Some(*only),([],_)=>None,_=>anyhow::bail!("more than one installed application is called {name}")};
+        let program=chosen.and_then(|at|programs[at].clone());
+        if chosen.is_none()||program.is_some(){
+            let windows=self.windows()?;
+            let here=self.place.as_ref().map(|(window,_)|window.handle);
+            let mut found=vec![];
+            let operator=self.operator;
+            for window in windows.iter().filter(|w|!w.name.is_empty()&&Some(w.handle)!=here&&operator!=Some(w.pid)){
+                let fits=match &program{
+                    Some(path)=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["image_path"].as_str()==Some(path.as_str())),
+                    // Not an application: part of the title of an open window.
+                    None=>wording::names(&window.name,name),
+                };
+                if fits{found.push(window.clone());}
+            }
+            if !found.is_empty(){let window=self.meant(name,found)?;ensure!(self.turn_to(&window,None)?,"that window was closed");self.called(name);return Ok(());}
+        }
+        if let (Some(at),Some(_))=(chosen,&program){
+            let action=Action::DesktopAppOpen{app:apps[at].clone()};
+            ask(&format!("Open this program from the Start menu? {}",crate::approval::display_json(&action)?))?;
+            let opened=self.run(&action)?;
+            ensure!(opened["verified"]==true,"the program did not open");
+            let window:Window=serde_json::from_value(opened["scope_proposal"]["window"].clone())?;
+            ensure!(self.turn_to(&window,opened["scope_proposal"]["root_process_created"].as_u64())?,"the opened window is no longer there");
+            self.called(name);
+            return Ok(());
+        }
         let app=activate_application(name,ask,&self.cancel)?;
         let windows=self.windows()?;
         let window=windows.iter().find(|w|w.handle==app.window.handle&&w.pid==app.window.pid&&w.class==app.window.class)
@@ -1557,6 +1640,7 @@ impl live::Surface for WindowSurface{
         self.enter(window,&windows)?;
         ensure!(self.place.as_ref().is_some_and(|(_,epoch)|*epoch==app.epoch),"the opened application changed");
         self._launched.push(app);
+        self.called(name);
         Ok(())
     }
     fn observe(&mut self)->Result<Vec<live::Element>>{
@@ -1587,6 +1671,7 @@ impl live::Surface for WindowSurface{
             (live::Do::Turn(true),Target::Uia(target)) if element.sort==live::Sort::Item=>Action::DesktopUiaPress{target:target.clone(),how:crate::semantic::UiaPress::Select},
             (live::Do::Turn(_),Target::Uia(target)) if spot.press==crate::semantic::UiaPress::Toggle=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
             (live::Do::Choose(choice),Target::Uia(target))=>Action::DesktopUiaChoose{target:target.clone(),value:Some(choice.clone())},
+            (live::Do::Enter,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:crate::semantic::UiaPress::Enter},
             (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
             _=>anyhow::bail!("this control cannot do that"),
         };

@@ -75,24 +75,32 @@ def windows():
 
 class App(live_real.Real, live_check.Live):
     def execute(self, timeout):
-        self.owned, self.handle = None, None
+        self.owned, self.handle, self.others = None, None, {}
         try:
+            # Another application of the test, for tasks that need two.
+            for place in self.case.get("beside", ()):
+                self.others[self.launch(place)] = place
             self.start()
             return self.drive(timeout)
         finally:
             self.close()
 
-    def start(self):
-        place = self.case["app"]
-        before = self.before = windows()
+    def launch(self, place):
+        before = windows()
         if place.get("single") and any(w["class"] == place["class"] and place["title"] in w["name"] for w in before.values()):
             raise AssertionError("this application is already open, so it was left alone")
         subprocess.Popen(place["command"])
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline and not self.handle:
+        deadline, handle = time.monotonic() + 25, None
+        while time.monotonic() < deadline and not handle:
             time.sleep(0.2)
-            self.handle = next((h for h, w in windows().items() if h not in before and w["class"] == place["class"] and place["title"] in w["name"]), None)
-        assert self.handle, "the window did not appear"
+            handle = next((h for h, w in windows().items() if h not in before and w["class"] == place["class"] and place["title"] in w["name"]), None)
+        assert handle, "the window did not appear"
+        return handle
+
+    def start(self):
+        place = self.case["app"]
+        self.handle = self.launch(place)
+        self.before = {h: w for h, w in windows().items() if h != self.handle}
         if place.get("size"):
             user.SetWindowPos(self.handle, None, 60, 40, *place["size"], 0x4)
         time.sleep(2)
@@ -107,6 +115,8 @@ class App(live_real.Real, live_check.Live):
                 live_real.close_tabs(self.handle, "^" + self.case["app"]["title"] + r"\.txt")
             user.PostMessageW(self.handle, 0x0010, 0, 0)
             time.sleep(1)
+        for handle in self.others:
+            user.PostMessageW(handle, 0x0010, 0, 0)
 
     def score(self, exit_code, timed_out):
         row = live_check.Live.score(self, exit_code, timed_out)
@@ -139,6 +149,13 @@ def cases(folder):
     calculator = {"command": [str(system / "System32/calc.exe")], "class": "ApplicationFrameWindow", "title": "Calculator", "single": True}
     explorer = {"command": [str(system / "explorer.exe"), str(folder)], "class": "CabinetWClass", "title": folder.name}
     characters = {"command": [str(system / "System32/charmap.exe")], "class": "#32770", "title": "Character Map", "single": True}
+    page = folder.parent / "page.html"
+    page.write_text("<title>OpenDive test page</title><h1>Order</h1><p>Order number: TX-5813</p><p><label>Search the page <input></label></p>", encoding="utf-8")
+    programs = [Path(os.environ[name]) for name in ("ProgramFiles", "ProgramFiles(x86)")]
+    # A browser with an empty profile of its own, so that no tab or account of the owner is near.
+    browser = lambda place, name: next(({"command": [str(root / place), f"--user-data-dir={folder.parent / name}", "--no-first-run", "--no-default-browser-check", "--disable-sync", page.as_uri()],
+                                         "class": "Chrome_WidgetWin_1", "title": "OpenDive test page"} for root in programs if (root / place).exists()), None)
+    edge, chrome = browser("Microsoft/Edge/Application/msedge.exe", "edge"), browser("Google/Chrome/Application/chrome.exe", "chrome")
     settings = {"command": [str(system / "explorer.exe"), "ms-settings:display"], "class": "ApplicationFrameWindow", "title": "Settings", "single": True,
                 "size": (560, 900), "private": True}
 
@@ -153,6 +170,11 @@ def cases(folder):
         {"id": "calculator-buttons", "app": calculator, "intent": "Press Eight, Multiply by, Seven and Equals", "judge": lambda run: display(run).endswith(" 56")},
         {"id": "calculator-own-words", "app": calculator, "intent": "Work out 12 times 7",
          "judge": lambda run: display(run).endswith(" 84")},
+        {"id": "two-apps-sum", "app": notepad(blank), "beside": [calculator], "intent": "Work out 23 times 4 in Calculator and write the answer in the document",
+         "second": "Use Calculator for 23 times 4, then type the result into my note", "judge": lambda run: text(run).strip() == "92"},
+        *({"id": f"two-apps-{name}", "app": notepad(blank), "beside": [place], "intent": "Copy the order number from OpenDive test page into the document",
+           "second": "Look at OpenDive test page and put its order number in my note", "judge": lambda run: text(run).strip().endswith("TX-5813")}
+          for name, place in (("edge", edge), ("chrome", chrome)) if place),
         {"id": "explorer-open", "app": explorer, "intent": "Open the Reports folder", "second": "Go into Reports", "judge": lambda run: run.title.startswith("Reports")},
         {"id": "explorer-below", "app": explorer, "intent": "Select branch-47",
          "judge": lambda run: [r["name"] for r in run.last if r["on"] and r["kind"] in ("ListItem", "DataItem") and "branch" in r["name"]] in (["branch-47.txt"], ["branch-47"])},

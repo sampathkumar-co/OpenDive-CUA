@@ -6,8 +6,11 @@
 #include <shobjidl.h>
 #include <shlobj.h>
 #include <propkey.h>
+#include <exdisp.h>
+#include <shldisp.h>
 #include <wrl/client.h>
 #include <cstring>
+#include <string>
 #include <stdexcept>
 #include <cwchar>
 #include <cstdint>
@@ -28,7 +31,7 @@ bool matches(const wchar_t* s,const wchar_t* q,bool exact){
 }
 }
 extern "C" {
-struct OdApp{uint16_t name[513],id[513];};
+struct OdApp{uint16_t name[513],id[513],target[1025];};
 }
 extern "C" const char* od_app_catalog(const uint16_t* query,uint32_t exact,OdApp* out,uint32_t cap,uint32_t* count,uint32_t* truncated,uint32_t* skipped) noexcept{
  try{
@@ -53,6 +56,9 @@ extern "C" const char* od_app_catalog(const uint16_t* query,uint32_t exact,OdApp
    if(*count==cap){*truncated=1;return nullptr;}
    auto& row=out[(*count)++];row={};
    std::memcpy(row.name,name.p,(wcslen(name.p)+1)*2);std::memcpy(row.id,id.p,(wcslen(id.p)+1)*2);
+   // The program that an ordinary Start menu entry stands for. Packaged ones have none.
+   Text target;
+   if(SUCCEEDED(props->GetString(PKEY_Link_TargetParsingPath,&target.p))&&target.p&&wcslen(target.p)<=1024)std::memcpy(row.target,target.p,(wcslen(target.p)+1)*2);
   }
   *truncated=1;return nullptr;
  }catch(const std::exception& e){return error(e.what());}catch(...){return error("unexpected catalog failure");}
@@ -68,4 +74,29 @@ extern "C" const char* od_app_activate(const uint16_t* id,uint32_t* pid) noexcep
   check(SUCCEEDED(h)&&process>0,"activation failed; outcome uncertain");
   *pid=process;return nullptr;
  }catch(const std::exception& e){return error(e.what());}catch(...){return error("activation outcome uncertain");}
+}
+
+// Open one Start menu entry through the desktop itself, so that the program belongs to
+// the user's session and not to OpenDive. No arguments and no verb are passed.
+extern "C" const char* od_app_open(const uint16_t* id) noexcept{
+ try{
+  check(id!=nullptr,"missing application identity");
+  Apartment apartment;
+  std::wstring path=L"shell:AppsFolder\\";path+=reinterpret_cast<const wchar_t*>(id);
+  ComPtr<IShellWindows> windows;
+  check(SUCCEEDED(CoCreateInstance(CLSID_ShellWindows,nullptr,CLSCTX_LOCAL_SERVER,IID_PPV_ARGS(windows.GetAddressOf()))),"the desktop is unavailable");
+  VARIANT where{};where.vt=VT_I4;where.lVal=CSIDL_DESKTOP;VARIANT none{};
+  long handle=0;ComPtr<IDispatch> found;
+  check(windows->FindWindowSW(&where,&none,SWC_DESKTOP,&handle,SWFO_NEEDDISPATCH,found.GetAddressOf())==S_OK&&found,"the desktop is unavailable");
+  ComPtr<IServiceProvider> services;ComPtr<IShellBrowser> browser;ComPtr<IShellView> view;ComPtr<IDispatch> background;
+  check(SUCCEEDED(found.As(&services))&&SUCCEEDED(services->QueryService(SID_STopLevelBrowser,IID_PPV_ARGS(browser.GetAddressOf())))
+   &&SUCCEEDED(browser->QueryActiveShellView(view.GetAddressOf()))&&SUCCEEDED(view->GetItemObject(SVGIO_BACKGROUND,IID_PPV_ARGS(background.GetAddressOf()))),"the desktop view is unavailable");
+  ComPtr<IShellFolderViewDual> folder;ComPtr<IDispatch> application;ComPtr<IShellDispatch2> shell;
+  check(SUCCEEDED(background.As(&folder))&&SUCCEEDED(folder->get_Application(application.GetAddressOf()))&&SUCCEEDED(application.As(&shell)),"the desktop shell is unavailable");
+  BSTR file=SysAllocString(path.c_str());check(file!=nullptr,"out of memory");
+  HRESULT h=shell->ShellExecute(file,none,none,none,none);
+  SysFreeString(file);
+  check(SUCCEEDED(h),"opening failed; outcome uncertain");
+  return nullptr;
+ }catch(const std::exception& e){return error(e.what());}catch(...){return error("opening outcome uncertain");}
 }

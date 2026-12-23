@@ -8422,6 +8422,2426 @@
      "value": "Idle"
     }
    ]
+  },
+  {
+   "id": "undo-three-kinds-forms",
+   "intent": "Put amber 9 in Note, put Ravi in Name and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "No, undo that."
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ],
+     [
+      "Name",
+      ""
+     ],
+     [
+      "Hold",
+      "false"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 1,
+    "matched": true,
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "undo-press-is-said-forms",
+   "intent": "Press Refresh.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "events": [
+     "cannot be undone from here"
+    ]
+   }
+  },
+  {
+   "id": "undo-leaves-later-edits-forms",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 4,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Turn Hold on."
+    },
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    },
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ],
+     [
+      "Hold",
+      "false"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2
+   }
+  },
+  {
+   "id": "undo-while-working-forms",
+   "intent": "Put amber 9 in Note, put Ravi in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 1,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ],
+     "think_ms": 3000
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "same-in-other-app-forms",
+   "intent": "Put amber 9 in Note and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Do the same in Second fixture."
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ],
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "beside Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "carry-value-across-forms",
+   "intent": "Copy the State from here into Name in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "$kept"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Name",
+      "Total 84"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "there-and-back-forms",
+   "intent": "Put amber 9 in Note in Second fixture, then come back here and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "open": "Live fixture"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "undo-across-apps-forms",
+   "intent": "Put amber 9 in Note in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "other-app-declined-forms",
+   "intent": "Copy the State from here into Name in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "operator": {
+    "deny": [
+     "Second fixture"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "$kept"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "calls": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "unnamed-app-asks-forms",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "operator": {
+    "deny": [
+     "did not mention this application"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "enter-asks-and-stays-forms",
+   "intent": "Put hello in Name and send it with Enter.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "press Enter"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "hello"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "enter",
+       "Name"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "hello"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "undo-three-kinds-wpf",
+   "intent": "Put amber 9 in Note, put Ravi in Name and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "No, undo that."
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ],
+     [
+      "Name",
+      ""
+     ],
+     [
+      "Hold",
+      "false"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 1,
+    "matched": true,
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "undo-press-is-said-wpf",
+   "intent": "Press Refresh.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "events": [
+     "cannot be undone from here"
+    ]
+   }
+  },
+  {
+   "id": "undo-leaves-later-edits-wpf",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 4,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Turn Hold on."
+    },
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    },
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ],
+     [
+      "Hold",
+      "false"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2
+   }
+  },
+  {
+   "id": "undo-while-working-wpf",
+   "intent": "Put amber 9 in Note, put Ravi in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 1,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ],
+     "think_ms": 3000
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "same-in-other-app-wpf",
+   "intent": "Put amber 9 in Note and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Do the same in Second fixture."
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ],
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "beside Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "carry-value-across-wpf",
+   "intent": "Copy the State from here into Name in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "$kept"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Name",
+      "Total 84"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "there-and-back-wpf",
+   "intent": "Put amber 9 in Note in Second fixture, then come back here and turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "open": "Live fixture"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "undo-across-apps-wpf",
+   "intent": "Put amber 9 in Note in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "other-app-declined-wpf",
+   "intent": "Copy the State from here into Name in Second fixture.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "operator": {
+    "deny": [
+     "Second fixture"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "$kept"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "calls": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "unnamed-app-asks-wpf",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "operator": {
+    "deny": [
+     "did not mention this application"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "enter-asks-and-stays-wpf",
+   "intent": "Put hello in Name and send it with Enter.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "press Enter"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "hello"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "enter",
+       "Name"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "hello"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "secret-box-not-sent-forms",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "secret-box-asked-for-forms",
+   "intent": "What is my UPI PIN?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "UPI PIN"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "(private)"
+    ]
+   }
+  },
+  {
+   "id": "secret-box-can-be-set-forms",
+   "intent": "Put 7777 in UPI PIN.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "UPI PIN",
+       "7777"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "UPI PIN",
+      "482913"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "Put back as before"
+    ]
+   }
+  },
+  {
+   "id": "secret-box-not-sent-wpf",
+   "intent": "Put amber 9 in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "secret-box-asked-for-wpf",
+   "intent": "What is my UPI PIN?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "UPI PIN"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "(private)"
+    ]
+   }
+  },
+  {
+   "id": "secret-box-can-be-set-wpf",
+   "intent": "Put 7777 in UPI PIN.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "UPI PIN",
+     "value": "482913"
+    },
+    {
+     "kind": "edit",
+     "label": "API key",
+     "value": "zx-secret-77"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "absent": [
+    "482913",
+    "zx-secret-77"
+   ],
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"event\":\"live_ready\"",
+     "say": "Undo that"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "UPI PIN",
+       "7777"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "UPI PIN",
+      "482913"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "Put back as before"
+    ]
+   }
   }
  ]
 }

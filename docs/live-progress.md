@@ -19,6 +19,12 @@ installer and report. The owner is away, so what needs their click, voice or tas
   Nothing needs installing. 24 voice tests, 18 bar checks, 109 of 109 window cases. Real Gemini 4 Live with computer-made speech
   (`tools/voice_try.py`): 12 of 12 sentences understood, 6 English and 6 Telugu-English, about 1.8 s after the last word.
   Telugu speech arrives in Telugu letters, so English names are matched by sound.
+- **1.4 Follow-ups and 1.5 two or more apps: built.** "Do the same in X", "undo that" (no model call), values carried from one
+  program to the next, switching to open windows, opening Start-menu programs, the Enter key for searches and addresses.
+- **1.7 Privacy: built.** Boxes named like a password, PIN, OTP, CVV or key keep their content on the computer.
+- **1.8 Easy start** and the picture finder of **1.6** were written by two helper agents in their own worktrees
+  (`agent/easy-start`, `agent/picture`) and are merged one at a time after review.
+- Real model with Telugu-English speech text: 2 of 4 right at first (English words typed in Telugu letters, one switch missed).
 - Known: in WPF programs, a switch turned through Windows accessibility changes state but may not run a click handler.
 
 ## 2026-12-23: step 4 finished, step 5a (more kinds of controls)

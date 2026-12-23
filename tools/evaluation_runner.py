@@ -451,9 +451,17 @@ class Run:
 
     def open_window(self):
         """Compile once, start the owned application and wait until it is really on screen."""
+        self.beside = None
+        self.window_log = self.folder / "window-events.txt"
+        self.owned, self.window = self.start_window(self.case["window"], self.window_log)
+        # Another application, for tasks that need two. It is behind the first one.
+        if "beside" in self.case:
+            self.beside_log = self.folder / "beside-events.txt"
+            self.beside, _ = self.start_window(self.case["beside"], self.beside_log)
+
+    def start_window(self, window, log):
         import ctypes
         from ctypes import wintypes
-        window = self.case["window"]
         modern = window.get("toolkit") == "wpf"
         code = WINDOW_WPF if modern else WINDOW
         # A kept folder may hold the program of an earlier version.
@@ -466,10 +474,9 @@ class Run:
                 else ["System.Windows.Forms.dll", "System.Drawing.dll"]
             subprocess.run([str(compiler), "/nologo", "/target:winexe", f"/lib:{compiler.parent}", *(f"/r:{part}" for part in parts),
                             f"/out:{fixture}", str(source)], check=True)
-        self.window_log = self.folder / "window-events.txt"
         title = f"{window['title']} {uuid4().hex[:8]}"
         controls = [text for control in window["controls"] for text in (control["kind"], control.get("label", ""), control["value"])]
-        self.owned = subprocess.Popen([str(fixture), title, str(self.window_log), *controls])
+        owned = subprocess.Popen([str(fixture), title, str(log), *controls])
         user = ctypes.WinDLL("user32", use_last_error=True)
         user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
         user.FindWindowW.restype = wintypes.HWND
@@ -477,11 +484,10 @@ class Run:
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             handle = user.FindWindowW(None, title)
-            if handle and self.window_log.exists():
+            if handle and log.exists():
                 name = ctypes.create_unicode_buffer(256)
                 assert user.GetClassNameW(handle, name, len(name))
-                self.window = {"label": window["title"], "window": {"pid": self.owned.pid, "class": name.value, "name": title}}
-                return
+                return owned, {"label": window["title"], "window": {"pid": owned.pid, "class": name.value, "name": title}}
             time.sleep(0.05)
         raise AssertionError("the owned window did not appear")
 
@@ -536,6 +542,9 @@ class Run:
                 self.open_window()
             return self.drive(timeout)
         finally:
+            if getattr(self, "beside", None):
+                self.beside.kill()
+                self.beside.wait()
             if self.owned:
                 self.owned.kill()
                 self.owned.wait()
@@ -604,6 +613,8 @@ class Run:
         if self.owned:
             assert self.owned.poll() is None, "the owned window closed during the case"
             self.page_events += [line.split("\t", 1) for line in self.window_log.read_text(encoding="utf-8").splitlines()]
+            if getattr(self, "beside", None):
+                self.page_events += [["beside " + part for part in line.split("\t", 1)[:1]] + line.split("\t", 1)[1:] for line in self.beside_log.read_text(encoding="utf-8").splitlines()]
         expected_page = witness.get("page", [])
         # Compare the last value of each control, and every control that was touched.
         final_page = list({control: [control, value] for control, value in self.page_events}.values())

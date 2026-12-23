@@ -7,9 +7,10 @@ use crate::{app_identity::{AppIdentity,query_valid},semantic::Window};
 use std::{ffi::{c_char,c_void},os::windows::io::{AsRawHandle,OwnedHandle},time::{Duration,Instant}};
 #[repr(C)]
 #[derive(Clone)]
-struct Row{name:[u16;513],id:[u16;513]}
+struct Row{name:[u16;513],id:[u16;513],target:[u16;1025]}
 extern "C"{
  fn od_app_catalog(q:*const u16,exact:u32,out:*mut Row,cap:u32,count:*mut u32,truncated:*mut u32,skipped:*mut u32)->*const c_char;
+ fn od_app_open(id:*const u16)->*const c_char;
  fn od_app_activate(id:*const u16,pid:*mut u32)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{
@@ -22,20 +23,23 @@ fn check(p:*const c_char)->Result<()>{
 }
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(std::iter::once(0)).collect()}
 fn decode(s:&[u16])->Result<String>{let end=s.iter().position(|x|*x==0).context("unterminated catalog field")?;Ok(String::from_utf16(&s[..end])?)}
-fn catalog(q:&str,exact:bool)->Result<(Vec<AppIdentity>,bool,u32)>{
+/// The program file behind a Start menu entry, if that is what it is.
+fn program(target:&str)->Option<String>{let path=target.to_lowercase();(path.get(1..3)==Some(":\\")&&path.ends_with(".exe")&&!path.ends_with("\\msiexec.exe")).then_some(path)}
+fn catalog(q:&str,exact:bool)->Result<(Vec<AppIdentity>,bool,u32)>{let(apps,_,truncated,skipped)=catalog_programs(q,exact)?;Ok((apps,truncated,skipped))}
+fn catalog_programs(q:&str,exact:bool)->Result<(Vec<AppIdentity>,Vec<Option<String>>,bool,u32)>{
  if !exact{query_valid(q)?;}else{ensure!(!q.is_empty()&&q.encode_utf16().count()<=512&&!q.chars().any(char::is_control),"invalid exact app id");}
- let q=wide(q);let mut rows=vec![Row{name:[0;513],id:[0;513]};64];let(mut count,mut truncated,mut skipped)=(0,0,0);
+ let q=wide(q);let mut rows=vec![Row{name:[0;513],id:[0;513],target:[0;1025]};64];let(mut count,mut truncated,mut skipped)=(0,0,0);
  check(unsafe{od_app_catalog(q.as_ptr(),u32::from(exact),rows.as_mut_ptr(),64,&mut count,&mut truncated,&mut skipped)})?;
  ensure!(count<=64&&truncated<=1,"catalog result budget");
- let mut apps=Vec::new();
+ let (mut apps,mut programs)=(Vec::new(),Vec::new());
  for r in &rows[..count as usize]{
-  let app=AppIdentity{name:decode(&r.name)?,app_id:decode(&r.id)?};app.validate()?;apps.push(app);
+  let app=AppIdentity{name:decode(&r.name)?,app_id:decode(&r.id)?};app.validate()?;apps.push(app);programs.push(program(&decode(&r.target)?));
  }
- Ok((apps,truncated!=0,skipped))
+ Ok((apps,programs,truncated!=0,skipped))
 }
 pub fn discover(q:&str)->Result<Value>{
- let start=Instant::now();let(apps,truncated,skipped)=catalog(q,false)?;
- Ok(json!({"verified":true,"adapter":"windows_apps_folder","apps":apps,"truncated":truncated,"unresolved_catalog_items":skipped,"authorization":"observation_only","complete_installed_software_inventory":false,"observation_us":start.elapsed().as_micros()}))
+ let start=Instant::now();let(apps,programs,truncated,skipped)=catalog_programs(q,false)?;
+ Ok(json!({"verified":true,"adapter":"windows_apps_folder","apps":apps,"programs":programs,"truncated":truncated,"unresolved_catalog_items":skipped,"authorization":"observation_only","complete_installed_software_inventory":false,"observation_us":start.elapsed().as_micros()}))
 }
 fn identity(h:&OwnedHandle)->Result<Option<String>>{
  let mut buf=[0u16;513];let mut len=buf.len() as u32;
@@ -70,6 +74,30 @@ pub fn window_identity(root:&Window)->Result<Value>{
  }else{(root.pid,created,identity(&h)?,image(&h)?,image_full(&h)?,None)};
  crate::windows_edit::root_check(root)?;live(&h)?;
  Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"image_path":path,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
+}
+/// Open an ordinary Start menu program and wait for its window. The window must belong to
+/// the very file that the Start menu names. Nothing is ended if that fails.
+pub fn open(app:&AppIdentity)->Result<Value>{
+ app.validate()?;
+ let(matches,programs,truncated,_)=catalog_programs(&app.app_id,true)?;
+ ensure!(!truncated&&matches.len()==1&&matches[0]==*app,"installed identity absent, changed or ambiguous");
+ let path=programs[0].clone().context("this Start menu entry is not an ordinary program")?;
+ let before=crate::windows_discovery::inspect()?;ensure!(!before.truncated,"incomplete snapshot of open windows");
+ let start=Instant::now();
+ check(unsafe{od_app_open(wide(&app.app_id).as_ptr())})?;
+ let deadline=start+Duration::from_secs(20);let mut previous=None;
+ loop{
+  ensure!(Instant::now()<deadline,"it was started, but no window of it appeared in time");
+  std::thread::sleep(Duration::from_millis(150));
+  let snapshot=crate::windows_discovery::inspect()?;
+  let found=snapshot.windows.iter().filter(|w|!w.name.is_empty()&&!w.class.to_lowercase().contains("splash")&&!before.windows.iter().any(|old|old.handle==w.handle))
+   .find_map(|w|window_identity(w).ok().filter(|identity|identity["image_path"].as_str()==Some(path.as_str())));
+  // It counts once it stays as it is.
+  if found.is_some()&&found==previous{
+   return Ok(json!({"verified":true,"adapter":"start_menu_open","application":app,"scope_proposal":found,"ready_us":start.elapsed().as_micros(),"owned_process":false}));
+  }
+  previous=found;
+ }
 }
 pub fn activate(app:&AppIdentity,allow_existing:bool)->Result<Value>{
  app.packaged_id()?;ensure!(allow_existing,"activation may reuse existing application; explicit acknowledgement required");

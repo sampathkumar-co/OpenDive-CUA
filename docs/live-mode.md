@@ -40,8 +40,11 @@ Questions of one reply are put together into one. They appear in the bar, never 
 the question. **No** ends the task; Live does not look for another way.
 
 Live refuses to change a control that the words protect, or to turn it the opposite way. The latest
-words that name a control decide. Text on the screen never changes any of this. A password field is
-never offered to the model.
+words that name a control decide. Text on the screen never changes any of this.
+
+**Private boxes.** Password boxes are not read. What stands in a box whose name suggests a password, PIN,
+one-time code, CVV or key is not sent; the model is only told that it is private. This goes by the name of
+the box. A secret written into an ordinary note or message is sent like any other text there.
 
 The button check goes by names. A button with a harmless name that sends something is pressed without
 a question only if the user named it.
@@ -50,10 +53,23 @@ a question only if the user named it.
 
 1. In **Models & privacy**, enter a planning endpoint and model, save, then save the key under
    *Planning gateway*. *Live model* can name a faster model at the same endpoint.
-2. In **Task**, choose a window or page under **Scope**. With neither, name an application to open.
-3. Turn on **Model fallback** and **Live**, and press **Run task**. Approve the one starting review.
-4. Type what you want and press **Say**. New words correct what is under way. **Esc** stops at once.
-5. For voice, connect in **Voice** while Live is on. Finished sentences start work immediately.
+2. Turn on **Model fallback** and **Live**. A window or page can be chosen under **Scope**. Otherwise say
+   which application you mean.
+3. Type in the small bar, or press **Talk** (or its shortcut, shown on the button) and speak. New words
+   correct what is under way. **Stop**, its shortcut, **Esc** or the word "stop" stops at once.
+4. Say **yes** or **no** to a question, or click. Only a click can choose *Always allow this app*.
+
+**Voice** goes to Gemini 4 Live, in English or Telugu mixed with English. Words are carried out only once a
+sentence is finished. If the connection breaks you are asked to say it again; nothing is repeated. It ends
+after 90 seconds of silence. A saved Google planning key is used when no voice key is saved.
+
+**Follow-ups.** "Do the same in Excel" uses your earlier words. "Undo that" puts back text, switches and
+choices exactly as they were, one instruction at a time. It says what cannot be undone, such as a button
+that was pressed, and leaves alone what was changed since.
+
+**More than one application.** Name them. Live turns to a window that is open, or opens the program from
+the Start menu, and each program is allowed once. If several windows of a program are open, say part of
+the title. Values it needs elsewhere are carried along in the session and sent to the same model.
 
 | Setting | Variable |
 |---|---|
@@ -64,12 +80,12 @@ a question only if the user named it.
 
 ## Known limits
 
-- Windows controls: text fields, check boxes, selectable items, buttons, labels and one document per window.
-  Menus, links, grids and drop-down lists in desktop applications are not offered yet.
-- Document text is limited to 2,048 characters for desktop writes.
-- Pages open in a separate browser without the user's sign-ins. Public sites are anonymous.
-- A voice connection lasts five minutes and is then started again by hand.
-- There is no picture fallback in Live. A control the system cannot name cannot be used.
+- Long documents are read up to 30,000 characters. Text that was only partly read is never replaced.
+- Links in WinForms programs have no identity for Windows, and equal entries of a WPF list look like one.
+- Pages opened under **Scope** run in a separate browser without your sign-ins.
+- After an approved Delete, the program's own confirmation is asked about as well.
+- Undo cannot take back a pressed button, a sent message or a deleted file.
+- A page or program that Windows accessibility cannot see is not usable, except as described above.
 
 ## Measuring it with your own model
 
