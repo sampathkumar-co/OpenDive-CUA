@@ -114,6 +114,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed += 'app-access' }
             python tools/test_live_bar.py $binary live-evidence/live-bar.json
             if ($LASTEXITCODE -ne 0) { $failed += 'live-bar' }
+            python tools/test_easy_start.py --window
+            if ($LASTEXITCODE -ne 0) { $failed += 'easy-start' }
             python tools/test_live_real.py $binary live-evidence/real-runner.json
             if ($LASTEXITCODE -ne 0) { $failed += 'real-runner' }
           }

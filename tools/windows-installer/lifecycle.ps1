@@ -29,20 +29,24 @@ $binary = Join-Path $dest 'opendive.exe'
 $expectedHash = (Get-FileHash -LiteralPath (Join-Path $Stage 'opendive.exe')).Hash
 if ((Get-FileHash -LiteralPath $binary).Hash -ne $expectedHash) { throw 'Installed executable hash mismatch' }
 if (-not (Test-Path -LiteralPath (Join-Path $dest 'operator_app.py') -PathType Leaf)) { throw 'Installed workbench missing' }
-$installedModules = 'operator_voice.py', 'voice_live.py', 'voice_audio.py', 'voice_text.py'
+$installedModules = 'live_bar.py', 'operator_voice.py', 'voice_live.py', 'voice_audio.py', 'voice_socket.py', 'voice_text.py'
 foreach ($module in $installedModules) {
     $expectedModule = (Get-FileHash -LiteralPath (Join-Path $Stage $module)).Hash
     if ((Get-FileHash -LiteralPath (Join-Path $dest $module)).Hash -ne $expectedModule) {
-        throw "Installed voice module hash mismatch: $module"
+        throw "Installed module hash mismatch: $module"
     }
 }
 Push-Location $dest
 try {
-    & $python -B -c 'import operator_app, operator_voice, voice_audio, voice_live, voice_text'
+    & $python -B -c 'import live_bar, operator_app, operator_voice, voice_audio, voice_live, voice_socket, voice_text'
     if ($LASTEXITCODE -ne 0) { throw 'Installed workbench imports failed' }
 } finally {
     Pop-Location
 }
+$liveLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenDive Development\OpenDive Live.lnk'
+if (-not (Test-Path -LiteralPath $liveLink)) { throw 'OpenDive Live is missing from the Start menu' }
+if (-not (New-Object -ComObject WScript.Shell).CreateShortcut($liveLink).Arguments.EndsWith(' --live')) { throw 'The OpenDive Live shortcut does not start Live' }
+if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenDive Live.lnk')) { throw 'A desktop shortcut was made without being chosen' }
 & $binary vision-providers | Set-Content (Join-Path $out 'installed-runtime.json')
 if ($LASTEXITCODE -ne 0) { throw 'Installed runtime command failed' }
 

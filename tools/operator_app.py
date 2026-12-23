@@ -169,6 +169,46 @@ class StopEvent:
         self.close_handle(self.handle)
 
 
+class OpenOnce:
+    """One Live start per data folder. A later one asks the first to show itself."""
+    def __init__(self, data):
+        dll = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = function(dll, "CreateEventW", [ctypes.c_void_p, W.BOOL, W.BOOL, W.LPCWSTR], W.HANDLE)
+        self.signal = function(dll, "SetEvent", [W.HANDLE], W.BOOL)
+        self.wait = function(dll, "WaitForSingleObject", [W.HANDLE, W.DWORD], W.DWORD)
+        self.close_handle = function(dll, "CloseHandle", [W.HANDLE], W.BOOL)
+        name = "Local\\OpenDiveLive-" + hashlib.sha256(os.path.normcase(str(data)).encode()).hexdigest()
+        self.handle = create(None, False, False, name)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.first = ctypes.get_last_error() != 183
+
+    def ask_first(self):
+        # The program just started by the user may pass on its right to come to the front.
+        function(ctypes.WinDLL("user32"), "AllowSetForegroundWindow", [W.DWORD], W.BOOL)(0xFFFFFFFF)
+        self.signal(self.handle)
+
+    def asked(self):
+        return self.wait(self.handle, 0) == 0
+
+    def close(self):
+        self.close_handle(self.handle)
+
+
+def live_missing(profile, has_key):
+    """What a Live start still needs, in words, and the credential it belongs to."""
+    endpoint = profile.get("OPENDIVE_PLANNING_ENDPOINT", "")
+    missing = [] if profile.get("OPENDIVE_MODEL") else ["Planning model"]
+    if not endpoint:
+        # Without an endpoint the engine uses OpenAI and its key.
+        if has_key("OpenAI"):
+            return missing, "OpenAI"
+        return ["Planning endpoint", *missing, "Planning gateway key"], "Planning gateway"
+    if urlsplit(endpoint).hostname not in {"127.0.0.1", "::1", "localhost"} and not has_key("Planning gateway"):
+        missing.append("Planning gateway key")
+    return missing, "Planning gateway"
+
+
 def load(path, default):
     try:
         with path.open("rb") as source:
@@ -196,6 +236,8 @@ def save(path, value):
 
 class Workbench:
     live_session, live = False, None
+    # Set only by a start with --live.
+    once, bar_first, live_waiting = None, False, False
     def __init__(self, root, binary, data=None):
         self.root, self.binary = root, binary
         self.data = data or Path(os.environ["LOCALAPPDATA"]) / "OpenDive"
@@ -405,6 +447,8 @@ class Workbench:
     def model_panel(self,pane):
         pane.columnconfigure(1,weight=1)
         ttk.Label(pane,text="Models & privacy",style="Heading.TLabel").grid(row=0,column=0,sticky="w",pady=(0,12))
+        self.needed=tk.StringVar()
+        ttk.Label(pane,textvariable=self.needed,foreground="#ffd08a",wraplength=560).grid(row=0,column=1,sticky="w",pady=(0,12))
         for i,(label,key) in enumerate(PROFILES.items(),1):
             ttk.Label(pane,text=label).grid(row=i,column=0,sticky="w",padx=(0,12),pady=4)
             ttk.Entry(pane,textvariable=self.fields[key]).grid(row=i,column=1,sticky="ew",pady=4)
@@ -738,6 +782,8 @@ class Workbench:
             profile=self.validated_profile()
             save(self.data/"providers.json",profile)
             self.status.set("Provider settings saved")
+            if self.live_waiting:
+                self.open_live()
         except (OSError,ValueError) as error:
             self.status.set(str(error))
 
@@ -751,6 +797,8 @@ class Workbench:
             else:
                 self.vault.write(target,self.key_entry.get())
             self.status.set("Credential Manager updated")
+            if self.live_waiting:
+                self.open_live()
         except (OSError,ValueError) as error:
             self.status.set(str(error))
         finally:
@@ -817,9 +865,54 @@ class Workbench:
         self.bar.tell("Thinking",instruction[:60])
         self.send({"say":" ".join(instruction.split())})
 
+    def open_live(self):
+        """Show the small bar with Live on. This starts no task, sends nothing and opens no microphone."""
+        self.bar_first=True
+        slot="Planning gateway"
+        try:
+            self.validated_profile()
+            saved=load(self.data/"providers.json",{})
+            missing,slot=live_missing(saved,lambda name:bool(self.vault.read(self.vault.target(KEYS[name],saved))))
+            problem="Live still needs: "+", ".join(missing)+". Enter and save it here." if missing else ""
+        except (OSError,ValueError) as error:
+            problem=f"Live cannot use the saved settings: {error}"
+        self.live_waiting=bool(problem)
+        self.needed.set(problem)
+        if problem:
+            self.status.set(problem)
+            self.key_slot.set(slot)
+            self.tabs.select(1)
+            self.show_window()
+            return
+        self.cloud.set(True)
+        self.live.set(True)
+        self.status.set("Live is ready. Type in the small bar, or press Talk there.")
+        self.bar.tell("Ready","type below, or press Talk")
+        self.bar.show()
+        if self.root.state()=="withdrawn":
+            self.root.iconify()
+
+    def opened_again(self):
+        """The Live shortcut was used while this copy is open."""
+        if self.live_waiting:
+            self.show_window()
+            return
+        self.bar.show()
+        # Coming to the front would take the keyboard from a task that is under way.
+        if not self.process:
+            self.show_window()
+
+    def not_started(self,text):
+        self.status.set(text)
+        if self.bar_first:
+            # The main window, which holds the full text, may be minimised.
+            self.bar.tell("Not started",text)
+            if not self.process:
+                self.show_window()
+
     def run_live(self,instruction,origin=None):
         if len(instruction.encode())>4096:
-            self.status.set("Enter an instruction of up to 4096 bytes")
+            self.not_started("Enter an instruction of up to 4096 bytes")
             return
         if self.live_session and self.process:
             if instruction:
@@ -827,14 +920,14 @@ class Workbench:
                 self.task.set("")
             return
         if self.process:
-            self.status.set("Wait for the current task to end, then start Live")
+            self.not_started("Wait for the current task to end, then start Live")
             return
         if not self.cloud.get():
-            self.status.set("Live needs a model. Turn on Model fallback.")
+            self.not_started("Live needs a model. Turn on Model fallback.")
             return
         offer=self.route_offer or {}
         if set(offer)-{"browser","desktop"} or len(offer)>1:
-            self.status.set("Live works in one page or one window. With neither selected, name the application to open.")
+            self.not_started("Live works in one page or one window. With neither selected, name the application to open.")
             return
         request={"stay":True,"visible":True,"strict":APPROVALS[self.approvals.get()]=="strict","operator_pid":os.getpid(),
                  "allowed":[app["id"] for app in self.allowed.read()],**offer}
@@ -846,6 +939,8 @@ class Workbench:
             self.closed_question=0
             self.bar.tell("Thinking" if instruction else "Working","" if instruction else "getting ready")
             self.bar.show()
+        else:
+            self.not_started(self.status.get())
 
     def remember(self,name,value):
         self.preferences[name]=value
@@ -878,6 +973,8 @@ class Workbench:
 
     def watch_bar(self):
         self.bar.poll()
+        if self.once and self.once.asked():
+            self.opened_again()
         self.root.after(40,self.watch_bar)
 
     def run_task(self,checkpoint=None):
@@ -1499,11 +1596,23 @@ class Workbench:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("binary",type=Path)
+    parser.add_argument("--live",action="store_true",help="open the small Live bar, with this window minimised")
     args=parser.parse_args()
     if sys.platform!="win32":
         raise SystemExit("Windows required")
+    if args.live:
+        once=OpenOnce(Path(os.environ["LOCALAPPDATA"])/"OpenDive")
+        if not once.first:
+            once.ask_first()
+            print("OpenDive Live is already open.")
+            return
     root=tk.Tk()
-    Workbench(root,args.binary.resolve(strict=True))
+    if args.live:
+        root.withdraw()
+    app=Workbench(root,args.binary.resolve(strict=True))
+    if args.live:
+        app.once=once
+        app.open_live()
     root.mainloop()
 
 

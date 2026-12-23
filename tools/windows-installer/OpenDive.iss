@@ -49,8 +49,12 @@ Source: "{#StageDir}\voice\voice_pipeline.py"; DestDir: "{app}\voice"; Flags: ig
 Source: "{#StageDir}\voice\client.html"; DestDir: "{app}\voice"; Flags: ignoreversion
 [InstallDelete]
 Type: files; Name: "{group}\OpenDive Development.lnk"
+[Tasks]
+Name: "desktoplive"; Description: "Put OpenDive Live on the desktop"; Flags: unchecked
 [Icons]
 Name: "{group}\OpenDive"; Filename: "{code:PythonWindowedPath}"; Parameters: """{app}\operator_app.py"" ""{app}\opendive.exe"""; WorkingDir: "{app}"
+Name: "{group}\OpenDive Live"; Filename: "{code:PythonWindowedPath}"; Parameters: """{app}\operator_app.py"" ""{app}\opendive.exe"" --live"; WorkingDir: "{app}"
+Name: "{autodesktop}\OpenDive Live"; Filename: "{code:PythonWindowedPath}"; Parameters: """{app}\operator_app.py"" ""{app}\opendive.exe"" --live"; WorkingDir: "{app}"; Tasks: desktoplive
 Name: "{group}\Read first"; Filename: "{app}\START-HERE.txt"
 [Code]
 var RuntimePage: TInputFileWizardPage;
