@@ -574,6 +574,8 @@ impl Store{
         for e in fs::read_dir(root.root())?{
             let e=e?;let name=e.file_name().into_string().map_err(|_|anyhow::anyhow!("unexpected cache filename"))?;
             if name=="writer.lock"{continue;}
+            // Verified objective plans share this directory, with their own reader.
+            if name.strip_suffix(".objective").is_some_and(hex){continue;}
             let id=name.strip_suffix(".skill").filter(|s|hex(s)).context("cache is not dedicated")?;
             let m=fs::symlink_metadata(e.path())?;
             ensure!(regular(&m)&&m.len()<=MAX_RECORD as u64,"unsafe cache record");
@@ -1220,13 +1222,18 @@ fn library_cli(a:&[std::ffi::OsString])->Result<()>{
     if a[1]=="delete"{
         let key=a[4].to_str().context("invalid skill key encoding")?;
         ensure!(hex(key),"invalid skill record key");
-        let recipe=store.recipes.get(key).context("skill record missing")?.descriptor()?;
+        let objective=crate::adaptive::stored_objective_plans(cache).into_iter().find(|(stored,_)|stored==key);
+        let recipe=match &objective{
+            Some((_,descriptor))=>descriptor.clone(),
+            None=>serde_json::to_value(store.recipes.get(key).context("skill record missing")?.descriptor()?)?,
+        };
         ensure!(consent(&format!("Delete this exact skill record? {}",crate::approval::display_json(&serde_json::json!({"key":key,"recipe":recipe}))?),&cancel)?,"skill deletion declined");
         cancel.check()?;
-        store.remove(key)?;
+        if objective.is_some(){crate::adaptive::remove_objective_plan(cache,key)?;}else{store.remove(key)?;}
         println!("{}",serde_json::json!({"event":"skill_deleted","key":key}));
     }else{
-        let recipes=store.recipes.iter().map(|(key,recipe)|Ok(serde_json::json!({"key":key,"descriptor":recipe.descriptor()?}))).collect::<Result<Vec<_>>>()?;
+        let mut recipes=store.recipes.iter().map(|(key,recipe)|Ok(serde_json::json!({"key":key,"descriptor":recipe.descriptor()?}))).collect::<Result<Vec<_>>>()?;
+        recipes.extend(crate::adaptive::stored_objective_plans(cache).into_iter().map(|(key,descriptor)|serde_json::json!({"key":key,"descriptor":descriptor})));
         println!("{}",serde_json::json!({"event":"skill_library","recipes":recipes,"stats":store.stats()}));
     }
     Ok(())

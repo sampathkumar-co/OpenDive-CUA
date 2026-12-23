@@ -326,6 +326,17 @@ pub struct Cancel {
     #[cfg(windows)]
     event:Arc<Option<std::os::windows::io::OwnedHandle>>,
     planning:Option<Arc<std::sync::Mutex<PlanningBudget>>>,
+    // Finished operator waits, and the start of the current one.
+    reviews:Arc<std::sync::Mutex<(std::time::Duration,Option<std::time::Instant>)>>,
+}
+
+pub(crate) struct Reviewing<'a>(&'a Cancel);
+impl Drop for Reviewing<'_>{
+    fn drop(&mut self){
+        if let Ok(mut reviews)=self.0.reviews.lock(){
+            if let Some(started)=reviews.1.take(){reviews.0+=started.elapsed();}
+        }
+    }
 }
 
 struct PlanningBudget {
@@ -338,7 +349,7 @@ struct PlanningBudget {
 
 impl Default for Cancel{
     fn default()->Self{
-        Self{stopped:Arc::new(AtomicBool::new(false)),#[cfg(windows)] event:Arc::new(cancel_event::create()),planning:None}
+        Self{stopped:Arc::new(AtomicBool::new(false)),#[cfg(windows)] event:Arc::new(cancel_event::create()),planning:None,reviews:Default::default()}
     }
 }
 // The Linux CLI signal handler performs only a lock-free atomic store.
@@ -394,6 +405,15 @@ impl Cancel {
             inference:crate::planner::budget::Limits::configured()?.map(crate::planner::budget::Ledger::new),
         })));
         Ok(self)
+    }
+
+    /// Mark a wait for the operator until the guard drops.
+    pub(crate) fn reviewing(&self)->Reviewing<'_>{
+        if let Ok(mut reviews)=self.reviews.lock(){reviews.1=Some(std::time::Instant::now());}
+        Reviewing(self)
+    }
+    pub(crate) fn review_time(&self)->std::time::Duration{
+        self.reviews.lock().map_or_else(|_|Default::default(),|reviews|reviews.0+reviews.1.map_or_else(Default::default,|started|started.elapsed()))
     }
 
     pub(crate) fn planning_available(&self,escalation:Option<u8>)->bool{

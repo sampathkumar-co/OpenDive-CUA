@@ -84,12 +84,14 @@ impl Prompt{
 
 pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
+    let _waiting=cancel.reviewing();
     let prompt=Prompt::emit(prompt,None)?;
     prompt.answer(&read_frame(128,cancel)?)
 }
 
 pub(crate) fn consent_image(prompt:&str,image:&crate::visual_model::Image,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
+    let _waiting=cancel.reviewing();
     let prompt=Prompt::emit(prompt,Some(image))?;
     prompt.answer(&read_frame(128,cancel)?)
 }

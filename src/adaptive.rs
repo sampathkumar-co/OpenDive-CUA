@@ -7,12 +7,20 @@ pub(crate) mod goal_agent;
 pub(crate) mod native_objective;
 pub(crate) mod coordinator;
 mod workspace_authorization;
-use coordinator::{Confirmation,Coordinator,Criterion,Progress,Schedule,ScheduledStage,StageEvent,StageValue};
+mod planning;
+mod plan_memory;
+pub(crate) mod read_review;
+pub(crate) mod workflow;
+pub(crate) use plan_memory::{remove as remove_objective_plan,stored as stored_objective_plans};
+use coordinator::{Confirmation,Coordinator,Criterion,Permission,Progress,Schedule,ScheduledStage,StageEvent,StageValue};
+use goal_agent::Page;
+use planning::{Exchange,Planning};
+use workflow::{execution_order,validate_workflow,StageCheck,WorkflowProposal};
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{collections::BTreeSet,io::Read,path::Path,time::Instant};
+use std::{collections::{BTreeMap,BTreeSet},io::Read,path::Path,time::Instant};
 
 const MAX_GOALS:usize=8;
 const MAX_ALTERNATIVES:usize=3;
@@ -222,15 +230,11 @@ impl BrowserQuery{
         Ok(())
     }
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum BrowserProposal{Actions{steps:Vec<crate::browser::Action>},Abstain{}}
-pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Result<Option<Vec<crate::browser::Action>>>{
+fn validate_browser_steps(q:&BrowserQuery,steps:&[crate::browser::Action])->Result<()>{
     use crate::browser::Action as A;
     q.validate()?;
-    let BrowserProposal::Actions{steps}=p else{return Ok(None)};
     ensure!((1..=8).contains(&steps.len()),"browser proposal step budget");
-    crate::browser::Plan{version:1,steps:steps.clone()}.validate(&q.origin)?;
+    crate::browser::Plan{version:1,steps:steps.to_vec()}.validate(&q.origin)?;
     let mut used=BTreeSet::new();
     for a in steps{
         let id=a.adaptive_selector().context("unsupported observed browser action")?;
@@ -245,7 +249,7 @@ pub(crate) fn validate_browser_proposal(q:&BrowserQuery,p:&BrowserProposal)->Res
             _=>anyhow::bail!("observed control capability mismatch"),
         }
     }
-    Ok(Some(steps.clone()))
+    Ok(())
 }
 // An optional local fast path for explicitly quoted, bounded control requests.
 // Exact labels or observed selectors only; unknown or ambiguous input never
@@ -327,7 +331,7 @@ fn local_browser_proposal(q:&BrowserQuery)->Result<Option<Vec<crate::browser::Ac
     }
     // The shared validator rejects repeated controls, ambiguous targets and
     // unsupported state changes. Local syntax never supplies authorization.
-    Ok(validate_browser_proposal(q,&BrowserProposal::Actions{steps}).ok().flatten())
+    Ok(validate_browser_steps(q,&steps).is_ok().then_some(steps))
 }
 
 #[derive(Deserialize)]
@@ -335,93 +339,63 @@ fn local_browser_proposal(q:&BrowserQuery)->Result<Option<Vec<crate::browser::Ac
 struct BrowserNaturalRequest{
     intent:String,url:String,expected_title:String,#[serde(default)] learn:bool,
 }
+/// Literal control commands, resolved locally. Anything else is an objective.
 #[cfg(any(target_os="linux",windows))]
-fn browser_natural_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==7&&a[6]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled browser cloud consent required");
-    let origin=a[4].to_str().context("invalid origin")?;
-    crate::browser::validate_origin(origin)?;
-    let python=Path::new(&a[5]);
-    ensure!(python.is_absolute()&&python.is_file(),"explicit absolute interpreter required");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=262144,"browser request budget");
-    let r:BrowserNaturalRequest=serde_json::from_slice(&bytes)?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_browser_natural(Path::new(&a[1]),Path::new(&a[2]),r,origin,python,&cancel,0,true,true,None).map(|_| ())
-}
-#[cfg(any(target_os="linux",windows))]
-fn run_browser_natural(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool,
-    objective:Option<&Coordinator<'_>>)->Result<usize>{
-    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid browser intent");
+fn run_browser_literal(workspace:&Path,cache:&Path,r:BrowserNaturalRequest,origin:&str,python:&Path,cancel:&Cancel,use_skills:bool,
+    objective:&Coordinator<'_>,page:Option<&mut Page<'_>>)->Result<()>{
     let start=Instant::now();
     let navigation=crate::browser::Action::Navigate{url:r.url,expected_title:r.expected_title};
-    if let Some(parts)=split_commands(&r.intent," then ").filter(|parts|parts.len()>1||file_fill(parts[0]).is_some()){
-        return run_browser_continuation(parts,navigation,python,origin,workspace,cancel,cloud,routing_calls,objective);
+    let ordered=split_commands(&r.intent," then ").filter(|parts|parts.len()>1||file_fill(parts[0]).is_some());
+    if ordered.is_some()||page.is_some(){
+        let parts=ordered.or_else(||literal_commands(&r.intent)).context("ordered local browser steps require explicit supported controls")?;
+        return run_browser_continuation(parts,navigation,python,origin,workspace,cancel,objective,page);
     }
     let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted browser skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_browser(cache,&w,origin)?;
-    let mut model_calls=0usize;
     let mut reused=false;
     let verified=crate::browser::run_observed_guarded(python,origin,navigation.clone(),|controls|{
         let q=BrowserQuery{intent:r.intent.clone(),origin:origin.to_owned(),controls:serde_json::from_value(controls)?};
-        if let Some(state)=objective{
-            state.observe();
-            if q.controls.is_empty(){state.unsupported();}
-        }
+        objective.observe();
+        if q.controls.is_empty(){objective.unsupported();}
         q.validate()?;
-        if let Some(steps)=local_browser_proposal(&q)?{
-            let plan=crate::browser::Plan{version:1,steps:std::iter::once(navigation.clone()).chain(steps.iter().cloned()).collect()};
-            if use_skills{
-                if let Some(stored)=session.reuse_exact_browser(&plan,origin)?{
-                    reused=true;
-                    return Ok(stored.steps.into_iter().skip(1).collect());
-                }
+        let steps=local_browser_proposal(&q)?.context("browser instruction did not resolve to unique supported live controls")?;
+        let plan=crate::browser::Plan{version:1,steps:std::iter::once(navigation.clone()).chain(steps.iter().cloned()).collect()};
+        if use_skills{
+            if let Some(stored)=session.reuse_exact_browser(&plan,origin)?{
+                reused=true;
+                return Ok(stored.steps.into_iter().skip(1).collect());
             }
-            println!("{}",json!({"event":"local_grounded_browser_plan","steps":steps}));
-            return Ok(steps);
         }
-        ensure!(cloud&&!exact_control_request(&q.intent),"browser instruction did not resolve to unique supported live controls");
-        ensure!(consent(&format!("Send exact browser intent and observed control metadata to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"browser model consent denied");
-        cancel.check()?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"browser_grounded_plan"}));
-        model_calls+=1;
-        let proposal=worker::browser_cloud(&q,&cancel)?;
-        let steps=validate_browser_proposal(&q,&proposal)?.context("model abstained from browser planning")?;
-        println!("{}",json!({"event":"observed_browser_plan","steps":steps}));
+        println!("{}",json!({"event":"local_grounded_browser_plan","steps":steps}));
         Ok(steps)
     },|action|{
-        if let Some(state)=objective{
-            // A subsequent dispatch is reached only after the prior broker action verified.
-            state.verify_mutation();
-            state.progress(Progress::TargetIdentified);
-            state.progress(Progress::ActionApproved);
-            if action.can_mutate(){
-                state.dispatch_mutation()?;
-            }
-        }
+        // A subsequent dispatch is reached only after the prior broker action verified.
+        objective.verify_mutation();
+        objective.progress(Progress::TargetIdentified);
+        objective.progress(Progress::ActionApproved);
+        if action.can_mutate(){objective.dispatch_mutation()?;}
         Ok(())
     },cancel)?;
-    if let Some(state)=objective{state.verify_mutation();}
+    objective.verify_mutation();
     cancel.check()?;
     let mut learned=false;
-    if r.learn&&(objective.is_none()||model_calls==0)&&consent("Store only verified browser workflow structure?",&cancel)?{
+    if r.learn&&consent("Store only verified browser workflow structure?",cancel)?{
         cancel.check()?;learned=session.learn_verified_browser(&verified,origin)?;
     }
     cancel.check()?;
-    if let Some(objective)=objective{
-        for step in verified.steps.iter().skip(1){
-            if let crate::browser::Action::Read{id,expected}=step{
-                objective.read(json!({"selector":id,"text":expected}));
-                objective.verify(objective.require(Criterion::Answer));
-            }else{
-                objective.verify(objective.require(Criterion::ObservedOutcome));
-            }
+    for step in verified.steps.iter().skip(1){
+        if let crate::browser::Action::Read{id,expected}=step{
+            objective.read(json!({"selector":id,"text":expected}));
+            objective.verify(objective.require(Criterion::Answer));
+        }else{
+            objective.verify(objective.require(Criterion::ObservedOutcome));
         }
-        if model_calls==0{objective.accept_original();}
     }
-    println!("{}",json!({"event":"adaptive_browser_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_browser_plan"}else{"model_observed_browser_plan"},"verified":true,
-        "plan":verified,"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(model_calls)
+    objective.accept_original();
+    println!("{}",json!({"event":"adaptive_browser_completed","source":if reused{"grounded_local_reuse"}else{"local_grounded_browser_plan"},"verified":true,
+        "plan":verified,"model_calls":0,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
 }
 
 fn file_fill(intent:&str)->Option<(String,String)>{
@@ -433,15 +407,14 @@ fn file_fill(intent:&str)->Option<(String,String)>{
 #[cfg(any(target_os="linux",windows))]
 fn run_browser_continuation(
     parts:Vec<&str>,navigation:crate::browser::Action,python:&Path,origin:&str,workspace:&Path,
-    cancel:&Cancel,cloud:bool,routing_calls:usize,objective:Option<&Coordinator<'_>>,
-)->Result<usize>{
+    cancel:&Cancel,objective:&Coordinator<'_>,page:Option<&mut Page<'_>>,
+)->Result<()>{
     use crate::browser::Action as BrowserAction;
-    ensure!(parts.iter().all(|part|cloud||literal_parts(part).is_some()||file_fill(part).is_some()),
+    ensure!(parts.iter().all(|part|literal_parts(part).is_some()||file_fill(part).is_some()),
         "ordered local browser steps require explicit supported controls");
     let file_policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
     let start=Instant::now();
     let mut completed=0;
-    let mut model_calls=0;
     let mut identities=BTreeSet::new();
     let authorize=|action:&BrowserAction|{
         cancel.check()?;
@@ -449,18 +422,21 @@ fn run_browser_continuation(
             "browser action declined");
         cancel.check()
     };
-    let attempt=crate::browser::workflow_session(python,origin,cancel,&mut |dispatch|{
-        authorize(&navigation)?;
-        dispatch(&navigation)?;
+    let attempt=goal_agent::with_page(python,origin,cancel,page,&mut |page|{
+        if !page.opened{
+            authorize(&navigation)?;
+            (page.dispatch)(&navigation)?;
+            page.opened=true;
+        }
         ensure!(consent(&format!("Inspect live control metadata within this isolated browser session? {}",
             crate::approval::display_json(&json!({"origin":origin,"maximum_observations":parts.len()}))?),cancel)?,
             "browser inspection denied");
         for part in &parts{
             cancel.check()?;
-            let observed=dispatch(&BrowserAction::InspectControls{})?;
+            let observed=(page.dispatch)(&BrowserAction::InspectControls{})?;
             let query=BrowserQuery{intent:(*part).into(),origin:origin.into(),controls:serde_json::from_value(observed["controls"].clone())?};
             let mut source_to_verify=None;
-            let local=if let Some((label,path))=file_fill(part){
+            let actions=if let Some((label,path))=file_fill(part){
                 let mut matches=query.controls.iter().filter(|control|control.label==label||control.selector==label);
                 let control=matches.next().context("file transfer destination is absent")?;
                 ensure!(matches.next().is_none()&&matches!(control.kind,ControlKind::Edit),
@@ -473,22 +449,12 @@ fn run_browser_continuation(
                 let content=worker::action(&scoped,file_policy,&read,cancel)?;
                 let value=content["text"].as_str().context("missing transfer text")?;
                 transfer_value(value)?;
-                let proposed=BrowserProposal::Actions{steps:vec![BrowserAction::Fill{id:control.selector.clone(),value:value.into()}]};
+                let steps=vec![BrowserAction::Fill{id:control.selector.clone(),value:value.into()}];
+                validate_browser_steps(&query,&steps)?;
                 source_to_verify=Some((scoped,read,value.to_owned()));
-                validate_browser_proposal(&query,&proposed)?
+                steps
             }else{
-                local_browser_proposal(&query)?
-            };
-            let actions=if let Some(actions)=local{actions}else{
-                ensure!(cloud&&!exact_control_request(part),"ordered step did not resolve to a unique supported live control");
-                ensure!(consent(&format!("Send exact browser step and observed control metadata to {}? {}",
-                    crate::planner::planning_destination()?,crate::approval::display_json(&query)?),cancel)?,
-                    "browser model consent denied");
-                cancel.check()?;
-                println!("{}",json!({"event":"model_call_attempt","phase":"browser_continuation"}));
-                model_calls+=1;
-                let proposal=worker::browser_cloud(&query,cancel)?;
-                validate_browser_proposal(&query,&proposal)?.context("model abstained from ordered step")?
+                local_browser_proposal(&query)?.context("ordered step did not resolve to a unique supported live control")?
             };
             let [action]=actions.as_slice() else{anyhow::bail!("an ordered step must resolve to one verified action")};
             let identity=action.adaptive_selector().context("ordered browser operation unavailable")?;
@@ -498,16 +464,10 @@ fn run_browser_continuation(
                 let fresh=worker::action(&scoped,file_policy,&read,cancel)?;
                 ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before browser fill");
             }
-            let requirement=objective.map(|state|state.require(Criterion::ObservedOutcome));
-            let mutation=action.can_mutate();
-            if let Some(state)=objective.filter(|_|mutation){state.dispatch_mutation()?;}
-            dispatch(action)?;
-            if let Some((state,slot))=objective.zip(requirement){
-                if mutation{state.verify_mutation();}else if let BrowserAction::Read{id,expected}=action{
-                    state.read(json!({"selector":id,"text":expected}));
-                }
-                state.verify(slot);
-            }
+            let requirement=objective.require(Criterion::ObservedOutcome);
+            Coordinator::verified_mutation(Some(objective).filter(|_|action.can_mutate()),||(page.dispatch)(action))?;
+            if let BrowserAction::Read{id,expected}=action{objective.read(json!({"selector":id,"text":expected}));}
+            objective.verify(requirement);
             completed+=1;
             println!("{}",json!({"event":"browser_ordered_step_verified","step":completed,
                 "elapsed_us":start.elapsed().as_micros()}));
@@ -516,18 +476,14 @@ fn run_browser_continuation(
     });
     if let Err(error)=attempt{
         println!("{}",json!({"event":"browser_ordered_task_stopped","verified_steps":completed,
-            "task_completed":false,"model_calls":model_calls+routing_calls}));
+            "task_completed":false,"model_calls":0}));
         return Err(error.context("ordered browser task stopped; any previously approved effects may persist"));
     }
     cancel.check()?;
-    // Verified individual effects cannot establish that a model correctly
-    // interpreted the entire instruction.
-    let event=if model_calls==0{"adaptive_browser_completed"}else{"browser_ordered_outcome_review"};
-    if let Some(state)=objective.filter(|_|model_calls==0&&completed==parts.len()){state.accept_original();}
-    println!("{}",json!({"event":event,"source":"ordered_fresh_browser_observations",
-        "verified":model_calls==0,"verified_steps":completed,"model_calls":model_calls+routing_calls,
-        "learned":false,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(model_calls)
+    if completed==parts.len(){objective.accept_original();}
+    println!("{}",json!({"event":"adaptive_browser_completed","source":"ordered_fresh_browser_observations",
+        "verified":true,"verified_steps":completed,"model_calls":0,"learned":false,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -574,8 +530,7 @@ fn browser_cli(a:&[std::ffi::OsString])->Result<()>{
     Ok(())
 }
 
-/// Metadata only. Existing editable values are retained in the local
-/// observation, never copied into the outbound query.
+/// Existing editable values stay in the local precondition map.
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
 enum DesktopCapability{Edit,Toggle}
@@ -605,24 +560,19 @@ impl DesktopQuery{
         ensure!(serde_json::to_vec(self)?.len()<=32768,"desktop model payload budget");Ok(())
     }
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum DesktopModelAction{SetValue{id:u32,value:String},Toggle{id:u32,value:bool}}
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum DesktopProposal{Actions{steps:Vec<DesktopModelAction>},Abstain{}}
-pub(crate) fn validate_desktop_proposal(q:&DesktopQuery,p:&DesktopProposal)->Result<()>{
+#[derive(Clone,Debug)]
+enum DesktopStep{SetValue{id:u32,value:String},Toggle{id:u32,value:bool}}
+fn validate_desktop_steps(q:&DesktopQuery,steps:&[DesktopStep])->Result<()>{
     q.validate()?;
-    let DesktopProposal::Actions{steps}=p else{return Ok(())};
     ensure!((1..=8).contains(&steps.len()),"desktop proposal budget");
     let mut used=BTreeSet::new();
     for a in steps{
-        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        let id=match a{DesktopStep::SetValue{id,..}|DesktopStep::Toggle{id,..}=>*id};
         ensure!(used.insert(id),"repeated desktop target");
         let c=q.controls.iter().find(|c|c.id==id).context("unobserved desktop target")?;
         match(a,&c.capability){
-            (DesktopModelAction::SetValue{value,..},DesktopCapability::Edit)=>ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid edit value"),
-            (DesktopModelAction::Toggle{value,..},DesktopCapability::Toggle)=>ensure!(c.checked==Some(!*value),"toggle state already satisfied"),
+            (DesktopStep::SetValue{value,..},DesktopCapability::Edit)=>ensure!(value.encode_utf16().count()<=2048&&!value.contains('\0'),"invalid edit value"),
+            (DesktopStep::Toggle{value,..},DesktopCapability::Toggle)=>ensure!(c.checked==Some(!*value),"toggle state already satisfied"),
             _=>anyhow::bail!("desktop capability mismatch"),
         }
     }
@@ -653,7 +603,7 @@ fn desktop_inventory(intent:String,observation:&Value)->Result<(DesktopQuery,Vec
     }
     let q=DesktopQuery{intent,controls:metadata};q.validate()?;Ok((q,before))
 }
-fn local_desktop_proposal(q:&DesktopQuery)->Result<Option<DesktopProposal>>{
+fn local_desktop_proposal(q:&DesktopQuery)->Result<Option<Vec<DesktopStep>>>{
     q.validate()?;
     let Some(parts)=literal_commands(&q.intent) else{return Ok(None)};
     let mut steps=Vec::new();
@@ -663,29 +613,27 @@ fn local_desktop_proposal(q:&DesktopQuery)->Result<Option<DesktopProposal>>{
         let Some(c)=hits.next() else{return Ok(None)};
         if hits.next().is_some(){return Ok(None);}
         let action=match(verb,&c.capability){
-            ("fill",DesktopCapability::Edit)=>DesktopModelAction::SetValue{id:c.id,value:value.unwrap()},
-            ("check",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:true},
-            ("uncheck",DesktopCapability::Toggle)=>DesktopModelAction::Toggle{id:c.id,value:false},
+            ("fill",DesktopCapability::Edit)=>DesktopStep::SetValue{id:c.id,value:value.unwrap()},
+            ("check",DesktopCapability::Toggle)=>DesktopStep::Toggle{id:c.id,value:true},
+            ("uncheck",DesktopCapability::Toggle)=>DesktopStep::Toggle{id:c.id,value:false},
             _=>return Ok(None),
         };
         steps.push(action);
     }
-    let p=DesktopProposal::Actions{steps};
-    Ok(validate_desktop_proposal(q,&p).is_ok().then_some(p))
+    Ok(validate_desktop_steps(q,&steps).is_ok().then_some(steps))
 }
 
-fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Result<Vec<crate::skills::DesktopRequest>>{
+fn materialize_desktop(q:&DesktopQuery,before:&[String],steps:&[DesktopStep])->Result<Vec<crate::skills::DesktopRequest>>{
     use crate::skills::DesktopRequest as R;
-    validate_desktop_proposal(q,p)?;
+    validate_desktop_steps(q,steps)?;
     ensure!(before.len()==q.controls.len(),"local state mismatch");
-    let DesktopProposal::Actions{steps}=p else{anyhow::bail!("model abstained from desktop planning")};
     let mut result=Vec::new();
     for a in steps{
-        let id=match a{DesktopModelAction::SetValue{id,..}|DesktopModelAction::Toggle{id,..}=>*id};
+        let id=match a{DesktopStep::SetValue{id,..}|DesktopStep::Toggle{id,..}=>*id};
         let i=id as usize-1;let c=&q.controls[i];
         let r=match a{
-            DesktopModelAction::SetValue{value,..}=>R::SetValue{selector:c.selector.clone(),expected:before[i].clone(),value:value.clone()},
-            DesktopModelAction::Toggle{value,..}=>R::Toggle{selector:c.selector.clone(),expected:c.checked.context("missing toggle state")?,value:*value},
+            DesktopStep::SetValue{value,..}=>R::SetValue{selector:c.selector.clone(),expected:before[i].clone(),value:value.clone()},
+            DesktopStep::Toggle{value,..}=>R::Toggle{selector:c.selector.clone(),expected:c.checked.context("missing toggle state")?,value:*value},
         };
         result.push(r);
     }
@@ -697,84 +645,57 @@ fn materialize_desktop(q:&DesktopQuery,before:&[String],p:&DesktopProposal)->Res
 struct DesktopNaturalRequest{
     intent:String,window:crate::skills::DesktopWindow,#[serde(default)] learn:bool,
 }
+/// Literal control commands, resolved locally. Anything else is an objective.
 #[cfg(windows)]
-fn desktop_natural_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"explicit model-enabled desktop cloud consent required");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=262144,"desktop request budget");
-    let r:DesktopNaturalRequest=serde_json::from_slice(&bytes)?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_desktop_natural(Path::new(&a[1]),Path::new(&a[2]),r,&cancel,0,true,true,None).map(|_| ())
-}
-#[cfg(windows)]
-fn run_desktop_natural(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,routing_calls:usize,cloud:bool,use_skills:bool,
-    objective:Option<&Coordinator<'_>>)->Result<usize>{
+fn run_desktop_literal(workspace:&Path,cache:&Path,r:DesktopNaturalRequest,cancel:&Cancel,use_skills:bool,
+    objective:&Coordinator<'_>)->Result<()>{
     r.window.validate()?;
-    ensure!(!r.intent.trim().is_empty()&&r.intent.len()<=4096&&!r.intent.chars().any(char::is_control),"invalid desktop intent");
     if let Some((label,tail))=r.intent.trim().strip_prefix("select ").and_then(quoted_literal){
         if tail.is_empty(){
-            let result=run_desktop_named_selection(&r.window,&label,cancel,routing_calls,objective);
-            if result.is_ok(){if let Some(objective)=objective{
-                objective.verify(objective.require(Criterion::ObservedOutcome));
-                objective.accept_original();
-            }}
-            return result;
+            run_desktop_named_selection(&r.window,&label,cancel,objective)?;
+            objective.verify(objective.require(Criterion::ObservedOutcome));
+            objective.accept_original();
+            return Ok(());
         }
     }
     let start=Instant::now();let w=Workspace::open(workspace)?;
     ensure!(consent("Open dedicated trusted desktop skill cache?",cancel)?,"cache denied");
     let mut session=SkillSession::open_desktop(cache,&w,&r.window)?;
-    let mut model_calls=0usize;
     let mut reused=false;
     let verified=crate::skills::execute_desktop_observed(&r.window,|obs|{
         let (q,before)=desktop_inventory(r.intent.clone(),obs)?;
-        if let Some(p)=local_desktop_proposal(&q)?{
-            let actions=materialize_desktop(&q,&before,&p)?;
-            println!("{}",json!({"event":"local_grounded_desktop_plan","steps":actions.len()}));
-            if use_skills{
-                if let Some(stored)=session.reuse_exact_desktop(&actions)?{
-                    reused=true;
-                    return Ok(stored);
-                }
+        let steps=local_desktop_proposal(&q)?.context("desktop instruction did not resolve to unique supported live controls")?;
+        let actions=materialize_desktop(&q,&before,&steps)?;
+        println!("{}",json!({"event":"local_grounded_desktop_plan","steps":actions.len()}));
+        if use_skills{
+            if let Some(stored)=session.reuse_exact_desktop(&actions)?{
+                reused=true;
+                return Ok(stored);
             }
-            return Ok(actions);
         }
-        ensure!(cloud&&!exact_control_request(&q.intent),"desktop instruction did not resolve to unique supported live controls");
-        ensure!(consent(&format!("Send exact desktop intent and observed control metadata to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"desktop model consent denied");
-        cancel.check()?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"desktop_grounded_plan"}));
-        model_calls+=1;
-        let proposal=worker::desktop_cloud(&q,&cancel)?;
-        let actions=materialize_desktop(&q,&before,&proposal)?;
-        // Reuse G6 only when the typed proposal exactly matches its recipe.
-        // The cloud call already happened; no inference saving is claimed.
-        if use_skills{Ok(session.reuse_exact_desktop(&actions)?.unwrap_or(actions))}else{Ok(actions)}
+        Ok(actions)
     },|verified|{
-        if let Some(state)=objective{
-            if verified{state.verify_mutation();}else{state.dispatch_mutation()?;}
-        }
+        if verified{objective.verify_mutation();}else{objective.dispatch_mutation()?;}
         Ok(())
     },cancel)?;
     cancel.check()?;
     let mut learned=false;
-    if r.learn&&(objective.is_none()||model_calls==0)&&consent("Store only verified desktop workflow structure?",&cancel)?{
+    if r.learn&&consent("Store only verified desktop workflow structure?",cancel)?{
         cancel.check()?;learned=session.learn_verified_desktop(&verified)?;
     }
     cancel.check()?;
-    if let Some(objective)=objective{
-        objective.observe();
-        if !verified.is_empty(){objective.verify(objective.require(Criterion::ObservedOutcome));}
-        if model_calls==0{objective.accept_original();}
-    }
-    println!("{}",json!({"event":"adaptive_desktop_completed","source":if reused{"grounded_local_reuse"}else if model_calls==0{"local_grounded_desktop_plan"}else{"model_observed_desktop_plan"},"verified":true,
-        "steps":verified.len(),"model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(model_calls)
+    objective.observe();
+    if !verified.is_empty(){objective.verify(objective.require(Criterion::ObservedOutcome));}
+    objective.accept_original();
+    println!("{}",json!({"event":"adaptive_desktop_completed","source":if reused{"grounded_local_reuse"}else{"local_grounded_desktop_plan"},"verified":true,
+        "steps":verified.len(),"model_calls":0,"learned":learned,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
 }
 
 #[cfg(windows)]
 fn run_desktop_named_selection(
-    scope:&crate::skills::DesktopWindow,label:&str,cancel:&Cancel,routing_calls:usize,objective:Option<&Coordinator<'_>>,
-)->Result<usize>{
+    scope:&crate::skills::DesktopWindow,label:&str,cancel:&Cancel,objective:&Coordinator<'_>,
+)->Result<()>{
     let start=Instant::now();
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=crate::worker::PersistentDesktop::start(policy,cancel)?;
@@ -809,7 +730,7 @@ fn run_desktop_named_selection(
     ensure!(native,"native selection proposal escaped its authorized window or label");
     Plan{version:1,steps:vec![action.clone()]}.validate()?;
     approve(&action)?;
-    Coordinator::verified_mutation(objective,||{
+    Coordinator::verified_mutation(Some(objective),||{
         let result=worker.action(&action,policy,cancel)?;
         ensure!(result["verified"]==true&&(result["selected"]==true||result["value"]=="1"),
             "native selection outcome uncertain");
@@ -817,8 +738,8 @@ fn run_desktop_named_selection(
     })?;
     cancel.check()?;
     println!("{}",json!({"event":"adaptive_desktop_completed","source":"negotiated_native_selection",
-        "verified":true,"steps":1,"model_calls":routing_calls,"learned":false,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(0)
+        "verified":true,"steps":1,"model_calls":0,"learned":false,"elapsed_us":start.elapsed().as_micros()}));
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -890,19 +811,6 @@ impl RouteQuery{
         Ok(if self.offers.len()==1{Some(self.offers[0].route)}else{None})
     }
 }
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum RouteProposal{Select{route:Route},Abstain{}}
-pub(crate) fn validate_route_proposal(q:&RouteQuery,p:&RouteProposal)->Result<Option<Route>>{
-    q.validate()?;
-    match p{
-        RouteProposal::Select{route}=>{
-            ensure!(q.offers.iter().any(|o|o.route==*route),"model selected unoffered route");
-            Ok(Some(*route))
-        }
-        RouteProposal::Abstain{}=>Ok(None),
-    }
-}
 #[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilesystemOffer{label:String,#[serde(default)] model_recovery:bool}
@@ -949,32 +857,40 @@ impl RoutedRequest{
         let q=RouteQuery{intent:self.intent.clone(),offers};q.validate()?;Ok(q)
     }
 }
-fn routed_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==5&&a[4]=="--cloud"&&cfg!(feature="model"),"usage: opendive adaptive --route WORKSPACE CACHE REQUEST --cloud (model feature required)");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=262144,"routing request budget");
-    let r:RoutedRequest=serde_json::from_slice(&bytes)?;
-    ensure!(r.stages.is_none()&&r.graph.is_none()&&r.desktop_source.is_none(),"use the matching workflow or objective entry point");
-    let q=r.query()?;
-    let workspace=Path::new(&a[1]);let cache=Path::new(&a[2]);
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    let start=Instant::now();
-    let (route,calls)=if let Some(route)=q.local_route()?{(route,0)}else{
-        ensure!(consent(&format!("Send exact instruction and offered route labels to {} for route selection? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"routing model consent denied");
-        cancel.check()?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"route_selection"}));
-        let p=worker::route_cloud(&q,&cancel)?;
-        (validate_route_proposal(&q,&p)?.context("model abstained from routing")?,1)
-    };
-    let model_calls=calls+execute_route(workspace,cache,r,route,&cancel,calls,true,None)?;
-    cancel.check()?;
-    println!("{}",json!({"event":"routed_execution_finished","route":route,"routing_model_calls":calls,"model_calls":model_calls,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
+fn literal_control_request(route:Route,intent:&str)->bool{
+    match route{
+        Route::Filesystem=>false,
+        Route::Browser=>exact_control_request(intent)||split_commands(intent," then ").is_some_and(|parts|
+            parts.iter().all(|part|literal_parts(part).is_some()||file_fill(part).is_some())),
+        Route::Desktop=>literal_commands(intent).is_some_and(|parts|parts.iter().all(|part|
+            literal_parts(part).is_some_and(|(verb,..)|matches!(verb,"fill"|"check"|"uncheck"))))
+            ||intent.trim().strip_prefix("select ").and_then(quoted_literal).is_some_and(|(_,tail)|tail.is_empty()),
+    }
 }
-fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:&Cancel,calls:usize,cloud:bool,
-    objective:Option<&Coordinator<'_>>)->Result<usize>{
-    // Confirm the actual selected scope locally, not only a model-visible
-    // label. Never execute another route if the selected one fails.
+
+/// Run one operation in one scope, or carrying a value from one declared
+/// source. Literal commands stay local. A failed scope is never replaced.
+fn run_goal(workspace:&Path,cache:&Path,mut r:RoutedRequest,route:Route,source:Option<Route>,cancel:&Cancel,cloud:bool,
+    objective:&Coordinator<'_>,page:Option<&mut Page<'_>>)->Result<()>{
+    let used=|scope:Route|scope==route||source==Some(scope);
+    r.filesystem=r.filesystem.filter(|_|used(Route::Filesystem));
+    r.browser=r.browser.filter(|_|used(Route::Browser));
+    r.desktop=r.desktop.filter(|_|used(Route::Desktop));
+    let literal=source.is_none()&&(route==Route::Filesystem||literal_control_request(route,&r.intent));
+    if !literal{
+        ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
+        if r.desktop.is_some(){
+            #[cfg(windows)]
+            return native_objective::run(workspace,cache,&r,cancel,objective,page);
+            #[cfg(not(windows))]
+            anyhow::bail!("desktop route unavailable");
+        }
+        #[cfg(any(windows,target_os="linux"))]
+        return goal_agent::run(workspace,r,cancel,objective,page);
+        #[cfg(not(any(windows,target_os="linux")))]
+        anyhow::bail!("browser route unavailable");
+    }
+    // Confirm the actual selected scope, not only its label.
     let scope=match route{
         Route::Filesystem=>json!({"workspace":workspace}),
         Route::Browser=>{
@@ -983,19 +899,22 @@ fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:
         }
         Route::Desktop=>json!({"window":r.desktop.as_ref().context("desktop scope missing")?.window}),
     };
-    ensure!(consent(&format!("Use selected route {} with this exact local scope? {}",crate::approval::display_json(&route)?,crate::approval::display_json(&scope)?),&cancel)?,"selected route declined");
+    objective.review(Permission::Observe,&format!("Use selected route {} with this exact local scope? {}",
+        crate::approval::display_json(&route)?,crate::approval::display_json(&scope)?))?;
     cancel.check()?;
-    println!("{}",json!({"event":"route_selected","route":route,"routing_model_calls":calls}));
-    let model_calls=match route{
+    println!("{}",json!({"event":"route_selected","route":route}));
+    match route{
         Route::Filesystem=>{
             let f=r.filesystem.context("filesystem scope missing")?;
-            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,model_recovery:f.model_recovery,initial_plan:None},cloud,&cancel,calls,objective)?
+            run_workspace(workspace,cache,Request::Natural{intent:r.intent,learn:r.learn,use_skills:r.use_skills,
+                model_recovery:f.model_recovery,initial_plan:None},cloud,cancel,Some(objective))?;
         }
         Route::Browser=>{
             #[cfg(any(target_os="linux",windows))]
             {
                 let b=r.browser.context("browser scope missing")?;
-                run_browser_natural(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},&b.origin,&b.python,&cancel,calls,cloud,r.use_skills,objective)?
+                run_browser_literal(workspace,cache,BrowserNaturalRequest{intent:r.intent,url:b.url,expected_title:b.expected_title,learn:r.learn},
+                    &b.origin,&b.python,cancel,r.use_skills,objective,page)?;
             }
             #[cfg(not(any(target_os="linux",windows)))]
             anyhow::bail!("browser route unavailable");
@@ -1004,44 +923,14 @@ fn execute_route(workspace:&Path,cache:&Path,r:RoutedRequest,route:Route,cancel:
             #[cfg(windows)]
             {
                 let d=r.desktop.context("desktop scope missing")?;
-                run_desktop_natural(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},&cancel,calls,cloud,r.use_skills,objective)?
+                run_desktop_literal(workspace,cache,DesktopNaturalRequest{intent:r.intent,window:d.window,learn:r.learn},
+                    cancel,r.use_skills,objective)?;
             }
             #[cfg(not(windows))]
             anyhow::bail!("desktop route unavailable");
         }
-    };
-    cancel.check()?;
-    Ok(model_calls)
-}
-/// Initial ordered multi-scope orchestration. Only independently expressible
-/// stages are supported: no implicit sharing of observations or credentials.
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct WorkflowStage{route:Route,intent:String}
-#[derive(Clone,Debug,Serialize,Deserialize)]
-#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub(crate) enum WorkflowProposal{Stages{stages:Vec<WorkflowStage>},BrowserWorkspaceTransfer{},Abstain{}}
-pub(crate) fn validate_workflow(q:&RouteQuery,p:&WorkflowProposal)->Result<Option<Vec<WorkflowStage>>>{
-    q.validate()?;
-    match p{
-        WorkflowProposal::Abstain{}=>Ok(None),
-        WorkflowProposal::BrowserWorkspaceTransfer{}=>{
-            ensure!(q.offers.len()==2&&[Route::Filesystem,Route::Browser].iter()
-                .all(|route|q.offers.iter().any(|offer|offer.route==*route)),
-                "transfer requires exactly an offered workspace and browser");
-            Ok(None)
-        }
-        WorkflowProposal::Stages{stages}=>{
-            ensure!((2..=3).contains(&stages.len()),"workflow stage budget");
-            let mut routes=BTreeSet::new();
-            for stage in stages{
-                ensure!(q.offers.iter().any(|o|o.route==stage.route)&&routes.insert(stage.route),"unoffered or repeated workflow scope");
-                ensure!(!stage.intent.trim().is_empty()&&stage.intent.len()<=2048&&!stage.intent.chars().any(char::is_control),"invalid workflow stage intent");
-            }
-            ensure!(serde_json::to_vec(p)?.len()<=16384,"workflow proposal budget");
-            Ok(Some(stages.clone()))
-        }
     }
+    cancel.check()
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -1051,51 +940,50 @@ enum LocalStage {
     Locate {query:String},
 }
 
-fn transfer_stage(r:&RoutedRequest,source:&str,selector:&str)->Result<TransferRequest>{
-    ensure!(r.filesystem.is_some(),"transfer requires a workspace scope");
-    let b=r.browser.as_ref().context("transfer requires a browser scope")?;
-    let transfer=TransferRequest{source:source.into(),destination:TransferBrowser{
-        origin:b.origin.clone(),url:b.url.clone(),expected_title:b.expected_title.clone(),selector:selector.into(),
-    }};
-    transfer.validate()?;
-    Ok(transfer)
-}
-
 fn validate_stage(r:&RoutedRequest,q:&RouteQuery,stage:&LocalStage)->Result<()>{
-        match stage{
-            LocalStage::Intent{route,intent}=>{
-                ensure!(q.offers.iter().any(|offer|offer.route==*route),"unoffered workflow scope");
-                ensure!(!intent.trim().is_empty()&&intent.len()<=2048&&!intent.chars().any(char::is_control),"invalid workflow stage intent");
-            }
-            LocalStage::Transfer{source,selector}=>{transfer_stage(r,source,selector)?;}
-            LocalStage::Locate{query}=>{
-                ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"locate requires Windows visual support and a selected desktop scope");
-                validate_locate_query(query)?;
-            }
+    match stage{
+        LocalStage::Intent{route,intent}=>{
+            ensure!(q.offers.iter().any(|offer|offer.route==*route),"unoffered workflow scope");
+            ensure!(!intent.trim().is_empty()&&intent.len()<=2048&&!intent.chars().any(char::is_control),"invalid workflow stage intent");
         }
+        LocalStage::Transfer{source,selector}=>validate_file_fill(r,source,selector)?,
+        LocalStage::Locate{query}=>{
+            ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"locate requires Windows visual support and a selected desktop scope");
+            validate_locate_query(query)?;
+        }
+    }
     Ok(())
 }
 
-fn workflow_cli(a:&[std::ffi::OsString],coordinated:bool)->Result<()>{
+/// File bytes are literal data for one exact field, never an instruction.
+fn validate_file_fill(r:&RoutedRequest,source:&str,selector:&str)->Result<()>{
+    ensure!(r.filesystem.is_some(),"transfer requires a workspace scope");
+    let b=r.browser.as_ref().context("transfer requires a browser scope")?;
+    validate_path(source)?;
+    ensure!(source!=".","transfer source must be a file");
+    crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Fill{id:selector.into(),value:"validation".into()}]}.validate(&b.origin)
+}
+
+fn transfer_value(value:&str)->Result<()>{
+    ensure!(!value.is_empty()&&value.len()<=1024&&!value.chars().any(char::is_control),"transfer requires bounded single-line UTF-8 text");Ok(())
+}
+
+fn workflow_cli(a:&[std::ffi::OsString])->Result<()>{
     ensure!(a.len()>=4,"usage: opendive adaptive --workflow WORKSPACE CACHE REQUEST [--cloud] [--pause-before NODE CHECKPOINT | --resume CHECKPOINT]");
     let (cloud,checkpoint)=crate::workflow_checkpoint::parse(&a[4..])?;
     ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
     let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[3]))?.take(262145).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=262144,"workflow request budget");
     let r:RoutedRequest=serde_json::from_slice(&bytes)?;
-    let cancel=if coordinated{coordinator::objective_cancel()?}else{Cancel::default()};
+    let cancel=coordinator::objective_cancel()?;
     crate::engine::install_cli_signal_handler(&cancel)?;
-    let (workspace,cache)=(Path::new(&a[1]),Path::new(&a[2]));
     let digest=crate::workflow_checkpoint::workflow_digest(&bytes);
-    if coordinated{
-        let objective=Coordinator::new(r.intent.clone(),vec!["approved_workflow"],&cancel)?;
-        return objective.finish(run_workflow_request(workspace,cache,r,cloud,&cancel,checkpoint,&digest,Some(&objective)));
-    }
-    run_workflow_request(workspace,cache,r,cloud,&cancel,checkpoint,&digest,None)
+    let objective=Coordinator::new(r.intent.clone(),vec!["approved_workflow"],&cancel)?;
+    objective.finish(run_workflow_request(Path::new(&a[1]),Path::new(&a[2]),r,cloud,&cancel,checkpoint,&digest,&objective))
 }
 
 fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bool,cancel:&Cancel,
-    checkpoint:Option<crate::workflow_checkpoint::Mode>,digest:&str,objective:Option<&Coordinator<'_>>)->Result<()>{
+    checkpoint:Option<crate::workflow_checkpoint::Mode>,digest:&str,objective:&Coordinator<'_>)->Result<()>{
     ensure!(r.desktop_source.is_none(),"a Windows source requires an objective");
     let q=r.query()?;
     ensure!(r.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"workflow model recovery disabled");
@@ -1105,69 +993,58 @@ fn run_workflow_request(workspace:&Path,cache:&Path,mut r:RoutedRequest,cloud:bo
         return run_graph(workspace,cache,&r,&q,&graph,cancel,cloud,checkpoint,digest,objective,None);
     }
     ensure!(checkpoint.is_none(),"checkpointing requires an explicit dependency graph");
-    let (stages,decomposition_calls,completes_intent)=if let Some(stages)=r.stages.take(){
-        (stages,0,false)
-    }else if let Some(stages)=objective.and_then(|_|explicit_objective_stages(&q)){
-        (stages,0,true)
+    let mut nodes:Vec<GraphNode>=Vec::new();
+    let mut then=|id:usize,when:Option<(usize,bool)>,step:GraphStep|{
+        let after=nodes.last().map(|node|node.id.clone());
+        let when=when.map(|(probe,equals)|GraphCondition{probe:probe.to_string(),equals});
+        nodes.push(GraphNode{id:id.to_string(),depends_on:when.iter().map(|when|when.probe.clone()).collect(),when,after,step});
+    };
+    let explicit=r.stages.take();
+    let completes_intent=explicit.is_none();
+    let decomposition_calls;
+    let display;
+    if let Some(stages)=explicit.or_else(||explicit_objective_stages(&q)){
+        ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
+        for stage in &stages{validate_stage(&r,&q,stage)?;}
+        display=crate::approval::display_json(&stages)?;
+        decomposition_calls=0;
+        for (index,stage) in stages.into_iter().enumerate(){
+            then(index+1,None,match stage{
+                LocalStage::Transfer{source,selector}=>GraphStep::FileToBrowser{source,selector},
+                stage=>GraphStep::Stage{stage},
+            });
+        }
     }else{
         ensure!(cloud&&q.offers.len()>=2,"supply local stages or explicitly allow model decomposition with multiple scopes");
-        ensure!(consent(&format!("Send instruction and offered scope labels to {} for an ordered workflow proposal? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"workflow model consent denied");
-        cancel.check()?;
-        println!("{}",json!({"event":"model_call_attempt","phase":"workflow_decomposition"}));
-        let proposal=worker::workflow_cloud(&q,&cancel)?;
-        if matches!(proposal,WorkflowProposal::BrowserWorkspaceTransfer{}){
-            ensure!(objective.is_some(),"typed transfer requires a Workbench objective");
-            let node=GraphNode{id:"browser-transfer".into(),depends_on:Vec::new(),when:None,
-                step:GraphStep::BrowserWorkspaceObjective};
-            return run_graph(workspace,cache,&r,&q,&[node],cancel,cloud,None,digest,objective,
-                Some(OrderedWorkflow{decomposition_calls:1,completes_intent:true,start}));
+        let mut planning=Planning::single(cancel,"workflow_decomposition",objective.memory());
+        let (_,proposal)=planning.propose(q.clone(),Exchange{
+            disclose:&|q|objective.review(Permission::Disclose,&format!("Send instruction and offered scope labels to {} for an ordered workflow proposal? {}",
+                crate::planner::planning_destination()?,crate::approval::display_json(q)?)),
+            retry:&||objective.review(Permission::Disclose,&format!("Request one corrected workflow proposal from {} using the same instruction and scope labels?",
+                crate::planner::planning_destination()?)),
+            refresh:None,
+            ask:&mut |q,repair,_|worker::workflow_cloud(q,repair,cancel),
+            abstained:&|proposal|matches!(proposal,WorkflowProposal::Abstain{}),
+            shape:Some(&|q|json!(q.offers.iter().map(|offer|offer.route).collect::<Vec<_>>())),
+            valid:&validate_workflow,
+        })?;
+        decomposition_calls=planning.calls();
+        let WorkflowProposal::Stages{stages}=proposal else{
+            objective.unsupported();
+            anyhow::bail!("model abstained from workflow planning");
+        };
+        display=crate::approval::display_json(&stages)?;
+        for index in execution_order(&stages){
+            let stage=&stages[index];
+            then(index+1,stage.when.as_ref().map(|when|(when.stage,when.equals)),match &stage.check{
+                Some(check)=>GraphStep::Check{route:stage.route,check:check.clone()},
+                None=>GraphStep::Goal{route:stage.route,source:stage.source,intent:stage.intent.clone()},
+            });
         }
-        let stages=validate_workflow(&q,&proposal)?.context("model abstained from workflow planning")?;
-        let reviewed=objective.is_some();
-        if reviewed{bind_ordered_intents(&q.intent,&stages)?;}
-        (stages.into_iter().map(|stage|LocalStage::Intent{route:stage.route,intent:stage.intent}).collect(),1,reviewed)
-    };
-    ensure!((2..=4).contains(&stages.len()),"local workflow stage budget");
-    for stage in &stages{validate_stage(&r,&q,stage)?;}
-    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {}",crate::approval::display_json(&stages)?),&cancel)?,"workflow proposal denied");
-    let mut nodes=Vec::with_capacity(stages.len());
-    for (index,stage) in stages.into_iter().enumerate(){
-        nodes.push(GraphNode{
-            id:(index+1).to_string(),
-            depends_on:if index==0{vec![]}else{vec![index.to_string()]},
-            when:None,
-            step:GraphStep::Stage{stage},
-        });
     }
+    ensure!(consent(&format!("Approve this proposed stage order? Each exact scope and action will still need separate approval. Earlier effects may persist if later stages fail. {display}"),cancel)?,"workflow proposal denied");
     run_graph(workspace,cache,&r,&q,&nodes,cancel,cloud,None,digest,objective,
         Some(OrderedWorkflow{decomposition_calls,completes_intent,start}))
-}
-
-fn bind_ordered_intents(intent:&str,stages:&[WorkflowStage])->Result<()>{
-    // Ordered stages do not authorize branches. Preserve every instruction
-    // clause and permit only syntactic separators between the approved stages.
-    for stage in stages{
-        // "Check if X exists" is an observation. Its Boolean result does not
-        // control execution of another stage without a declared graph edge.
-        if stage.route==Route::Filesystem&&exact_workspace_question(&stage.intent).is_some(){continue;}
-        let conditional=stage.intent.split(|c:char|!c.is_alphabetic()).any(|word|
-            matches!(word.to_ascii_lowercase().as_str(),"if"|"unless"|"until"|"before"|"after"|"when"|"while"|"otherwise"|"either"));
-        ensure!(!conditional,"conditional intent requires a typed dependency graph");
-    }
-    let mut remaining=intent.trim();
-    for (index,stage) in stages.iter().enumerate(){
-        if index!=0{
-            remaining=remaining.trim_start_matches([',',';','.',' ']).trim_start();
-            for separator in ["and then ","then ","and "]{
-                if let Some(tail)=remaining.strip_prefix(separator){remaining=tail.trim_start();break;}
-            }
-        }
-        remaining=remaining.strip_prefix(stage.intent.as_str()).context("workflow stage must match the original instruction")?;
-        ensure!(remaining.is_empty()||remaining.starts_with([',',';','.',' ','?','!']),
-            "workflow stage must end at an original clause boundary");
-    }
-    ensure!(remaining.trim_matches(['.','?','!',' ']).is_empty(),"workflow is missing part of the original instruction");
-    Ok(())
 }
 
 fn explicit_objective_stages(query:&RouteQuery)->Option<Vec<LocalStage>>{
@@ -1186,39 +1063,6 @@ fn explicit_objective_stages(query:&RouteQuery)->Option<Vec<LocalStage>>{
     Some(stages)
 }
 
-fn execute_stage(workspace:&Path,cache:&Path,r:&RoutedRequest,stage:&LocalStage,cancel:&Cancel,cloud:bool,objective:Option<&Coordinator<'_>>)->Result<usize>{
-    match stage{
-        LocalStage::Intent{route,intent}=>{
-            let mut local=r.clone();
-            local.intent=intent.clone();
-            execute_route(workspace,cache,local,*route,cancel,0,cloud,objective)
-        }
-        LocalStage::Transfer{source,selector}=>{
-            #[cfg(any(target_os="linux",windows))]
-            {
-                let request=transfer_stage(r,source,selector)?;
-                let browser=r.browser.as_ref().context("missing browser scope")?;
-                run_transfer(workspace,&browser.python,request,cancel,objective)?;
-                if let Some(state)=objective{state.accept_original();}
-                Ok(0)
-            }
-            #[cfg(not(any(target_os="linux",windows)))]
-            anyhow::bail!("local transfer unavailable");
-        }
-        LocalStage::Locate{query}=>{
-            #[cfg(windows)]
-            {
-                let window=r.desktop.as_ref().context("missing desktop scope")?.window.clone();
-                let request=LocateRequest{window,query:query.clone(),visual_fallback:true,vision_region:None,auto_region:false,inventory_review:false,vision_invoke:None};
-                ensure!(run_locate(request,false,cancel)?,"no unique local observation");
-                Ok(0)
-            }
-            #[cfg(not(windows))]
-            anyhow::bail!("visual locate unavailable");
-        }
-    }
-}
-
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphNode{
@@ -1226,6 +1070,9 @@ struct GraphNode{
     #[serde(default)]
     depends_on:Vec<String>,
     when:Option<GraphCondition>,
+    // Order only. A branch that was not taken still lets later stages run.
+    #[serde(skip)]
+    after:Option<String>,
     step:GraphStep,
 }
 
@@ -1244,7 +1091,9 @@ enum GraphStep{
     BrowserRead{selector:String},
     WorkspaceCreateFromBrowser{read:String,path:String},
     #[serde(skip)]
-    BrowserWorkspaceObjective,
+    Goal{route:Route,source:Option<Route>,intent:String},
+    #[serde(skip)]
+    Check{route:Route,check:StageCheck},
     VisualClick{query:String,witness:String,provider:VisualProvider,#[serde(default)] require_skill:bool,
         #[serde(default,skip_serializing_if="Option::is_none")] row_label:Option<String>},
 }
@@ -1272,7 +1121,7 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
                 crate::browser::Plan{version:1,steps:vec![action.clone()]}.validate(&b.origin)?;
                 browser=true;
             }
-            GraphStep::FileToBrowser{source,selector}=>{transfer_stage(r,source,selector)?;browser=true;}
+            GraphStep::FileToBrowser{source,selector}=>{validate_file_fill(r,source,selector)?;browser=true;}
             GraphStep::WorkspaceRead{path}=>{
                 ensure!(r.filesystem.is_some()&&path!="."&&!path.contains('/'),"workspace read requires an offered root file");
                 validate_path(path)?;
@@ -1293,9 +1142,8 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
                 ensure!(goal_agent::names_output(&r.intent,path),"output file is not explicitly named in the objective");
                 browser=true;
             }
-            GraphStep::BrowserWorkspaceObjective=>{
-                ensure!(r.filesystem.is_some()&&r.browser.is_some(),"browser transfer requires offered browser and workspace scopes");
-            }
+            // Validated against the instruction when the workflow was proposed.
+            GraphStep::Goal{..}|GraphStep::Check{..}=>{}
             GraphStep::VisualClick{query,witness,provider,row_label,..}=>{
                 ensure!(r.desktop.is_some()&&cfg!(all(windows,feature="visual-ocr")),"visual click requires selected Windows scope and visual support");
                 crate::visual_model::validate_query(query)?;
@@ -1325,7 +1173,7 @@ fn validate_graph(r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode])->Result<(Ve
         if let Some(condition)=&node.when{
             ensure!(dependencies.contains(&condition.probe),"condition must depend on its probe");
             let probe=&nodes[ids[condition.probe.as_str()]];
-            ensure!(probe.when.is_none()&&matches!(probe.step,GraphStep::Browser{action:B::ProbeText{..}}),
+            ensure!(probe.when.is_none()&&matches!(probe.step,GraphStep::Browser{action:B::ProbeText{..}}|GraphStep::Check{..}),
                 "condition requires an unconditional browser probe");
         }
     }
@@ -1359,7 +1207,7 @@ struct OrderedWorkflow{
 }
 
 fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[GraphNode],cancel:&Cancel,cloud:bool,
-    control:Option<crate::workflow_checkpoint::Mode>,digest:&str,objective:Option<&Coordinator<'_>>,
+    control:Option<crate::workflow_checkpoint::Mode>,digest:&str,objective:&Coordinator<'_>,
     ordered:Option<OrderedWorkflow>)->Result<()>{
     use crate::workflow_checkpoint::{self,Checkpoint,Mode};
     let (order,browser)=validate_graph(r,q,nodes)?;
@@ -1399,34 +1247,20 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
     let scheduled:Vec<_>=order[..stop_at].iter().map(|&index|{
         let node=&nodes[index];
         ScheduledStage{id:&node.id,dependencies:&node.depends_on,
-            condition:node.when.as_ref().map(|when|(when.probe.as_str(),when.equals)),
-            exact_effect:ordered.is_none()&&!matches!(node.step,GraphStep::Stage{stage:LocalStage::Intent{..}})}
+            condition:node.when.as_ref().map(|when|(when.probe.as_str(),when.equals)),after:node.after.as_deref(),
+            // Stages with their own instruction must prove it themselves.
+            exact_effect:!matches!(node.step,GraphStep::Goal{..}|GraphStep::Stage{stage:LocalStage::Intent{..}})
+                &&(ordered.is_none()||!matches!(node.step,GraphStep::Stage{..}))}
     }).collect();
-    let schedule=Schedule::new(objective,scheduled.len());
-    let run=|dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>|{
+    let schedule=Schedule::new(Some(objective),scheduled.len());
+    let run=|mut page:Option<&mut Page<'_>>|{
         schedule.run(&scheduled,cancel,|offset,_,resolve|{
             let node=&nodes[order[offset]];
             let (request,allow_cloud)=if offset<prefix_len{(&read_only,false)}else{(r,cloud)};
-            // Preserve the established checkpoint prefix predicate. A fresh
-            // negative answer is valid for Workbench, but cannot pass a
-            // previously positive prefix precondition.
-            let state=if offset<prefix_len{None}else{objective};
-            let result=match (&node.step,ordered.as_ref()){
-                (GraphStep::Stage{stage:LocalStage::Intent{route,intent}},Some(ordered))
-                    if ordered.completes_intent&&ordered.decomposition_calls>0=>{
-                    let mut scoped=request.clone();
-                    scoped.intent=intent.clone();
-                    scoped.filesystem=scoped.filesystem.filter(|_|*route==Route::Filesystem);
-                    scoped.browser=scoped.browser.filter(|_|*route==Route::Browser);
-                    scoped.desktop=scoped.desktop.filter(|_|*route==Route::Desktop);
-                    let before=cancel.planning_attempts();
-                    run_scoped_goal(workspace,cache,scoped,allow_cloud,cancel,state)?;
-                    (usize::from(cancel.planning_attempts().saturating_sub(before)),None)
-                }
-                _=>execute_graph_step(workspace,cache,request,&node.step,dispatch,cancel,allow_cloud,state,resolve)?,
-            };
-            if offset<prefix_len&&matches!(node.step,GraphStep::Stage{..}){
-                if let Some(objective)=objective{objective.accept_original();}
+            let result=execute_graph_step(workspace,cache,request,&node.step,page.as_deref_mut(),cancel,allow_cloud,objective,resolve)?;
+            if offset<prefix_len{
+                // A checkpoint may pause only on positive existence answers.
+                ensure!(!objective.has_negative_existence(),"target absent");
             }
             Ok(result)
         },|offset,completed,event|{
@@ -1455,35 +1289,45 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
         }).context("graph stopped; prior effects may persist")
     };
     if let Some((_,node,path,checkpoint))=pause.take(){
-        let (verified,skipped,calls)=run(&mut |_|anyhow::bail!("browser is unavailable before checkpoint"))?;
+        let (verified,skipped,calls)=run(None)?;
         ensure!(schedule.verified_stages(verified)==prefix_len&&skipped==0&&calls==0,
             "checkpoint prefix did not revalidate read-only");
-        let boundary=if objective.is_some(){coordinator::GraphBoundary::read_only(&node,verified)?}else{node.clone()};
+        let boundary=coordinator::GraphBoundary::read_only(&node,verified)?;
         checkpoint.write(&path,&boundary,cancel)?;
-        if let Some(state)=objective{state.checkpointed();}
+        objective.checkpointed();
         println!("{}",json!({"event":"workflow_graph_paused","before":node,"verified_read_nodes":verified,
             "task_completed":false,"effects_pending":false}));
         return Ok(());
     }
-    let (verified,skipped,model_calls)=if browser{
+    // Stages that share a page must see each other's effects, so one session
+    // serves them all. A lone browser stage opens its own.
+    let shares_page=if ordered.is_some(){
+        let pages=nodes.iter().filter(|node|matches!(&node.step,GraphStep::Goal{route:Route::Browser,..}|GraphStep::Goal{source:Some(Route::Browser),..}
+            |GraphStep::Check{route:Route::Browser,..}|GraphStep::Stage{stage:LocalStage::Intent{route:Route::Browser,..}})).count();
+        browser||pages>1||nodes.iter().any(|node|matches!(&node.step,GraphStep::Check{route:Route::Browser,..}))
+    }else{browser};
+    let (_,skipped,model_calls)=if shares_page{
         #[cfg(any(target_os="linux",windows))]
         {
             let b=r.browser.as_ref().context("missing graph browser offer")?;
-            ensure!(consent(&format!("Open a disposable browser session for this workflow at {}?",b.origin),cancel)?,"browser session denied");
+            // An explicit graph declares its own navigation.
+            if ordered.is_none(){ensure!(consent(&format!("Open a disposable browser session for this workflow at {}?",b.origin),cancel)?,"browser session denied");}
             let mut result=None;
-            crate::browser::workflow_session(&b.python,&b.origin,cancel,&mut |dispatch|{result=Some(run(dispatch)?);Ok(())})?;
+            crate::browser::workflow_session(&b.python,&b.origin,cancel,&mut |dispatch|{
+                result=Some(run(Some(&mut Page{dispatch,opened:ordered.is_none()}))?);Ok(())
+            })?;
             result.context("missing graph outcome")?
         }
         #[cfg(not(any(target_os="linux",windows)))]
         anyhow::bail!("graph browser session unavailable");
     }else{
-        run(&mut |_|anyhow::bail!("graph browser session unavailable"))?
+        run(None)?
     };
-    let verified=schedule.verified_stages(verified);
+    let verified=schedule.verified_stages(0);
     if let Some(ordered)=ordered{
-        let complete=skipped==0&&verified==nodes.len();
-        if let Some(state)=objective.filter(|_|ordered.completes_intent&&complete){state.accept_original();}
-        println!("{}",json!({"event":"workflow_stages_finished","verified_stages":verified,"planned_stages":nodes.len(),
+        let complete=schedule.accepted();
+        if ordered.completes_intent&&complete{objective.accept_original();}
+        println!("{}",json!({"event":"workflow_stages_finished","verified_stages":verified,"planned_stages":nodes.len(),"skipped_stages":skipped,
             "stage_execution_verified":complete,"task_completed":false,"goal_verified":false,
             "model_calls":ordered.decomposition_calls+model_calls,"decomposition_model_calls":ordered.decomposition_calls,
             "elapsed_us":ordered.start.elapsed().as_micros()}));
@@ -1494,22 +1338,88 @@ fn run_graph(workspace:&Path,cache:&Path,r:&RoutedRequest,q:&RouteQuery,nodes:&[
     Ok(())
 }
 
-fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphStep,
-    dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>,cancel:&Cancel,cloud:bool,
-    objective:Option<&Coordinator<'_>>,resolve:&dyn Fn(&str)->Option<StageValue>)->Result<(usize,Option<StageValue>)>{
+fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphStep,mut page:Option<&mut Page<'_>>,
+    cancel:&Cancel,cloud:bool,objective:&Coordinator<'_>,resolve:&dyn Fn(&str)->Option<StageValue>)->Result<(usize,Option<StageValue>)>{
     use crate::browser::Action as B;
+    let calls=cancel.planning_attempts();
+    let used=||usize::from(cancel.planning_attempts().saturating_sub(calls));
+    let mut goal=|route:Route,source,intent:&str|{
+        let mut scoped=r.clone();
+        scoped.intent=intent.to_owned();
+        run_goal(workspace,cache,scoped,route,source,cancel,cloud,objective,page.as_deref_mut())
+    };
     match step{
-        GraphStep::Stage{stage}=>Ok((execute_stage(workspace,cache,r,stage,cancel,cloud,objective)?,None)),
+        GraphStep::Goal{route,source,intent}=>{goal(*route,*source,intent)?;return Ok((used(),None));}
+        GraphStep::Stage{stage:LocalStage::Intent{route,intent}}=>{goal(*route,None,intent)?;return Ok((used(),None));}
+        GraphStep::Stage{stage:LocalStage::Locate{query}}=>{
+            #[cfg(windows)]
+            {
+                let window=r.desktop.as_ref().context("missing desktop scope")?.window.clone();
+                let request=LocateRequest{window,query:query.clone(),visual_fallback:true,vision_region:None,auto_region:false,inventory_review:false,vision_invoke:None};
+                ensure!(run_locate(request,false,cancel)?,"no unique local observation");
+                return Ok((0,None));
+            }
+            #[cfg(not(windows))]
+            {let _=query; anyhow::bail!("visual locate unavailable")}
+        }
+        GraphStep::Stage{stage:LocalStage::Transfer{..}}=>anyhow::bail!("a transfer stage must be scheduled as a file fill"),
+        GraphStep::WorkspaceRead{path}=>{
+            let (text,identity)=read_graph_source(workspace,path,cancel)?;
+            return Ok((0,Some(StageValue::WorkspaceText{path:path.clone(),text,identity})));
+        }
+        GraphStep::VisualClick{query,witness,provider,require_skill,row_label}=>{
+            #[cfg(windows)]
+            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),None,cancel,objective).map(|calls|(calls,None));
+            #[cfg(not(windows))]
+            {let _=(query,witness,provider,require_skill,row_label); anyhow::bail!("visual input unavailable on this platform")}
+        }
+        GraphStep::Check{route:Route::Filesystem,check}=>{
+            let action=Action::Exists{path:check.target.clone()};
+            objective.review(Permission::Observe,&format!("Check whether this exact workspace name exists, to decide the condition? {}",
+                crate::approval::display_json(&action)?))?;
+            let scope=Workspace::open(workspace)?;
+            let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
+            let mut run=Run{w:&scope,policy,cancel,dispatches:0,recoveries:0,reviewed:false};
+            let result=run.try_action(&action,true)?;
+            objective.observe();
+            return Ok((0,Some(StageValue::Predicate(result["exists"]==true))));
+        }
+        GraphStep::Check{route:Route::Desktop,check}=>{
+            #[cfg(windows)]
+            {
+                let offer=r.desktop.as_ref().context("missing desktop scope")?;
+                let text=native_objective::observe_text(offer,&check.target,cancel,objective)?;
+                return Ok((0,Some(StageValue::Predicate(Some(&text)==check.expected.as_ref()))));
+            }
+            #[cfg(not(windows))]
+            {let _=check; anyhow::bail!("desktop conditions require Windows")}
+        }
+        _=>{}
+    }
+    let page=page.context("graph browser session unavailable")?;
+    if !page.opened{
+        goal_agent::open_page(r.browser.as_ref().context("graph browser scope missing")?,page,&|prompt|objective.review(Permission::Observe,prompt))?;
+    }
+    let dispatch:&mut dyn FnMut(&B)->Result<Value>=&mut *page.dispatch;
+    match step{
+        GraphStep::Check{check,..}=>{
+            let b=r.browser.as_ref().context("graph browser scope missing")?;
+            objective.review(Permission::Observe,&format!("Read this one visible label on the selected page, to decide the condition? {}",
+                crate::approval::display_json(&json!({"url":b.url,"label":check.target}))?))?;
+            let controls:Vec<BrowserControl>=serde_json::from_value(dispatch(&B::InspectControls{})?["controls"].clone())?;
+            let mut matches=controls.iter().filter(|control|matches!(control.kind,ControlKind::Text)&&control.label==check.target);
+            let control=matches.next().context("condition label is absent from the selected page")?;
+            ensure!(matches.next().is_none(),"condition label is ambiguous on the selected page");
+            dispatch(&B::Read{id:control.selector.clone(),expected:control.text.clone()})?;
+            objective.observe();
+            Ok((0,Some(StageValue::Predicate(Some(&control.text)==check.expected.as_ref()))))
+        }
         GraphStep::Browser{action}=>{
             ensure!(consent(&format!("Approve exact browser workflow action? {}",crate::approval::display_json(action)?),cancel)?,"graph browser action denied");
             let mutation=action.can_mutate();
-            let reply=Coordinator::verified_mutation(objective.filter(|_|mutation),||dispatch(action))?;
+            let reply=Coordinator::verified_mutation(Some(objective).filter(|_|mutation),||dispatch(action))?;
             let probe=if matches!(action,B::ProbeText{..}) {Some(reply["matched"].as_bool().context("missing independently observed probe result")?)}else{None};
             Ok((0,probe.map(StageValue::Predicate)))
-        }
-        GraphStep::WorkspaceRead{path}=>{
-            let (text,identity)=read_graph_source(workspace,path,cancel)?;
-            Ok((0,Some(StageValue::WorkspaceText{path:path.clone(),text,identity})))
         }
         GraphStep::BrowserFillFromRead{read,selector}=>{
             let StageValue::WorkspaceText{path,text,identity}=resolve(read).context("missing verified workspace text")? else{
@@ -1531,36 +1441,16 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
                 anyhow::bail!("wrong graph input type");
             };
             let b=r.browser.as_ref().context("graph browser scope missing")?;
-            let standalone;
-            let task=if let Some(state)=objective{state.session()}else{
-                standalone=goal_agent::ObjectiveSession::start(cancel)?;
-                &standalone
-            };
-            goal_agent::save_verified_output(workspace,task,&r.intent,path,&text,objective,
+            goal_agent::save_verified_output(workspace,&r.intent,path,&text,objective,
                 ||read_graph_browser(b,&selector,dispatch))?;
             Ok((0,None))
-        }
-        GraphStep::BrowserWorkspaceObjective=>{
-            #[cfg(any(target_os="linux",windows))]
-            {
-                let before=cancel.planning_attempts();
-                goal_agent::run(workspace,r.clone(),cancel,objective)?;
-                Ok((usize::from(cancel.planning_attempts().saturating_sub(before)),None))
-            }
-            #[cfg(not(any(windows,target_os="linux")))]
-            anyhow::bail!("local browser objective unavailable on this platform");
-        }
-        GraphStep::VisualClick{query,witness,provider,require_skill,row_label}=>{
-            #[cfg(windows)]
-            return run_visual_click(workspace,cache,r,query,witness,*provider,*require_skill,row_label.as_deref(),None,cancel,objective).map(|calls|(calls,None));
-            #[cfg(not(windows))]
-            anyhow::bail!("visual input unavailable on this platform");
         }
         GraphStep::FileToBrowser{source,selector}=>{
             let (value,identity)=read_graph_source(workspace,source,cancel)?;
             fill_graph_text(workspace,r,source,&value,identity,selector,dispatch,cancel,objective)?;
             Ok((0,None))
         }
+        _=>anyhow::bail!("graph step has no executor"),
     }
 }
 
@@ -1580,8 +1470,7 @@ fn read_graph_browser(
     let expected=q.controls.iter().find(|control|control.selector==selector)
         .context("graph browser read selector is not live")?.text.clone();
     let read=B::Read{id:selector.into(),expected:expected.clone()};
-    validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![read.clone()]})?
-        .context("graph browser read refused")?;
+    validate_browser_steps(&q,std::slice::from_ref(&read))?;
     dispatch(&read)?;
     check_document(dispatch)?;
     Ok(expected)
@@ -1601,29 +1490,30 @@ fn read_graph_source(workspace:&Path,path:&str,cancel:&Cancel)->Result<(String,[
 
 fn fill_graph_text(workspace:&Path,r:&RoutedRequest,path:&str,value:&str,identity:[u64;2],selector:&str,
     dispatch:&mut dyn FnMut(&crate::browser::Action)->Result<Value>,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<()>{
+    objective:&Coordinator<'_>)->Result<()>{
     use crate::browser::Action as B;
-    let transfer=transfer_stage(r,path,selector)?;
+    validate_file_fill(r,path,selector)?;
+    let origin=r.browser.as_ref().context("transfer requires a browser scope")?.origin.clone();
     let scope=Workspace::open(workspace)?;
     ensure!(scope.identity()?==identity,"graph transfer workspace identity changed");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
-    let read=Action::Read{path:transfer.source};
+    let read=Action::Read{path:path.into()};
     ensure!(consent("Inspect live controls in the selected browser document?",cancel)?,"graph browser inspection denied");
     let observation=dispatch(&B::InspectControls{})?;
-    let q=BrowserQuery{intent:"Transfer approved local text literally".into(),origin:transfer.destination.origin,
+    let q=BrowserQuery{intent:"Transfer approved local text literally".into(),origin,
         controls:serde_json::from_value(observation["controls"].clone())?};
-    let fill=B::Fill{id:transfer.destination.selector,value:value.into()};
-    validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("missing graph destination")?;
+    let fill=B::Fill{id:selector.into(),value:value.into()};
+    validate_browser_steps(&q,std::slice::from_ref(&fill))?;
     ensure!(consent(&format!("Approve exact browser fill in the pinned document? {}",crate::approval::display_json(&fill)?),cancel)?,"graph transfer denied");
     ensure!(worker::action(&scope,policy,&read,cancel)?["text"].as_str()==Some(value),"graph transfer source changed");
-    Coordinator::verified_mutation(objective,||dispatch(&fill))?;
+    Coordinator::verified_mutation(Some(objective),||dispatch(&fill))?;
     Ok(())
 }
 
 #[cfg(windows)]
 fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witness:&str,
     provider:VisualProvider,require_skill:bool,row_label:Option<&str>,bound:Option<(&crate::semantic::Window,u64)>,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<usize>{
+    objective:&Coordinator<'_>)->Result<usize>{
     use crate::visual_model::{GroundRequest,ImageRequest,PerceptionFrame,PendingVisionClick,VisionAcceptance};
     let selected=&r.desktop.as_ref().context("missing visual scope")?.window;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:provider==VisualProvider::Remote,cache:false};
@@ -1652,7 +1542,7 @@ fn run_visual_click(workspace:&Path,cache:&Path,r:&RoutedRequest,query:&str,witn
         ensure!(consent(&format!("Approve exact scoped visual operation? {}",crate::approval::display_json(action)?),cancel)?,"visual operation denied");
         cancel.check()?;
         let click=matches!(action,Action::DesktopVisualClick{..});
-        Coordinator::verified_mutation(objective.filter(|_|click),||{
+        Coordinator::verified_mutation(Some(objective).filter(|_|click),||{
             let result=worker.action(action,policy,cancel)?;
             ensure!(!click||result["verified"]==true,"visual input effect was not verified");
             Ok(result)
@@ -1900,86 +1790,6 @@ fn run_locate_in_worker(r:LocateRequest,vision:bool,cancel:&Cancel,
 }
 
 
- // Explicit data-flow primitive: values are never interpreted as instructions.
- // No cloud, cache, arbitrary destination, submit, or automatic replay.
- #[derive(Deserialize)]
- #[serde(deny_unknown_fields)]
- struct TransferRequest{source:String,destination:TransferBrowser}
- #[derive(Deserialize)]
- #[serde(deny_unknown_fields)]
- struct TransferBrowser{origin:String,url:String,expected_title:String,selector:String}
- impl TransferRequest{
-    fn validate(&self)->Result<()>{
-        crate::workspace::validate_path(&self.source)?;
-        ensure!(self.source!=".","transfer source must be a file");
-        let d=&self.destination;crate::browser::validate_origin(&d.origin)?;
-        ensure!(crate::browser::id(&d.selector),"invalid destination selector");
-        crate::browser::Plan{version:1,steps:vec![crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()}]}.validate(&d.origin)?;
-        Ok(())
-    }
- }
- fn transfer_value(value:&str)->Result<()>{
-    ensure!(!value.is_empty()&&value.len()<=1024&&!value.chars().any(char::is_control),"transfer requires bounded single-line UTF-8 text");Ok(())
- }
- #[cfg(any(target_os="linux",windows))]
- fn transfer_cli(a:&[std::ffi::OsString])->Result<()>{
-    ensure!(a.len()==4,"usage: opendive adaptive --transfer-local WORKSPACE REQUEST PYTHON");
-    let workspace=Path::new(&a[1]);let python=Path::new(&a[3]);
-    ensure!(python.is_absolute()&&python.is_file(),"explicit trusted interpreter required");
-    let mut bytes=Vec::new();std::fs::File::open(Path::new(&a[2]))?.take(65537).read_to_end(&mut bytes)?;
-    ensure!(bytes.len()<=65536,"transfer request budget");
-    let r:TransferRequest=serde_json::from_slice(&bytes)?;r.validate()?;
-    let cancel=Cancel::default();crate::engine::install_cli_signal_handler(&cancel)?;
-    run_transfer(workspace,python,r,&cancel,None)
- }
- #[cfg(any(target_os="linux",windows))]
- fn run_transfer(workspace:&Path,python:&Path,r:TransferRequest,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<()>{
-    let start=Instant::now();let w=Workspace::open(workspace)?;
-    let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
-    let read=Action::Read{path:r.source.clone()};
-    policy.preflight(&Plan{version:1,steps:vec![read.clone()]})?;
-    ensure!(consent(&format!("Read exact source file twice for a local transfer? {}",json!({"workspace":workspace,"source":r.source})),&cancel)?,"source consent denied");
-    cancel.check()?;
-    let first=worker::action(&w,policy,&read,&cancel)?;
-    let value=first["text"].as_str().context("missing source text")?.to_owned();transfer_value(&value)?;
-    let second=worker::action(&w,policy,&read,&cancel)?;
-    ensure!(second["text"].as_str()==Some(value.as_str()),"source changed before verification");
-    cancel.check()?;
-    let digest=hash(&json!(value))?;
-    println!("{}",json!({"event":"transfer_source_verified","source":r.source,"value_sha256":digest,"bytes":value.len()}));
-    let d=r.destination;
-    let nav=crate::browser::Action::Navigate{url:d.url.clone(),expected_title:d.expected_title.clone()};
-    let fill=crate::browser::Action::Fill{id:d.selector.clone(),value:value.clone()};
-    let performed=crate::browser::run_observed_guarded(python,&d.origin,nav,|controls|{
-        let q=BrowserQuery{intent:"Transfer approved local text as literal data".into(),origin:d.origin.clone(),controls:serde_json::from_value(controls)?};
-        let steps=validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![fill.clone()]})?.context("destination unavailable")?;
-        // Browser executor separately approves the exact fill and verifies its
-        // readback within the same selected context. No model sees the bytes.
-        ensure!(consent(&format!("Transfer the verified source value to this exact local destination? {}",json!({"origin":d.origin,"url":d.url,"selector":d.selector,"value_sha256":digest,"bytes":value.len()})),&cancel)?,"transfer consent denied");
-        cancel.check()?;
-        Ok(steps)
-    },|action|{
-        ensure!(action==&fill,"unexpected transfer action");
-        let fresh=worker::action(&w,policy,&read,cancel)?;
-        ensure!(fresh["text"].as_str()==Some(value.as_str()),"source changed before transfer; no write");
-        if let Some(state)=objective{state.dispatch_mutation()?;}
-        Ok(())
-    },cancel)?;
-    cancel.check()?;
-    ensure!(performed.steps.last()==Some(&fill),"verified destination action mismatch");
-    if let Some(state)=objective{state.verify_mutation();}
-    println!("{}",json!({"event":"transfer_verified","source":r.source,"destination":d.selector,"value_sha256":digest,"source_reads":3,"model_calls":0,"field_readback_verified":true,"browser_context_disposable":true,"persisted":false,"task_completed":false,"automatic_replay":false,"elapsed_us":start.elapsed().as_micros()}));
-    Ok(())
- }
- #[test]
- fn transfer_bounds(){
-    assert!(transfer_value("literal data").is_ok());
-    assert!(transfer_value("").is_err());assert!(transfer_value("a\nb").is_err());assert!(transfer_value(&"x".repeat(1025)).is_err());
-    let mut r:TransferRequest=serde_json::from_value(json!({"source":"note.txt","destination":{"origin":"http://127.0.0.1:1234","url":"http://127.0.0.1:1234/form","expected_title":"Form","selector":"name:field"}})).unwrap();
-    assert!(r.validate().is_ok());r.source="../secret".into();assert!(r.validate().is_err());
- }
-
 #[cfg(windows)]
 fn operator_live_frame(cancel: &Cancel) -> Result<()> {
     use crate::visual_model::{ImageRequest, PerceptionFrame};
@@ -2131,54 +1941,12 @@ pub fn cli()->Result<()>{
         #[cfg(not(windows))]
         anyhow::bail!("window discovery requires Windows");
     }
-    if a.first().is_some_and(|x|matches!(x.to_str(),Some("--operator-route"|"--operator-goal"|"--operator-objective"))){
+    if a.first().is_some_and(|x|x=="--operator-objective"){
         ensure!(a.len()==3||a.len()==4&&a[3]=="--cloud","usage: adaptive --operator-objective WORKSPACE CACHE [--cloud]");
-        let cancel=if a[0]=="--operator-objective"{coordinator::objective_cancel()?}else{Cancel::default()};
+        let cancel=coordinator::objective_cancel()?;
         crate::engine::install_cli_signal_handler(&cancel)?;
         let raw=crate::approval::read_frame(16384,&cancel).context("invalid operator task frame")?;
-        let workspace=Path::new(&a[1]);
-        let cache=Path::new(&a[2]);
-        let cloud=a.len()==4;
-        let mut request:Value=serde_json::from_slice(&raw)?;
-        if a[0]=="--operator-objective"{
-            let object=request.as_object_mut().context("objective request must be an object")?;
-            let mode=object.remove("mode").context("objective mode is required")?;
-            let confirmation=match object.remove("confirmation").as_ref().map(Value::as_str){
-                None|Some(Some("strict"))=>Confirmation::Strict,
-                Some(Some("workspace_plan"))=>{
-                    ensure!(mode.as_str()==Some("task"),"workspace plan review requires a workspace task");
-                    Confirmation::WorkspacePlan
-                }
-                Some(Some("browser_plan"))=>{
-                    ensure!(mode.as_str()==Some("goal")&&object.contains_key("browser")
-                        &&["filesystem","desktop","desktop_source","public_research","launch_app","discover_app"]
-                            .iter().all(|scope|!object.contains_key(*scope)),
-                        "browser plan review requires one selected browser document");
-                    Confirmation::BrowserPlan
-                }
-                Some(Some("native_plan"))=>{
-                    ensure!(mode.as_str()==Some("goal")&&object.contains_key("desktop")
-                        &&["filesystem","browser","desktop_source","public_research","launch_app","discover_app"]
-                            .iter().all(|scope|!object.contains_key(*scope)),
-                        "native plan review requires one selected Windows application");
-                    Confirmation::NativePlan
-                }
-                _=>anyhow::bail!("invalid objective confirmation policy"),
-            };
-            ensure!(confirmation==Confirmation::Strict||std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Ok("2"),
-                "scoped plan review requires the session-bound Workbench protocol");
-            let intent=object.get("intent").and_then(Value::as_str).context("objective intent missing")?.to_owned();
-            let scopes=["filesystem","browser","desktop","desktop_source","public_research","launch_app","discover_app"]
-                .into_iter().filter(|key|object.contains_key(*key)).collect::<Vec<_>>();
-            let scopes=if mode.as_str()==Some("discover")&&cfg!(windows){vec!["workspace","installed_application_discovery"]}
-                else if scopes.is_empty(){vec!["workspace"]}else{scopes};
-            let objective=Coordinator::new(intent,scopes,&cancel)?.with_confirmation(confirmation);
-            let result=mode.as_str().context("invalid Workbench mode").and_then(|mode|
-                run_operator_objective(mode,workspace,cache,request,cloud,&cancel,Some(&objective)));
-            return objective.finish(result);
-        }
-        let mode=if a[0]=="--operator-goal"{"goal"}else{"route"};
-        return run_operator_objective(mode,workspace,cache,request,cloud,&cancel,None);
+        return operator_objective_cli(Path::new(&a[1]),Path::new(&a[2]),&raw,a.len()==4,&cancel);
     }
     if a.first().is_some_and(|x|x=="--visual-locate"){
         #[cfg(windows)]
@@ -2192,33 +1960,12 @@ pub fn cli()->Result<()>{
         #[cfg(not(windows))]
         anyhow::bail!("visual locate batch currently Windows-only");
     }
-    if a.first().is_some_and(|x|x=="--transfer-local"){
-        #[cfg(any(target_os="linux",windows))]
-        return transfer_cli(&a);
-        #[cfg(not(any(target_os="linux",windows)))]
-        anyhow::bail!("local transfer unavailable");
-    }
-    if a.first().is_some_and(|x|x=="--workflow"||x=="--operator-workflow"){
-        return workflow_cli(&a,a[0]=="--operator-workflow");
-    }
-    if a.first().is_some_and(|x|x=="--route"){return routed_cli(&a);}
-    if a.first().is_some_and(|x|x=="--trusted-observed-desktop"){
-        #[cfg(windows)]
-        return desktop_natural_cli(&a);
-        #[cfg(not(windows))]
-        anyhow::bail!("observed desktop unavailable");
-    }
+    if a.first().is_some_and(|x|x=="--workflow"||x=="--operator-workflow"){return workflow_cli(&a);}
     if a.first().is_some_and(|x|x=="--trusted-desktop"){
         #[cfg(windows)]
         return desktop_cli(&a);
         #[cfg(not(windows))]
         anyhow::bail!("adaptive desktop mutation currently Windows-only");
-    }
-    if a.first().is_some_and(|x|x=="--trusted-observed-browser"){
-        #[cfg(any(target_os="linux",windows))]
-        return browser_natural_cli(&a);
-        #[cfg(not(any(target_os="linux",windows)))]
-        anyhow::bail!("observed browser unavailable");
     }
     if a.first().is_some_and(|x|x=="--trusted-local-browser"){
         #[cfg(any(target_os="linux",windows))]
@@ -2232,10 +1979,59 @@ pub fn cli()->Result<()>{
     let request=read_request(Path::new(&a[3]))?;
     let cancel=if cloud{coordinator::objective_cancel()?}else{Cancel::default()};
     crate::engine::install_cli_signal_handler(&cancel)?;
-    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,0,None).map(|_| ())
+    run_workspace(Path::new(&a[1]),Path::new(&a[2]),request,cloud,&cancel,None).map(|_| ())
 }
+const SCOPES:[&str;7]=["filesystem","browser","desktop","desktop_source","public_research","launch_app","discover_app"];
+
+/// How much one review covers. The single-surface names predate the general
+/// objective plan and keep their narrower preconditions.
+fn confirmation_policy(name:Option<&Value>,mode:&str,selected:&[&str])->Result<Confirmation>{
+    let name=match name{None=>"strict",Some(value)=>value.as_str().context("invalid objective confirmation policy")?};
+    let only=|scope:&str|mode=="goal"&&selected==[scope];
+    match name{
+        "strict"=>return Ok(Confirmation::Strict),
+        "workspace_plan"=>ensure!(mode=="task","workspace plan review requires a workspace task"),
+        "browser_plan"=>ensure!(only("browser"),"browser plan review requires one selected browser document"),
+        "native_plan"=>ensure!(only("desktop"),"native plan review requires one selected Windows application"),
+        "objective_plan"=>ensure!(matches!(mode,"goal"|"task")&&selected.iter().all(|scope|matches!(*scope,"filesystem"|"browser"|"desktop")),
+            "objective plan review covers the selected workspace, page and window only"),
+        _=>anyhow::bail!("invalid objective confirmation policy"),
+    }
+    ensure!(std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Ok("2"),"scoped plan review requires the session-bound Workbench protocol");
+    Ok(Confirmation::Scoped)
+}
+
+fn operator_objective_cli(workspace:&Path,cache:&Path,raw:&[u8],cloud:bool,cancel:&Cancel)->Result<()>{
+    let mut request:Value=serde_json::from_slice(raw)?;
+    let object=request.as_object_mut().context("objective request must be an object")?;
+    let mode=object.remove("mode").context("objective mode is required")?;
+    let mode=mode.as_str().context("invalid Workbench mode")?;
+    let policy=object.remove("confirmation");
+    let whole_objective=policy.as_ref().and_then(Value::as_str)==Some("objective_plan");
+    let selected=SCOPES.into_iter().filter(|key|object.contains_key(*key)).collect::<Vec<_>>();
+    let confirmation=confirmation_policy(policy.as_ref(),mode,&selected)?;
+    let intent=object.get("intent").and_then(Value::as_str).context("objective intent missing")?.to_owned();
+    let flag=|name:&str,default:bool|object.get(name).and_then(Value::as_bool).unwrap_or(default);
+    let (learn,reuse)=(flag("learn",false),flag("use_skills",true));
+    let scopes=if mode=="discover"&&cfg!(windows){vec!["workspace","installed_application_discovery"]}
+        else if selected.is_empty(){vec!["workspace"]}else{selected};
+    let objective=Coordinator::new(intent,scopes.clone(),cancel)?.with_confirmation(confirmation);
+    let result=(||{
+        if whole_objective{
+            let local=mode=="task"||scopes.contains(&"filesystem");
+            let shown=scopes.iter().map(|scope|(*scope,request.get(*scope))).collect::<BTreeMap<_,_>>();
+            objective.authorize_objective(&json!(shown),local.then_some(workspace))?;
+        }
+        if cloud&&matches!(mode,"goal"|"task"){objective.remember_plans(workspace,cache,&json!(scopes),reuse)?;}
+        run_operator_objective(mode,workspace,cache,request,cloud,cancel,&objective)?;
+        if learn{objective.learn_plan()?;}
+        Ok(())
+    })();
+    objective.finish(result)
+}
+
 fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:bool,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<()>{
+    objective:&Coordinator<'_>)->Result<()>{
     match mode{
         "discover"=>{
             ensure!(cloud&&cfg!(feature="model"),"automatic discovery requires explicit --cloud");
@@ -2243,9 +2039,8 @@ fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:
             #[serde(deny_unknown_fields)]
             struct Input{intent:String,#[serde(default)] learn:bool,#[serde(default)] checkpoint:Option<coordinator::DiscoveryCheckpoint>}
             let input:Input=serde_json::from_value(raw)?;
-            let state=objective.context("automatic discovery requires the Workbench coordinator")?;
-            ensure!(state.intent()==input.intent,"objective intent changed");
-            coordinator::discover(workspace,cache,input.learn,input.checkpoint,state)
+            ensure!(objective.intent()==input.intent,"objective intent changed");
+            coordinator::discover(workspace,cache,input.learn,input.checkpoint,objective)
         }
         "goal"=>{
             ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
@@ -2257,62 +2052,33 @@ fn run_operator_objective(mode:&str,workspace:&Path,cache:&Path,raw:Value,cloud:
             if raw.get("launch_app").is_some()||raw.get("discover_app").is_some(){
                 return native_objective::launch(workspace,cache,&serde_json::to_vec(&raw)?,cancel,objective);
             }
-            run_scoped_goal(workspace,cache,serde_json::from_value(raw)?,cloud,cancel,objective)
+            let request:RoutedRequest=serde_json::from_value(raw)?;
+            ensure!(request.stages.is_none()&&request.graph.is_none(),"use the workflow entry point for an explicit graph");
+            let query=request.query()?;
+            if let Some(route)=query.local_route()?{
+                return run_goal(workspace,cache,request,route,None,cancel,cloud,objective,None);
+            }
+            run_workflow_request(workspace,cache,request,cloud,cancel,None,"",objective)
         }
         "route"=>{
             let request:RoutedRequest=serde_json::from_value(raw)?;
             ensure!(request.stages.is_none()&&request.graph.is_none()&&request.desktop_source.is_none()
                 &&request.filesystem.as_ref().is_none_or(|f|!f.model_recovery),"operator route requires one bounded intent");
             let query=request.query()?;
-            if objective.is_some()&&query.offers.len()>1&&explicit_objective_stages(&query).is_some(){
+            if query.offers.len()>1&&explicit_objective_stages(&query).is_some(){
                 return run_workflow_request(workspace,cache,request,cloud,cancel,None,"",objective);
             }
             let route=query.local_route()?.context("operator route requires one selected scope")?;
-            ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
-            execute_route(workspace,cache,request,route,cancel,0,cloud,objective).map(|_|())
+            run_goal(workspace,cache,request,route,None,cancel,cloud,objective,None)
         }
         "task"=>{
             let request:Request=serde_json::from_value(raw)?;
             ensure!(matches!(request,Request::Natural{initial_plan:None,model_recovery:false,..}),
                 "operator task requires a natural intent");
-            run_workspace(workspace,cache,request,cloud,cancel,0,objective).map(|_|())
+            run_workspace(workspace,cache,request,cloud,cancel,Some(objective)).map(|_|())
         }
         _=>anyhow::bail!("unsupported Workbench objective mode"),
     }
-}
-
-fn run_scoped_goal(workspace:&Path,cache:&Path,request:RoutedRequest,cloud:bool,cancel:&Cancel,
-    objective:Option<&Coordinator<'_>>)->Result<()>{
-    ensure!(cloud&&cfg!(feature="model"),"objective planning requires explicit --cloud");
-    ensure!(request.stages.is_none()&&request.graph.is_none(),
-        "use the workflow entry point for an explicit graph");
-    let scope=request.query()?;
-    if request.filesystem.is_some(){
-        if scope.offers.len()==1{
-            return execute_route(workspace,cache,request,Route::Filesystem,cancel,0,cloud,objective).map(|_|());
-        }
-        ensure!(objective.is_some(),"choose an approved Windows or local browser scope for objective planning");
-        return run_workflow_request(workspace,cache,request,cloud,cancel,None,"",objective);
-    }
-    ensure!(request.desktop.is_some()||request.browser.is_some(),"objective has no authorized execution scope");
-    if request.desktop.is_none()&&request.browser.is_some()&&exact_control_request(&request.intent){
-        return execute_route(workspace,cache,request,Route::Browser,cancel,0,cloud,objective).map(|_|());
-    }
-    #[cfg(windows)]
-    if objective.is_some()&&request.desktop.is_some()&&request.browser.is_none()&&request.desktop_source.is_none()
-        &&literal_commands(&request.intent).is_some_and(|parts|parts.iter().all(|part|
-            literal_parts(part).is_some_and(|(verb,..)|matches!(verb,"fill"|"check"|"uncheck")))
-            ||parts.len()==1&&literal_parts(parts[0]).is_some_and(|(verb,..)|verb=="select")){
-        return execute_route(workspace,cache,request,Route::Desktop,cancel,0,cloud,objective).map(|_|());
-    }
-    #[cfg(windows)]
-    if request.desktop.is_some(){
-        return native_objective::run(workspace,cache,&request,cancel,objective);
-    }
-    #[cfg(any(windows,target_os="linux"))]
-    return goal_agent::run(workspace,request,cancel,objective);
-    #[cfg(not(any(windows,target_os="linux")))]
-    anyhow::bail!("local browser objective unavailable on this platform");
 }
 
 fn exact_workspace_question(intent:&str)->Option<Plan>{
@@ -2371,32 +2137,13 @@ pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Pla
     Ok(())
 }
 
-fn workspace_planning<T>(cancel:&Cancel,phase:&str,calls:&mut usize,
-    mut request:impl FnMut(bool)->Result<T>,before_retry:impl FnOnce()->Result<()>,
-)->Result<T>{
-    let mut attempt=|repair|{
-        cancel.check()?;
-        *calls+=1;
-        println!("{}",json!({"event":"model_call_attempt","phase":phase,"repair":repair}));
-        request(repair)
-    };
-    match attempt(false){
-        Err(error) if cancel.planning_retry_available()=>{
-            let Some(delay)=goal_agent::planning_retry_delay(&error) else{return Err(error);};
-            let repair=crate::planner::repairable_reply(&error);
-            let destination=crate::planner::planning_destination()?;
-            ensure!(consent(&format!("Request one corrected workspace proposal from {destination} using the same approved metadata?"),cancel)?,
-                "workspace planning retry denied");
-            goal_agent::wait_for_planning_retry(cancel,delay)?;
-            ensure!(crate::planner::planning_destination()?==destination,"workspace planning destination changed");
-            before_retry()?;
-            attempt(repair)
-        }
-        result=>result,
-    }
+fn workspace_retry(cancel:&Cancel)->Result<()>{
+    ensure!(consent(&format!("Request one corrected workspace proposal from {} using the same approved metadata?",
+        crate::planner::planning_destination()?),cancel)?,"workspace planning retry denied");
+    Ok(())
 }
 
-fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,routing_calls:usize,
+fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&Cancel,
     objective:Option<&Coordinator<'_>>)->Result<usize>{
     ensure!(!cloud||matches!(&request,Request::Natural{..}),"structured mode is offline");
     ensure!(!cloud||cfg!(feature="model"),"model feature disabled");
@@ -2408,7 +2155,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     let w=Workspace::open(workspace)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud,cache:true};
     policy.validate()?;
-    let authority=objective.filter(|state|state.workspace_review())
+    let authority=objective.filter(|state|state.scoped_review())
         .map(|state|workspace_authorization::WorkspaceAuthorization::review(state,&w,cache,cloud,cancel)).transpose()?;
     if authority.is_none(){ensure!(consent("Open dedicated trusted skill cache?",cancel)?,"cache denied");}
     cancel.check()?;
@@ -2456,19 +2203,27 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                     q.workspace_requirements=contract.requirements().to_vec();
                     reviewed_contract=Some(contract);
                 }
-                if let Some((authority,state))=authority.as_ref().zip(objective){
-                    authority.check_disclosure(state,&intent)?;
-                }else{
-                ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"model consent denied");
-                }
-                let mut calls=0;
-                let proposal=workspace_planning(cancel,"initial",&mut calls,
-                    |repair|worker::skill_cloud(&q,cancel,repair),||{
-                        if let Some((authority,state))=authority.as_ref().zip(objective){
-                            authority.check_disclosure(state,&intent)?;
+                let memory=objective.and_then(Coordinator::memory);
+                let mut planning=Planning::single(cancel,"initial",memory);
+                let (q,proposal)=planning.propose(q,Exchange{
+                    disclose:&|q|match authority.as_ref().zip(objective){
+                        Some((authority,state))=>authority.check_disclosure(state,&intent),
+                        None=>{
+                            ensure!(consent(&format!("Send this instruction, exact root names and structural skills to {}? {}",
+                                crate::planner::planning_destination()?,crate::approval::display_json(q)?),cancel)?,"model consent denied");
+                            Ok(())
                         }
-                        Ok(())
-                    })?;
+                    },
+                    retry:&||{
+                        workspace_retry(cancel)?;
+                        authority.as_ref().zip(objective).map_or(Ok(()),|(authority,state)|authority.check_disclosure(state,&intent))
+                    },
+                    refresh:None,ask:&mut |q,repair,_|worker::skill_cloud(q,cancel,repair),abstained:&|_|false,
+                    shape:Some(&|_|json!("workspace")),valid:&|q,proposal|crate::skills::validate_skill_proposal(q,proposal).map(|_|()),
+                })?;
+                let calls=planning.calls();
+                // A stored skill handle means nothing to a later objective.
+                if let Some(memory)=memory.filter(|_|matches!(proposal,crate::skills::SkillProposal::Reuse{..})){memory.forget();}
                 let p=session.materialize(&q,&proposal)?.context("model abstained; no action")?;
                 let source=if matches!(proposal,crate::skills::SkillProposal::Reuse{..}){"model_skill"}else{"model_plan"};
                 (p,source,calls)
@@ -2566,9 +2321,17 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                             tried:tried.iter().cloned().collect(),completed:completed.clone(),remaining:plan.steps[i+1..].to_vec()};
                         q.validate()?;
                         ensure!(!q.candidates().is_empty(),"no newly observed eligible replacement");
-                        ensure!(consent(&format!("Send exact recovery request and before/after root names to {}? {}",crate::planner::planning_destination()?,crate::approval::display_json(&q)?),&cancel)?,"recovery model consent denied");
-                        let proposal=workspace_planning(cancel,"recovery",&mut model_calls,
-                            |repair|worker::recovery_cloud(&q,cancel,repair),||Ok(()))?;
+                        let mut planning=Planning::single(cancel,"recovery",None);
+                        let (q,proposal)=planning.propose(q,Exchange{
+                            disclose:&|q|{
+                                ensure!(consent(&format!("Send exact recovery request and before/after root names to {}? {}",
+                                    crate::planner::planning_destination()?,crate::approval::display_json(q)?),cancel)?,"recovery model consent denied");
+                                Ok(())
+                            },
+                            retry:&||workspace_retry(cancel),refresh:None,ask:&mut |q,repair,_|worker::recovery_cloud(q,cancel,repair),
+                            abstained:&|_|false,shape:None,valid:&|_,_|Ok(()),
+                        })?;
+                        model_calls+=planning.calls();
                         cancel.check()?;
                         let next=validate_recovery(&q,&proposal)?.context("model abstained from recovery")?;
                         ensure!(consent(&format!("Model proposes changing target from {} to {}. Confirm this is the intended replacement, not just a similar name?",
@@ -2595,22 +2358,12 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     cancel.check()?;
     if let Some(objective)=objective.filter(|_|allow_negative){objective.accept_original();}
     println!("{}",json!({"event":"completed","verified":true,"plan":verified,"source":source,
-        "model_calls":model_calls+routing_calls,"routing_model_calls":routing_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
+        "model_calls":model_calls,"recoveries":run.recoveries,"dispatches":run.dispatches,
         "learned":learned,"elapsed_us":start.elapsed().as_micros()}));
     Ok(model_calls)
 }
 #[cfg(test)]
 mod tests{
-    #[test]fn workflow_proposal_scope_budget_and_abstention(){
-        let q=RouteQuery{intent:"Inspect files and form".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Files".into()},RouteOffer{route:Route::Browser,label:"Form".into()}]};
-        let p:WorkflowProposal=serde_json::from_value(json!({"kind":"stages","stages":[{"route":"filesystem","intent":"list files"},{"route":"browser","intent":"read visible form text"}]})).unwrap();
-        assert_eq!(validate_workflow(&q,&p).unwrap().unwrap().len(),2);
-        let WorkflowProposal::Stages{mut stages}=p else{panic!("expected stages")};
-        stages[1].route=Route::Desktop;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages:stages.clone()}).is_err());
-        stages[1].route=Route::Filesystem;assert!(validate_workflow(&q,&WorkflowProposal::Stages{stages}).is_err());
-        assert!(validate_workflow(&q,&WorkflowProposal::Abstain{}).unwrap().is_none());
-        assert!(serde_json::from_value::<WorkflowProposal>(json!({"kind":"abstain","approve":true})).is_err());
-    }
     #[test]fn visual_auto_witness_matches_observed_precondition_only(){
         let mut g=LocateInvoke{witness_name:None,expected:"Before".into(),value:"After".into(),custom_surface:false};
         let mut t=crate::semantic::UiaTarget{hosted:None,tree_path:None,native_handle:None,selection_container_handle:None,root:crate::semantic::Window{handle:1,pid:2,class:"fixture".into(),name:"fixture".into()},process_created:3,runtime:vec![1],role:50020,name:"Status".into(),automation_id:"status".into()};
@@ -2625,17 +2378,30 @@ mod tests{
         for bad in ["","a\nb","one two three four five six seven eight nine"]{assert!(validate_locate_query(bad).is_err());}
     }
     #[test]
-    fn routing_is_scope_bound_and_abstains(){
+    fn an_offered_scope_is_unique_and_only_a_lone_offer_is_implied(){
         let q=RouteQuery{intent:"Inspect the current report".into(),offers:vec![RouteOffer{route:Route::Filesystem,label:"Report files".into()}]};
         assert_eq!(q.local_route().unwrap(),Some(Route::Filesystem));
-        assert_eq!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Filesystem}).unwrap(),Some(Route::Filesystem));
-        assert!(validate_route_proposal(&q,&RouteProposal::Select{route:Route::Desktop}).is_err());
-        assert!(validate_route_proposal(&q,&RouteProposal::Abstain{}).unwrap().is_none());
         let mut multi=q.clone();multi.offers.push(RouteOffer{route:Route::Browser,label:"Report form".into()});
         assert!(multi.local_route().unwrap().is_none());
         multi.offers.push(multi.offers[0].clone());assert!(multi.validate().is_err());
-        for bad in [r#"{"kind":"abstain","approve":true}"#,r#"{"kind":"select","route":"browser","url":"http://outside/"}"#,r#"{"kind":"select","route":"shell"}"#]{
-            assert!(serde_json::from_str::<RouteProposal>(bad).is_err());
+    }
+    #[test]
+    fn only_complete_literal_commands_bypass_an_objective(){
+        assert!(literal_control_request(Route::Browser,r#"fill "A" with "b"; read "C""#));
+        assert!(literal_control_request(Route::Browser,r#"fill "A" with the contents of "b.txt" then check "D""#));
+        assert!(literal_control_request(Route::Desktop,r#"select "Tab""#));
+        for (route,intent) in [(Route::Browser,r#"fill "A" with "b" and submit"#),(Route::Browser,"Read the status"),
+            (Route::Desktop,r#"read "A""#),(Route::Desktop,r#"fill "A" with the contents of "b.txt""#)]{
+            assert!(!literal_control_request(route,intent),"{intent}");
+        }
+    }
+    #[test]
+    fn one_review_covers_only_scopes_it_can_enforce(){
+        assert!(confirmation_policy(None,"goal",&["public_research"]).unwrap()==Confirmation::Strict);
+        for (name,mode,scopes) in [("workspace_plan","goal",vec!["filesystem"]),("browser_plan","goal",vec!["browser","filesystem"]),
+            ("native_plan","goal",vec!["browser"]),("objective_plan","goal",vec!["browser","public_research"]),
+            ("objective_plan","discover",vec![]),("everything","goal",vec!["browser"])]{
+            assert!(confirmation_policy(Some(&json!(name)),mode,&scopes).is_err(),"{name}");
         }
     }
     #[test]
@@ -2645,16 +2411,15 @@ mod tests{
             {"id":2,"selector":{"role":50002,"automation_id":"option","name":"Option"},"capability":"toggle","checked":false}
         ]})).unwrap();
         let old=vec!["PRIVATE_CURRENT_TEXT".into(),"0".into()];
-        let p=DesktopProposal::Actions{steps:vec![DesktopModelAction::SetValue{id:1,value:"New".into()},DesktopModelAction::Toggle{id:2,value:true}]};
+        let p=[DesktopStep::SetValue{id:1,value:"New".into()},DesktopStep::Toggle{id:2,value:true}];
         let r=materialize_desktop(&q,&old,&p).unwrap();
         assert!(!serde_json::to_string(&q).unwrap().contains("PRIVATE_CURRENT_TEXT"));
         assert!(serde_json::to_string(&r).unwrap().contains("PRIVATE_CURRENT_TEXT"));
-        for bad in [DesktopModelAction::SetValue{id:3,value:"X".into()},DesktopModelAction::SetValue{id:2,value:"X".into()},
-            DesktopModelAction::Toggle{id:2,value:false},DesktopModelAction::Toggle{id:1,value:true}]{
-            assert!(validate_desktop_proposal(&q,&DesktopProposal::Actions{steps:vec![bad]}).is_err());
+        for bad in [DesktopStep::SetValue{id:3,value:"X".into()},DesktopStep::SetValue{id:2,value:"X".into()},
+            DesktopStep::Toggle{id:2,value:false},DesktopStep::Toggle{id:1,value:true}]{
+            assert!(validate_desktop_steps(&q,&[bad]).is_err());
         }
-        assert!(materialize_desktop(&q,&old,&DesktopProposal::Abstain{}).is_err());
-        assert!(serde_json::from_str::<DesktopProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+        assert!(materialize_desktop(&q,&old,&[]).is_err());
     }
     #[test]
     fn browser_proposals_require_observed_capabilities(){
@@ -2664,15 +2429,14 @@ mod tests{
             {"selector":"dom_id:color","kind":"select","label":"Color","text":"","options":["blue","red"],"checked":null},
             {"selector":"dom_id:status","kind":"text","label":"","text":"Ready","options":[],"checked":null}
         ]})).unwrap();
-        let good=BrowserProposal::Actions{steps:vec![A::Fill{id:"dom_id:title".into(),value:"New".into()},A::Select{id:"dom_id:color".into(),value:"blue".into()}]};
-        assert!(validate_browser_proposal(&q,&good).unwrap().is_some());
+        let good=[A::Fill{id:"dom_id:title".into(),value:"New".into()},A::Select{id:"dom_id:color".into(),value:"blue".into()}];
+        assert!(validate_browser_steps(&q,&good).is_ok());
         for bad in [A::Fill{id:"dom_id:password".into(),value:"New".into()},A::Fill{id:"dom_id:status".into(),value:"New".into()},
             A::Select{id:"dom_id:color".into(),value:"invented".into()},A::Read{id:"dom_id:status".into(),expected:"invented".into()},
             A::Activate{id:"dom_id:title".into(),verify_id:"dom_id:status".into(),expected:"Ready".into()}]{
-            assert!(validate_browser_proposal(&q,&BrowserProposal::Actions{steps:vec![bad]}).is_err());
+            assert!(validate_browser_steps(&q,&[bad]).is_err());
         }
-        assert!(validate_browser_proposal(&q,&BrowserProposal::Abstain{}).unwrap().is_none());
-        assert!(serde_json::from_str::<BrowserProposal>(r#"{"kind":"abstain","approve":true}"#).is_err());
+        assert!(validate_browser_steps(&q,&[]).is_err());
     }
     #[test]
     fn explicit_local_intents_are_grounded_or_abstain(){
@@ -2701,7 +2465,7 @@ mod tests{
         let mut d:DesktopQuery=serde_json::from_value(json!({"intent":"check \"Option\"","controls":[
             {"id":1,"selector":{"role":50002,"automation_id":"option","name":"Option"},"capability":"toggle","checked":false}
         ]})).unwrap();
-        assert!(matches!(local_desktop_proposal(&d).unwrap(),Some(DesktopProposal::Actions{..})));
+        assert!(matches!(local_desktop_proposal(&d).unwrap(),Some(steps) if steps.len()==1));
         d.controls[0].checked=Some(true);
         assert!(local_desktop_proposal(&d).unwrap().is_none());
     }

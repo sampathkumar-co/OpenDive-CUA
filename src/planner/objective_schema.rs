@@ -8,7 +8,7 @@ pub(super) enum Proposal{
     DiscoveryContract,
     Native{semantic_only:bool,has_verified:bool},
     NativeRead,
-    NativeReview,
+    ReadReview,
     NativeDestination,
     Visual,
 }
@@ -103,7 +103,7 @@ impl Proposal{
             Self::Visual=>("visual_objective",choices(vec![visual(),abstain()])),
             Self::NativeDestination=>("native_destination",object(
                 &[("label",choices(vec![text(),json!({"type":"null"})]))],&[])),
-            Self::NativeReview=>("native_read_review",object(&[("observation_ids",array(number()))],&[
+            Self::ReadReview=>("read_review",object(&[("observation_ids",array(number()))],&[
                 ("proofs",array(object(&[("requirement_id",number()),("observation_id",number()),
                     ("excerpt",text())],&[]))),
             ])),

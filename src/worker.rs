@@ -18,14 +18,12 @@ enum Request{
     VoiceCloud{intent:String,#[serde(default)] context:Option<Vec<String>>},
     SkillCloud{query:crate::skills::SkillQuery,repair:bool},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery,repair:bool},
-    BrowserCloud{query:crate::adaptive::BrowserQuery},
+    ReadReview{query:crate::adaptive::read_review::ReadReview},
     BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
     ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery,profile:Option<crate::planner::escalation::Profile>},
     ObjectiveDiscovery{intent:String,scope:crate::adaptive::goal_agent::DiscoveryScope,discover_destination:bool},
     NativeObjectiveCloud{query:crate::adaptive::native_objective::NativeObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
-    DesktopCloud{query:crate::adaptive::DesktopQuery},
-    RouteCloud{query:crate::adaptive::RouteQuery},
-    WorkflowCloud{query:crate::adaptive::RouteQuery},
+    WorkflowCloud{query:crate::adaptive::RouteQuery,repair:bool},
     ObjectiveContract{query:crate::adaptive::coordinator::DiscoveryQuery},
     AcceptanceContract{query:crate::adaptive::coordinator::AcceptanceQuery,#[serde(default)] repair:bool},
 }
@@ -273,12 +271,6 @@ pub(crate) fn recovery_cloud(query:&crate::adaptive::RecoveryQuery,cancel:&Cance
     crate::adaptive::validate_recovery(query,&proposal)?;
     Ok(proposal)
 }
-pub(crate) fn browser_cloud(query:&crate::adaptive::BrowserQuery,cancel:&Cancel)->Result<crate::adaptive::BrowserProposal>{
-    query.validate()?;
-    let proposal=planning_reply(&Request::BrowserCloud{query:query.clone()},cancel)?;
-    crate::adaptive::validate_browser_proposal(query,&proposal)?;
-    Ok(proposal)
-}
 #[cfg(windows)]
 pub(crate) fn native_objective_cloud(query:&crate::adaptive::native_objective::NativeObjectiveQuery,
     cancel:&Cancel,profile:Option<crate::planner::escalation::Profile>)->Result<crate::adaptive::native_objective::NativeObjective>{
@@ -301,6 +293,10 @@ impl std::fmt::Display for BrowserObjectiveRejected{
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"browser objective contract rejected: {}",self.0)}
 }
 impl std::error::Error for BrowserObjectiveRejected{}
+pub(crate) fn read_review(query:&crate::adaptive::read_review::ReadReview,cancel:&Cancel)->Result<crate::adaptive::read_review::ReadProofs>{
+    query.validate()?;
+    planning_reply(&Request::ReadReview{query:query.clone()},cancel)
+}
 pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel,
     profile:Option<crate::planner::escalation::Profile>)
     ->Result<crate::adaptive::goal_agent::ResearchDecision>{
@@ -311,18 +307,6 @@ pub(crate) fn objective_discovery(intent:&str,scope:crate::adaptive::goal_agent:
     discover_destination:bool,cancel:&Cancel)->Result<crate::adaptive::goal_agent::DiscoveryPlan>{
     planning_reply(&Request::ObjectiveDiscovery{intent:intent.to_owned(),scope,discover_destination},cancel)
 }
-pub(crate) fn desktop_cloud(query:&crate::adaptive::DesktopQuery,cancel:&Cancel)->Result<crate::adaptive::DesktopProposal>{
-    query.validate()?;
-    let proposal=planning_reply(&Request::DesktopCloud{query:query.clone()},cancel)?;
-    crate::adaptive::validate_desktop_proposal(query,&proposal)?;
-    Ok(proposal)
-}
-pub(crate) fn route_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::RouteProposal>{
-    query.validate()?;
-    let proposal=planning_reply(&Request::RouteCloud{query:query.clone()},cancel)?;
-    crate::adaptive::validate_route_proposal(query,&proposal)?;
-    Ok(proposal)
-}
 pub(crate) fn objective_contract(query:&crate::adaptive::coordinator::DiscoveryQuery,cancel:&Cancel)
     ->Result<crate::adaptive::coordinator::DiscoveryPlan>{
     query.validate()?;
@@ -332,11 +316,9 @@ pub(crate) fn acceptance_contract(query:&crate::adaptive::coordinator::Acceptanc
     ->Result<crate::adaptive::coordinator::AcceptanceProposal>{
     planning_reply(&Request::AcceptanceContract{query:query.clone(),repair},cancel)
 }
-pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,cancel:&Cancel)->Result<crate::adaptive::WorkflowProposal>{
+pub(crate) fn workflow_cloud(query:&crate::adaptive::RouteQuery,repair:bool,cancel:&Cancel)->Result<crate::adaptive::workflow::WorkflowProposal>{
     query.validate()?;
-    let proposal=planning_reply(&Request::WorkflowCloud{query:query.clone()},cancel)?;
-    crate::adaptive::validate_workflow(query,&proposal)?;Ok(proposal)
-
+    planning_reply(&Request::WorkflowCloud{query:query.clone(),repair},cancel)
 }
 fn perform(req:Request)->Result<Value>{
     match req{
@@ -344,17 +326,15 @@ fn perform(req:Request)->Result<Value>{
         Request::VisualModel{profile,fallback,query,image}=>crate::perception_provider::infer(&profile,fallback,&query,&image),
         Request::SkillCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query,repair)?)?),
         Request::RecoveryCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query,repair)?)?),
-        Request::BrowserCloud{query}=>Ok(serde_json::to_value(crate::planner::browser_cloud(&query)?)?),
+        Request::ReadReview{query}=>Ok(serde_json::to_value(crate::planner::read_review(&query)?)?),
         Request::BrowserObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query,profile.as_ref())?)?),
         Request::ResearchSupport{query,profile}=>Ok(serde_json::to_value(crate::planner::research_support(&query,profile.as_ref())?)?),
         Request::ObjectiveDiscovery{intent,scope,discover_destination}=>Ok(serde_json::to_value(
             crate::planner::objective_discovery(&intent,scope,discover_destination)?)?),
         Request::NativeObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::native_objective_cloud(&query,profile.as_ref())?)?),
-        Request::DesktopCloud{query}=>Ok(serde_json::to_value(crate::planner::desktop_cloud(&query)?)?),
-        Request::RouteCloud{query}=>Ok(serde_json::to_value(crate::planner::route_cloud(&query)?)?),
         Request::ObjectiveContract{query}=>Ok(serde_json::to_value(crate::planner::objective_contract(&query)?)?),
         Request::AcceptanceContract{query,repair}=>Ok(serde_json::to_value(crate::planner::acceptance_contract(&query,repair)?)?),
-        Request::WorkflowCloud{query}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query)?)?),
+        Request::WorkflowCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::workflow_cloud(&query,repair)?)?),
         Request::VoiceCloud{intent,context}=>Ok(serde_json::to_value(crate::planner::voice_cloud_with_context(&intent,context.as_deref())?)?),
         Request::Action{root,identity,isolated,desktop,action}=>{
             let policy=Policy{mode:if isolated{Mode::Isolated}else{Mode::TrustedWorkspace},desktop,cloud:false,cache:false};

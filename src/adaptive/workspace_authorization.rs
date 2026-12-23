@@ -26,7 +26,7 @@ impl<'a> WorkspaceAuthorization<'a> {
             "skill_cache":cache,
             "planning_destination_if_needed":destination,
         });
-        objective.session().approve(&format!(
+        objective.review(super::Permission::Observe,&format!(
             "Authorize this workspace objective? Open the dedicated skill cache and inspect root names locally. If planning is needed, send the original instruction, root names and structural skill metadata only to the listed destination. Any model-planned file access or effects need one exact plan review. {}",
             crate::approval::display_json(&scope)?))?;
         let authority=Self{objective,root,identity,destination,expires:Instant::now()+Duration::from_secs(120),cancel};
@@ -45,7 +45,8 @@ impl<'a> WorkspaceAuthorization<'a> {
 
     pub(super) fn check_disclosure(&self, objective: &Coordinator<'_>, intent: &str) -> Result<()> {
         self.check()?;
-        ensure!(std::ptr::eq(self.objective,objective)&&self.objective.intent()==intent,
+        // A workflow stage carries its own exact part of the reviewed instruction.
+        ensure!(std::ptr::eq(self.objective,objective)&&!intent.is_empty()&&self.objective.intent().contains(intent),
             "workspace disclosure is outside the reviewed objective");
         let current=crate::planner::planning_destination()?;
         ensure!(self.destination.as_deref()==Some(current.as_str()),"workspace planning destination changed or was not authorized");

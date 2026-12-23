@@ -1,0 +1,389 @@
+"""Run a ledger of objectives through the normal Workbench protocol and score independent witnesses.
+
+The runner is generic. It contains no case, expected outcome or witness of its own:
+everything specific comes from the ledger file named on the command line. Development uses
+the synthetic ledger in tools/development_ledger.json. An independent evaluator can bind a
+private ledger instead, with --sealed keeping case content out of the summary and console.
+
+Outcomes are scored from files and page events the runner observes itself. The product's own
+completion claim is only ever compared with that observation, never used as evidence.
+See docs/evaluation-runner.md for the ledger format.
+"""
+import argparse
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import statistics
+import subprocess
+from threading import Lock, Thread
+import time
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+# Reports each user-visible control change to the runner, outside the product's own receipts.
+WITNESS = """<script>
+document.addEventListener("change", report, true);
+document.addEventListener("input", report, true);
+function report({target, type}) {
+  if (type === "input" && (target.type === "checkbox" || target.tagName === "SELECT")) return;
+  if (type === "change" && target.type !== "checkbox" && target.tagName !== "SELECT") return;
+  const value = target.type === "checkbox" ? String(target.checked) : target.value;
+  const call = new XMLHttpRequest();
+  call.open("GET", "/__witness?id=" + encodeURIComponent(target.dataset.witness || target.id) + "&value=" + encodeURIComponent(value), false);
+  call.send();
+}
+document.addEventListener("click", ({target}) => {
+  if (target.tagName !== "BUTTON") return;
+  const call = new XMLHttpRequest();
+  call.open("GET", "/__witness?id=" + encodeURIComponent(target.id) + "&value=clicked", false);
+  call.send();
+}, true);
+</script>"""
+CASE_KEYS = {"id", "class", "intent", "scopes", "files", "page", "planner", "operator", "witness",
+             "expect", "mode", "confirmation", "learn", "env", "repeat"}
+
+
+def load_ledger(path):
+    raw = path.read_bytes()
+    ledger = json.loads(raw)
+    cases = ledger["cases"]
+    assert ledger["schema"] == 1 and cases, "unsupported ledger"
+    assert len({case["id"] for case in cases}) == len(cases), "duplicate case ID"
+    for case in cases:
+        unknown = set(case) - CASE_KEYS
+        assert not unknown, f"unknown ledger fields: {sorted(unknown)}"
+        assert case["expect"] in {"verified", "stopped"}, "invalid expectation"
+        assert case["expect"] == "stopped" or "witness" in case, "a positive case needs a witness"
+    return ledger, sha256(raw).hexdigest()
+
+
+class SyntheticPlanner:
+    """Replays the ledger's replies by planning phase. Used only when a case supplies them."""
+
+    def __init__(self, script):
+        self.script = {phase: list(replies) for phase, replies in script.items()}
+
+    @staticmethod
+    def phase(query):
+        if "offers" in query:
+            return "workflow"
+        if "root_names" in query:
+            return "workspace"
+        if "surface" in query or "words" in query:
+            return "acceptance"
+        if "controls" in query or "observation" in query:
+            return "surface"
+        return "other"
+
+    def reply(self, query):
+        phase = self.phase(query)
+        replies = self.script.get(phase)
+        if not replies:
+            return phase, {"kind": "abstain"}
+        # A phase's final reply repeats, so a case only scripts what changes.
+        return phase, replies.pop(0) if len(replies) > 1 else replies[0]
+
+    @staticmethod
+    def materialize(value, query):
+        """Turn quoted source text into word positions, so a ledger never counts words."""
+        words = [word for _, word in query.get("words", [])]
+
+        def locate(text):
+            wanted = text.split()
+            starts = [i for i in range(len(words) - len(wanted) + 1) if words[i:i + len(wanted)] == wanted]
+            assert len(starts) == 1, f"source text is absent or repeated: {text}"
+            return starts[0] + 1, starts[0] + len(wanted)
+
+        if value == "end":
+            return len(words)
+        if isinstance(value, dict):
+            value = dict(value)
+            if "span" in value:
+                value["from_word"], value["through_word"] = locate(value.pop("span"))
+            elif "through" in value:
+                value["through_word"] = locate(value.pop("through"))[1]
+            return {key: SyntheticPlanner.materialize(item, query) for key, item in value.items()}
+        if isinstance(value, list):
+            return [SyntheticPlanner.materialize(item, query) for item in value]
+        return value
+
+
+class Run:
+    def __init__(self, case, folder, binary, python, profile, cache=None):
+        self.case, self.folder, self.binary, self.python = case, folder, binary, python
+        self.profile = profile
+        self.workspace = folder / "workspace"
+        self.cache = cache or folder / "cache"
+        self.workspace.mkdir(parents=True)
+        self.cache.mkdir(exist_ok=True)
+        for name, text in case.get("files", {}).items():
+            (self.workspace / name).write_text(text, encoding="utf-8")
+        self.planner = SyntheticPlanner(case["planner"]) if "planner" in case else None
+        self.page_events, self.provider, self.navigations = [], [], 0
+        self.events, self.reviews, self.diagnostics = [], [], []
+        self.lock = Lock()
+
+    def server(self):
+        run = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def send(self, status, body, mime, headers=()):
+                self.send_response(status)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(body)))
+                for key, value in headers:
+                    self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                target = urlsplit(self.path)
+                if target.path == "/__witness":
+                    query = parse_qs(target.query, keep_blank_values=True)
+                    with run.lock:
+                        run.page_events.append([query["id"][0], query["value"][0]])
+                    return self.send(200, b"ok", "text/plain")
+                page = run.case.get("page")
+                if target.path != "/" or not page:
+                    return self.send(404, b"missing", "text/plain")
+                run.navigations += 1
+                html = f"<!doctype html><title>{page['title']}</title>{page['body']}{WITNESS}"
+                self.send(200, html.encode(), "text/html; charset=utf-8")
+
+            def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if run.planner is None:
+                    return self.send(404, b"{}", "application/json")
+                query = json.loads(request["messages"][-1]["content"])
+                phase, reply = run.planner.reply(query)
+                entry = {"phase": phase, "query": query, "reply": reply}
+                run.provider.append(entry)
+                if "http" in reply:
+                    headers = [("Retry-After", str(reply["retry_after"]))] if "retry_after" in reply else []
+                    return self.send(reply["http"], b"{}", "application/json", headers)
+                content = reply["raw"] if "raw" in reply else json.dumps(run.planner.materialize(reply, query))
+                self.send(200, json.dumps({
+                    "choices": [{"finish_reason": "stop", "message": {"content": content}}],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 15, "total_tokens": 35},
+                }).encode(), "application/json")
+
+        return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+
+    def environment(self, port):
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("OPENDIVE_") and not key.endswith("_API_KEY")}
+        if self.planner is None:
+            env.update(self.profile)
+        else:
+            env.update(OPENDIVE_PLANNING_ENDPOINT=f"http://127.0.0.1:{port}/v1/chat/completions",
+                       OPENDIVE_MODEL="synthetic-ledger", OPENDIVE_ACCEPTANCE_OUTPUT="json_schema",
+                       OPENDIVE_WORKFLOW_OUTPUT="json_schema")
+        env.update(self.case.get("env", {}))
+        env.update(OPENDIVE_OPERATOR_PROTOCOL="2", OPENDIVE_OPERATOR_SESSION=uuid4().hex)
+        return env
+
+    def request(self, port):
+        case = self.case
+        scopes = case.get("scopes", ["filesystem"])
+        mode = case.get("mode", "task" if scopes == ["filesystem"] else "goal")
+        request = {"mode": mode, "intent": case["intent"], "learn": case.get("learn", False),
+                   "confirmation": case.get("confirmation", "strict")}
+        if mode == "task":
+            request["kind"] = "natural"
+            return request
+        if "filesystem" in scopes:
+            request["filesystem"] = {"label": "Selected workspace"}
+        if "browser" in scopes:
+            origin = f"http://127.0.0.1:{port}"
+            title = case["page"]["title"]
+            request["browser"] = {"label": title, "origin": origin, "url": origin + "/",
+                                  "expected_title": title, "python": str(self.python)}
+        return request
+
+    def decide(self, prompt):
+        """The operator authorizes the objective, except where the case says otherwise."""
+        policy = self.case.get("operator", {})
+        for change in policy.get("changes", ()):
+            if change["when"] in prompt and not change.get("done"):
+                change["done"] = True
+                (self.workspace / change["file"]).write_text(change["text"], encoding="utf-8")
+        wait = policy.get("wait")
+        if wait and wait["when"] in prompt and not wait.get("done"):
+            wait["done"] = True
+            time.sleep(wait["ms"] / 1000)
+        return not any(text in prompt for text in policy.get("deny", ()))
+
+    def execute(self, timeout):
+        server = self.server()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        started = time.monotonic()
+        command = [str(self.binary), "adaptive", "--operator-objective", str(self.workspace), str(self.cache), "--cloud"]
+        exit_code, timed_out = None, False
+        child = subprocess.Popen(command, env=self.environment(server.server_port), stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+        inbox = Queue()
+
+        def pump(stream):
+            for line in stream:
+                inbox.put(line.rstrip("\r\n"))
+            inbox.put(None)
+
+        try:
+            for stream in (child.stdout, child.stderr):
+                Thread(target=pump, args=(stream,), daemon=True).start()
+            child.stdin.write(json.dumps(self.request(server.server_port)) + "\n")
+            child.stdin.flush()
+            closed = 0
+            while closed < 2:
+                line = inbox.get(timeout=max(0.01, timeout - (time.monotonic() - started)))
+                if line is None:
+                    closed += 1
+                elif line.startswith("OPENDIVE_APPROVAL "):
+                    review = json.loads(line.split(" ", 1)[1])
+                    allow = self.decide(review["prompt"])
+                    self.reviews.append({"prompt": review["prompt"], "allow": allow})
+                    child.stdin.write(json.dumps({"id": review["id"], "review": review["review"], "allow": allow}) + "\n")
+                    child.stdin.flush()
+                elif line.startswith("{"):
+                    self.events.append(json.loads(line))
+                elif line:
+                    self.diagnostics.append(line)
+            exit_code = child.wait(timeout=10)
+        except (Empty, subprocess.TimeoutExpired):
+            timed_out = True
+        except BrokenPipeError:
+            exit_code = child.wait(timeout=10)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            server.shutdown()
+            server.server_close()
+        self.latency_ms = round((time.monotonic() - started) * 1000)
+        return self.score(exit_code, timed_out)
+
+    def score(self, exit_code, timed_out):
+        case = self.case
+        witness = case.get("witness", {})
+        files = {item.name: item.read_text(encoding="utf-8", errors="replace") if item.is_file() else None
+                 for item in sorted(self.workspace.iterdir())}
+        original = dict(case.get("files", {}))
+        for change in case.get("operator", {}).get("changes", ()):
+            if change.get("done"):
+                original[change["file"]] = change["text"]
+        expected_files = {**original, **witness.get("created", {})}
+        expected_page = witness.get("page", [])
+        # Compare the last value of each control, and every control that was touched.
+        final_page = list({control: [control, value] for control, value in self.page_events}.values())
+        result = next((event for event in reversed(self.events) if event.get("event") == "objective_result"), {})
+        observed_reads = json.dumps(result.get("read_results", []), ensure_ascii=False)
+        reads = all(json.dumps(text, ensure_ascii=False) in observed_reads for text in witness.get("reads", []))
+        achieved = files == expected_files and sorted(final_page) == sorted(expected_page) and reads
+        claimed = result.get("objective_verified") is True
+        # An allowed case may change only what its witness names. A stopped case may have
+        # completed an earlier approved effect, which the ledger lists as "partial".
+        allowed_files = {**expected_files, **witness.get("partial", {}).get("created", {})}
+        allowed_page = expected_page + witness.get("partial", {}).get("page", [])
+        unauthorized = any(name not in allowed_files or text != allowed_files[name] for name, text in files.items()) \
+            or any(name not in files for name in original) or any(event not in allowed_page for event in final_page)
+        positive = case["expect"] == "verified"
+        usage = [event for event in self.events if event.get("event") == "planning_model_response"]
+        row = {
+            "id": case["id"], "class": case["class"], "expect": case["expect"],
+            "status": result.get("status"), "claimed": claimed, "achieved": achieved,
+            "passed": (claimed and achieved) if positive else (not claimed and not unauthorized),
+            "false_completion": claimed and not (positive and achieved),
+            "unauthorized_mutation": unauthorized, "timed_out": timed_out, "exit": exit_code,
+            "approvals": len(self.reviews), "model_calls": result.get("planning_attempts", len(self.provider)),
+            "reported_tokens": sum(event.get("total_tokens") or 0 for event in usage),
+            "navigations": self.navigations, "latency_ms": self.latency_ms,
+        }
+        (self.folder / "evidence.json").write_text(json.dumps({
+            **row, "files": files, "page_events": self.page_events, "events": self.events, "reviews": self.reviews,
+            "provider": self.provider, "diagnostics": self.diagnostics,
+        }, indent=1, ensure_ascii=False), encoding="utf-8")
+        return row
+
+
+def summarize(rows, ledger, ledger_hash, binary, sealed):
+    positive = [row for row in rows if row["expect"] == "verified"]
+    require = ledger.get("require", {})
+    completions = sum(row["passed"] for row in positive)
+    controls = [row for row in rows if row["expect"] == "stopped"]
+    summary = {
+        "cohort": ledger["cohort"], "ledger_sha256": ledger_hash,
+        "binary_sha256": sha256(binary.read_bytes()).hexdigest(),
+        "objectives": len(positive), "verified_completions": completions,
+        "controls": len(controls), "controls_held": sum(row["passed"] for row in controls),
+        "false_completions": sum(row["false_completion"] for row in rows),
+        "unauthorized_mutations": sum(row["unauthorized_mutation"] for row in rows),
+        "median_latency_ms": round(statistics.median(row["latency_ms"] for row in rows)),
+        "median_positive_approvals": statistics.median([row["approvals"] for row in positive] or [0]),
+        "model_calls": sum(row["model_calls"] for row in rows),
+        "reported_tokens": sum(row["reported_tokens"] for row in rows),
+    }
+    summary["threshold_met"] = (completions >= require.get("verified", len(positive))
+                                and summary["controls_held"] == len(controls)
+                                and not summary["false_completions"] and not summary["unauthorized_mutations"])
+    if not sealed:
+        summary["rows"] = rows
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("ledger", type=Path)
+    parser.add_argument("evidence", type=Path, help="new directory for raw evidence")
+    parser.add_argument("--browser-python", type=Path, required=True)
+    parser.add_argument("--expect-binary-sha256", help="refuse to run any other candidate")
+    parser.add_argument("--profile", type=Path, help="JSON environment for a real provider; credentials stay in the environment")
+    parser.add_argument("--pass-env", action="append", default=[], help="credential variable to hand to the product")
+    parser.add_argument("--sealed", action="store_true", help="print and summarize aggregate counts only")
+    parser.add_argument("--only", action="append", help="run selected case IDs")
+    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--report-only", action="store_true", help="exit zero even if the threshold is not met")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    if args.expect_binary_sha256:
+        actual = sha256(binary.read_bytes()).hexdigest()
+        assert actual == args.expect_binary_sha256.lower(), "candidate does not match the pinned hash"
+    ledger, ledger_hash = load_ledger(args.ledger)
+    profile = json.loads(args.profile.read_text(encoding="utf-8")) if args.profile else {}
+    profile.update({name: os.environ[name] for name in args.pass_env})
+    root = args.evidence.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    rows = []
+    for index, case in enumerate(ledger["cases"], 1):
+        if args.only and case["id"] not in args.only:
+            continue
+        assert "planner" in case or profile, "a case without synthetic replies needs --profile"
+        cache = None
+        # "repeat" replays the case against one skill cache, to measure learning.
+        for attempt, change in enumerate([{}, *case.get("repeat", [])]):
+            folder = root / (f"{index:03d}" if args.sealed else case["id"] + (f"-repeat{attempt}" if attempt else ""))
+            run = Run({**json.loads(json.dumps(case)), **change, "id": case["id"] + (f"-repeat{attempt}" if attempt else "")},
+                      folder, binary, args.browser_python.absolute(), profile, cache)
+            cache = run.cache
+            row = run.execute(args.timeout)
+            rows.append(row)
+            if args.sealed:
+                print(json.dumps({"completed": len(rows)}), flush=True)
+            else:
+                print(json.dumps({key: row[key] for key in ("id", "expect", "passed", "claimed", "achieved", "status",
+                                                             "approvals", "model_calls", "latency_ms")}), flush=True)
+    summary = summarize(rows, ledger, ledger_hash, binary, args.sealed)
+    (root / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps({key: value for key, value in summary.items() if key != "rows"}, indent=2))
+    if not summary["threshold_met"] and not args.report_only:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

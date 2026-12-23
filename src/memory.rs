@@ -18,7 +18,7 @@ fn regular(m:&fs::Metadata)->bool{
 // This cache is a dedicated, trusted, single-writer directory. These checks
 // defend against damaged entries and obvious links, not hostile concurrent
 // replacement of the cache directory or a malicious same-user writer.
-fn open_entry(p:&Path)->Result<fs::File>{open_cache_file(p,false)}
+pub(crate) fn open_entry(p:&Path)->Result<fs::File>{open_cache_file(p,false)}
 fn open_cache_file(p:&Path,create:bool)->Result<fs::File>{
     match fs::symlink_metadata(p){
         Ok(m)=>{ensure!(regular(&m),"unsafe cache object");check_owner(&m)?;},
