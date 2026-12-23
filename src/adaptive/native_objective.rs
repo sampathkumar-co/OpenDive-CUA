@@ -89,12 +89,11 @@ impl NativeGoal{
     #[cfg(any(windows,test))]
     fn act<'g>(&'g self,intent:&'g str)->Option<Act<'g>>{
         let (kind,value)=match self{
-            Self::Fill{source,..}=>(Kind::Put,Some(match source{
-                NativeSource::Literal{value}=>value.as_str(),
-                NativeSource::Workspace{path}=>path,
-                NativeSource::BrowserText{label}|NativeSource::DesktopText{label}=>label,
+            Self::Fill{source,..}=>match source{
+                NativeSource::Literal{value}=>(Kind::Put,Some(value.as_str())),
+                NativeSource::Workspace{path:name}|NativeSource::BrowserText{label:name}|NativeSource::DesktopText{label:name}=>(Kind::Copy,Some(name.as_str())),
                 NativeSource::PublicResearch{}=>return None,
-            })),
+            },
             Self::Checkbox{checked,..}=>(Kind::State(*checked),None),
             Self::Select{..}=>(Kind::State(true),None),
             Self::Press{expect,..}=>(Kind::Press,expect.as_deref()),

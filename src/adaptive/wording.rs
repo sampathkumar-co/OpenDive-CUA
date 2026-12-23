@@ -9,7 +9,8 @@
 use std::ops::Range;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) enum Kind{Put,State(bool),Press,Edit,Read,Create,Exists,ReadFile,List}
+pub(super) enum Kind{Put,/// Like `Put`, but `value` names where the text comes from.
+Copy,State(bool),Press,Edit,Read,Create,Exists,ReadFile,List}
 
 /// One thing done, or proposed. `label` is a control or file name. `value` is
 /// what goes there, or the stated outcome of a press.
@@ -159,9 +160,12 @@ fn without_quotations(text:&str)->String{
     out
 }
 
+/// "When is it due?" asks for a time. "When it is due, ..." sets a condition.
+fn asks_when(list:&[Word<'_>],at:usize)->bool{
+    list[at].plain=="when"&&list.get(at+1).is_some_and(|word|matches!(word.plain.as_str(),"is"|"are"|"was"|"were"|"will"|"does"|"did"|"do"|"should"))
+}
 fn question(list:&[Word<'_>])->bool{
-    list.first().is_some_and(|word|word.plain=="when")&&list.get(1).is_some_and(|word|
-        matches!(word.plain.as_str(),"is"|"are"|"was"|"were"|"will"|"does"|"did"|"do"|"should"))
+    (0..list.len()).any(|at|asks_when(list,at))
 }
 
 /// Whether anything in this text makes an operation depend on a fact or an
@@ -169,9 +173,8 @@ fn question(list:&[Word<'_>])->bool{
 pub(super) fn conditional(text:&str)->bool{
     let text=without_quotations(text);
     let list=words(&text);
-    let asks=question(&list);
     list.iter().enumerate().any(|(index,word)|match word.plain.as_str(){
-        "when" if index==0&&asks=>false,
+        "when" if asks_when(&list,index)=>false,
         "should"=>index==0||list[index-1].ends&&!list[index-1].plain.is_empty(),
         // "as long as", "so long as", "in case", "either ... or".
         "long"=>list.get(index+1).is_some_and(|next|next.plain=="as"),
@@ -207,7 +210,7 @@ pub(super) fn orders_conditionally(text:&str)->bool{
 fn glue(word:&str)->bool{GLUE.contains(&word)||CONNECTORS.contains(&word)||ARTICLES.contains(&word)}
 fn explains(kind:Kind,word:&str)->bool{
     match kind{
-        Kind::Put=>PUT.contains(&word)||SURFACE.contains(&word),
+        Kind::Put|Kind::Copy=>PUT.contains(&word)||SURFACE.contains(&word),
         Kind::State(_)=>STATE.contains(&word)||ON.contains(&word)||OFF.contains(&word)||SURFACE.contains(&word),
         Kind::Press=>PRESS.contains(&word)||SURFACE.contains(&word),
         Kind::Edit=>EDIT.contains(&word)||DOCUMENT.contains(&word)||SURFACE.contains(&word),
@@ -321,7 +324,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
     }
 
     let mut open:Vec<String>=Vec::new();
-    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::State(_)|Kind::Press|Kind::Edit|Kind::Create));
+    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::Copy|Kind::State(_)|Kind::Press|Kind::Edit|Kind::Create));
     let asks=!changes&&question(&list);
     for at in 0..count{
         if named(at){continue;}
@@ -357,7 +360,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
                 _=>{}
             }
         }
-        let Some(value)=act.value.filter(|_|act.kind==Kind::Put||act.kind==Kind::Create) else{continue;};
+        let Some(value)=act.value.filter(|_|matches!(act.kind,Kind::Put|Kind::Copy|Kind::Create)) else{continue;};
         // Nothing that belongs to another change may stand between a value and
         // its own control. "A to B and C to D" keeps each pair together.
         let paired=mentions.iter().filter(|(_,owner,is_label)|*owner==index&&*is_label).any(|(label,..)|
@@ -368,7 +371,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             }));
         if !value.is_empty()&&!paired{open.push(format!("which value belongs in {}",act.label));}
         for (stated,..) in mentions.iter().filter(|(_,owner,is_label)|*owner==index&&!*is_label){
-            if quoted(&list[stated.clone()]){continue;}
+            if act.kind==Kind::Copy||quoted(&list[stated.clone()]){continue;}
             // "to the hobbit" with the value "hobbit" lost a word.
             let gap=(0..stated.start).rev().take_while(|&at|!named(at)&&part[at]==part[stated.start]).collect::<Vec<_>>();
             let introduced=gap.iter().position(|&at|matches!(list[at].plain.as_str(),"to"|"with"|"as"|"containing"|"saying"|"reading"|"="));
@@ -455,6 +458,8 @@ mod tests{
         for clause in ["Enter the customer Asha Rao under Name","Record Asha Rao's name in Name","My Name is Asha Rao, put it in Name","Put Asha Rao in Name"]{
             assert_eq!(page(clause,&[put("Name *","Asha Rao")]),Reading::Full,"{clause}");
         }
+        let copy=[Act{kind:Kind::Copy,label:"Parcel note",value:Some("Dispatch status")}];
+        for clause in ["Copy the Dispatch status into the Parcel note box","Put the Dispatch status in Parcel note"]{assert_eq!(page(clause,&copy),Reading::Full,"{clause}");}
         assert_eq!(page("Tick Hold shipment and Urgent",&[state("Hold shipment",true),state("Urgent",true)]),Reading::Full);
         assert_eq!(page("Tick Hold shipment and untick Urgent",&[state("Hold shipment",true),state("Urgent",false)]),Reading::Full);
         for clause in ["Turn Urgent off","Turn off Urgent","Set Urgent to off","Make sure Urgent is unticked","Don't forget to untick Urgent"]{
@@ -485,7 +490,7 @@ mod tests{
             assert!(conditional(clause),"{clause}");
             assert!(matches!(page(clause,&[state("Hold shipment",true)]),Reading::Refused(_)),"{clause}");
         }
-        for clause in ["When is the delivery due?","Check whether notes.txt exists","Report whether notes.txt exists","Find out whether notes.txt exists","Does notes.txt exist?","Put \"if in doubt, ask\" in Parcel note",
+        for clause in ["When is the delivery due?","Which shift is on duty, and when is handover?","Check whether notes.txt exists","Report whether notes.txt exists","Find out whether notes.txt exists","Does notes.txt exist?","Put \"if in doubt, ask\" in Parcel note",
             "Name should be Asha","Put amber 9 in Parcel note"]{assert!(!conditional(clause),"{clause}");}
     }
 

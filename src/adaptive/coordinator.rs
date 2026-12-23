@@ -618,6 +618,7 @@ impl Acceptance{
 pub(super) fn describe(act:&Act<'_>)->String{
     let (label,value)=(act.label,act.value.unwrap_or_default());
     match act.kind{
+        Kind::Copy=>format!("copy {value:?} into {label:?}"),
         Kind::Put=>format!("put {value:?} in {label:?}"),
         Kind::State(on)=>format!("turn {label:?} {}",if on{"on"}else{"off"}),
         Kind::Press if value.is_empty()=>format!("press {label:?}"),

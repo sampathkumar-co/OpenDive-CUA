@@ -122,7 +122,7 @@ impl FieldGoal{
         let label=self.label();
         Some(match self{
             Self::Fill{value,..}=>Act{kind:Kind::Put,label,value:Some(value)},
-            Self::FillFromFile{path,..}=>Act{kind:Kind::Put,label,value:Some(path)},
+            Self::FillFromFile{path,..}=>Act{kind:Kind::Copy,label,value:Some(path)},
             // "Set Region to North Dakota" chooses the option whose value is ND.
             Self::Select{value,..}=>{
                 let shown=self.resolve(controls,intent).ok().and_then(|control|control.option_value(value).and_then(|stored|
