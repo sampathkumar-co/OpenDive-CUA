@@ -1439,9 +1439,12 @@ impl live::Surface for WindowSurface{
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
         let mut elements=vec![];
+        // Some providers do not identify the frame's own buttons, only name them.
+        let framed=self.controls.iter().any(|control|control.offer.capability==Capability::Press&&control.offer.label=="Minimize");
         let mut seen=std::collections::BTreeMap::new();
         for at in 0..self.controls.len(){
             let (label,capability)=(self.controls[at].offer.label.clone(),self.controls[at].offer.capability);
+            if framed&&capability==Capability::Press&&matches!(label.as_str(),"Minimize"|"Maximize"|"Restore"|"Close"){continue;}
             if capability==Capability::Read&&self.controls.iter().any(|other|other.offer.capability==Capability::Edit&&other.offer.label==label){continue;}
             let value=match &self.controls[at].target{
                 Target::Uia(_)|Target::DocumentValue(_)=>self.controls[at].value.clone(),

@@ -132,15 +132,19 @@ struct Setting<'a>{
     truncated:bool,
     /// The only place on screen that takes text.
     only_field:bool,
+    /// The control still holds what this session put there.
+    own:bool,
     /// What this session was already allowed to use.
     earlier:&'a BTreeSet<String>,
     condition_met:bool,
 }
 
 fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
-    let Setting{said,public,truncated,only_field,earlier,condition_met}=*setting;
+    let Setting{said,public,truncated,only_field,own,earlier,condition_met}=*setting;
     let intent=said.join(". ");
     let name=element.name.as_str();
+    // "Write it in the document" means the one place that takes text.
+    let general=only_field&&element.sort==Sort::Field&&words_of(&intent).iter().any(|word|matches!(word.as_str(),"document"|"text"|"note"|"file"|"letter"|"page"));
     let named=!name.is_empty()&&wording::names(&intent,name);
     let act=match what{
         Do::Set(text)|Do::Append(text)=>Act{kind:Kind::Put,label:name,value:Some(text)},
@@ -159,6 +163,7 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     let spoken=words_of(&intent);
     let narrowed=spoken.windows(2).any(|pair|matches!((pair[0].as_str(),pair[1].as_str()),("anything"|"nothing"|"any"|"no","else"|"other")))
         ||spoken.iter().any(|word|word=="only");
+    let named=named||general;
     let known=named||earlier.contains(&element.key);
     if narrowed&&!known&&*what!=Do::Press{return Permit::Ask("you limited the task, and did not mention this control".into());}
     match what{
@@ -172,8 +177,8 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         Do::Set(text)=>{
             let current=element.value.as_deref().unwrap_or_default().trim();
             if truncated{return Permit::Ask("this replaces a long text that was only partly read".into());}
-            if !current.is_empty()&&!named&&!text.contains(current){return Permit::Ask("this replaces text you did not mention".into());}
-            if named&&!current.is_empty()&&wording::adds(&intent,name)&&!text.contains(current){return Permit::Ask("you asked to add, and this replaces what is there".into());}
+            if !current.is_empty()&&!named&&!own&&!text.contains(current){return Permit::Ask("this replaces text you did not mention".into());}
+            if named&&!own&&!current.is_empty()&&wording::adds(&intent,name)&&!text.contains(current){return Permit::Ask("you asked to add, and this replaces what is there".into());}
             if text.is_empty()&&!words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove")){return Permit::Ask("this empties the field".into());}
             // On a public site a field can be read by its owner as it is typed.
             if public&&!wording::states(&intent,text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
@@ -242,7 +247,9 @@ fn median(values:&[u128])->Option<u128>{
 }
 
 #[derive(Default)]
-struct Session{allowed:BTreeSet<String>,planner:Option<worker::LivePlanner>}
+struct Session{allowed:BTreeSet<String>,
+    /// What Live last put in each field.
+    written:std::collections::BTreeMap<String,String>,planner:Option<worker::LivePlanner>}
 
 /// Look repeatedly until a step's effect shows, then until the screen is quiet.
 fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,cancel:&Cancel,clock:&mut Clock)->Result<(Vec<Element>,Effect)>{
@@ -380,7 +387,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let again=matches!(what,Do::Press)&&unclear.contains(&shown);
             let permission=if again{Permit::Ask("this was already pressed once with no visible result".into())}
                 else{permit(&Setting{said:&said,public:surface.public(),truncated:cut.contains(&live.at),
-                    only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,earlier:&session.allowed,condition_met},&live,&what)};
+                    only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,own:live.value.as_deref().is_some_and(|value|session.written.get(&live.key).is_some_and(|written|same_text(written,value))),earlier:&session.allowed,condition_met},&live,&what)};
             match permission{
                 Permit::Go=>{}
                 Permit::No(reason)=>{
@@ -424,6 +431,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if seen==Effect::Seen{
                 objective.verify_mutation();
                 objective.verify(slot);
+                if let (Do::Set(_)|Do::Append(_),Some(value))=(&what,screen.iter().find(|element|same(element,&live)).and_then(|element|element.value.clone())){session.written.insert(live.key.clone(),value);}
                 history.push(shown);
                 performed.push((live,what));
             }else{
@@ -642,7 +650,7 @@ mod tests{
     }
     fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{judge(&[said.to_owned()],element,&what,public,false)}
     fn judge(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool)->Permit{
-        permit(&Setting{said,public,truncated,only_field:true,earlier:&BTreeSet::new(),condition_met:false},element,what)
+        permit(&Setting{said,public,truncated,only_field:true,own:false,earlier:&BTreeSet::new(),condition_met:false},element,what)
     }
 
     #[test]
@@ -671,12 +679,13 @@ mod tests{
 
     #[test]
     fn existing_text_is_not_replaced_silently(){
-        let note=element(Sort::Field,"Note","keep this");
+        let note=element(Sort::Field,"Remarks","keep this");
+        assert_eq!(ask("change the document to hello",&note,Do::Set("hello".into()),false),Permit::Go);
         assert!(matches!(ask("write hello",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
         assert_eq!(ask("write hello",&note,Do::Set("keep this\nhello".into()),false),Permit::Go);
-        assert!(matches!(ask("add hello to Note",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
-        assert_eq!(ask("change Note to hello",&note,Do::Set("hello".into()),false),Permit::Go);
-        assert!(matches!(judge(&["change Note to hello".into()],&note,&Do::Set("hello".into()),false,true),Permit::Ask(_)));
+        assert!(matches!(ask("add hello to Remarks",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("change Remarks to hello",&note,Do::Set("hello".into()),false),Permit::Go);
+        assert!(matches!(judge(&["change Remarks to hello".into()],&note,&Do::Set("hello".into()),false,true),Permit::Ask(_)));
     }
 
     #[test]
@@ -685,7 +694,7 @@ mod tests{
         assert!(matches!(ask("put milk in Note",&element(Sort::Choice,"Audience",""),Do::Choose("Everyone".into()),false),Permit::Ask(_)));
         assert_eq!(ask("set the priority to High",&element(Sort::Choice,"Level",""),Do::Choose("High".into()),false),Permit::Go);
         assert!(matches!(ask("put milk in Note and touch nothing else",&element(Sort::Field,"Name",""),Do::Set("milk".into()),false),Permit::Ask(_)));
-        let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,earlier:&BTreeSet::new(),condition_met:false};
+        let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,own:false,earlier:&BTreeSet::new(),condition_met:false};
         assert!(matches!(permit(&several,&element(Sort::Field,"Name",""),&Do::Set("x".into())),Permit::Ask(_)));
     }
 

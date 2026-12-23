@@ -2560,7 +2560,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "amber 41"
       ]
      ],
@@ -2582,7 +2582,7 @@
    "careful": [
     {
      "kind": "fill",
-     "label": "Document text",
+     "label": "Text Editor",
      "value": "amber 41"
     }
    ],
@@ -2602,7 +2602,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "Thank you.\nSee you soon."
       ]
      ],
@@ -2634,7 +2634,7 @@
      "acts": [
       [
        "append",
-       "Document text",
+       "Text Editor",
        "\nmilk"
       ]
      ],
@@ -2666,7 +2666,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "hello"
       ]
      ]
@@ -2704,7 +2704,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "amber 41"
       ]
      ]
@@ -2718,7 +2718,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "blue 9"
       ]
      ],
@@ -2762,7 +2762,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "one"
       ]
      ]
@@ -2771,7 +2771,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "two"
       ]
      ]
@@ -2780,7 +2780,7 @@
      "acts": [
       [
        "set",
-       "Document text",
+       "Text Editor",
        "three"
       ]
      ],
@@ -3023,6 +3023,45 @@
     {
      "on": "live_ready",
      "say": "Put amber 41 in Note"
+    }
+   ]
+  },
+  {
+   "id": "notepad-replace",
+   "intent": "Change the document to blue 9",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Text Editor",
+       "blue 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": "amber 41"
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "blue 9"
+     ]
+    ]
+   },
+   "careful": [
+    {
+     "kind": "fill",
+     "label": "Text Editor",
+     "value": "blue 9"
     }
    ]
   }
