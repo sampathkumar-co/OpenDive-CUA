@@ -7,6 +7,9 @@ Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4 test, 5 optimise, then CI,
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
+- **Phase 1 is built.** On the merged version: 366 Rust tests, 155 of 155 scripted window cases, 18 bar, 10 access, 24 voice and the
+  easy-start checks. Not tried by the owner: bar, voice, icon click. **Phase 2, the audit, is next**: one fresh agent for each area,
+  another agent confirms each finding, results in `docs/live-audit.md`.
 - CI on `bb33820`: Linux passed. Windows passed all Live cases and failed only in the practice-task runner: the
   older Notepad there asked whether to save, stayed open, and two tasks were skipped. The runner now ends that
   Notepad, which it started itself.
