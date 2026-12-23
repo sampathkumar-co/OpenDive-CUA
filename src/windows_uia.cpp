@@ -1833,8 +1833,11 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
         struct Spot{ComPtr<IUIAutomationElement> e;std::vector<uint32_t> path;};
         std::vector<Spot> todo{{root,{}}};struct Known{std::vector<int32_t> id;std::vector<uint32_t> path;uint32_t at;};std::vector<Known> known;uint32_t visited=0;
         auto number=[](IUIAutomationElement* e,PROPERTYID id,double missing){
+            // Many controls leave these three out. Windows then has a stated default,
+            // the same one that every other reader gets. A failed read stays closed.
+            const BOOL strict=id!=UIA_IsPasswordPropertyId&&id!=UIA_IsOffscreenPropertyId&&id!=UIA_IsEnabledPropertyId;
             VARIANT v;VariantInit(&v);double r=missing;
-            if(SUCCEEDED(e->GetCachedPropertyValueEx(id,TRUE,&v))){if(v.vt==VT_BOOL)r=v.boolVal?1:0;else if(v.vt==VT_I4)r=v.lVal;else if(v.vt==VT_R8)r=v.dblVal;}
+            if(SUCCEEDED(e->GetCachedPropertyValueEx(id,strict,&v))){if(v.vt==VT_BOOL)r=v.boolVal?1:0;else if(v.vt==VT_I4)r=v.lVal;else if(v.vt==VT_R8)r=v.dblVal;}
             VariantClear(&v);return r;
         };
         while(!todo.empty()){

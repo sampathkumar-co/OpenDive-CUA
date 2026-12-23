@@ -55,6 +55,30 @@ def cases():
     ]
 
 
+CLOSE_TABS = r"""
+$ErrorActionPreference='Stop'; Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$A=[Windows.Automation.AutomationElement]; $w=$A::FromHandle([IntPtr][int64]$env:LOOK_AT)
+function Get-Tabs{ @($w.FindAll('Descendants',(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem)))|Where-Object{$_.Current.Name -match $env:TABS}) }
+function Get-One($root,$prop,$value){ $root.FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition($prop,$value))) }
+for($n=0;$n -lt 60;$n++){ try{
+ $left=Get-Tabs; if(!$left){Start-Sleep -Milliseconds 400; $left=Get-Tabs}; if(!$left){break}; $tab=$left[0]
+ $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 150
+ (Get-One $tab $A::AutomationIdProperty 'CloseButton').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300
+ $no=Get-One $w $A::AutomationIdProperty 'SecondaryButton'
+ if($no -and $no.Current.Name -match "Don.t save"){$no.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 250}
+ # It takes Notepad up to a second or so to take a tab away.
+ for($k=0;$k -lt 25;$k++){ $now=Get-Tabs; if($now.Count -lt $left.Count -and ($now -or $k -gt 5)){"closed";break}; Start-Sleep -Milliseconds 100 }
+ }catch{break} }
+"""
+
+
+def close_tabs(handle, pattern):
+    """Notepad brings old tabs back. So the tabs of this test, and only those, are closed one by one."""
+    shown = subprocess.run(["powershell.exe", "-NoProfile", "-Command", CLOSE_TABS], capture_output=True, text=True, timeout=90,
+                           env={**os.environ, "LOOK_AT": str(handle), "TABS": pattern})
+    return shown.stdout.count("closed")
+
+
 class RealNotepad(live_check.Notepad):
     """Windows 11 keeps Notepad in one process, so it is closed by its window, never killed."""
 
@@ -117,6 +141,7 @@ class RealNote(Real, live_check.Live):
         try:
             return self.drive(timeout)
         finally:
+            close_tabs(self.notepad.handle, "^" + self.notepad.offer["window"]["name"].split(".txt")[0].lstrip("*") + r"\.txt")
             self.notepad.user.PostMessageW(ctypes.c_void_p(self.notepad.handle), 0x0010, 0, 0)
             time.sleep(1)
 

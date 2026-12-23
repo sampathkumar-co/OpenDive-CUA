@@ -1446,6 +1446,20 @@ impl WindowSurface{
         let mut unread=vec![];
         for (target,row) in &rows{
             let outer=around(target);
+            // What stands in the columns of an entry describes that entry. Its own name is
+            // not a field: writing there would rename the thing itself.
+            if matches!(target.role,50004|50020){if let Some(entry)=outer.iter().find(|other|matches!(other.role,50007|50024|50029)&&!other.name.is_empty()){
+                let text=row["text"].as_str().unwrap_or_default();
+                if text==entry.name||row["writable"]!=true{
+                    let entry=entry.tree_path.clone();
+                    if text.is_empty()||rows.iter().any(|(other,_)|other.tree_path==entry&&other.name.contains(text)){continue;}
+                    if let Some(spot)=spots.iter_mut().find(|spot:&&mut Spot|matches!(&spot.target,Target::Uia(target) if target.tree_path==entry)){
+                        let details=spot.element.value.get_or_insert_with(String::new);
+                        if details.chars().count()+text.chars().count()<160{if !details.is_empty(){details.push_str(", ");}details.extend(text.chars().filter(|c|!c.is_control()&&!matches!(c,'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}')));}
+                    }
+                    continue;
+                }
+            }}
             let yes=|name:&str|row[name]==true;
             let mut open=row["open"].as_bool();
             let mut name=target.name.trim().to_owned();
@@ -1599,6 +1613,27 @@ impl live::Surface for WindowSurface{
 
 #[cfg(test)]
 mod tests{
+    /// Prints what Live would show the model of one open window. It only reads.
+    /// `OPENDIVE_LOOK_AT="title" cargo test looks_at_one_window -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore="needs an open window"]
+    fn looks_at_one_window(){
+        let title=std::env::var("OPENDIVE_LOOK_AT").unwrap();
+        let window=crate::windows_discovery::inspect().unwrap().windows.into_iter().find(|window|window.name.contains(&title)).unwrap();
+        let identity=crate::windows_apps::window_identity(&window).unwrap();
+        let hosted:Option<HostedScope>=serde_json::from_value(identity["hosted"].clone()).unwrap();
+        let started=std::time::Instant::now();
+        let seen=crate::windows_uia::survey(hosted.as_ref().map_or(&window,|scope|&scope.child),hosted.as_ref()).unwrap();
+        println!("omitted {} in {} ms",seen["omitted"],started.elapsed().as_millis());
+        for row in seen["controls"].as_array().unwrap(){
+            let target=&row["target"];
+            println!("{} {:?} id={:?} {:?} {}",target["role"],target["name"].as_str().unwrap_or_default(),target["automation_id"].as_str().unwrap_or_default(),
+                row["text"].as_str().unwrap_or_default().chars().take(30).collect::<String>(),
+                ["unread","twin","writable","readable","toggle","selected","invoke","open","scroll"].iter().filter(|key|!row[**key].is_null()&&row[**key]!=false).map(|key|format!("{key}={}",row[*key])).collect::<Vec<_>>().join(" "));
+        }
+    }
+
     use super::*;
 
     #[test]

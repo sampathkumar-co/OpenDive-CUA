@@ -86,6 +86,14 @@ public static class Fixture {
                 foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
                 box.SelectedIndexChanged += (sender, e) => Report(label, box.Text);
                 form.Controls.Add(box);
+            } else if (args[i] == "table") {
+                // Rows are separated by a bar and columns by a semicolon.
+                var box = new ListView { Left = 160, Top = top, Width = 260, Height = 90, AccessibleName = label, View = View.Details, FullRowSelect = true };
+                box.Columns.Add("Place", 120); box.Columns.Add("Boxes", 100);
+                foreach (string row in value.Split('|')) box.Items.Add(new ListViewItem(row.Split(';')));
+                box.SelectedIndexChanged += (sender, e) => { if (box.SelectedItems.Count == 1) Report(label, box.SelectedItems[0].Text); };
+                form.Controls.Add(box);
+                top += 66;
             } else if (args[i] == "list") {
                 var box = new ListBox { Left = 160, Top = top, Width = 260, Height = 64, AccessibleName = label };
                 foreach (string choice in value.Split('|')) box.Items.Add(choice);
@@ -216,6 +224,19 @@ public static class Fixture {
                 var box = new ComboBox();
                 foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
                 box.SelectionChanged += (sender, e) => Report(label, (string)box.SelectedItem);
+                Row(rows, label, box);
+            } else if (args[i] == "table") {
+                var grid = new GridView();
+                grid.Columns.Add(new GridViewColumn { Header = "Place", Width = 120, DisplayMemberBinding = new System.Windows.Data.Binding("Key") });
+                grid.Columns.Add(new GridViewColumn { Header = "Boxes", Width = 100, DisplayMemberBinding = new System.Windows.Data.Binding("Value") });
+                var box = new ListView { Height = 90, View = grid };
+                foreach (string row in value.Split('|')) {
+                    string[] cells = row.Split(';');
+                    var item = new ListViewItem { Content = new System.Collections.Generic.KeyValuePair<string, string>(cells[0], cells[1]) };
+                    System.Windows.Automation.AutomationProperties.SetName(item, cells[0]);
+                    box.Items.Add(item);
+                }
+                box.SelectionChanged += (sender, e) => Report(label, ((System.Collections.Generic.KeyValuePair<string, string>)((ListViewItem)box.SelectedItem).Content).Key);
                 Row(rows, label, box);
             } else if (args[i] == "list") {
                 var box = new ListBox { Height = 64 };

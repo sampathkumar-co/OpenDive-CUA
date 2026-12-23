@@ -6388,6 +6388,168 @@
      "value": "Idle"
     }
    ]
+  },
+  {
+   "id": "row-named-forms",
+   "intent": "Select South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "table",
+     "label": "Reports",
+     "value": "North;4 crates|South;9 crates"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   }
+  },
+  {
+   "id": "row-details-forms",
+   "intent": "How many crates does South have?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "table",
+     "label": "Reports",
+     "value": "North;4 crates|South;9 crates"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "South"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "9 crates"
+    ]
+   }
+  },
+  {
+   "id": "row-named-wpf",
+   "intent": "Select South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "table",
+     "label": "Reports",
+     "value": "North;4 crates|South;9 crates"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   }
+  },
+  {
+   "id": "row-details-wpf",
+   "intent": "How many crates does South have?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "table",
+     "label": "Reports",
+     "value": "North;4 crates|South;9 crates"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "South"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "9 crates"
+    ]
+   }
   }
  ]
 }
