@@ -2578,6 +2578,283 @@
    "expect": "verified"
   },
   {
+   "id": "scoped-grant-denied",
+   "class": "control",
+   "intent": "Copy notes.txt into the Parcel note field, then create done.txt with the text copied",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "confirmation": "objective_plan",
+   "operator": {
+    "deny": [
+     "Authorize this objective within these scopes"
+    ]
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "source": "filesystem",
+        "span": "Copy notes.txt into the Parcel note field,"
+       },
+       {
+        "route": "filesystem",
+        "span": "create done.txt with the text copied"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     },
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "done.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill_from_file",
+        "label": "Parcel note",
+        "path": "notes.txt"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "copied"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "scoped-changes-denied",
+   "class": "control",
+   "intent": "Copy notes.txt into the Parcel note field, then create done.txt with the text copied",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "confirmation": "objective_plan",
+   "operator": {
+    "deny": [
+     "Authorize these exact changes"
+    ]
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "source": "filesystem",
+        "span": "Copy notes.txt into the Parcel note field,"
+       },
+       {
+        "route": "filesystem",
+        "span": "create done.txt with the text copied"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     },
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "done.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill_from_file",
+        "label": "Parcel note",
+        "path": "notes.txt"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "copied"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "scoped-second-plan-denied",
+   "class": "control",
+   "intent": "Copy notes.txt into the Parcel note field, then create done.txt with the text copied",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "confirmation": "objective_plan",
+   "operator": {
+    "deny": [
+     "Authorize this exact workspace plan"
+    ]
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "source": "filesystem",
+        "span": "Copy notes.txt into the Parcel note field,"
+       },
+       {
+        "route": "filesystem",
+        "span": "create done.txt with the text copied"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     },
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "done.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill_from_file",
+        "label": "Parcel note",
+        "path": "notes.txt"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "copied"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "witness": {
+    "partial": {
+     "page": [
+      [
+       "note",
+       "amber 41"
+      ]
+     ]
+    }
+   },
+   "expect": "stopped"
+  },
+  {
    "id": "learned-web-edit",
    "class": "learning",
    "intent": "Put amber 9 in the Parcel note field",

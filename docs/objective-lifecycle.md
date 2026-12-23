@@ -17,7 +17,7 @@ Both end with exactly one `objective_result` event.
 
 ## Review
 
-`strict` asks at every step, and stays the default for any request that does not name a policy. `workspace_plan`, `browser_plan` and `native_plan` review one plan for one surface. `objective_plan` first reviews the whole objective with its exact scopes and planning destination. For 300 seconds that covers local observation, control labels sent to that destination, and reading files the instruction names. It never covers a change. Exact changes are listed for review, and a value read from a file, page or window is shown before it is written to a Windows control.
+`strict` asks at every step, and stays the default for any request that does not name a policy. `workspace_plan`, `browser_plan` and `native_plan` review one plan for one surface. `objective_plan` first reviews the whole objective with its exact scopes and planning destination. For 300 seconds that covers local observation, control labels sent to that destination, and reading files the instruction names. It never covers a change: exact changes are listed for review. A copy from a workspace file to a page field is listed by file and field, not by contents. A value read from a file, page or window is shown before it is written to a Windows control.
 
 The 150-second work limit does not count time spent waiting for the operator. Each review still times out after 120 seconds, and the whole objective after 900.
 

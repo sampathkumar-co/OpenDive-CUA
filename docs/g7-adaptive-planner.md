@@ -1,4 +1,6 @@
 # G7 phase 1 — bounded adaptive control
+
+> Historical design notes. `--trusted-observed-browser`, `--trusted-observed-desktop`, `--route`, `--transfer-local`, `--operator-route` and `--operator-goal` were retired. Use `--operator-objective` or `--workflow`. See [objective-lifecycle.md](objective-lifecycle.md).
 Base G6 ba4a18e5b5937c4d423a3abd807dfe7e4bb69c2e. G6 repair run 49799565148 passed six jobs, Rust verification passed, combined typed replay 16/16 per OS, network denial passed. Linux G2 multi-control fixture failed on same revision. G6 is not formally qualified (natural inference savings and whole-task speedup unmeasured); G4 is not implemented/qualified here. Contract remains unchanged.
 
 ## Implementation
