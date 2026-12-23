@@ -13,6 +13,21 @@ Before running an unsigned package, compare the ZIP, installer and executable SH
 
 The installer is per user. Pick your existing Python interpreter when prompted. OpenDive then appears in the Start menu and in Installed apps. To use the portable ZIP, extract it into a dedicated directory and run `python operator_app.py opendive.exe`. Move existing workflows and history only as allowed by your organization's data policy. Uninstall uses Windows Installed apps and leaves your separately selected workspaces and credentials under your control. Remove stored provider keys in the Workbench when retiring an installation.
 
+### Start it
+
+**OpenDive** in the Start menu opens the full window. **OpenDive Live** opens only the small Live bar, with the settings you saved. The installer can also put OpenDive Live on the desktop if you tick that box.
+
+Without the installer, make the shortcut yourself. This adds OpenDive Live to your Start menu. Add `-Desktop` to put it on the desktop instead. The policy option applies to this one run.
+
+```powershell
+# In the extracted portable folder:
+powershell -ExecutionPolicy Bypass -File live-shortcut.ps1
+# In a source checkout, after a release build:
+powershell -ExecutionPolicy Bypass -File tools/windows-installer/live-shortcut.ps1
+```
+
+It uses the `python` on your path. Add `-Python PATH_TO_PYTHON_EXE` or `-Binary PATH_TO_OPENDIVE_EXE` to choose another, and `-WhatIf` to see what it would make. To remove the shortcut, delete it.
+
 ## Reproduce the artifacts
 
 From the exact committed revision and an MSVC developer shell, run the locked offline release build, then run the existing packager. It records a hash for every package file and rejects malformed x64 executables or archive members.

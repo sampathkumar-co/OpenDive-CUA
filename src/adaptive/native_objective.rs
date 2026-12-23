@@ -1412,6 +1412,9 @@ impl WindowSurface{
         let (epoch,hosted)=self.identify(&window)?;
         self.known=windows.iter().map(|w|w.handle).filter(|handle|*handle!=window.handle).collect();
         self.note(&window,epoch,None);
+        // What is covered may not be described. If this fails, the look itself decides.
+        let _=self.run(&Action::DesktopWindowRaise{window:window.clone(),process_created:epoch});
+        self.cancel.check()?;
         (self.place,self.hosted)=(Some((window,epoch)),hosted);
         Ok(())
     }
@@ -1581,6 +1584,7 @@ impl WindowSurface{
 #[cfg(windows)]
 impl live::Surface for WindowSurface{
     fn place(&self)->String{self.place.as_ref().map_or_else(||"no application is open yet".into(),|(window,_)|format!("window {:?}",window.name))}
+    fn title(&self)->Option<(u64,String)>{self.place.as_ref().map(|(window,_)|(window.handle,window.name.clone()))}
     fn can_open(&self)->bool{true}
     fn focus(&mut self,said:&str){self.said=said.to_owned();}
     fn knows(&self,name:&str)->bool{!self.recall(name).is_empty()}
@@ -1608,16 +1612,17 @@ impl live::Surface for WindowSurface{
         let close:Vec<usize>=(0..apps.len()).filter(|&at|programs[at].is_some()&&wording::names(&apps[at].name,name)&&apps[at].name.split_whitespace().count()<=name.split_whitespace().count()+1).collect();
         let chosen=match (exact.as_slice(),close.as_slice()){([only],_)|([],[only])=>Some(*only),([],_)=>None,_=>anyhow::bail!("more than one installed application is called {name}")};
         let program=chosen.and_then(|at|programs[at].clone());
-        if chosen.is_none()||program.is_some(){
+        {
             let windows=self.windows()?;
             let here=self.place.as_ref().map(|(window,_)|window.handle);
             let mut found=vec![];
             let operator=self.operator;
             for window in windows.iter().filter(|w|!w.name.is_empty()&&Some(w.handle)!=here&&operator!=Some(w.pid)){
-                let fits=match &program{
-                    Some(path)=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["image_path"].as_str()==Some(path.as_str())),
+                let fits=match (&program,chosen){
+                    (Some(path),_)=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["image_path"].as_str()==Some(path.as_str())),
+                    (None,Some(at))=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["app_id"].as_str()==Some(apps[at].app_id.as_str())),
                     // Not an application: part of the title of an open window.
-                    None=>wording::names(&window.name,name),
+                    (None,None)=>wording::names(&window.name,name),
                 };
                 if fits{found.push(window.clone());}
             }

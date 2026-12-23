@@ -76,6 +76,22 @@ extern "C" const char* od_app_activate(const uint16_t* id,uint32_t* pid) noexcep
  }catch(const std::exception& e){return error(e.what());}catch(...){return error("activation outcome uncertain");}
 }
 
+// Show a window above the others, as programs stop describing what is fully covered. The
+// keyboard stays where it is: somebody may be typing a correction.
+extern "C" const char* od_window_raise(uintptr_t handle,uint32_t pid) noexcept{
+ try{
+  HWND window=reinterpret_cast<HWND>(handle);DWORD owner=0;GetWindowThreadProcessId(window,&owner);
+  check(IsWindow(window)&&owner==pid&&IsWindowVisible(window),"the window is gone");
+  if(IsIconic(window))ShowWindowAsync(window,SW_SHOWNOACTIVATE);
+  if(GetForegroundWindow()==window||(GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST))return nullptr;
+  const UINT how=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_ASYNCWINDOWPOS;
+  // A program in the background may not put a window in front directly.
+  const bool up=SetWindowPos(window,HWND_TOPMOST,0,0,0,0,how)!=0;
+  const bool back=SetWindowPos(window,HWND_NOTOPMOST,0,0,0,0,how)!=0;
+  check(up&&back,"the window could not be shown in front");
+  return nullptr;
+ }catch(const std::exception& e){return error(e.what());}catch(...){return error("the window could not be shown in front");}
+}
 // Open one Start menu entry through the desktop itself, so that the program belongs to
 // the user's session and not to OpenDive. No arguments and no verb are passed.
 extern "C" const char* od_app_open(const uint16_t* id) noexcept{

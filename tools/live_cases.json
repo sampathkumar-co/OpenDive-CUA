@@ -10842,6 +10842,464 @@
      "Put back as before"
     ]
    }
+  },
+  {
+   "id": "telugu-letters-once-forms",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "మిల్క్"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "మిల్క్"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 4
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "telugu-letters-once-wpf",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "మిల్క్"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "మిల్క్"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 4
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "back-by-title-forms",
+   "intent": "Put amber 9 in Note in Second fixture, then turn Hold on in my form.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "open": "$back"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "press-on-is-no-off-forms",
+   "intent": "Turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "true"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   }
+  },
+  {
+   "id": "back-by-title-wpf",
+   "intent": "Put amber 9 in Note in Second fixture, then turn Hold on in my form.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Total 84"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Hold",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Total 84"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "open": "$back"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "beside Note",
+      "amber 9"
+     ],
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "press-on-is-no-off-wpf",
+   "intent": "Turn Hold on.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "true"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   }
   }
  ]
 }

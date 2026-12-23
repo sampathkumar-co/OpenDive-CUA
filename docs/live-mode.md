@@ -51,6 +51,21 @@ a question only if the user named it.
 
 ## Using it (Windows)
 
+### Start it
+
+Open **OpenDive Live** from the Start menu, or run `python operator_app.py opendive.exe --live`.
+The small bar opens on top with Live on and your saved settings. The main window waits in the
+taskbar, and **☰** on the bar opens it. Type what you want in the bar and name the application, or
+press **Talk**. Opening it starts no task, sends nothing and leaves the microphone off. Live still
+asks before it uses an application, unless you chose to always allow that one.
+
+If the model, endpoint or key is missing, the main window opens at **Models & privacy** and says
+what to enter. The bar appears when it is saved. Opening OpenDive Live again brings back the copy
+that is already open. To close it, close the main window. [Windows setup](windows-setup.md) shows
+how to make a shortcut without the installer.
+
+### Step by step
+
 1. In **Models & privacy**, enter a planning endpoint and model, save, then save the key under
    *Planning gateway*. *Live model* can name a faster model at the same endpoint.
 2. Turn on **Model fallback** and **Live**. A window or page can be chosen under **Scope**. Otherwise say
@@ -69,7 +84,8 @@ that was pressed, and leaves alone what was changed since.
 
 **More than one application.** Name them. Live turns to a window that is open, or opens the program from
 the Start menu, and each program is allowed once. If several windows of a program are open, say part of
-the title. Values it needs elsewhere are carried along in the session and sent to the same model.
+the title. The window it works in is brought to the front; your keyboard stays where you are typing.
+Values it needs elsewhere are carried along in the session and sent to the same model.
 
 | Setting | Variable |
 |---|---|

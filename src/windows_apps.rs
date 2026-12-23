@@ -11,6 +11,7 @@ struct Row{name:[u16;513],id:[u16;513],target:[u16;1025]}
 extern "C"{
  fn od_app_catalog(q:*const u16,exact:u32,out:*mut Row,cap:u32,count:*mut u32,truncated:*mut u32,skipped:*mut u32)->*const c_char;
  fn od_app_open(id:*const u16)->*const c_char;
+ fn od_window_raise(handle:usize,pid:u32)->*const c_char;
  fn od_app_activate(id:*const u16,pid:*mut u32)->*const c_char;
 }
 #[link(name="kernel32")]extern "system"{
@@ -77,6 +78,14 @@ pub fn window_identity(root:&Window)->Result<Value>{
 }
 /// Open an ordinary Start menu program and wait for its window. The window must belong to
 /// the very file that the Start menu names. Nothing is ended if that fails.
+/// Show a window above the others without giving it the keyboard.
+pub fn raise(window:&Window,created:u64)->Result<Value>{
+ crate::windows_edit::root_check(window)?;
+ let(_process,now)=crate::windows_edit::process(window.pid)?;
+ ensure!(now==created,"stale window process");
+ check(unsafe{od_window_raise(usize::try_from(window.handle)?,window.pid)})?;
+ Ok(json!({"verified":true}))
+}
 pub fn open(app:&AppIdentity)->Result<Value>{
  app.validate()?;
  let(matches,programs,truncated,_)=catalog_programs(&app.app_id,true)?;
