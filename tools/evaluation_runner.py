@@ -86,6 +86,14 @@ public static class Fixture {
                 foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
                 box.SelectedIndexChanged += (sender, e) => Report(label, box.Text);
                 form.Controls.Add(box);
+            } else if (args[i] == "late") {
+                // Usable only a moment after an entry was selected.
+                var box = new Button { Left = 160, Top = top, Width = 260, Text = label, Enabled = false };
+                box.Click += (sender, e) => { Report(label, "pressed"); state.Text = label + " done"; };
+                form.Controls.Add(box);
+                var wait = new Timer { Interval = 250 };
+                wait.Tick += (sender, e) => { wait.Stop(); box.Enabled = true; };
+                foreach (Control other in form.Controls) if (other is ListBox) ((ListBox)other).SelectedIndexChanged += (sender, e) => wait.Start();
             } else if (args[i] == "table") {
                 // Rows are separated by a bar and columns by a semicolon.
                 var box = new ListView { Left = 160, Top = top, Width = 260, Height = 90, AccessibleName = label, View = View.Details, FullRowSelect = true };
@@ -224,6 +232,13 @@ public static class Fixture {
                 var box = new ComboBox();
                 foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
                 box.SelectionChanged += (sender, e) => Report(label, (string)box.SelectedItem);
+                Row(rows, label, box);
+            } else if (args[i] == "late") {
+                var box = new Button { Content = label, IsEnabled = false };
+                box.Click += (sender, e) => { Report(label, "pressed"); Shown(label + " done"); };
+                var wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                wait.Tick += (sender, e) => { wait.Stop(); box.IsEnabled = true; };
+                rows.AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent, new SelectionChangedEventHandler((sender, e) => wait.Start()));
                 Row(rows, label, box);
             } else if (args[i] == "table") {
                 var grid = new GridView();

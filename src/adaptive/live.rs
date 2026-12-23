@@ -484,13 +484,16 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
         let mut screen=surface.observe()?;
         clock.observe.push(looked.elapsed().as_micros());
         if effect(before,&screen,element,what)==Effect::Seen{
-            // A press often changes the screen in more than one step.
-            while matches!(what,Do::Press)&&started.elapsed()<limit{
+            // A press often changes the screen in more than one step. Selecting an entry
+            // makes what can be done with it available, and that takes a moment too.
+            let selects=*what==Do::Turn(true)&&element.sort==Sort::Item;
+            let least=Duration::from_millis(if selects{350}else{0});
+            while (matches!(what,Do::Press)||selects)&&started.elapsed()<limit{
                 std::thread::sleep(Duration::from_millis(40));
                 let next=surface.observe()?;
                 let quiet=picture(&next)==picture(&screen);
                 screen=next;
-                if quiet{break;}
+                if quiet&&started.elapsed()>=least{break;}
             }
             return Ok((screen,Effect::Seen));
         }
@@ -507,7 +510,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let (mut history,mut note):(Vec<String>,Option<String>)=(vec![],None);
     let mut performed:Vec<(Element,Do)>=vec![];
     let mut unclear:Vec<String>=vec![];
-    let (mut condition_met,mut repairs,mut asked)=(false,0u8,0usize);
+    let (mut condition_met,mut repairs,mut asked,mut idles)=(false,0u8,0usize,0u8);
     let mut refused=BTreeSet::new();
     // What was looked for inside a long text, by control.
     let mut sought=std::collections::BTreeMap::<String,String>::new();
@@ -601,6 +604,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             break (reply.say.clone(),picked);
         }
         let (mut first_in_reply,mut complete)=(true,false);
+        let mut idle=true;
         let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
         for (step,target) in reply.acts.iter().zip(targets){
             if inbox::waiting(){break;}
@@ -723,6 +727,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             };
             let slot=objective.require(Criterion::ObservedOutcome);
             objective.dispatch_mutation()?;
+            (idle,idles)=(false,0);
             if first_in_reply{clock.to_action.push(observed.elapsed().as_micros());first_in_reply=false;}
             clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
             let acting=Instant::now();
@@ -759,6 +764,13 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         // have opened something, so it always gets another look.
         if said.len()==1&&note.is_none()&&unclear.is_empty()&&!inbox::waiting()&&!performed.iter().any(|(_,what)|*what==Do::Press)
             &&reading(&said[0],&standing(&performed),&[],&screen,&surface.place())==Some(Reading::Full){break (None,vec![]);}
+        if idle&&note.is_none()&&!inbox::waiting(){
+            // Everything proposed is so already. Look again, say so, and do not go in circles.
+            idles+=1;
+            if idles>=3{break (None,vec![]);}
+            screen=surface.observe()?;
+            note=Some("What you proposed is already so, and nothing was done. Do what is still left, or return done true.".into());
+        }
         ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
     };
     // Every change that should still stand is read once more.

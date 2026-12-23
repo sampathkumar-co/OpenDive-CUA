@@ -6762,6 +6762,494 @@
      "select \\\"South\\\""
     ]
    }
+  },
+  {
+   "id": "available-after-selecting-forms",
+   "intent": "Select South and press Print",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Print"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ],
+     [
+      "Print",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "questions": 0
+   }
+  },
+  {
+   "id": "entry-removed-is-asked-forms",
+   "intent": "Remove South from Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "operator": {
+    "deny": [
+     "Delete"
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "no-circles-forms",
+   "intent": "Select South and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 4,
+    "matched": false
+   }
+  },
+  {
+   "id": "available-after-selecting-wpf",
+   "intent": "Select South and press Print",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Print"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ],
+     [
+      "Print",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "questions": 0
+   }
+  },
+  {
+   "id": "entry-removed-is-asked-wpf",
+   "intent": "Remove South from Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "operator": {
+    "deny": [
+     "Delete"
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "no-circles-wpf",
+   "intent": "Select South and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "late",
+     "label": "Print",
+     "value": ""
+    },
+    {
+     "kind": "late",
+     "label": "Delete",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 4,
+    "matched": false
+   }
   }
  ]
 }
