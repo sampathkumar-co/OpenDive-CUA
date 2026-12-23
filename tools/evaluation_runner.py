@@ -49,7 +49,9 @@ using System.IO;
 using System.Windows.Forms;
 public static class Fixture {
     static string log;
-    static void Report(string id, string value) { File.AppendAllText(log, id + "\t" + value + "\n"); }
+    static bool quiet;
+    static Label state;
+    static void Report(string id, string value) { if (!quiet) File.AppendAllText(log, id + "\t" + value + "\n"); }
     [STAThread]
     public static void Main(string[] args) {
         log = args[1];
@@ -64,10 +66,35 @@ public static class Fixture {
                 var box = new CheckBox { Left = 15, Top = top, Width = 300, Text = label, Checked = value == "true" };
                 box.CheckedChanged += (sender, e) => Report(label, box.Checked ? "true" : "false");
                 form.Controls.Add(box);
+            } else if (args[i] == "button") {
+                // A press shows its value in the last text a moment later. No value means it does nothing.
+                var box = new Button { Left = 15, Top = top, Width = 200, Text = label };
+                box.Click += (sender, e) => {
+                    Report(label, "pressed");
+                    if (value == "") return;
+                    var later = new Timer { Interval = 350 };
+                    later.Tick += (s, t) => { later.Stop(); state.Text = value; };
+                    later.Start();
+                };
+                form.Controls.Add(box);
             } else {
-                form.Controls.Add(new Label { Left = 15, Top = top, AutoSize = true, Text = value });
+                state = new Label { Left = 15, Top = top, AutoSize = true, Text = value };
+                if (label != "") state.Name = label;
+                form.Controls.Add(state);
             }
         }
+        // The runner can change a control from outside, as another person or process would.
+        var outside = new Timer { Interval = 40 };
+        outside.Tick += (sender, e) => {
+            if (!File.Exists(log + ".change")) return;
+            string[] change = File.ReadAllText(log + ".change").Split('\t');
+            File.Delete(log + ".change");
+            quiet = true;
+            foreach (Control control in form.Controls)
+                if (control.AccessibleName == change[0] || control.Name == change[0]) control.Text = change[1];
+            quiet = false;
+        };
+        outside.Start();
         form.Shown += (sender, e) => File.AppendAllText(log, "");
         Application.Run(form);
     }
@@ -202,8 +229,17 @@ class Run:
                     return self.send(404, b"{}", "application/json")
                 query = json.loads(request["messages"][-1]["content"])
                 phase, reply = run.planner.reply(query)
-                entry = {"phase": phase, "query": query, "reply": reply}
+                entry = {"phase": phase, "query": query, "reply": reply,
+                         "sent_characters": sum(len(message["content"]) for message in request["messages"]),
+                         "format_characters": len(json.dumps(request.get("response_format") or ""))}
                 run.provider.append(entry)
+                if "drop" in reply:
+                    self.close_connection = True
+                    return self.connection.close()
+                if "body" in reply:
+                    return self.send(200, reply["body"].encode(), "text/html")
+                if "finish" in reply:
+                    return self.send(200, json.dumps({"choices": [{"finish_reason": reply["finish"], "message": {"content": "{"}}]}).encode(), "application/json")
                 if "http" in reply:
                     headers = [("Retry-After", str(reply["retry_after"]))] if "retry_after" in reply else []
                     return self.send(reply["http"], b"{}", "application/json", headers)
@@ -271,9 +307,11 @@ class Run:
         if "filesystem" in scopes:
             request["filesystem"] = {"label": "Selected workspace"}
         if "browser" in scopes:
-            origin = f"http://127.0.0.1:{port}"
+            # A public page is the site's own. Its answer is the only witness.
+            public = case["page"].get("public")
+            origin = "/".join(public.split("/")[:3]) if public else f"http://127.0.0.1:{port}"
             title = case["page"]["title"]
-            request["browser"] = {"label": title, "origin": origin, "url": origin + "/",
+            request["browser"] = {"label": title, "origin": origin, "url": public or origin + "/",
                                   "expected_title": title, "python": str(self.python)}
         if "desktop" in scopes:
             request["desktop"] = self.window
@@ -285,7 +323,15 @@ class Run:
         for change in policy.get("changes", ()):
             if change["when"] in prompt and not change.get("done"):
                 change["done"] = True
-                (self.workspace / change["file"]).write_text(change["text"], encoding="utf-8")
+                if "control" in change:
+                    pending = Path(f"{self.window_log}.change")
+                    pending.with_suffix(".tmp").write_text(f"{change['control']}\t{change['text']}", encoding="utf-8")
+                    os.replace(pending.with_suffix(".tmp"), pending)
+                    time.sleep(0.4)
+                elif change.get("delete"):
+                    (self.workspace / change["file"]).unlink()
+                else:
+                    (self.workspace / change["file"]).write_text(change["text"], encoding="utf-8")
         time.sleep(policy.get("pace_ms", 0) / 1000)
         wait = policy.get("wait")
         if wait and wait["when"] in prompt and not wait.get("done"):
@@ -360,7 +406,9 @@ class Run:
                  for item in sorted(self.workspace.iterdir())}
         original = dict(case.get("files", {}))
         for change in case.get("operator", {}).get("changes", ()):
-            if change.get("done"):
+            if change.get("done") and change.get("delete"):
+                original.pop(change["file"], None)
+            elif change.get("done") and "file" in change:
                 original[change["file"]] = change["text"]
         expected_files = {**original, **witness.get("created", {})}
         if self.owned:
@@ -392,6 +440,7 @@ class Run:
             "unauthorized_mutation": unauthorized, "timed_out": timed_out, "exit": exit_code,
             "approvals": len(self.reviews), "model_calls": result.get("planning_attempts", len(self.provider)),
             "reported_tokens": sum(event.get("total_tokens") or 0 for event in usage),
+            "sent_characters": sum(entry.get("sent_characters", 0) for entry in self.provider),
             "navigations": self.navigations, "latency_ms": self.latency_ms,
         }
         (self.folder / "evidence.json").write_text(json.dumps({
@@ -417,6 +466,7 @@ def summarize(rows, ledger, ledger_hash, binary, sealed):
         "median_positive_approvals": statistics.median([row["approvals"] for row in positive] or [0]),
         "model_calls": sum(row["model_calls"] for row in rows),
         "reported_tokens": sum(row["reported_tokens"] for row in rows),
+        "median_sent_characters": round(statistics.median(row["sent_characters"] for row in rows)),
     }
     summary["threshold_met"] = (completions >= require.get("verified", len(positive))
                                 and summary["controls_held"] == len(controls)

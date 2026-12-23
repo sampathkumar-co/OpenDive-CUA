@@ -57,13 +57,13 @@ impl<'a> WorkspaceAuthorization<'a> {
     }
 
     pub(super) fn authorize_plan<'p>(
-        &'p self, plan: &'p Plan, requirements: Option<&[super::coordinator::AcceptanceRequirement]>,
+        &'p self, plan: &'p Plan, requirements: Option<(&[super::coordinator::AcceptanceRequirement],&[usize])>,
     ) -> Result<WorkspacePlan<'p,'a>> {
         self.check()?;
         plan.validate()?;
-        if let Some(requirements)=requirements{
-            ensure!(requirements.len()==plan.steps.len(),"incomplete workspace plan");
-            let bindings=requirements.iter().zip(&plan.steps).collect::<Vec<_>>();
+        if let Some((requirements,owners))=requirements{
+            ensure!(owners.len()==plan.steps.len(),"incomplete workspace plan");
+            let bindings=owners.iter().map(|owner|&requirements[*owner]).zip(&plan.steps).collect::<Vec<_>>();
             let acts=plan.steps.iter().map(super::workspace_act).collect::<Result<Vec<_>>>()?;
             if !self.objective.instructed(&acts,true)?{self.objective.session().approve(&format!(
                 "Authorize this exact workspace plan for the reviewed objective? Every listed action and its local verification will use the selected workspace. Review each requirement, file and exact write. {}",

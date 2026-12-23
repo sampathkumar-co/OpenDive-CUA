@@ -2240,38 +2240,61 @@ fn exact_workspace_question(intent:&str)->Option<Plan>{
 
 pub(crate) mod workspace_targets;
 
-pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Plan)->Result<()>{
+/// Which reviewed requirement each step serves, in order. One requirement may
+/// need several steps, and one that only protects something needs none.
+fn assign_workspace_steps(requirements:&[coordinator::AcceptanceRequirement],steps:&[Action],names:&[String])->Result<Vec<usize>>{
     use coordinator::AcceptanceKind;
+    let serves=|action:&Action,index:usize|->bool{
+        let Some(path)=action.path() else{return false;};
+        let requirement=&requirements[index];
+        let answer=matches!(requirement.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation);
+        let kind=match action{
+            Action::List{..}|Action::Exists{..}=>requirement.kind==AcceptanceKind::Answer,
+            Action::Read{..}=>answer&&names.iter().any(|name|name==path),
+            Action::Create{..}=>requirement.kind==AcceptanceKind::Other||requirement.destination.as_deref()==Some(path),
+            Action::Mkdir{..}=>requirement.kind==AcceptanceKind::Other,
+            _=>false,
+        };
+        // Names that sibling steps handle do not make this one ambiguous.
+        let rivals:Vec<String>=names.iter().filter(|name|name.as_str()==path||!steps.iter().any(|step|step.path()==Some(name.as_str()))).cloned().collect();
+        kind&&(path=="."&&matches!(action,Action::List{..})||workspace_targets::binds(&requirement.excerpt,path,&rivals,answer))
+    };
+    let mut owners=Vec::with_capacity(steps.len());
+    let mut current=0;
+    for (at,action) in steps.iter().enumerate(){
+        let found=(current..requirements.len()).find(|&index|serves(action,index))
+            .with_context(||format!("workspace target of step {} is absent or ambiguous in its original requirement",at+1))?;
+        owners.push(found);
+        current=found;
+    }
+    let live:Vec<&str>=names.iter().map(String::as_str).collect();
+    for (index,requirement) in requirements.iter().enumerate(){
+        ensure!(owners.contains(&index)||requirement.kind==AcceptanceKind::Other&&wording::only_protects(&requirement.excerpt,&live,&["workspace"]),
+            "workspace plan does not cover every reviewed requirement");
+    }
+    Ok(owners)
+}
+
+/// Read every requirement against all the steps that serve it.
+fn workspace_readings(requirements:&[coordinator::AcceptanceRequirement],steps:&[Action],owners:&[usize],names:&[String])->Result<Vec<(Vec<String>,wording::Reading)>>{
+    let live=names.iter().map(String::as_str).collect::<Vec<_>>();
+    requirements.iter().enumerate().map(|(index,requirement)|{
+        let acts=steps.iter().zip(owners).filter(|(_,owner)|**owner==index).map(|(step,_)|workspace_act(step)).collect::<Result<Vec<_>>>()?;
+        Ok((acts.iter().map(coordinator::describe).collect(),wording::account(&requirement.excerpt,&acts,&live,&["workspace"])))
+    }).collect()
+}
+
+pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Plan)->Result<()>{
     plan.validate()?;
-    ensure!(plan.steps.len()==query.workspace_requirements.len(),"workspace plan does not cover every reviewed requirement");
     let mut destinations=BTreeSet::new();
-    for (action,requirement) in plan.steps.iter().zip(&query.workspace_requirements){
+    for action in &plan.steps{
         let path=action.path().context("workspace plan cannot dispatch a desktop action")?;
-        let source=&requirement.excerpt;
         ensure!(!path.contains('/')&&path.len()<=256,"workspace plan requires an exact root target");
-        let listed=query.root_names.iter().any(|name|name==path);
-        let unique_reference=matches!(action,Action::Read{..}|Action::Exists{..}|Action::List{..});
-        ensure!(path=="."&&matches!(action,Action::List{..})||
-            workspace_targets::binds(source,path,&query.root_names,unique_reference),
-            "workspace target is absent or ambiguous in its original requirement");
-        match action{
-            Action::List{..}=>ensure!((listed||path==".")&&requirement.kind==AcceptanceKind::Answer,
-                "directory listing does not match the reviewed requirement"),
-            Action::Exists{..}=>ensure!(path!="."&&requirement.kind==AcceptanceKind::Answer,
-                "existence check does not match the reviewed requirement"),
-            Action::Read{..}=>ensure!(listed&&matches!(requirement.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation),
-                "file read does not match the reviewed requirement"),
-            // An existing name is only accepted when it already is the result.
-            Action::Create{..}=>ensure!(path!="."&&destinations.insert(path)&&match requirement.kind{
-                    AcceptanceKind::WorkspaceDelivery=>requirement.destination.as_deref()==Some(path),
-                    AcceptanceKind::Other=>true,
-                    _=>false,
-                },"file creation does not match the reviewed requirement"),
-            Action::Mkdir{..}=>ensure!(path!="."&&destinations.insert(path)&&requirement.kind==AcceptanceKind::Other,
-                "directory creation does not match the reviewed requirement"),
-            _=>anyhow::bail!("unsupported workspace action"),
-        }
-        match workspace_reading(source,action,&query.root_names)?{
+        ensure!(!action.writes()||path!="."&&destinations.insert(path),"file creation does not match the reviewed requirement");
+    }
+    let owners=assign_workspace_steps(&query.workspace_requirements,&plan.steps,&query.root_names)?;
+    for (_,reading) in workspace_readings(&query.workspace_requirements,&plan.steps,&owners,&query.root_names)?{
+        match reading{
             wording::Reading::Refused(reason)=>anyhow::bail!("{reason}"),
             wording::Reading::Missing(name)=>anyhow::bail!("the plan leaves part of the request undone: {name}"),
             _=>{}
@@ -2290,10 +2313,6 @@ fn workspace_act(action:&Action)->Result<wording::Act<'_>>{
         Action::List{path}=>Act{kind:Kind::List,label:path,value:None},
         _=>anyhow::bail!("unsupported workspace action"),
     })
-}
-fn workspace_reading(clause:&str,action:&Action,names:&[String])->Result<wording::Reading>{
-    let names=names.iter().map(String::as_str).collect::<Vec<_>>();
-    Ok(wording::account(clause,&[workspace_act(action)?],&names,&["workspace"]))
 }
 
 fn workspace_retry(cancel:&Cancel)->Result<()>{
@@ -2325,6 +2344,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
     if let Some(objective)=objective{objective.observe();}
     let mut recovery_intent=None;
     let mut reviewed_contract=None;
+    let mut owners=Vec::new();
     let (plan,goals,learn,source,mut model_calls)=match request{
         Request::Structured{goals,learn,use_skills}=>{
             let p=plan_goals(&goals,&names)?;
@@ -2391,15 +2411,16 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
             if let Some((state,contract))=objective.zip(reviewed_contract.as_ref()){
                 policy.preflight(&p)?;
                 // Words the plan does not account for are resolved before anything changes.
-                for (requirement,action) in contract.requirements().iter().zip(&p.steps){
-                    match workspace_reading(&requirement.excerpt,action,&names)?{
+                owners=assign_workspace_steps(contract.requirements(),&p.steps,&names)?;
+                for (requirement,(performed,reading)) in contract.requirements().iter().zip(workspace_readings(contract.requirements(),&p.steps,&owners,&names)?){
+                    match reading{
                         wording::Reading::Full=>{}
-                        wording::Reading::Open(phrases)=>state.explain(&requirement.excerpt,vec![coordinator::describe(&workspace_act(action)?)],phrases)?,
+                        wording::Reading::Open(phrases)=>state.explain(&requirement.excerpt,performed,phrases)?,
                         other=>anyhow::bail!("the plan does not match its requirement: {other:?}"),
                     }
                 }
                 if authority.is_none(){
-                    let bindings=contract.requirements().iter().zip(&p.steps).collect::<Vec<_>>();
+                    let bindings=owners.iter().map(|owner|&contract.requirements()[*owner]).zip(&p.steps).collect::<Vec<_>>();
                     state.session().approve(&format!(
                         "Approve exact workspace requirement bindings before dispatch? Review that each action covers its full requirement. Writes still need separate approval. {}",
                         crate::approval::display_json(&bindings)?))?;
@@ -2434,7 +2455,7 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
         }
     }
     let scoped_plan=authority.as_ref().map(|authority|
-        authority.authorize_plan(&plan,reviewed_contract.as_ref().map(|contract|contract.requirements()))).transpose()?;
+        authority.authorize_plan(&plan,reviewed_contract.as_ref().map(|contract|(contract.requirements(),owners.as_slice())))).transpose()?;
     println!("{}",json!({"event":"planned","source":source,"plan":plan,"model_calls":model_calls}));
     let allow_negative=objective.is_some()&&matches!(source,"grounded_local_reuse"|"grounded_local_plan");
     let requirements:Vec<_>=if let Some(objective)=objective{
@@ -2489,7 +2510,12 @@ fn run_workspace(workspace:&Path,cache:&Path,request:Request,cloud:bool,cancel:&
                     if let Some(objective)=objective{
                         if action.writes()&&!present.contains(&i){objective.verify_mutation();}
                         if let Some(contract)=reviewed_contract.as_ref(){
-                            objective.accept_evidence(contract,&[u8::try_from(i+1)?])?;
+                            // Every step of a requirement must hold before it counts.
+                            if owners.get(i+1)!=Some(&owners[i]){objective.accept_evidence(contract,&[u8::try_from(owners[i]+1)?])?;}
+                            if i+1==owners.len(){
+                                let kept:Vec<u8>=(0..contract.requirements().len()).filter(|index|!owners.contains(index)).map(|index|index as u8+1).collect();
+                                objective.accept_evidence(contract,&kept)?;
+                            }
                         }
                         objective.verify(requirements[i]);
                         objective.observe();

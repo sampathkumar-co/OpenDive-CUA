@@ -31,7 +31,7 @@ pub(super) enum Reading{
 struct Word<'t>{text:&'t str,plain:String,start:usize,end:usize,ends:bool}
 
 const QUOTES:[(char,char);5]=[('"','"'),('“','”'),('‘','’'),('\'','\''),('`','`')];
-const ARTICLES:[&str;11]=["the","a","an","this","that","my","our","your","its","their","new"];
+const ARTICLES:[&str;13]=["the","a","an","this","that","my","our","your","its","their","his","her","new"];
 const CONNECTORS:[&str;7]=["and","then","but","also","plus","finally","next"];
 const GLUE:[&str;47]=["right","in","into","on","onto","to","for","from","of","at","as","by","with","under","inside","within","please","kindly","now",
     "first","here","there","it","them","both","me","us","i","is","are","be","so","just","exactly","only","could","can","would","you","will",

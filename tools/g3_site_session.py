@@ -170,7 +170,8 @@ class SiteSession(Browser):
                 self.gate.allow(host)
                 r.continue_()
             self.context.route("**/*", route)
-            self.context.route_web_socket("**/*", lambda ws: ws.close())
+            # Never connected to a server, so nothing is sent or received.
+            self.context.route_web_socket("**/*", lambda _: None)
             self._watch(self.context)
             self.page = self.context.new_page()
             self.tabs["main"] = self.page
