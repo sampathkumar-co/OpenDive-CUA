@@ -20,6 +20,8 @@ GPT-6.2 Sol is the default remote grounding profile. Remote grounding requires a
 
 Visual predictions are proposals. The broker validates the target against the approved frame, checks freshness before input, and verifies the outcome independently. Use the emergency stop in the Workbench or press Escape. If an effect was already attempted, interruption does not imply rollback or permission to replay it. See [session permissions](docs/session-permissions.md).
 
+**Live mode (experimental)** is for working while you watch: it looks, does one to three things, looks again, and follows spoken or typed corrections. See [Live mode](docs/live-mode.md).
+
 ## Build from source
 
 ```powershell

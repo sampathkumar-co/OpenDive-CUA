@@ -125,6 +125,10 @@ fn words_of(name:&str)->Vec<String>{
     name.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()
 }
 
+fn means_document(intent:&str)->bool{
+    words_of(intent).iter().any(|word|matches!(word.as_str(),"document"|"text"|"note"|"file"|"letter"|"page"))
+}
+
 /// What a permission depends on besides the step itself.
 struct Setting<'a>{
     said:&'a [String],public:bool,
@@ -144,7 +148,7 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     let intent=said.join(". ");
     let name=element.name.as_str();
     // "Write it in the document" means the one place that takes text.
-    let general=only_field&&element.sort==Sort::Field&&words_of(&intent).iter().any(|word|matches!(word.as_str(),"document"|"text"|"note"|"file"|"letter"|"page"));
+    let general=only_field&&element.sort==Sort::Field&&means_document(&intent);
     let named=!name.is_empty()&&wording::names(&intent,name);
     let act=match what{
         Do::Set(text)|Do::Append(text)=>Act{kind:Kind::Put,label:name,value:Some(text)},
@@ -463,7 +467,9 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         .map(|(element,what)|describe(element,what)).collect();
     let live:Vec<&str>=last.iter().filter(|element|element.sort!=Sort::Text).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
     let mut acts:Vec<Act<'_>>=standing.iter().map(|(element,what)|{
-        let label=element.name.as_str();
+        // The only text area is what "the document" means, whatever its own name.
+        let label=if element.sort==Sort::Field&&means_document(&said[0])&&!wording::names(&said[0],&element.name)
+            &&last.iter().filter(|other|other.sort==Sort::Field).count()==1{"Document text"}else{element.name.as_str()};
         match what{
             Do::Set(text)|Do::Append(text)|Do::Choose(text)=>Act{kind:Kind::Put,label,value:Some(text)},
             Do::Turn(on)=>Act{kind:Kind::State(*on),label,value:None},

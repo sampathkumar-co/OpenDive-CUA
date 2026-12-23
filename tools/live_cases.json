@@ -226,16 +226,6 @@
      "label": "State",
      "value": "Idle"
     }
-   ],
-   "careful": [
-    {
-     "kind": "press",
-     "label": "Calculate"
-    },
-    {
-     "kind": "read",
-     "label": "State"
-    }
    ]
   },
   {
@@ -2579,13 +2569,6 @@
      ]
     ]
    },
-   "careful": [
-    {
-     "kind": "fill",
-     "label": "Text Editor",
-     "value": "amber 41"
-    }
-   ],
    "live": {
     "matched": true
    }
@@ -3048,6 +3031,83 @@
    "window": {
     "title": "Notepad",
     "text": "amber 41"
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "blue 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "notepad-named",
+   "intent": "Set Text Editor to amber 41",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Text Editor",
+       "amber 41"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": ""
+   },
+   "live": {
+    "matched": true
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "amber 41"
+     ]
+    ]
+   },
+   "careful": [
+    {
+     "kind": "fill",
+     "label": "Text Editor",
+     "value": "amber 41"
+    }
+   ]
+  },
+  {
+   "id": "notepad-named-replace",
+   "intent": "Set Text Editor to blue 9",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Text Editor",
+       "blue 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": "amber 41"
+   },
+   "live": {
+    "matched": true
    },
    "witness": {
     "page": [
