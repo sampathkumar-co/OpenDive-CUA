@@ -31,6 +31,7 @@ user = ctypes.WinDLL("user32", use_last_error=True)
 dwm = ctypes.WinDLL("dwmapi")
 VISIT = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
 user.EnumWindows.argtypes = [VISIT, wintypes.LPARAM]
+user.GetWindow.restype = wintypes.HWND
 user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]
 
@@ -116,6 +117,8 @@ class App(live_real.Real, live_check.Live):
         self.extra = {h: w["name"] for h, w in windows().items() if h not in self.before and h != self.handle and w["name"]}
         self.good = not timed_out and bool(self.finished) and not self.extra and bool(self.case["judge"](self))
         for handle, name in self.extra.items():
+            if user.GetWindow(wintypes.HWND(handle), 4) == self.handle:
+                user.PostMessageW(handle, 0x0010, 0, 0)  # A dialog of the test's own window. Closing it cancels.
             if name.lstrip("*").startswith("branch-"):
                 live_real.close_tabs(handle, r"^branch-\d\d")
                 user.PostMessageW(handle, 0x0010, 0, 0)

@@ -157,7 +157,7 @@ const WEIGHTY:&[&str]=&["don","send","delete","remove","erase","discard","pay","
     "overwrite","replace","exit","quit","run","execute","call","merge","deploy","close","wipe"];
 /// Presses that only move around or show more.
 const MOVING:&[&str]=&["next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
-    "settings","options","help","format","insert","tools","window","zoom","up","down","first","last","page","refresh","new"];
+    "help","zoom","up","down","first","last","page","refresh"];
 
 fn words_of(name:&str)->Vec<String>{
     name.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()
@@ -666,7 +666,9 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 continue;
             }
             // No is an answer. The task ends there instead of looking for a way around it.
-            if refused.contains(&shown){declined=true;break;}
+            // Only what the user named themself may still follow.
+            let named=wording::names(&intent,&live.name)||matches!(&what,Do::Choose(option) if wording::names(&intent,option));
+            if refused.contains(&shown)||!refused.is_empty()&&!named&&!(live.sort==Sort::Menu&&live.open.is_some()){declined=true;break;}
             let again=matches!(what,Do::Press)&&unclear.contains(&shown);
             let doubt=match &what{
                 Do::Choose(option)=>{
@@ -1122,6 +1124,8 @@ mod tests{
             for name in ["Delete all","Close","Sign out","Pay now","Send"]{assert!(matches!(is(&format!("choose {name}"),sort,name),Permit::Ask(_)),"{name}");}
             assert!(matches!(is("do not choose Word wrap",sort,"Word wrap"),Permit::No(_)));
         }
+        // A button that leads to settings or makes something new is not mere moving around.
+        for name in ["Options","Settings","New","Insert"]{assert!(matches!(ask("delete branch 03",&element(Sort::Button,name,""),Do::Press,false),Permit::Ask(_)),"{name}");}
         // Even an ordinary menu word is asked about when nobody said it.
         assert!(matches!(is("make it easier to read",Sort::Menu,"New"),Permit::Ask(_)));
         // Selecting an entry is judged like pressing it.
