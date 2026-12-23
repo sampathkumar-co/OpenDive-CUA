@@ -683,18 +683,42 @@ std::vector<Item> appearance_witnesses(HWND root,DWORD pid,const uint16_t* id){
 }
 // One activation, revalidated twice and never replayed. The outcome is not
 // judged here: the caller compares complete observations before and after.
-extern "C" const char* od_uia_press(uintptr_t h,uint32_t pid,const OdNode* target,uint64_t* dispatch,uint64_t* prepare) noexcept {
+// how: 0 invoke, 1 open, 2 page down, 3 page up, 4 toggle, 5 select, 6 close.
+// A classic list box marks an entry when asked to, but only a click tells the
+// application. Send the notice that a click sends, or the selection has no effect.
+void tell_list_owner(HWND root,DWORD pid,IUIAutomationElement* entry){
+    ComPtr<IUIAutomationTreeWalker> up;if(FAILED(session().uia->get_ControlViewWalker(up.GetAddressOf())))return;
+    ComPtr<IUIAutomationElement> list;UIA_HWND h=nullptr;wchar_t cls[64]{};
+    if(FAILED(up->GetParentElement(entry,list.GetAddressOf()))||!list||FAILED(list->get_CurrentNativeWindowHandle(&h))||!h)return;
+    auto box=reinterpret_cast<HWND>(h);
+    if(!child_hwnd(root,pid,box)||!RealGetWindowClassW(box,cls,64)||_wcsicmp(cls,L"ListBox")!=0||!(GetWindowLongPtrW(box,GWL_STYLE)&LBS_NOTIFY))return;
+    DWORD_PTR done=0;need(SendMessageTimeoutW(GetParent(box),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(box),LBN_SELCHANGE),reinterpret_cast<LPARAM>(box),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1500,&done)!=0,"the application did not take the selection; outcome uncertain");
+}
+extern "C" const char* od_uia_press(uintptr_t h,uint32_t pid,const OdNode* target,int how,uint64_t* dispatch,uint64_t* prepare) noexcept {
     const char* phase="resolve";
     try{
         HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();
         auto t=exact(root,pid,*target);
         phase="pre-dispatch revalidation";
         fresh(root,pid,t,*target);
-        OdNode now{};need(node(t.e.Get(),pid,now,true)&&identity(now,*target)&&now.role==50000&&(now.flags&16),"button is no longer available");
-        auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke unavailable");
+        OdNode now{};need(node(t.e.Get(),pid,now,true,target->path_len!=0)&&identity(now,*target),"control is no longer available");
         phase="dispatch";auto start=Clock::now();
-        *prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
-        hr(p->Invoke(),"invoke failed");
+        auto ready=[&]{start=Clock::now();*prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();};
+        if(how==0){auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke unavailable");ready();hr(p->Invoke(),"invoke failed");}
+        else if(how==1||how==6){
+            auto p=pattern<IUIAutomationExpandCollapsePattern>(t.e.Get(),UIA_ExpandCollapsePatternId);need(bool(p),"open unavailable");
+            ExpandCollapseState state;hr(p->get_CurrentExpandCollapseState(&state),"open state");
+            need(state==(how==1?ExpandCollapseState_Collapsed:ExpandCollapseState_Expanded),"it is already so");
+            ready();hr(how==1?p->Expand():p->Collapse(),"open failed");
+        }
+        else if(how==2||how==3){
+            auto p=pattern<IUIAutomationScrollPattern>(t.e.Get(),UIA_ScrollPatternId);need(bool(p),"scroll unavailable");
+            ready();hr(p->Scroll(ScrollAmount_NoAmount,how==2?ScrollAmount_LargeIncrement:ScrollAmount_LargeDecrement),"scroll failed");
+        }
+        else if(how==4){auto p=pattern<IUIAutomationTogglePattern>(t.e.Get(),UIA_TogglePatternId);need(bool(p),"toggle unavailable");ready();hr(p->Toggle(),"toggle failed");}
+        else if(how==5){auto p=pattern<IUIAutomationSelectionItemPattern>(t.e.Get(),UIA_SelectionItemPatternId);need(bool(p),"select unavailable");ready();hr(p->Select(),"select failed");}
+        else throw std::runtime_error("unknown press");
+        if(how==5)tell_list_owner(root,pid,t.e.Get());
         *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         return nullptr;
     }catch(const std::exception& e){
@@ -1777,4 +1801,229 @@ extern "C" const char* od_selection_unique(uintptr_t h,uint32_t pid,int role,con
         return nullptr;
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"selection discovery refused: %.180s",e.what());return msg;}
     catch(...){return "selection discovery refused";}
+}
+
+// What a drop-down shows as its current choice.
+bool choice_text(IUIAutomationElement* e,OdNode& n){
+    if(auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId)){Bstr b;if(SUCCEEDED(v->get_CurrentValue(&b.p)))return bounded_bstr(n.value,b.p);}
+    auto s=pattern<IUIAutomationSelectionPattern>(e,UIA_SelectionPatternId);ComPtr<IUIAutomationElementArray> chosen;int count=0;
+    if(!s||FAILED(s->GetCurrentSelection(chosen.GetAddressOf()))||!chosen||FAILED(chosen->get_Length(&count))||count!=1)return false;
+    ComPtr<IUIAutomationElement> one;Bstr b;
+    return SUCCEEDED(chosen->GetElement(0,one.GetAddressOf()))&&one&&SUCCEEDED(one->get_CurrentName(&b.p))&&bounded_bstr(n.value,b.p);
+}
+// Everything a person could use in one window, in reading order, with the path
+// of each control. States come from one snapshot so that a large window stays
+// quick. Values are read one by one, after password fields were excluded. An
+// element without an identity is left out and counted, never given one.
+extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count,uint32_t* omitted) noexcept {
+    *count=0;*omitted=0;
+    try{
+        HWND window=reinterpret_cast<HWND>(h);DWORD owner=0;GetWindowThreadProcessId(window,&owner);
+        need(IsWindow(window)&&IsWindowVisible(window)&&owner==pid,"stale window");
+        auto& u=session().uia;ComPtr<IUIAutomationCacheRequest> cache;hr(u->CreateCacheRequest(cache.GetAddressOf()),"cache request");
+        ComPtr<IUIAutomationCondition> control;hr(u->get_ControlViewCondition(control.GetAddressOf()),"control view");
+        hr(cache->put_TreeFilter(control.Get()),"cache filter");hr(cache->put_TreeScope(TreeScope_Subtree),"cache scope");
+        for(auto id:{UIA_ProcessIdPropertyId,UIA_ControlTypePropertyId,UIA_IsPasswordPropertyId,UIA_IsOffscreenPropertyId,UIA_IsEnabledPropertyId,
+            UIA_NamePropertyId,UIA_AutomationIdPropertyId,UIA_NativeWindowHandlePropertyId,UIA_IsInvokePatternAvailablePropertyId,
+            UIA_IsTogglePatternAvailablePropertyId,UIA_ToggleToggleStatePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId,
+            UIA_IsSelectionItemPatternAvailablePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_IsScrollPatternAvailablePropertyId,
+            UIA_ScrollVerticallyScrollablePropertyId,UIA_ScrollVerticalScrollPercentPropertyId,UIA_IsTextPatternAvailablePropertyId})hr(cache->AddProperty(id),"cache property");
+        ComPtr<IUIAutomationElement> top,root;hr(u->ElementFromHandle(window,top.GetAddressOf()),"survey root");
+        hr(top->BuildUpdatedCache(cache.Get(),root.GetAddressOf()),"survey snapshot");need(bool(root),"empty survey");
+        struct Spot{ComPtr<IUIAutomationElement> e;std::vector<uint32_t> path;};
+        std::vector<Spot> todo{{root,{}}};struct Known{std::vector<int32_t> id;std::vector<uint32_t> path;uint32_t at;};std::vector<Known> known;uint32_t visited=0;
+        auto number=[](IUIAutomationElement* e,PROPERTYID id,double missing){
+            VARIANT v;VariantInit(&v);double r=missing;
+            if(SUCCEEDED(e->GetCachedPropertyValueEx(id,TRUE,&v))){if(v.vt==VT_BOOL)r=v.boolVal?1:0;else if(v.vt==VT_I4)r=v.lVal;else if(v.vt==VT_R8)r=v.dblVal;}
+            VariantClear(&v);return r;
+        };
+        while(!todo.empty()){
+            auto spot=std::move(todo.back());todo.pop_back();auto e=spot.e.Get();
+            if(++visited>6000){++*omitted;break;}
+            const int role=int(number(e,UIA_ControlTypePropertyId,0));
+            // The frame's own buttons and the parts of scroll bars belong to nobody's request.
+            if(DWORD(number(e,UIA_ProcessIdPropertyId,0))!=pid||number(e,UIA_IsPasswordPropertyId,1)!=0||role==50037||role==50014)continue;
+            const bool entry=role==50007||role==50024||role==50029,hidden=number(e,UIA_IsOffscreenPropertyId,1)!=0;
+            if(entry&&hidden)continue;
+            ComPtr<IUIAutomationElementArray> children;int width=0;
+            if(SUCCEEDED(e->GetCachedChildren(children.GetAddressOf()))&&children)hr(children->get_Length(&width),"survey children");
+            if(spot.path.size()<24)for(int i=std::min(width,512)-1;i>=0;--i){
+                ComPtr<IUIAutomationElement> child;hr(children->GetElement(i,child.GetAddressOf()),"survey child");
+                auto path=spot.path;path.push_back(uint32_t(i));todo.push_back({child,std::move(path)});
+            }else if(width)++*omitted;
+            if(width>512)++*omitted;
+            const bool area=number(e,UIA_IsScrollPatternAvailablePropertyId,0)==1&&number(e,UIA_ScrollVerticallyScrollablePropertyId,0)==1;
+            const bool usable=role==50005||role==50030||role==50031||role==50008||role==50009||role==50018||role==50023||role==50026||role==50028||role==50036||role_ok(role);
+            if(spot.path.empty()||spot.path.size()>=24||!(usable||area)||hidden||number(e,UIA_IsEnabledPropertyId,0)!=1)continue;
+            OdNode n{};n.role=role;n.flags=1;n.scroll_v=-1;
+            try{runtime_id(e,n);}catch(const IdentityUnavailable&){++*omitted;continue;}
+            std::vector<int32_t> identity(n.runtime,n.runtime+n.n);
+            // A menu that is open is listed both in its own window and below its opener.
+            // Two entries side by side with one identity are different: equal rows
+            // of some lists. Those cannot be told apart, which the caller must know.
+            auto old=std::find_if(known.begin(),known.end(),[&](const Known& k){return k.id==identity;});
+            if(old!=known.end()){
+                if(old->at<*count&&old->path.size()==spot.path.size()&&std::equal(old->path.begin(),old->path.end()-1,spot.path.begin()))out[old->at].capabilities|=2;
+                continue;
+            }
+            known.push_back({identity,spot.path,*count});
+            Bstr name,id;hr(e->get_CachedName(&name.p),"survey name");hr(e->get_CachedAutomationId(&id.p),"survey ID");
+            if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){++*omitted;continue;}
+            if(number(e,UIA_NativeWindowHandlePropertyId,0)!=0)n.hwnd=physical_handle(window,pid,e);
+            if(number(e,UIA_IsInvokePatternAvailablePropertyId,0)==1)n.flags|=16;
+            if(area){n.capabilities|=4;n.scroll_v=number(e,UIA_ScrollVerticalScrollPercentPropertyId,-1);}
+            if(number(e,UIA_IsExpandCollapsePatternAvailablePropertyId,0)==1){
+                const auto state=int(number(e,UIA_ExpandCollapseExpandCollapseStatePropertyId,ExpandCollapseState_LeafNode));
+                if(state==ExpandCollapseState_Collapsed||state==ExpandCollapseState_Expanded){n.capabilities|=8;n.expand_state=state==ExpandCollapseState_Expanded?1:0;}
+            }
+            if(role==50004||role==50030){
+                auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);BOOL ro=TRUE;
+                if(v&&SUCCEEDED(v->get_CurrentIsReadOnly(&ro))){Bstr text;hr(v->get_CurrentValue(&text.p),"survey value");n.flags|=ro?8:2;value_string(n,text.p,true);}
+                else if(number(e,UIA_IsTextPatternAvailablePropertyId,0)==1)n.flags|=8|128;
+            }else if(role==50003){
+                if(choice_text(e,n))n.flags|=8;
+                bool open=false;if(!(n.capabilities&8)&&mapped_combo_state(e,pid,open)){n.capabilities|=8;n.expand_state=open?1:0;}
+            }else if(role==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
+            else if(number(e,UIA_IsSelectionItemPatternAvailablePropertyId,0)==1&&role!=50000){n.flags|=32;n.value[0]=number(e,UIA_SelectionItemIsSelectedPropertyId,0)==1?'1':'0';}
+            else if(number(e,UIA_IsTogglePatternAvailablePropertyId,0)==1){
+                const auto state=int(number(e,UIA_ToggleToggleStatePropertyId,ToggleState_Indeterminate));
+                if(state!=ToggleState_Indeterminate){n.flags|=4;n.value[0]=state==ToggleState_On?'1':'0';}
+            }
+            n.path_len=uint32_t(spot.path.size());std::copy(spot.path.begin(),spot.path.end(),n.path);
+            if(*count==cap){++*omitted;break;}
+            out[(*count)++]=n;
+        }
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"window survey failed: %.200s",e.what());return msg;}
+    catch(...){return "window survey failed";}
+}
+// Open one drop-down and read every choice, also those below the visible part.
+// With a wanted choice, take exactly that one and confirm it by reading it back.
+extern "C" const char* od_uia_choice(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* wanted,uint16_t* names,uint32_t cap,uint32_t* length) noexcept {
+    const char* phase="resolve";*length=0;
+    ComPtr<IUIAutomationElement> list;HWND combo=nullptr;
+    auto set=[&](bool open){
+        auto x=pattern<IUIAutomationExpandCollapsePattern>(list.Get(),UIA_ExpandCollapsePatternId);ExpandCollapseState state;
+        if(x&&SUCCEEDED(x->get_CurrentExpandCollapseState(&state))){
+            if((state==ExpandCollapseState_Expanded)==open)return true;
+            return SUCCEEDED(open?x->Expand():x->Collapse());
+        }
+        DWORD_PTR done=0;return combo&&SendMessageTimeoutW(combo,CB_SHOWDROPDOWN,open,0,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,500,&done)!=0;
+    };
+    try{
+        HWND root=reinterpret_cast<HWND>(h);auto t=exact(root,pid,*target);need(t.n.role==50003,"not a drop-down");list=t.e;
+        bool ignored=false;auto native=reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd));
+        if(native&&native_combo_state(root,pid,native,ignored))combo=native;
+        fresh(root,pid,t,*target);
+        phase="open";need(set(true),"it does not open");
+        VARIANT role{};role.vt=VT_I4;role.lVal=50007;ComPtr<IUIAutomationCondition> item;
+        hr(session().uia->CreatePropertyCondition(UIA_ControlTypePropertyId,role,item.GetAddressOf()),"choice filter");
+        phase="read the choices";
+        ComPtr<IUIAutomationElementArray> found;int count=0,before=-1;auto deadline=Clock::now()+std::chrono::milliseconds(1200);
+        // A list may still be filling. Two equal looks in a row settle it.
+        do{found.Reset();hr(list->FindAll(TreeScope_Descendants,item.Get(),found.GetAddressOf()),"choices");count=0;if(found)hr(found->get_Length(&count),"choice count");
+            if(count&&count==before)break;before=count;Sleep(20);}while(Clock::now()<deadline);
+        need(count>0,"its choices cannot be read");
+        // Some lists report their items again and again. The control's own count says where they end.
+        if(combo){DWORD_PTR own=0;if(SendMessageTimeoutW(combo,CB_GETCOUNT,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,500,&own)&&own>0&&own<=500){need(DWORD_PTR(count)>=own,"not all of its choices can be read");count=int(own);}}
+        need(count<=500,"it has too many choices");
+        ComPtr<IUIAutomationElement> chosen;int matches=0,place=-1;
+        for(int i=0;i<count;++i){
+            ComPtr<IUIAutomationElement> one;hr(found->GetElement(i,one.GetAddressOf()),"choice");int owner=0;hr(one->get_CurrentProcessId(&owner),"choice PID");need(DWORD(owner)==pid,"foreign choice");
+            Bstr name;hr(one->get_CurrentName(&name.p),"choice name");UINT n=SysStringLen(name.p);
+            if(!wanted){need(*length+n+1<=cap,"its choices are too long");for(UINT j=0;j<n;++j)names[(*length)++]=name.p[j]<32?L' ':name.p[j];names[(*length)++]=L'\n';}
+            else if(n&&text_eq(reinterpret_cast<const uint16_t*>(name.p),wanted)){chosen=one;place=i;++matches;}
+        }
+        if(!wanted){set(false);return nullptr;}
+        need(matches==1,matches?"two choices have this name":"this choice is not offered");
+        phase="choose";
+        // Closing a classic drop-down undoes what was only marked in its list. Close
+        // it first, then choose, and tell the application as a click would.
+        wchar_t shown[2049]{};DWORD_PTR done=0,size=0;const auto style=combo?GetWindowLongPtrW(combo,GWL_STYLE):0;
+        const bool plain=combo&&(!(style&(CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE))||(style&CBS_HASSTRINGS));
+        auto ask=[&](HWND to,UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(to,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1500,&done)!=0;};
+        if(plain&&ask(combo,CB_GETLBTEXTLEN,WPARAM(place),0)&&(size=done)<=2048&&ask(combo,CB_GETLBTEXT,WPARAM(place),reinterpret_cast<LPARAM>(shown))&&text_eq(reinterpret_cast<const uint16_t*>(shown),wanted)){
+            need(set(false),"it does not close");
+            need(ask(combo,CB_SETCURSEL,WPARAM(place),0)&&done==DWORD_PTR(place),"choice failed");
+            for(int notice:{CBN_SELENDOK,CBN_SELCHANGE})need(ask(GetParent(combo),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(combo),notice),reinterpret_cast<LPARAM>(combo)),"the application did not take the choice; outcome uncertain");
+        }else{
+            auto pick=pattern<IUIAutomationSelectionItemPattern>(chosen.Get(),UIA_SelectionItemPatternId);need(bool(pick),"this choice cannot be taken");
+            hr(pick->Select(),"choice failed");set(false);
+        }
+        phase="confirm";deadline=Clock::now()+std::chrono::milliseconds(700);
+        do{OdNode now{};if(choice_text(list.Get(),now)&&text_eq(now.value,wanted))return nullptr;Sleep(10);}while(Clock::now()<deadline);
+        return "the drop-down does not show the choice; outcome uncertain";
+    }catch(const std::exception& e){
+        static thread_local char msg[320];std::snprintf(msg,sizeof(msg),"drop-down failed to %s: %.200s",phase,e.what());
+        if(list)try{set(false);}catch(...){}
+        return msg;
+    }catch(...){return "drop-down failed; outcome uncertain";}
+}
+// The length of a text with every line break counted once.
+size_t span(const wchar_t* p,size_t n){size_t r=0;for(size_t i=0;i<n;++i){++r;if(p[i]==13&&i+1<n&&p[i+1]==10)++i;}return r;}
+// How long a classic text box says its own text is, or -1.
+ptrdiff_t box_length(HWND h){
+    wchar_t cls[64]{};if(!h||!RealGetWindowClassW(h,cls,64)||(_wcsicmp(cls,L"Edit")!=0&&_wcsnicmp(cls,L"RichEdit",8)!=0))return -1;
+    DWORD_PTR n=0;return SendMessageTimeoutW(h,WM_GETTEXTLENGTH,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,300,&n)?ptrdiff_t(n):-1;
+}
+// The text of one field, up to a limit, and whether that was all of it.
+// Some controls silently give only the start of a long value. So a second way
+// of reading is compared, and the longer text counts.
+std::vector<uint16_t> whole_text(IUIAutomationElement* e,uint32_t cap,bool& all){
+    Bstr value,ranged;all=true;auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);auto t=pattern<IUIAutomationTextPattern>(e,UIA_TextPatternId);
+    need(v||t,"this field has no readable text");
+    if(v)hr(v->get_CurrentValue(&value.p),"field text");
+    if(t){ComPtr<IUIAutomationTextRange> range;hr(t->get_DocumentRange(range.GetAddressOf()),"text range");hr(range->GetText(int(cap)+1,&ranged.p),"range text");}
+    // An editor may add one final break to the range that is not in its value.
+    const bool longer=!v||(t&&span(ranged.p,SysStringLen(ranged.p))>span(value.p,SysStringLen(value.p))+1);
+    Bstr& text=longer?ranged:value;
+    UIA_HWND h=nullptr;if(SUCCEEDED(e->get_CurrentNativeWindowHandle(&h))){
+        const auto said=box_length(reinterpret_cast<HWND>(h));
+        // The box may count a break as two characters, so compare with breaks doubled.
+        size_t most=SysStringLen(text.p);for(size_t i=0;i<SysStringLen(text.p);++i)if((text.p[i]==13&&(i+1>=SysStringLen(text.p)||text.p[i+1]!=10))||(text.p[i]==10&&(!i||text.p[i-1]!=13)))++most;
+        if(said>ptrdiff_t(most))all=false;
+    }
+    // Then the box itself has the rest.
+    if(!all){
+        std::vector<wchar_t> own(cap+2);DWORD_PTR got=0;
+        if(box_length(reinterpret_cast<HWND>(h))<=ptrdiff_t(cap)&&SendMessageTimeoutW(reinterpret_cast<HWND>(h),WM_GETTEXT,own.size(),reinterpret_cast<LPARAM>(own.data()),SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&got)
+            &&got<own.size()&&ptrdiff_t(got)==box_length(reinterpret_cast<HWND>(h))){all=true;return {own.begin(),own.begin()+ptrdiff_t(got)};}
+    }
+    size_t n=SysStringLen(text.p);need(std::find(text.p,text.p+n,L'\0')==text.p+n,"text holds a NUL");
+    if(n>cap){all=false;n=cap;if(n&&text.p[n-1]>=0xd800&&text.p[n-1]<=0xdbff)--n;}
+    return {text.p,text.p+n};
+}
+extern "C" const char* od_uia_text(uintptr_t h,uint32_t pid,const OdNode* target,uint16_t* out,uint32_t cap,uint32_t* length,int* complete) noexcept {
+    try{
+        auto t=exact(reinterpret_cast<HWND>(h),pid,*target);bool all=false;auto text=whole_text(t.e.Get(),cap,all);
+        std::copy(text.begin(),text.end(),out);*length=uint32_t(text.size());*complete=all;return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"field reading failed: %.200s",e.what());return msg;}
+    catch(...){return "field reading failed";}
+}
+// Replace a field's whole text, only while it still holds exactly what was read.
+// Editors store a line break in one of three forms, so those count as equal.
+extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* expected,uint32_t expected_n,const uint16_t* value,uint32_t value_n) noexcept {
+    const char* phase="resolve";
+    try{
+        HWND root=reinterpret_cast<HWND>(h);auto t=exact(root,pid,*target);fresh(root,pid,t,*target);
+        auto v=pattern<IUIAutomationValuePattern>(t.e.Get(),UIA_ValuePatternId);BOOL ro=TRUE;need(bool(v),"this field takes no text");
+        hr(v->get_CurrentIsReadOnly(&ro),"read-only state");need(!ro,"this field is read-only");
+        bool all=false;auto now=whole_text(t.e.Get(),60000,all);
+        need(all&&now.size()==expected_n&&std::equal(now.begin(),now.end(),expected),"the text changed since it was read");
+        auto lines=[](const uint16_t* p,size_t n){std::vector<uint16_t> r;for(size_t i=0;i<n;++i){if(p[i]==13){r.push_back(10);if(i+1<n&&p[i+1]==10)++i;}else r.push_back(p[i]);}return r;};
+        Bstr text;text.p=SysAllocStringLen(reinterpret_cast<const wchar_t*>(value),value_n);need(text.p!=nullptr,"allocate text");
+        phase="write";
+        // Setting the text of a classic box with several lines tells the application
+        // nothing, so it would not know that there is something to save. Replace the
+        // text the way typing does. That also keeps Undo.
+        UIA_HWND h=nullptr;wchar_t cls[64]{};DWORD_PTR done=0;(void)t.e->get_CurrentNativeWindowHandle(&h);auto box=reinterpret_cast<HWND>(h);
+        if(box&&child_hwnd(root,pid,box)&&RealGetWindowClassW(box,cls,64)&&_wcsicmp(cls,L"Edit")==0&&(GetWindowLongPtrW(box,GWL_STYLE)&ES_MULTILINE)){
+            auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
+            need(ask(EM_SETSEL,0,-1)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(text.p)),"the field did not take the text; outcome uncertain");
+        }else hr(v->SetValue(text.p),"the field refused the text");
+        phase="confirm";const auto want=lines(value,value_n);auto deadline=Clock::now()+std::chrono::milliseconds(1500);
+        do{auto after=whole_text(t.e.Get(),60000,all);if(all&&lines(after.data(),after.size())==want)return nullptr;Sleep(10);}while(Clock::now()<deadline);
+        return "the field does not hold the written text; outcome uncertain";
+    }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"field writing failed (%s): %.200s",phase,e.what());return msg;}
+    catch(...){return "field writing failed; outcome uncertain";}
 }

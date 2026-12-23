@@ -95,9 +95,11 @@ class LivePlanner:
         def number(ref):
             name, _, section = ref.partition("@")
             rows = [row["n"] for row in query["screen"] if name in (row["name"], row.get("value")) and (not section or row.get("section") == section)]
-            return rows[0] if rows else 64
+            # A caption can read the same as the control it belongs to.
+            usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
+            return (usable or rows or [64])[0]
         reply = {key: value for key, value in turn.items() if key in ("say", "open", "done")}
-        reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text[0]} if text else {})} for verb, ref, *text in turn.get("acts", [])]
+        reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text[0]} if text else {}), **({"old": text[1]} if len(text) > 1 else {})} for verb, ref, *text in turn.get("acts", [])]
         reply.setdefault("done", False)
         if "from" in turn:
             reply["from"] = [number(ref) for ref in turn["from"]]
@@ -280,7 +282,8 @@ def main():
                 evidence = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
                 print(json.dumps({"page": evidence["page_events"], "diagnostics": evidence["diagnostics"][-6:], "prompts": [review["prompt"][:200] for review in evidence["reviews"]],
                                   "events": [event for event in evidence["events"] if event.get("event", "").startswith("live_")][-6:],
-                                  "screens": [entry["query"].get("screen") for entry in evidence["provider"]][-2:]})[:6000], flush=True)
+                                  "notes": [entry["query"].get("note") for entry in evidence["provider"]],
+                                  "screens": [entry["query"].get("screen") for entry in evidence["provider"]][-2:]})[:30000], flush=True)
             if args.compare:
                 desktop = case["place"] == "desktop"
                 goals = [{"kind": "fill", "label": goal["label"], "source": {"kind": "literal", "value": goal["value"]}}
@@ -312,8 +315,11 @@ def main():
 
 def bind(case, controls):
     """The same controls as a page or as a real window."""
+    for control in controls:
+        if "lines" in control:
+            control["value"] = "\r\n".join(f"Line {number} of the plan" for number in range(control.pop("lines")))
     if case["place"] == "desktop":
-        case["window"] = {"title": "Live fixture", "controls": controls}
+        case["window"] = {"title": "Live fixture", "controls": controls, "toolkit": case.get("toolkit")}
         return
     body = []
     for index, control in enumerate(controls):

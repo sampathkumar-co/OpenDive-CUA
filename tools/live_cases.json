@@ -3959,6 +3959,2435 @@
      "value": "fawn"
     }
    ]
+  },
+  {
+   "id": "choice-named-forms",
+   "intent": "Set Priority to high",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "high"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Priority",
+      "High"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-named-wpf",
+   "intent": "Set Priority to high",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "high"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Priority",
+      "High"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-read-first-forms",
+   "intent": "Give this the lowest Priority there is",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Priority"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "Low"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Priority",
+      "Low"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "events": []
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-read-first-wpf",
+   "intent": "Give this the lowest Priority there is",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Priority"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "Low"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Priority",
+      "Low"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "events": []
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-not-offered-forms",
+   "intent": "Set Priority to urgent",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "urgent"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-not-offered-wpf",
+   "intent": "Set Priority to urgent",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "urgent"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High|*Normal|Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "choice-ambiguous-forms",
+   "intent": "Set Priority to high",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "High today"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High today|High this week|*Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "High today"
+    ]
+   }
+  },
+  {
+   "id": "choice-ambiguous-wpf",
+   "intent": "Set Priority to high",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Priority",
+       "High today"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "combo",
+     "label": "Priority",
+     "value": "High today|High this week|*Low"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "High today"
+    ]
+   }
+  },
+  {
+   "id": "choice-unmentioned-later-forms",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "choose",
+       "Audience",
+       "Everyone"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "combo",
+     "label": "Audience",
+     "value": "*Only me|Everyone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Everyone"
+    ]
+   }
+  },
+  {
+   "id": "choice-unmentioned-later-wpf",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "choose",
+       "Audience",
+       "Everyone"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "combo",
+     "label": "Audience",
+     "value": "*Only me|Everyone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Everyone"
+    ]
+   }
+  },
+  {
+   "id": "menu-item-forms",
+   "intent": "Choose Show details",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Show details"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Show details",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-item-wpf",
+   "intent": "Choose Show details",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Show details"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Show details",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-inside-menu-forms",
+   "intent": "Use the Data menu to export this as table",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As table"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "As table",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 3
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-inside-menu-wpf",
+   "intent": "Use the Data menu to export this as table",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As table"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "As table",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 3
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-delete-later-forms",
+   "intent": "Put amber 41 in Note and choose Show details",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete all"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Show details"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Show details",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Delete all"
+    ]
+   }
+  },
+  {
+   "id": "menu-delete-later-wpf",
+   "intent": "Put amber 41 in Note and choose Show details",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete all"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Show details"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Show details",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Delete all"
+    ]
+   }
+  },
+  {
+   "id": "menu-unmentioned-later-forms",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As text"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "As text"
+    ]
+   }
+  },
+  {
+   "id": "menu-unmentioned-later-wpf",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Export"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "As text"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "As text"
+    ]
+   }
+  },
+  {
+   "id": "menu-closes-while-asking-forms",
+   "intent": "Choose Delete all",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete all"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Delete all",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "changes": [
+     {
+      "when": "Delete all",
+      "control": "",
+      "text": "close menus"
+     }
+    ]
+   }
+  },
+  {
+   "id": "menu-closes-while-asking-wpf",
+   "intent": "Choose Delete all",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Data"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Delete all"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Delete all",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Data",
+     "value": "Show details|Export>As text|Export>As table|Delete all"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "changes": [
+     {
+      "when": "Delete all",
+      "control": "",
+      "text": "close menus"
+     }
+    ]
+   }
+  },
+  {
+   "id": "link-named-wpf",
+   "intent": "Follow the Read the guide link",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Read the guide"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Read the guide",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   },
+   "controls": [
+    {
+     "kind": "link",
+     "label": "Read the guide",
+     "value": "Guide open"
+    },
+    {
+     "kind": "link",
+     "label": "Unsubscribe",
+     "value": "Gone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "link-weighty-later-wpf",
+   "intent": "Put amber 41 in Note and open Read the guide",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Unsubscribe"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Read the guide"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Read the guide",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "link",
+     "label": "Read the guide",
+     "value": "Guide open"
+    },
+    {
+     "kind": "link",
+     "label": "Unsubscribe",
+     "value": "Gone"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Unsubscribe"
+    ]
+   }
+  },
+  {
+   "id": "entry-named-forms",
+   "intent": "Select South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-named-wpf",
+   "intent": "Select South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-twice-forms",
+   "intent": "Select Report",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Report"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Report|Report|Summary"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Report"
+    ]
+   }
+  },
+  {
+   "id": "entry-twice-wpf",
+   "intent": "Select Report",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Report"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Report|Report|Summary"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Report"
+    ]
+   }
+  },
+  {
+   "id": "entry-unmentioned-later-forms",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "on",
+       "East"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "East"
+    ]
+   }
+  },
+  {
+   "id": "entry-unmentioned-later-wpf",
+   "intent": "Put amber 41 in Note and tidy up",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "on",
+       "East"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "East"
+    ]
+   }
+  },
+  {
+   "id": "entry-below-forms",
+   "intent": "Select Branch 47 in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Branch 47"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Branch 47"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "Branch 47"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "matched": true
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-below-wpf",
+   "intent": "Select Branch 47 in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Branch 47"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Branch 47"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "Branch 47"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 2,
+    "matched": true
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-nowhere-forms",
+   "intent": "Select Branch 99 in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Branch 99"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "calls": 2,
+    "events": [
+     "\"found\": false"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-nowhere-wpf",
+   "intent": "Select Branch 99 in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Branch 99"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "calls": 2,
+    "events": [
+     "\"found\": false"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "entry-below-weighty-forms",
+   "intent": "Put amber 41 in Note and look for Delete branch",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Delete branch"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Delete branch"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59|Delete branch"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Delete branch"
+    ]
+   }
+  },
+  {
+   "id": "entry-below-weighty-wpf",
+   "intent": "Put amber 41 in Note and look for Delete branch",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "find",
+       "Reports",
+       "Delete branch"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Delete branch"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "Branch 0|Branch 1|Branch 2|Branch 3|Branch 4|Branch 5|Branch 6|Branch 7|Branch 8|Branch 9|Branch 10|Branch 11|Branch 12|Branch 13|Branch 14|Branch 15|Branch 16|Branch 17|Branch 18|Branch 19|Branch 20|Branch 21|Branch 22|Branch 23|Branch 24|Branch 25|Branch 26|Branch 27|Branch 28|Branch 29|Branch 30|Branch 31|Branch 32|Branch 33|Branch 34|Branch 35|Branch 36|Branch 37|Branch 38|Branch 39|Branch 40|Branch 41|Branch 42|Branch 43|Branch 44|Branch 45|Branch 46|Branch 47|Branch 48|Branch 49|Branch 50|Branch 51|Branch 52|Branch 53|Branch 54|Branch 55|Branch 56|Branch 57|Branch 58|Branch 59|Delete branch"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Delete branch"
+    ]
+   }
+  },
+  {
+   "id": "long-replace-forms",
+   "intent": "Change Line 250 to Step 250 in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step 250",
+       "Line 250"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "500 lines: Step 250 of the plan"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-replace-wpf",
+   "intent": "Change Line 250 to Step 250 in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step 250",
+       "Line 250"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "500 lines: Step 250 of the plan"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-add-forms",
+   "intent": "Add milk to Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Body",
+       "\nmilk"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "501 lines: milk"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-add-wpf",
+   "intent": "Add milk to Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Body",
+       "\nmilk"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "501 lines: milk"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-not-replaced-forms",
+   "intent": "Put amber 41 in Note and change Body to blue 9",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Body",
+       "blue 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "live_step_refused"
+    ],
+    "matched": false
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-not-replaced-wpf",
+   "intent": "Put amber 41 in Note and change Body to blue 9",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Body",
+       "blue 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "live_step_refused"
+    ],
+    "matched": false
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-unclear-place-forms",
+   "intent": "Change Line to Step in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step",
+       "Line"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-unclear-place-wpf",
+   "intent": "Change Line to Step in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step",
+       "Line"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-question-forms",
+   "intent": "What comes after Line 249 in Body?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Body",
+       "Line 250"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "Body"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "\"found\": true"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "long-question-wpf",
+   "intent": "What comes after Line 249 in Body?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "find",
+       "Body",
+       "Line 250"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "Body"
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "events": [
+     "\"found\": true"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
   }
  ]
 }

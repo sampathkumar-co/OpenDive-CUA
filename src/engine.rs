@@ -72,7 +72,11 @@ pub enum Action {
     DesktopUiaInvokeDisappear { target:crate::semantic::UiaTarget, witness_id:String, expected_name:String },
     DesktopUiaSelect { target:crate::semantic::UiaTarget },
     /// Activate one button. The caller must observe the outcome itself.
-    DesktopUiaPress { target:crate::semantic::UiaTarget },
+    DesktopUiaPress { target:crate::semantic::UiaTarget, #[serde(default)] how:crate::semantic::UiaPress },
+    DesktopUiaSurvey { window:crate::semantic::Window, #[serde(default,skip_serializing_if="Option::is_none")] hosted:Option<crate::semantic::HostedScope> },
+    DesktopUiaChoose { target:crate::semantic::UiaTarget, #[serde(default,skip_serializing_if="Option::is_none")] value:Option<String> },
+    DesktopUiaReadText { target:crate::semantic::UiaTarget },
+    DesktopUiaWriteText { target:crate::semantic::UiaTarget, expected:String, value:String },
     DesktopUiaExpand { target:crate::semantic::UiaTarget, expected:bool, value:bool, #[serde(default,skip_serializing_if="Option::is_none")] native_fast:Option<bool> },
     DesktopLaunchRegistered { app:crate::app_identity::ClassicRegistration, sha256:String },
     DesktopLaunchScoped { app:ScopedApp },
@@ -116,6 +120,8 @@ impl Action {
             |Self::DesktopUiaObserveNamed{..}
             |Self::DesktopUiaObserveRole{..}
             |Self::DesktopUiaObserve{..}
+            |Self::DesktopUiaSurvey{..}
+            |Self::DesktopUiaReadText{..}
             |Self::DesktopUiaPage{..}
             |Self::DesktopUiaCachedPage{..}
             |Self::DesktopNativeDocumentControls{..}
@@ -162,6 +168,8 @@ impl Action {
             |Self::DesktopUiaInvokeDisappear{..}
             |Self::DesktopUiaSelect{..}
             |Self::DesktopUiaPress{..}
+            |Self::DesktopUiaChoose{..}
+            |Self::DesktopUiaWriteText{..}
             |Self::DesktopUiaExpand{..}
             |Self::DesktopLaunchRegistered{..}
             |Self::DesktopLaunchScoped{..}=>ActionClass::WindowsDesktopMutation,
@@ -279,7 +287,14 @@ impl Plan {
                             "invalid provider expansion or native mode");
                 },
                 Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50024|50029),"not a selection item");},
-                Action::DesktopUiaPress{target}=>{target.validate()?;ensure!(target.role==50000,"not a button");},
+                Action::DesktopUiaPress{target,how}=>how.validate(target)?,
+                Action::DesktopUiaSurvey{window,hosted}=>{
+                    crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?;
+                    if let Some(scope)=hosted{scope.validate()?;ensure!(scope.child==*window,"hosted survey root mismatch");}
+                },
+                Action::DesktopUiaChoose{target,value}=>{target.validate()?;ensure!(target.role==50003&&value.as_ref().is_none_or(|value|!value.is_empty()&&value.encode_utf16().count()<=256&&!value.contains('\0')),"invalid choice");},
+                Action::DesktopUiaReadText{target}=>{target.validate()?;ensure!(matches!(target.role,50004|50030),"not a text field");},
+                Action::DesktopUiaWriteText{target,expected,value}=>{target.validate()?;ensure!(matches!(target.role,50004|50030),"not a text field");crate::semantic::validate_long_text(expected,value)?;},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
                 Action::DesktopUiaInvokeAppear{target,witness_id,expected_name}=>{target.validate()?;crate::semantic::validate_appearance(target,witness_id,expected_name)?;},
                 Action::DesktopUiaInvokeDisappear{target,witness_id,expected_name}=>{target.validate()?;crate::semantic::validate_disappearance(target,witness_id,expected_name)?;},

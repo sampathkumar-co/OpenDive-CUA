@@ -999,7 +999,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                             Action::DesktopUiaToggle{target:target.clone(),expected:before=="1",value:*checked}
                         }
                         (NativeGoal::Select{..},Target::Uia(target))=>Action::DesktopUiaSelect{target:target.clone()},
-                        (NativeGoal::Press{..},Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone()},
+                        (NativeGoal::Press{..},Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:Default::default()},
                         _=>anyhow::bail!("unsupported native mutation"),
                     };
                     let approval=if matches!(control.target,Target::DocumentValue(_)){
@@ -1358,13 +1358,18 @@ pub(super) fn activate_application(app_name:&str,approve:&dyn Fn(&str)->Result<(
 pub(super) struct WindowSurface{
     cancel:Cancel,worker:Option<worker::PersistentDesktop>,
     place:Option<(Window,u64)>,known:BTreeSet<u64>,hosted:Option<HostedScope>,
-    controls:Vec<Control>,_launched:Vec<ActivatedApplication>,
+    spots:Vec<Spot>,system:bool,
+    /// Choices of drop-downs that were opened, by control.
+    choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
 }
+/// One control as Live sees it, and how to reach it.
+#[cfg(windows)]
+struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 #[cfg(windows)]
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,controls:vec![],_launched:vec![]};
+        let mut surface=Self{cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![]};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1391,6 +1396,9 @@ impl WindowSurface{
         let identity=self.run(&Action::DesktopWindowIdentity{window:window.clone()})?;
         ensure!(identity["verified"]==true&&identity["window"]==json!(window),"window identity changed");
         let epoch=identity["root_process_created"].as_u64().filter(|created|*created>0).context("missing window identity")?;
+        // Programs that set up the computer itself. A change there always asks.
+        self.system=identity["image_name"].as_str().is_some_and(|name|["systemsettings.exe","control.exe","mmc.exe","regedit.exe","rundll32.exe","msconfig.exe","taskmgr.exe","useraccountcontrolsettings.exe"]
+            .iter().any(|known|name.eq_ignore_ascii_case(known)));
         Ok((epoch,serde_json::from_value(identity["hosted"].clone())?))
     }
     fn enter(&mut self,window:Window,windows:&[Window])->Result<()>{
@@ -1400,7 +1408,7 @@ impl WindowSurface{
         Ok(())
     }
     fn look(&mut self)->Result<()>{
-        let Some((window,epoch))=self.place.clone() else{self.controls.clear();return Ok(());};
+        let Some((window,epoch))=self.place.clone() else{self.spots.clear();return Ok(());};
         let windows=self.windows()?;
         // Windows are listed front to back, so a dialog comes before its owner.
         let front=windows.iter().find(|w|w.pid==window.pid&&!self.known.contains(&w.handle)&&(w.handle==window.handle||!w.name.is_empty()))
@@ -1411,9 +1419,112 @@ impl WindowSurface{
             (self.place,self.hosted)=(Some((front.clone(),epoch)),hosted);
         }
         let hosted=self.hosted.clone();
-        self.controls=inventory(&mut |action|self.run(action),&front,epoch,hosted.as_ref(),true)?;
+        self.spots=self.survey(&front,epoch,hosted)?;
         Ok(())
     }
+    fn survey(&mut self,window:&Window,epoch:u64,hosted:Option<HostedScope>)->Result<Vec<Spot>>{
+        use crate::semantic::UiaPress as Press;
+        use live::Sort;
+        let (root,created)=hosted.as_ref().map_or((window,epoch),|scope|(&scope.child,scope.child_created));
+        let seen=self.run(&Action::DesktopUiaSurvey{window:root.clone(),hosted:hosted.clone()})?;
+        ensure!(seen["verified"]==true&&seen["process_created"].as_u64()==Some(created),"native window process changed");
+        let rows=seen["controls"].as_array().context("missing native controls")?.iter()
+            .map(|row|{let target:UiaTarget=serde_json::from_value(row["target"].clone())?;target.validate()?;
+                ensure!(target.root==*root&&target.process_created==created&&target.hosted==hosted,"foreign native control");Ok((target,row))}).collect::<Result<Vec<_>>>()?;
+        // What a control is inside of, nearest first.
+        let around=|target:&UiaTarget|{
+            let path=target.tree_path.clone().unwrap_or_default();
+            let mut outer:Vec<&UiaTarget>=rows.iter().map(|(other,_)|other).filter(|other|other.tree_path.as_ref().is_some_and(|other|other.len()<path.len()&&path.starts_with(other))).collect();
+            outer.sort_by_key(|other|std::cmp::Reverse(other.tree_path.as_ref().map_or(0,Vec::len)));
+            outer
+        };
+        let worded=|text:&str|text.chars().any(char::is_alphabetic)&&valid_label(text);
+        let labelled:BTreeSet<&str>=rows.iter().filter(|(target,_)|target.role!=50020).map(|(target,_)|target.name.as_str()).collect();
+        let framed=rows.iter().any(|(target,_)|target.role==50000&&target.name=="Minimize");
+        let fields=rows.iter().filter(|(target,_)|matches!(target.role,50004|50030)).count();
+        let (mut spots,mut nth)=(Vec::new(),std::collections::BTreeMap::new());
+        let mut unread=vec![];
+        for (target,row) in &rows{
+            let outer=around(target);
+            let yes=|name:&str|row[name]==true;
+            let mut open=row["open"].as_bool();
+            let mut name=target.name.trim().to_owned();
+            let mut value=row["text"].as_str().map(str::to_owned);
+            let (mut on,mut press)=(None,Press::Invoke);
+            // The arrow and the open list belong to their drop-down, which reads them itself.
+            if !matches!(target.role,50004|50020)&&outer.iter().any(|other|other.role==50003){continue;}
+            let sort=match target.role{
+                50004|50030 if yes("writable")=>Sort::Field,
+                50004|50030 if yes("readable")=>{open=None;Sort::Text}
+                50003=>{open=None;Sort::Choice}
+                50002 if row["toggle"].is_boolean()=>{open=None;on=row["toggle"].as_bool();Sort::Switch}
+                50013|50019 if row["selected"].is_boolean()=>{open=None;on=row["selected"].as_bool();Sort::Switch}
+                50007|50024|50029 if row["selected"].is_boolean()||yes("invoke")=>{
+                    (open,on)=(None,row["selected"].as_bool());
+                    if !yes("invoke"){press=Press::Select;}
+                    Sort::Item
+                }
+                50000 if row["toggle"].is_boolean()&&!yes("invoke")=>{open=None;on=row["toggle"].as_bool();press=Press::Toggle;Sort::Switch}
+                50000 if open.is_some()&&!yes("invoke")=>{press=Press::Open;Sort::Button}
+                50000|50031 if yes("invoke")=>{open=None;Sort::Button}
+                50011 if open.is_some()=>{press=Press::Open;Sort::Menu}
+                50011 if yes("invoke")=>Sort::Menu,
+                50005 if yes("invoke")=>{open=None;Sort::Link}
+                50020=>{
+                    // Text inside a control repeats its name, and a caption repeats its field's.
+                    if name.is_empty()||!worded(&target.automation_id)&&(labelled.contains(target.name.as_str())||outer.iter().any(|other|other.name==target.name)){continue;}
+                    name=if worded(&target.automation_id){target.automation_id.clone()}else{String::new()};
+                    Sort::Text
+                }
+                _ if row["scroll"].is_number()=>Sort::Area,
+                _=>continue,
+            };
+            // The frame's own buttons close or resize the window. They are not the application's.
+            if target.role==50000&&(matches!(target.automation_id.as_str(),"Minimize"|"Maximize"|"Restore"|"Close"|"Minimize-Restore"|"Maximize-Restore")
+                ||framed&&matches!(name.as_str(),"Minimize"|"Maximize"|"Restore"|"Close")){continue;}
+            let group=outer.iter().find(|other|!other.name.trim().is_empty()&&other.name!=target.name&&matches!(other.role,50008|50009|50018|50023|50026|50028|50036)).map(|other|other.name.trim().to_owned()).unwrap_or_default();
+            if sort==Sort::Area{
+                if name.is_empty(){name=group.clone();}
+                let at=row["scroll"].as_f64().unwrap_or(-1.0);
+                value=Some(if at<0.0{"more".into()}else{format!("{at:.1}% down")});
+            }else if name.is_empty()&&matches!(target.role,50004|50030){name=if fields==1{"Document text".into()}else if worded(&target.automation_id){target.automation_id.clone()}else{String::new()};}
+            if !name.is_empty()&&!valid_label(&name)||name.is_empty()&&!matches!(sort,Sort::Text|Sort::Area|Sort::Field){continue;}
+            let base=format!("{}|{}|{}|{group}|{name}",root.handle,target.role,target.automation_id);
+            let count=nth.entry(base.clone()).or_insert(0usize);*count+=1;
+            let key=format!("{base}|{count}");
+            let options=self.choices.get(&key).cloned().unwrap_or_default();
+            if yes("unread"){unread.push(spots.len());}
+            let target=target.clone();
+            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin")},target:Target::Uia(target),press});
+        }
+        // Text beyond the length of one observation is read by itself.
+        for at in unread{
+            let Target::Uia(target)=spots[at].target.clone() else{continue;};
+            let read=self.run(&Action::DesktopUiaReadText{target})?;
+            ensure!(read["verified"]==true,"unverified document text");
+            spots[at].element.value=Some(read["text"].as_str().context("missing document text")?.to_owned());
+            spots[at].element.partial=read["complete"]!=true;
+        }
+        if hosted.is_none()&&!spots.iter().any(|spot|spot.element.sort==Sort::Field){self.native_document(window,epoch,&mut spots)?;}
+        Ok(spots)
+    }
+    /// An editor that Windows reports only as a plain window.
+    fn native_document(&mut self,window:&Window,epoch:u64,spots:&mut Vec<Spot>)->Result<()>{
+        let Ok(observed)=self.run(&Action::DesktopNativeDocumentControls{window:window.clone()}) else{return Ok(());};
+        ensure!(observed["verified"]==true,"unverified native document observation");
+        let documents:Vec<NativeDocumentTarget>=serde_json::from_value(observed["controls"].clone())?;
+        let [target]=documents.as_slice() else{return Ok(());};
+        target.validate()?;
+        ensure!(target.root==*window&&target.process_created==epoch,"foreign native document target");
+        let read=self.run(&Action::DesktopNativeDocumentRead{target:target.clone()})?;
+        ensure!(read["verified"]==true,"unverified document text");
+        let sort=if target.read_only{live::Sort::Text}else{live::Sort::Field};
+        spots.push(Spot{element:live::Element{key:format!("{}|document|{}",window.handle,target.handle),at:spots.len(),sort,name:"Document text".into(),group:String::new(),
+            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false},
+            target:Target::Document(target.clone()),press:Default::default()});
+        Ok(())
+    }
+    fn spot(&self,element:&live::Element)->Result<&Spot>{self.spots.get(element.at).filter(|spot|spot.element.key==element.key).context("stale control")}
 }
 #[cfg(windows)]
 impl live::Surface for WindowSurface{
@@ -1438,55 +1549,52 @@ impl live::Surface for WindowSurface{
             if tries>=4{return Err(error);}
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
-        let mut elements=vec![];
-        // Some providers do not identify the frame's own buttons, only name them.
-        let framed=self.controls.iter().any(|control|control.offer.capability==Capability::Press&&control.offer.label=="Minimize");
-        let mut seen=std::collections::BTreeMap::new();
-        for at in 0..self.controls.len(){
-            let (label,capability)=(self.controls[at].offer.label.clone(),self.controls[at].offer.capability);
-            if framed&&capability==Capability::Press&&matches!(label.as_str(),"Minimize"|"Maximize"|"Restore"|"Close"){continue;}
-            if capability==Capability::Read&&self.controls.iter().any(|other|other.offer.capability==Capability::Edit&&other.offer.label==label){continue;}
-            let value=match &self.controls[at].target{
-                Target::Uia(_)|Target::DocumentValue(_)=>self.controls[at].value.clone(),
-                Target::Document(target)=>{
-                    let read=self.run(&Action::DesktopNativeDocumentRead{target:target.clone()})?;
-                    ensure!(read["verified"]==true&&read["truncated"]==false,"the document is too long to work on here");
-                    let text=read["text"].as_str().context("missing document text")?.to_owned();
-                    self.controls[at].value=Some(text.clone());
-                    Some(text)
-                }
-            };
-            let (role,id)=match &self.controls[at].target{Target::Uia(target)|Target::DocumentValue(target)=>(target.role,target.automation_id.clone()),Target::Document(_)=>(0,String::new())};
-            let handle=self.place.as_ref().map_or(0,|(window,_)|window.handle);
-            let base=format!("{handle}|{role}|{id}|{label}");
-            let nth=seen.entry(base.clone()).or_insert(0usize);*nth+=1;
-            let sort=match capability{Capability::Edit=>live::Sort::Field,Capability::Toggle|Capability::Select=>live::Sort::Switch,Capability::Press=>live::Sort::Button,Capability::Read=>live::Sort::Text};
-            let on=(sort==live::Sort::Switch).then(||value.as_deref()==Some("1"));
-            elements.push(live::Element{key:format!("{base}|{nth}"),at,sort,name:label,group:String::new(),
-                value:value.filter(|_|matches!(sort,live::Sort::Field|live::Sort::Text)),on,options:vec![]});
-        }
-        Ok(elements)
+        Ok(self.spots.iter().map(|spot|spot.element.clone()).collect())
     }
     fn act(&mut self,element:&live::Element,what:&live::Do)->Result<()>{
-        let control=self.controls.get(element.at).filter(|control|control.offer.label==element.name).context("stale control")?;
-        let before=control.value.clone().unwrap_or_default();
-        let text=match what{live::Do::Set(text)=>text.clone(),live::Do::Append(text)=>live::joined(&before,text),_=>String::new()};
+        let spot=self.spot(element)?;
+        let before=element.value.clone().unwrap_or_default();
+        let text=match what{live::Do::Set(text)=>text.clone(),live::Do::Append(text)=>live::joined(&before,text),live::Do::Swap(old,new)=>live::swapped(&before,old,new)?,_=>String::new()};
         // Windows text boxes break lines only at this pair.
         let text=if text.contains(['\n','\r']){text.replace("\r\n","\n").replace('\r',"\n").replace('\n',"\r\n")}else{text};
-        let action=match (what,&control.target){
-            (live::Do::Set(_)|live::Do::Append(_),Target::Uia(target)|Target::DocumentValue(target))=>Action::DesktopUiaSetValue{target:target.clone(),expected:before,value:text,expected_after:None},
-            (live::Do::Set(_)|live::Do::Append(_),Target::Document(target))=>Action::DesktopNativeDocumentReplace{target:target.clone(),expected:before,value:text,allow_format_loss:false},
-            (live::Do::Turn(on),Target::Uia(target)) if control.offer.capability==Capability::Toggle=>{
-                ensure!(matches!(before.as_str(),"0"|"1"),"this switch is in a mixed state");
-                Action::DesktopUiaToggle{target:target.clone(),expected:before=="1",value:*on}
-            }
-            (live::Do::Turn(true),Target::Uia(target))=>Action::DesktopUiaSelect{target:target.clone()},
-            (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone()},
+        let short=|text:&str|text.encode_utf16().count()<=2048&&!text.contains(['\n','\r']);
+        let action=match (what,&spot.target){
+            (live::Do::Set(_)|live::Do::Append(_)|live::Do::Swap(..),Target::Uia(target)|Target::DocumentValue(target))=>if target.role==50004&&short(&before)&&short(&text){
+                Action::DesktopUiaSetValue{target:target.clone(),expected:before,value:text,expected_after:None}
+            }else{Action::DesktopUiaWriteText{target:target.clone(),expected:before,value:text}},
+            (live::Do::Set(_)|live::Do::Append(_)|live::Do::Swap(..),Target::Document(target))=>Action::DesktopNativeDocumentReplace{target:target.clone(),expected:before,value:text,allow_format_loss:false},
+            (live::Do::Turn(on),Target::Uia(target)) if target.role==50002=>Action::DesktopUiaToggle{target:target.clone(),expected:element.on==Some(true),value:*on},
+            (live::Do::Turn(true),Target::Uia(target)) if matches!(target.role,50013|50019)=>Action::DesktopUiaSelect{target:target.clone()},
+            (live::Do::Turn(true),Target::Uia(target)) if element.sort==live::Sort::Item=>Action::DesktopUiaPress{target:target.clone(),how:crate::semantic::UiaPress::Select},
+            (live::Do::Turn(_),Target::Uia(target)) if spot.press==crate::semantic::UiaPress::Toggle=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
+            (live::Do::Choose(choice),Target::Uia(target))=>Action::DesktopUiaChoose{target:target.clone(),value:Some(choice.clone())},
+            (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
             _=>anyhow::bail!("this control cannot do that"),
         };
         self.run(&action)?;
         Ok(())
     }
+    fn choices(&mut self,element:&live::Element)->Result<Vec<String>>{
+        let Target::Uia(target)=self.spot(element)?.target.clone() else{anyhow::bail!("this control has no choices")};
+        let read=self.run(&Action::DesktopUiaChoose{target,value:None})?;
+        ensure!(read["verified"]==true,"unverified choices");
+        let choices:Vec<String>=serde_json::from_value(read["choices"].clone())?;
+        self.choices.insert(element.key.clone(),choices.clone());
+        Ok(choices)
+    }
+    fn page(&mut self,area:&live::Element,to:live::Turn)->Result<()>{
+        let Target::Uia(target)=self.spot(area)?.target.clone() else{anyhow::bail!("this place cannot be scrolled")};
+        self.run(&Action::DesktopUiaPress{target,how:match to{live::Turn::Down=>crate::semantic::UiaPress::PageDown,live::Turn::Up=>crate::semantic::UiaPress::PageUp}})?;
+        Ok(())
+    }
+    fn tidy(&mut self){
+        // The outermost menu closes everything it opened.
+        let open=|spot:&&Spot|spot.element.open==Some(true)&&spot.element.sort==live::Sort::Menu;
+        if self.look().is_err(){return;}
+        let first=self.spots.iter().filter(open).filter_map(|spot|match &spot.target{Target::Uia(target)=>Some(target.clone()),_=>None}).min_by_key(|target|target.tree_path.as_ref().map_or(0,Vec::len));
+        if let Some(target)=first{let _=self.run(&Action::DesktopUiaPress{target,how:crate::semantic::UiaPress::Close});}
+    }
+    fn system(&self)->bool{self.system}
 }
 
 #[cfg(test)]

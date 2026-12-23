@@ -331,6 +331,23 @@ pub fn validate_disappearance(t:&UiaTarget,id:&str,name:&str)->Result<()>{
 pub const UIA_MAX_PATH:usize=24;
 pub const UIA_MAX_SIBLINGS:u32=512;
 pub const UIA_MAX_PAGE:u8=16;
+/// Longest document Live reads and changes as a whole.
+pub const LONG_TEXT:usize=30_000;
+pub fn validate_long_text(expected:&str,value:&str)->Result<()>{
+    ensure!(expected!=value&&[expected,value].iter().all(|text|text.encode_utf16().count()<=LONG_TEXT&&!text.contains('\0')),"invalid, unchanged or too long text");Ok(())
+}
+/// How one exact control is activated. The caller observes what it did.
+#[derive(Debug,Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum UiaPress{#[default]Invoke,Open,PageDown,PageUp,Toggle,Select,Close}
+impl UiaPress{
+    pub fn validate(self,target:&UiaTarget)->Result<()>{
+        target.validate()?;
+        // Everything beyond a plain button needs the exact place it was seen at.
+        ensure!(self==Self::Invoke&&target.role==50000||target.tree_path.is_some(),"not a button");
+        ensure!(!matches!(target.role,50004|50020|50030),"text is not pressed");Ok(())
+    }
+}
 pub fn validate_tree_path(path:&[u32])->Result<()>{
     ensure!(path.len()<=UIA_MAX_PATH&&path.iter().all(|i|*i<UIA_MAX_SIBLINGS),"invalid bounded UIA tree path");Ok(())
 }

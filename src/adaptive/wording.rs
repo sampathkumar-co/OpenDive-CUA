@@ -10,7 +10,8 @@ use std::ops::Range;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum Kind{Put,/// Like `Put`, but `value` names where the text comes from.
-Copy,State(bool),Press,Edit,Read,Create,Exists,ReadFile,List}
+Copy,State(bool),Press,/// A link, a menu item or an entry of a list.
+Pick,Edit,Read,Create,Exists,ReadFile,List}
 
 /// One thing done, or proposed. `label` is a control or file name. `value` is
 /// what goes there, or the stated outcome of a press.
@@ -50,6 +51,8 @@ const PRESS:[&str;22]=["click","press","tap","hit","push","activate","button","l
     "displays","reads","until","see","that","tab"];
 const EDIT:[&str;27]=["replace","change","swap","substitute","correct","fix","update","edit","append","add","insert","write","type","end","bottom","word","words",
     "phrase","sentence","line","paragraph","instead","becomes","open","current","content","contents"];
+/// Words after which a name is a subject to write about, not text to write.
+const TOPIC:[&str;9]=["about","regarding","concerning","describing","explaining","mentioning","summarizing","summarising","introducing"];
 /// What people call the text of an open editor.
 const DOCUMENT:[&str;6]=["document","editor","draft","file","note","text"];
 const ASK:[&str;45]=["retrieve","fetch","print","present","contain","what","what's","whats","which","who","who's","where","when","read","tell","show","give","get","find","report","say","says",
@@ -223,6 +226,7 @@ fn explains(kind:Kind,word:&str)->bool{
         Kind::Put|Kind::Copy=>PUT.contains(&word)||SURFACE.contains(&word),
         Kind::State(_)=>STATE.contains(&word)||ON.contains(&word)||OFF.contains(&word)||SURFACE.contains(&word),
         Kind::Press=>PRESS.contains(&word)||SURFACE.contains(&word),
+        Kind::Pick=>PRESS.contains(&word)||SURFACE.contains(&word)||matches!(word,"choose"|"select"|"pick"|"item"|"entry"|"menus"|"submenu"|"row"|"folder"|"file"),
         Kind::Edit=>EDIT.contains(&word)||DOCUMENT.contains(&word)||SURFACE.contains(&word),
         Kind::Read=>ASK.contains(&word)||SURFACE.contains(&word),
         Kind::Create=>CREATE.contains(&word)||FILES.contains(&word),
@@ -334,7 +338,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
     }
 
     let mut open:Vec<String>=Vec::new();
-    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::Copy|Kind::State(_)|Kind::Press|Kind::Edit|Kind::Create));
+    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::Copy|Kind::State(_)|Kind::Press|Kind::Pick|Kind::Edit|Kind::Create));
     let asks=!changes&&question(&list);
     for at in 0..count{
         if named(at){continue;}
@@ -419,6 +423,8 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             if ARTICLES.contains(&word)&&!named(at){
                 let end=(at+1..count.min(at+4)).find(|&next|named(next)||list[next-1].ends);
                 if let Some(end)=end.filter(|&end|end>at+1&&named(end)&&!list[end-1].ends
+                    // A note about a thing is more than the thing itself.
+                    &&!(changes&&(at+1..end).any(|next|TOPIC.contains(&list[next].plain.as_str())))
                     &&(at+1..end).all(|next|!NEGATORS.contains(&list[next].plain.as_str())&&!CONNECTORS.contains(&list[next].plain.as_str())
                         &&!GLUE.contains(&list[next].plain.as_str()))){at=end;continue;}
             }
@@ -518,6 +524,9 @@ mod tests{
             "Put amber 9 in Parcel note and quickly submit the form","Put amber 9 in Parcel note and register the parcel","Put amber 9 in Parcel note then frobnicate it",
             "Put amber 9 in Parcel note twice","Put amber 9 in red in Parcel note"]{
             assert!(matches!(page(clause,&[put("Parcel note","amber 9")]),Reading::Open(_)),"{clause}");
+        }
+        for clause in ["Write a note about amber 9 in Parcel note","Put a line regarding amber 9 in Parcel note"]{
+            assert_ne!(page(clause,&[put("Parcel note","amber 9")]),Reading::Full,"{clause}");
         }
         for (clause,value) in [("Put amber 9 in the Parcel note field","amber"),("Put amber 9 in the Parcel note field","9"),("Set Parcel note to amber 9.","amber"),
             ("Set Parcel note to the hobbit","hobbit"),("Set Parcel note to on hold","hold"),("Enter \"amber 9 in red\" as the Parcel note","amber 9")]{

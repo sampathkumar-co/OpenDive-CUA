@@ -27,7 +27,11 @@ extern "C"{
     fn od_uia_observed_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut Node,cap:u32,count:*mut u32,missing:*mut u32)->*const c_char;
-    fn od_uia_press(root:usize,pid:u32,target:*const Node,dispatch:*mut u64,prepare:*mut u64)->*const c_char;
+    fn od_uia_press(root:usize,pid:u32,target:*const Node,how:i32,dispatch:*mut u64,prepare:*mut u64)->*const c_char;
+    fn od_uia_survey(root:usize,pid:u32,out:*mut Node,cap:u32,count:*mut u32,omitted:*mut u32)->*const c_char;
+    fn od_uia_choice(root:usize,pid:u32,target:*const Node,wanted:*const u16,names:*mut u16,cap:u32,length:*mut u32)->*const c_char;
+    fn od_uia_text(root:usize,pid:u32,target:*const Node,out:*mut u16,cap:u32,length:*mut u32,complete:*mut i32)->*const c_char;
+    fn od_uia_write(root:usize,pid:u32,target:*const Node,expected:*const u16,expected_n:u32,value:*const u16,value_n:u32)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,disappear:i32,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node,edit_route:*mut i32)->*const c_char;
 }
@@ -111,13 +115,54 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     Ok(result)
 }
 
-/// Activate one exact button. A verified reply means it was dispatched once;
+/// One look at a window for Live: what can be used, its state and its place.
+pub fn survey(root:&Window,hosted:Option<&HostedScope>)->Result<Value>{
+    scope_check(root,hosted)?;let(p,created)=process(root.pid)?;
+    let mut nodes=vec![empty();400];let(mut count,mut omitted)=(0,0);
+    check(unsafe{od_uia_survey(hwnd(root.handle)? as usize,root.pid,nodes.as_mut_ptr(),400,&mut count,&mut omitted)})?;
+    ensure!(count<=400,"survey count");let mut out=Vec::new();
+    for n in &nodes[..count as usize]{
+        ensure!((1..=32).contains(&n.n)&&(1..24).contains(&n.path_len),"survey identity");
+        let target=UiaTarget{tree_path:Some(n.path[..n.path_len as usize].to_vec()),hosted:hosted.cloned(),native_handle:(n.hwnd!=0).then_some(n.hwnd),selection_container_handle:None,
+            root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
+        target.validate()?;
+        out.push(json!({"target":target,"text":if n.flags&128!=0||n.flags&14==0||n.flags&4!=0{None}else{Some(text(&n.value)?)},"unread":n.flags&128!=0,"twin":n.capabilities&2!=0,"writable":n.flags&2!=0,"readable":n.flags&10!=0,
+            "toggle":(n.flags&4!=0).then(||n.value[0]==49),"selected":(n.flags&32!=0).then(||n.value[0]==49),"invoke":n.flags&16!=0,
+            "open":(n.capabilities&8!=0).then(||n.expand_state!=0.0),"scroll":(n.capabilities&4!=0).then_some(n.scroll_v)}));
+    }
+    scope_check(root,hosted)?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"survey process exited");
+    Ok(json!({"verified":true,"adapter":"native_uia_survey","process_created":created,"omitted":omitted,"controls":out}))
+}
+fn on_target(t:&UiaTarget,run:impl FnOnce(usize,u32,&Node)->*const c_char)->Result<()>{
+    scope_check(&t.root,t.hosted.as_ref())?;let(_pin,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
+    let n=target_node(t)?;check(run(hwnd(t.root.handle)? as usize,t.root.pid,&n))
+}
+/// Read the choices of a drop-down, or take one and confirm it.
+pub fn choose(t:&UiaTarget,wanted:Option<&str>)->Result<Value>{
+    let wanted=wanted.map(wide);let mut names=vec![0u16;32768];let mut length=0;
+    on_target(t,|root,pid,n|unsafe{od_uia_choice(root,pid,n,wanted.as_ref().map_or(std::ptr::null(),|v|v.as_ptr()),names.as_mut_ptr(),names.len() as u32,&mut length)})?;
+    let names=String::from_utf16(&names[..length as usize])?;
+    Ok(json!({"verified":true,"adapter":"native_uia_choice","choices":names.lines().collect::<Vec<_>>()}))
+}
+pub fn read_text(t:&UiaTarget)->Result<Value>{
+    let mut out=vec![0u16;crate::semantic::LONG_TEXT];let(mut length,mut complete)=(0,0);
+    on_target(t,|root,pid,n|unsafe{od_uia_text(root,pid,n,out.as_mut_ptr(),out.len() as u32,&mut length,&mut complete)})?;
+    Ok(json!({"verified":true,"adapter":"native_uia_text","text":String::from_utf16(&out[..length as usize])?,"complete":complete!=0}))
+}
+pub fn write_text(t:&UiaTarget,expected:&str,value:&str)->Result<Value>{
+    crate::semantic::validate_long_text(expected,value)?;
+    let(old,new):(Vec<u16>,Vec<u16>)=(expected.encode_utf16().collect(),value.encode_utf16().collect());
+    on_target(t,|root,pid,n|unsafe{od_uia_write(root,pid,n,old.as_ptr(),old.len() as u32,new.as_ptr(),new.len() as u32)})?;
+    Ok(json!({"verified":true,"adapter":"native_uia_text"}))
+}
+
+/// Activate one exact control. A verified reply means it was dispatched once;
 /// what it did is for the caller to observe.
-pub fn press(t:&UiaTarget)->Result<Value>{
-    t.validate()?;ensure!(t.role==50000,"not a button");
+pub fn press(t:&UiaTarget,how:crate::semantic::UiaPress)->Result<Value>{
+    how.validate(t)?;
     scope_check(&t.root,t.hosted.as_ref())?;let(_pin,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
     let n=target_node(t)?;let(mut dispatch,mut prepare)=(0,0);
-    check(unsafe{od_uia_press(hwnd(t.root.handle)? as usize,t.root.pid,&n,&mut dispatch,&mut prepare)})?;
+    check(unsafe{od_uia_press(hwnd(t.root.handle)? as usize,t.root.pid,&n,how as i32,&mut dispatch,&mut prepare)})?;
     Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"outcome_observed":false}))
 }
 pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{invoke_with_witness(t,id,expected,false)}

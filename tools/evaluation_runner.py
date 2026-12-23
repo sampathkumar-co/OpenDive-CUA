@@ -47,6 +47,8 @@ WINDOW = r"""
 using System;
 using System.IO;
 using System.Windows.Forms;
+// Without this, Windows Forms reports its controls the way it did before 2017.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 public static class Fixture {
     static string log;
     static bool quiet;
@@ -55,8 +57,9 @@ public static class Fixture {
     [STAThread]
     public static void Main(string[] args) {
         log = args[1];
-        var form = new Form { Text = args[0], Width = 480, Height = 420 };
-        for (int i = 2, top = 12; i + 2 < args.Length; i += 3, top += 34) {
+        var form = new Form { Text = args[0], Width = 480, Height = 420, AutoScroll = true };
+        MenuStrip bar = null;
+        for (int i = 2, top = 32; i + 2 < args.Length; i += 3, top += 34) {
             string label = args[i + 1], value = args[i + 2];
             if (args[i] == "edit") {
                 var box = new TextBox { Left = 160, Top = top, Width = 260, Text = value, AccessibleName = label };
@@ -77,6 +80,48 @@ public static class Fixture {
                     later.Start();
                 };
                 form.Controls.Add(box);
+            } else if (args[i] == "combo") {
+                // Choices are separated by a bar and the current one starts with a star.
+                var box = new ComboBox { Left = 160, Top = top, Width = 260, AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDownList };
+                foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
+                box.SelectedIndexChanged += (sender, e) => Report(label, box.Text);
+                form.Controls.Add(box);
+            } else if (args[i] == "list") {
+                var box = new ListBox { Left = 160, Top = top, Width = 260, Height = 64, AccessibleName = label };
+                foreach (string choice in value.Split('|')) box.Items.Add(choice);
+                box.SelectedIndexChanged += (sender, e) => Report(label, box.Text);
+                form.Controls.Add(box);
+                top += 40;
+            } else if (args[i] == "menu") {
+                if (bar == null) { bar = new MenuStrip(); form.Controls.Add(bar); form.MainMenuStrip = bar; }
+                var menu = new ToolStripMenuItem(label);
+                foreach (string item in value.Split('|')) {
+                    string[] path = item.Split('>');
+                    ToolStripMenuItem parent = menu;
+                    foreach (string part in path) {
+                        ToolStripMenuItem found = null;
+                        foreach (ToolStripMenuItem old in parent.DropDownItems) if (old.Text == part) found = old;
+                        if (found == null) { found = new ToolStripMenuItem(part); parent.DropDownItems.Add(found); }
+                        parent = found;
+                    }
+                    string leaf = path[path.Length - 1];
+                    parent.Click += (sender, e) => { Report(leaf, "pressed"); if (state != null) state.Text = leaf + " chosen"; };
+                }
+                bar.Items.Add(menu);
+                top -= 34;
+            } else if (args[i] == "link") {
+                var link = new LinkLabel { Left = 15, Top = top, AutoSize = true, Text = label };
+                link.LinkClicked += (sender, e) => { Report(label, "pressed"); if (value != "") state.Text = value; };
+                form.Controls.Add(link);
+            } else if (args[i] == "document") {
+                var box = new TextBox { Left = 160, Top = top, Width = 260, Height = 90, Multiline = true, MaxLength = 0, ScrollBars = ScrollBars.Vertical, Text = value, AccessibleName = label };
+                string[] first = value.Split('\n');
+                // Only the lines that are new are reported, with how many there are now.
+                box.TextChanged += (sender, e) => Report(label, box.Lines.Length + " lines: " + string.Join("|", Array.FindAll(box.Lines, line => Array.IndexOf(first, line + "\r") < 0 && Array.IndexOf(first, line) < 0)));
+                form.Controls.Add(box);
+                top += 66;
+            } else if (args[i] == "space") {
+                top += int.Parse(value);
             } else {
                 state = new Label { Left = 15, Top = top, AutoSize = true, Text = value };
                 if (label != "") state.Name = label;
@@ -90,6 +135,7 @@ public static class Fixture {
             string[] change = File.ReadAllText(log + ".change").Split('\t');
             File.Delete(log + ".change");
             quiet = true;
+            if (change[1] == "close menus" && bar != null) foreach (ToolStripMenuItem item in bar.Items) item.HideDropDown();
             foreach (Control control in form.Controls)
                 if (control.AccessibleName == change[0] || control.Name == change[0]) control.Text = change[1];
             quiet = false;
@@ -116,6 +162,108 @@ def load_ledger(path):
         assert case["expect"] in {"verified", "stopped"}, "invalid expectation"
         assert case["expect"] == "stopped" or "witness" in case, "a positive case needs a witness"
     return ledger, sha256(raw).hexdigest()
+
+
+# The same controls from another toolkit, which reports them to Windows quite differently.
+WINDOW_WPF = r"""
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Documents;
+public static class Fixture {
+    static string log;
+    static TextBlock state;
+    static void Report(string id, string value) { File.AppendAllText(log, id + "\t" + value + "\n"); }
+    static void Row(Panel rows, string label, Control box) {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 5, 8, 5) };
+        row.Children.Add(new Label { Content = label, Width = 130 });
+        box.Width = 260;
+        AutomationProperties.SetName(box, label);
+        row.Children.Add(box);
+        rows.Children.Add(row);
+    }
+    static void Shown(string text) { if (text != "" && state != null) { state.Text = text; } }
+    [STAThread]
+    public static void Main(string[] args) {
+        log = args[1];
+        var dock = new DockPanel();
+        var bar = new Menu();
+        DockPanel.SetDock(bar, Dock.Top);
+        var rows = new StackPanel();
+        for (int i = 2; i + 2 < args.Length; i += 3) {
+            string label = args[i + 1], value = args[i + 2];
+            if (args[i] == "edit" || args[i] == "document") {
+                bool many = args[i] == "document";
+                var box = new TextBox { Text = value, AcceptsReturn = many };
+                if (many) { box.Height = 90; box.VerticalScrollBarVisibility = ScrollBarVisibility.Visible; }
+                string[] first = value.Split('\n');
+                box.TextChanged += (sender, e) => {
+                    string[] now = box.Text.Replace("\r", "").Split('\n');
+                    Report(label, many ? now.Length + " lines: " + string.Join("|", Array.FindAll(now, line => Array.IndexOf(first, line + "\r") < 0 && Array.IndexOf(first, line) < 0)) : box.Text);
+                };
+                Row(rows, label, box);
+            } else if (args[i] == "checkbox") {
+                var box = new CheckBox { Content = label, IsChecked = value == "true", Margin = new Thickness(8) };
+                box.Click += (sender, e) => Report(label, box.IsChecked == true ? "true" : "false");
+                rows.Children.Add(box);
+            } else if (args[i] == "button") {
+                var box = new Button { Content = label, Width = 200, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
+                box.Click += (sender, e) => { Report(label, "pressed"); Shown(value); };
+                rows.Children.Add(box);
+            } else if (args[i] == "combo") {
+                var box = new ComboBox();
+                foreach (string choice in value.Split('|')) { box.Items.Add(choice.TrimStart('*')); if (choice.StartsWith("*")) box.SelectedIndex = box.Items.Count - 1; }
+                box.SelectionChanged += (sender, e) => Report(label, (string)box.SelectedItem);
+                Row(rows, label, box);
+            } else if (args[i] == "list") {
+                var box = new ListBox { Height = 64 };
+                foreach (string choice in value.Split('|')) box.Items.Add(new ListBoxItem { Content = choice });
+                box.SelectionChanged += (sender, e) => Report(label, (string)((ListBoxItem)box.SelectedItem).Content);
+                Row(rows, label, box);
+            } else if (args[i] == "menu") {
+                var menu = new MenuItem { Header = label };
+                foreach (string item in value.Split('|')) {
+                    string[] path = item.Split('>');
+                    MenuItem parent = menu;
+                    foreach (string part in path) {
+                        MenuItem found = null;
+                        foreach (MenuItem old in parent.Items) if ((string)old.Header == part) found = old;
+                        if (found == null) { found = new MenuItem { Header = part }; parent.Items.Add(found); }
+                        parent = found;
+                    }
+                    string leaf = path[path.Length - 1];
+                    parent.Click += (sender, e) => { Report(leaf, "pressed"); Shown(leaf + " chosen"); };
+                }
+                bar.Items.Add(menu);
+            } else if (args[i] == "link") {
+                var link = new Hyperlink(new Run(label));
+                link.Click += (sender, e) => { Report(label, "pressed"); Shown(value); };
+                rows.Children.Add(new TextBlock(link) { Margin = new Thickness(8) });
+            } else if (args[i] == "space") {
+                rows.Children.Add(new Border { Height = int.Parse(value) });
+            } else {
+                state = new TextBlock { Text = value, Margin = new Thickness(8) };
+                if (label != "") AutomationProperties.SetAutomationId(state, label);
+                rows.Children.Add(state);
+            }
+        }
+        if (bar.Items.Count > 0) dock.Children.Add(bar);
+        dock.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var form = new Window { Title = args[0], Width = 480, Height = 420, Content = dock };
+        var outside = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        outside.Tick += (sender, e) => {
+            if (!File.Exists(log + ".change")) return;
+            File.Delete(log + ".change");
+            foreach (MenuItem item in bar.Items) item.IsSubmenuOpen = false;
+        };
+        outside.Start();
+        form.ContentRendered += (sender, e) => File.AppendAllText(log, "");
+        new Application().Run(form);
+    }
+}
+"""
 
 
 class SyntheticPlanner:
@@ -269,13 +417,18 @@ class Run:
         import ctypes
         from ctypes import wintypes
         window = self.case["window"]
-        fixture = self.folder.parent / "window-fixture.exe"
+        modern = window.get("toolkit") == "wpf"
+        code = WINDOW_WPF if modern else WINDOW
+        # A kept folder may hold the program of an earlier version.
+        fixture = self.folder.parent / f"window-fixture-{sha256(code.encode()).hexdigest()[:8]}.exe"
         if not fixture.exists():
             source = fixture.with_suffix(".cs")
-            source.write_text(WINDOW, encoding="utf-8")
+            source.write_text(code, encoding="utf-8")
             compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-            subprocess.run([str(compiler), "/nologo", "/target:winexe", "/r:System.Windows.Forms.dll",
-                            "/r:System.Drawing.dll", f"/out:{fixture}", str(source)], check=True)
+            parts = ["WPF/PresentationFramework.dll", "WPF/PresentationCore.dll", "WPF/WindowsBase.dll", "System.Xaml.dll"] if modern \
+                else ["System.Windows.Forms.dll", "System.Drawing.dll"]
+            subprocess.run([str(compiler), "/nologo", "/target:winexe", f"/lib:{compiler.parent}", *(f"/r:{part}" for part in parts),
+                            f"/out:{fixture}", str(source)], check=True)
         self.window_log = self.folder / "window-events.txt"
         title = f"{window['title']} {uuid4().hex[:8]}"
         controls = [text for control in window["controls"] for text in (control["kind"], control.get("label", ""), control["value"])]
