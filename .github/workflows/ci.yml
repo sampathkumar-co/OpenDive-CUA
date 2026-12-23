@@ -110,6 +110,8 @@ jobs:
           if ($IsWindows) {
             python tools/test_live_workbench.py $binary live-evidence/workbench.json
             if ($LASTEXITCODE -ne 0) { $failed += 'workbench' }
+            python tools/test_live_real.py $binary live-evidence/real-runner.json
+            if ($LASTEXITCODE -ne 0) { $failed += 'real-runner' }
           }
           if ($failed) { throw "Live checks failed: $failed" }
       - name: Run production Workbench protocol regressions

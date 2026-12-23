@@ -3124,6 +3124,144 @@
      "value": "blue 9"
     }
    ]
+  },
+  {
+   "id": "composed-correction",
+   "intent": "Write a thank you in Note",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "Thank you so much, dear customer."
+     ]
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "Thank you."
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "think_ms": 2000
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "Thank you so much, dear customer."
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "No, make the Note friendlier",
+     "after_ms": 250
+    }
+   ],
+   "live": {}
+  },
+  {
+   "id": "plain-question",
+   "intent": "How is the order going?",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {
+    "reads": [
+     "Packed"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Packed"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "say": "The order is packed.",
+     "from": [
+      "State"
+     ]
+    }
+   ],
+   "live": {
+    "events": [
+     "Packed"
+    ]
+   }
+  },
+  {
+   "id": "cannot-do",
+   "intent": "Print the invoice",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {},
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Packed"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "done": true,
+     "say": "There is no print button here."
+    }
+   ],
+   "live": {
+    "events": [
+     "model_note\": \"There is no print button here."
+    ]
+   }
   }
  ]
 }

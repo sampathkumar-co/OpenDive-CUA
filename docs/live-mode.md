@@ -58,6 +58,17 @@ a question only if the user named it.
 - A voice connection lasts five minutes and is then started again by hand.
 - There is no picture fallback in Live. A control the system cannot name cannot be used.
 
+## Measuring it with your own model
+
+Save the endpoint, model and key in OpenDive, close Notepad, then run this in the OpenDive folder:
+
+```powershell
+python live_real.py opendive.exe
+```
+
+It runs ten small tasks in windows it opens itself and writes `live-real-results.json`: success, every model
+call in milliseconds, retry waits, provider errors, tokens and estimated cost. The key is never written.
+
 ## Checks
 
 `tools/live_check.py` runs `tools/live_cases.json` with a scripted planner and an outside witness.

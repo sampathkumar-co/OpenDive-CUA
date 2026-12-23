@@ -1220,6 +1220,9 @@ class Workbench:
             self.line("Live",(data["step"] if data["seen"] else f'{data["step"]}: nothing visible changed')[:200])
         elif name=="live_step_refused":
             self.line("Live",f'Not done: {data["reason"]}'[:200])
+        elif name=="live_model_call":
+            if data["outcome"]=="http_error":
+                self.line("Model",f'Provider returned HTTP {data["http_status"]}'+(" · too many requests for this key" if data["http_status"]==429 else ""))
         elif name=="live_opened":
             self.line("Live",f'Opened {data["name"]}'[:200])
         elif name=="live_corrected":
@@ -1234,7 +1237,8 @@ class Workbench:
                 self.live_cost=(self.live_cost or 0)+data["estimated_cost_usd"]
                 self.line("Live",f'About ${self.live_cost:.4f} for the model so far, voice not included')
             if data.get("say"):
-                self.show(data["say"])
+                note=data.get("model_note")
+                self.show(data["say"]+(f"\n\nNot verified, the model says: {note}" if note else ""))
         elif name=="live_ready":
             self.status.set("Live is on. Type or say what to do.")
 

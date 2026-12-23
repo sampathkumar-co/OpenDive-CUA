@@ -166,10 +166,13 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         if index>0{
             if let Do::Set(value)|Do::Append(value)|Do::Choose(value)=what{
                 if !wording::states(latest,value){
-                    if words_of(latest).first().is_some_and(|word|matches!(word.as_str(),"no"|"instead"))||
-                        said[..index].iter().any(|text|wording::states(text,value)){
+                    let written=|text:&str|!text.trim().is_empty()&&said.iter().any(|words|words.contains(text.trim()));
+                    // A value taken from the words that were corrected is out of date.
+                    if said[..index].iter().any(|text|text.contains(value.trim()))&&!value.trim().is_empty(){
                         return Permit::No("the proposed value conflicts with your latest correction".into());
                     }
+                    // "Make it friendlier" revises text that Live composed itself.
+                    if own&&!written(element.value.as_deref().unwrap_or_default()){return Permit::Go;}
                     return Permit::Ask("your latest instruction did not state this value".into());
                 }
             }
@@ -250,6 +253,8 @@ pub(super) fn joined(current:&str,more:&str)->String{
 }
 
 struct Clock{instruction:Instant,first_action:Option<u128>,to_action:Vec<u128>,model:Vec<u128>,observe:Vec<u128>,
+    /// Requests sent, and time spent waiting before trying again.
+    attempts:usize,waited:Duration,
     /// Input and output tokens, or none once a call did not report them.
     tokens:Option<(u64,u64)>}
 /// Dollars per million input and output tokens, as the user entered them.
@@ -298,7 +303,7 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
 fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,strict:bool,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
     let task=objective.session();
     let mut said=vec![first];
-    let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],tokens:Some((0,0))};
+    let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],attempts:0,waited:Duration::ZERO,tokens:Some((0,0))};
     let (mut history,mut note):(Vec<String>,Option<String>)=(vec![],None);
     let mut performed:Vec<(Element,Do)>=vec![];
     let mut unclear:Vec<String>=vec![];
@@ -307,7 +312,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     surface.focus(&said.join(". "));
     let mut screen=surface.observe()?;
     objective.observe();
-    let answers=loop{
+    let (model_note,answers)=loop{
         cancel.check()?;
         if let Some((text,at))=inbox::take(){
             println!("{}",json!({"event":"live_corrected","after_ms":at.elapsed().as_millis()}));
@@ -332,13 +337,19 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 Shown{n:index+1,sort:element.sort,name:element.name.clone(),section:element.group.clone(),value,on:element.on,options:element.options.iter().take(24).cloned().collect()}
             }).collect()};
         query.validate()?;
-        let asked_model=Instant::now();
         let mut faults=0;
         let reply=loop{
             if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
+            let asked_model=Instant::now();
             let outcome=session.planner.as_mut().context("live planner missing")?.next(&query,cancel,&||inbox::waiting());
+            clock.attempts+=1;
+            let status=outcome.as_ref().err().and_then(|error|error.downcast_ref::<crate::planner::PlanningHttp>());
+            println!("{}",json!({"event":"live_model_call","ms":asked_model.elapsed().as_millis(),
+                "outcome":match &outcome{Ok(Some(_))=>"reply",Ok(None)=>"interrupted",Err(_) if status.is_some()=>"http_error",Err(_)=>"error"},
+                "http_status":status.map(|status|status.code),"retry_after_secs":status.and_then(|status|status.retry_after_secs).filter(|secs|*secs!=u64::MAX)}));
             match outcome{
                 Ok(Some((reply,usage)))=>{
+                    clock.model.push(asked_model.elapsed().as_micros());
                     clock.tokens=clock.tokens.zip(usage["input_tokens"].as_u64().zip(usage["output_tokens"].as_u64())).map(|((a,b),(c,d))|(a+c,b+d));
                     break Some(reply);
                 }
@@ -346,7 +357,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 Ok(None)=>{session.planner=None;break None;}
                 Err(error)=>{
                     session.planner=None;
-                    if let Some(delay)=recovery_delay(&error).filter(|_|faults<2){faults+=1;wait_for_planning_retry(cancel,delay)?;continue;}
+                    if let Some(delay)=recovery_delay(&error).filter(|_|faults<2){faults+=1;let paused=Instant::now();wait_for_planning_retry(cancel,delay)?;clock.waited+=paused.elapsed();continue;}
                     let invalid=error.is::<crate::planner::InvalidPlanningReply>()||error.is::<worker::LiveReplyRejected>();
                     repairs+=1;
                     if !invalid||repairs>2{return Err(error);}
@@ -355,7 +366,6 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             }
         };
         let Some(reply)=reply else{continue;};
-        clock.model.push(asked_model.elapsed().as_micros());
         if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
             note=Some("Your last reply was not usable. Return exactly one JSON object with acts or done.".into());
             continue;
@@ -379,7 +389,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         }
         if reply.done&&reply.acts.is_empty(){
             let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
-            break picked;
+            break (reply.say.clone(),picked);
         }
         let mut first_in_reply=true;
         let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
@@ -469,7 +479,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             // Later steps of this reply were chosen for the earlier screen.
             if moved{break;}
         }
-        if reply.done&&note.is_none()&&!inbox::waiting(){break vec![];}
+        if reply.done&&note.is_none()&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
         ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
     };
     // Every change that should still stand is read once more.
@@ -505,18 +515,21 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full);
     if matched{objective.accept_original();}
     let unexplained=match reading{Some(Reading::Open(parts))=>parts,Some(Reading::Missing(name))=>vec![name],_=>vec![]};
-    // Model narration can claim an action before approval or report unsupported
-    // facts. Use broker observations for the operator-facing result.
-    let summary=if matched&&!answers.is_empty(){
-        Some(answers.iter().map(|element|format!("{}: {}",element.name,
-            element.value.as_deref().unwrap_or_default())).collect::<Vec<_>>().join("\n"))
-    }else if matched{Some("The requested outcome was verified.".to_owned())}
-    else if !history.is_empty(){Some("Review the observed steps. The full request was not verified.".to_owned())}
-    else{Some("No requested outcome was verified.".to_owned())};
-    println!("{}",json!({"event":"live_finished","say":summary,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
+    // What the screen showed is stated as fact. The model's own words can claim
+    // things that never happened, so they travel separately and marked as such.
+    let seen=answers.iter().map(|element|{
+        let value=element.value.clone().unwrap_or_else(||match element.on{Some(true)=>"on".into(),Some(false)=>"off".into(),None=>String::new()});
+        if element.name.is_empty(){value}else{format!("{}: {value}",element.name)}
+    }).collect::<Vec<_>>().join("\n");
+    let summary=if !seen.is_empty(){seen}
+        else if matched{"The requested outcome was verified.".to_owned()}
+        else if !performed.is_empty(){format!("Steps seen on screen: {}. The full request was not verified.",performed.iter().map(|(element,what)|describe(element,what)).collect::<Vec<_>>().join("; "))}
+        else{"Nothing was changed.".to_owned()};
+    let model_note=model_note.filter(|note|!matched&&!note.trim().is_empty());
+    println!("{}",json!({"event":"live_finished","say":summary,"model_note":model_note,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
         "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
         "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
-        "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),
+        "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),"model_attempts":clock.attempts,"retry_wait_ms":clock.waited.as_millis(),
         "input_tokens":clock.tokens.map(|(input,_)|input),"output_tokens":clock.tokens.map(|(_,output)|output),
         "estimated_cost_usd":clock.tokens.zip(prices()).map(|((input,output),(a,b))|(input as f64*a+output as f64*b)/1e6),
         "review_ms":task.approval_us()/1000,"elapsed_ms":clock.instruction.elapsed().as_millis()}));
@@ -708,8 +721,13 @@ mod tests{
         let field=element(Sort::Field,"Note","amber 41");
         let said=["Put amber 41 in Note".to_owned(),"No, put blue 9 in Note".to_owned()];
         assert!(matches!(judge(&said,&field,&Do::Set("amber 41".into()),false,false),Permit::No(_)));
-        assert!(matches!(judge(&said,&field,&Do::Set("green 7".into()),false,false),Permit::No(_)));
+        assert!(matches!(judge(&said,&field,&Do::Set("green 7".into()),false,false),Permit::Ask(_)));
         assert!(matches!(judge(&said,&field,&Do::Set("blue 9".into()),false,false),Permit::Go));
+        let composed=element(Sort::Field,"Note","Thank you.");
+        let said=["Write a thank you in Note".to_owned(),"No, make the Note friendlier".to_owned()];
+        let revise=|own|permit(&Setting{said:&said,public:false,truncated:false,only_field:true,own,earlier:&BTreeSet::new(),condition_met:false},&composed,&Do::Set("Thank you so much!".into()));
+        assert_eq!(revise(true),Permit::Go);
+        assert!(matches!(revise(false),Permit::Ask(_)));
     }
 
     #[test]
