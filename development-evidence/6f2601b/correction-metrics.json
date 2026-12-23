@@ -1,0 +1,202 @@
+{
+  "revision": "6f2601ba4b70446cfbd47dac59c6ddcac709fa78",
+  "baseline": "3d526f939518670421fa7dedce38f8e5b25b7a87",
+  "ci_run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51063531357",
+  "workspace_retry_controls": [
+    {
+      "case": "initial-malformed",
+      "provider_requests": 3,
+      "outcome_verified": true,
+      "observed_steps": 1,
+      "latency_ms": 213
+    },
+    {
+      "case": "initial-transient",
+      "provider_requests": 3,
+      "outcome_verified": true,
+      "observed_steps": 1,
+      "latency_ms": 1186
+    },
+    {
+      "case": "initial-still-invalid",
+      "provider_requests": 3,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 138
+    },
+    {
+      "case": "initial-denied",
+      "provider_requests": 2,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 107
+    },
+    {
+      "case": "initial-long-retry-after",
+      "provider_requests": 2,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 109
+    },
+    {
+      "case": "initial-quota",
+      "provider_requests": 2,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 109
+    },
+    {
+      "case": "initial-budget",
+      "provider_requests": 2,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 105
+    },
+    {
+      "case": "initial-cancel",
+      "provider_requests": 2,
+      "outcome_verified": false,
+      "observed_steps": 0,
+      "latency_ms": 205
+    },
+    {
+      "case": "recovery-malformed",
+      "provider_requests": 2,
+      "outcome_verified": null,
+      "observed_steps": 1,
+      "latency_ms": 206
+    },
+    {
+      "case": "recovery-transient",
+      "provider_requests": 2,
+      "outcome_verified": null,
+      "observed_steps": 1,
+      "latency_ms": 1208
+    },
+    {
+      "case": "recovery-still-invalid",
+      "provider_requests": 2,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 161
+    },
+    {
+      "case": "recovery-denied",
+      "provider_requests": 1,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 133
+    },
+    {
+      "case": "recovery-long-retry-after",
+      "provider_requests": 1,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 128
+    },
+    {
+      "case": "recovery-quota",
+      "provider_requests": 1,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 131
+    },
+    {
+      "case": "recovery-budget",
+      "provider_requests": 1,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 128
+    },
+    {
+      "case": "recovery-cancel",
+      "provider_requests": 1,
+      "outcome_verified": null,
+      "observed_steps": 0,
+      "latency_ms": 169
+    }
+  ],
+  "filename_cases": 12,
+  "workbench_default_comparison": [
+    {
+      "batched": false,
+      "verified": true,
+      "approvals": 7,
+      "model_calls": 2,
+      "tokens": 70,
+      "latency_ms": 425,
+      "independent_files": {
+        "dispatch-note.txt": "stage-approved"
+      }
+    },
+    {
+      "batched": true,
+      "verified": true,
+      "approvals": 2,
+      "model_calls": 2,
+      "tokens": 70,
+      "latency_ms": 277,
+      "independent_files": {
+        "dispatch-note.txt": "stage-approved"
+      }
+    }
+  ],
+  "windows_paired_consent_and_desktop": [
+    {
+      "runtime": "baseline",
+      "plain_consent": {
+        "exit": 0,
+        "directory_created": true,
+        "diagnostic": [
+          "Approve exact action? {\"type\":\"mkdir\",\"path\":\"independent\"} [y/N]"
+        ]
+      },
+      "desktop_observation": {
+        "observation_complete": true,
+        "window_identity_verified": false,
+        "effect_verified": false,
+        "legacy_verified_present": true
+      }
+    },
+    {
+      "runtime": "candidate",
+      "plain_consent": {
+        "exit": 1,
+        "directory_created": false,
+        "diagnostic": [
+          "Error: interactive approval required; use the operator protocol or explicitly enable supervised stdin"
+        ]
+      },
+      "desktop_observation": {
+        "observation_complete": true,
+        "window_identity_verified": false,
+        "effect_verified": false,
+        "legacy_verified_present": false
+      }
+    }
+  ],
+  "windows_rust": {
+    "passed": 303,
+    "ignored": 11,
+    "failed": 0
+  },
+  "development_provider": "controlled loopback response fixtures",
+  "estimated_development_inference_cost_usd": 0,
+  "ci": {
+    "windows": "passed on attempt 2",
+    "linux": "passed",
+    "qualification_jobs": "skipped"
+  },
+  "artifact_sha256": {
+    "OpenDive-portable.zip": "6656a623c40a2c9967edbfb6f44aeb2cc93f210edeb900612c2cd74367fa52ba",
+    "OpenDive-Setup-Unsigned.exe": "17076f28b2fbe5818662e8289e76f2b208d119c69ad89e90f51632e08a76555e",
+    "opendive.exe": "5ce4e0e36cd8fc9764625461ec30eb9a71dc2a5b1b74388b8430b47733b9584f"
+  },
+  "artifacts": {
+    "opendive.exe": "5ce4e0e36cd8fc9764625461ec30eb9a71dc2a5b1b74388b8430b47733b9584f",
+    "OpenDive-portable.zip": "6656a623c40a2c9967edbfb6f44aeb2cc93f210edeb900612c2cd74367fa52ba",
+    "OpenDive-Setup-Unsigned.exe": "17076f28b2fbe5818662e8289e76f2b208d119c69ad89e90f51632e08a76555e",
+    "raw-correction-evidence.zip": "fce2f96ed5f9654342447498f21c7bfe71999a55245854c6ec514def9892c199"
+  },
+  "windows_attempt_1": "Existing browser transfer timed out before any witnessed effect. Same commit reran with deadlines unchanged."
+}

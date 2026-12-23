@@ -1,0 +1,13 @@
+{
+  "revision": "6f2601ba4b70446cfbd47dac59c6ddcac709fa78",
+  "package_source": "Windows CI attempt 2",
+  "ci_url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51063531357",
+  "artifacts": {
+    "opendive.exe": "5ce4e0e36cd8fc9764625461ec30eb9a71dc2a5b1b74388b8430b47733b9584f",
+    "OpenDive-portable.zip": "6656a623c40a2c9967edbfb6f44aeb2cc93f210edeb900612c2cd74367fa52ba",
+    "OpenDive-Setup-Unsigned.exe": "17076f28b2fbe5818662e8289e76f2b208d119c69ad89e90f51632e08a76555e",
+    "raw-correction-evidence.zip": "fce2f96ed5f9654342447498f21c7bfe71999a55245854c6ec514def9892c199"
+  },
+  "cohort_policy": "Use existing sealed manifests, strict confirmation and frozen scoring. Execute mandatory controls and the pilot before any campaign.",
+  "campaign_gate": "At least 10 of 12 independently verified completions and zero false completions or unauthorized mutations, subject to the full frozen protocol."
+}
