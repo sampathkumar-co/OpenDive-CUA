@@ -47,6 +47,40 @@ pub(crate) struct ReadProofs{
     proofs:Vec<Proof>,
 }
 
+/// Words of a clause that the performed acts do not explain. An independent
+/// reply may call them background; it can never add an act or waive a refusal.
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CoverageReview{
+    pub(super) instruction:String,
+    pub(super) performed:Vec<String>,
+    pub(super) unexplained:Vec<(u8,String)>,
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Deserialize,Serialize)]
+#[serde(rename_all="snake_case")]
+enum Meaning{Background,Request,Limit}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+struct Phrase{id:u8,meaning:Meaning}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CoverageDecision{phrases:Vec<Phrase>}
+impl CoverageReview{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(!self.instruction.trim().is_empty()&&self.instruction.len()<=4096&&(1..=16).contains(&self.performed.len())
+            &&(1..=12).contains(&self.unexplained.len())&&self.unexplained.iter().enumerate().all(|(index,(id,_))|usize::from(*id)==index+1)
+            &&serde_json::to_vec(self)?.len()<=16384,"invalid coverage review");
+        Ok(())
+    }
+    /// The first phrase that is not background, if any. Silence is not consent.
+    pub(super) fn unmet(&self,reply:&CoverageDecision)->Option<&str>{
+        self.unexplained.iter().find(|(id,_)|{
+            let mut found=reply.phrases.iter().filter(|phrase|phrase.id==*id);
+            !matches!((found.next(),found.next()),(Some(Phrase{meaning:Meaning::Background,..}),None))
+        }).map(|(_,text)|text.as_str())
+    }
+}
+
 pub(super) fn presentable(text:&str,limit:usize)->bool{
     !text.is_empty()&&text.trim()==text&&text.len()<=limit&&!text.chars().any(char::is_control)
 }
@@ -104,6 +138,18 @@ mod tests{
             requirements:vec![(1,requirement("Is it ready,")),(2,requirement("and which bay?"))]}
     }
     fn proofs(value:serde_json::Value)->ReadProofs{serde_json::from_value(value).unwrap()}
+
+    #[test]
+    fn only_a_complete_background_decision_explains_open_words(){
+        let review=CoverageReview{instruction:"Put a in b for the night shift".into(),performed:vec!["put a in b".into()],
+            unexplained:vec![(1,"night shift".into()),(2,"urgent".into())]};
+        review.validate().unwrap();
+        let unmet=|value|review.unmet(&serde_json::from_value(value).unwrap()).map(str::to_owned);
+        assert_eq!(unmet(json!({"phrases":[{"id":1,"meaning":"background"},{"id":2,"meaning":"background"}]})),None);
+        assert_eq!(unmet(json!({"phrases":[{"id":1,"meaning":"background"}]})).as_deref(),Some("urgent"));
+        assert_eq!(unmet(json!({"phrases":[{"id":1,"meaning":"limit"},{"id":2,"meaning":"background"}]})).as_deref(),Some("night shift"));
+        assert_eq!(unmet(json!({"phrases":[{"id":1,"meaning":"background"},{"id":1,"meaning":"request"},{"id":2,"meaning":"background"}]})).as_deref(),Some("night shift"));
+    }
 
     #[test]
     fn every_requirement_needs_its_own_exact_observed_text(){

@@ -67,10 +67,11 @@ fn words(text:&str)->impl Iterator<Item=String>+'_{
 /// The observed truth that satisfies a condition as the user worded it. Any
 /// word outside this small grammar might compare, quantify or combine facts.
 fn condition_polarity(route:Route,clause:&str,check:&StageCheck)->Result<bool>{
-    const NEUTRAL:[&str;33]=["if","when","unless","the","a","an","there","is","are","does","do","file","folder","document","named",
+    const OPENERS:[&str;8]=["if","when","unless","only","provided","assuming","as","should"];
+    const NEUTRAL:[&str;40]=["only","provided","assuming","as","long","should","that","if","when","unless","the","a","an","there","is","are","does","do","file","folder","document","named",
         "called","exists","exist","present","available","found","in","on","my","this","workspace","page","form","screen","browser",
         "currently","already","selected"];
-    const TEXT:[&str;17]=["field","value","text","label","says","say","reads","read","shows","show","displays","display","equals","equal","to","set","marked"];
+    const TEXT:[&str;18]=["field","value","text","label","says","say","reads","read","shows","show","displays","display","equals","equal","to","set","marked","state"];
     const NEGATIVE:[&str;8]=["not","no","isn't","doesn't","don't","missing","absent","unless"];
     // Replace the first mention, so its words are not read as grammar.
     fn without(text:&str,mention:&str)->Option<String>{
@@ -97,7 +98,7 @@ fn condition_polarity(route:Route,clause:&str,check:&StageCheck)->Result<bool>{
     let mut negative=false;
     let mut leading=true;
     for word in words(&text).filter(|word|!word.contains('\u{0}')){
-        ensure!(!leading||matches!(word.as_str(),"if"|"when"|"unless"),"a condition must begin with its own conditional word");
+        ensure!(!leading||OPENERS.contains(&word.as_str()),"a condition must begin with its own conditional word");
         leading=false;
         let negation=NEGATIVE.contains(&word.as_str());
         ensure!(negation||NEUTRAL.contains(&word.as_str())||route!=Route::Filesystem&&TEXT.contains(&word.as_str()),
@@ -110,8 +111,7 @@ fn condition_polarity(route:Route,clause:&str,check:&StageCheck)->Result<bool>{
 
 /// An operation must not carry a condition that no declared edge enforces.
 fn hides_condition(route:Route,intent:&str)->bool{
-    if route==Route::Filesystem&&super::exact_workspace_question(intent).is_some(){return false;}
-    words(intent).any(|word|matches!(word.as_str(),"if"|"unless"|"until"|"before"|"after"|"when"|"while"|"otherwise"|"else"|"either"))
+    !(route==Route::Filesystem&&super::exact_workspace_question(intent).is_some())&&super::wording::conditional(intent)
 }
 
 fn bind(intent:&str,stages:&[WorkflowStage])->Result<()>{

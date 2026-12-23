@@ -7,7 +7,7 @@ use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
 use std::{collections::{BTreeMap,BTreeSet},fs::{self,File,OpenOptions},
-    io::{Read,Write},path::{Path,PathBuf},time::SystemTime};
+    io::{Read,Write},path::Path,time::SystemTime};
 
 pub const MAX_ENTRIES:usize=512;
 pub const MAX_RECORD:usize=8192;
@@ -555,9 +555,45 @@ fn regular(m:&fs::Metadata)->bool{
     #[cfg(windows)]{use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return false;}}
     true
 }
-struct Lock{path:PathBuf,_file:Option<File>}
-impl Drop for Lock{fn drop(&mut self){drop(self._file.take());let _=fs::remove_file(&self.path);}}
-struct Store{root:Workspace,_lock:Lock,entries:BTreeMap<String,(SystemTime,u64)>,recipes:BTreeMap<String,Skill>,handles:BTreeMap<(String,String),BTreeSet<String>>}
+/// Held only while the store is read or written, never across a review. The
+/// operating system releases it when the process ends for any reason, so a
+/// crash or an emergency stop cannot leave the store unusable. The file stays;
+/// its content counts changes, so a task knows when another one wrote.
+struct Lock(File);
+impl Lock{
+    const WAIT:std::time::Duration=std::time::Duration::from_secs(5);
+    fn acquire(directory:&Path)->Result<Self>{
+        let path=directory.join(".opendive-skills.lock");
+        if let Ok(found)=fs::symlink_metadata(&path){ensure!(regular(&found),"unsafe skill lock file");}
+        let file=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).context("skill store lock is unavailable")?;
+        let started=std::time::Instant::now();
+        loop{
+            match file.try_lock(){
+                Ok(())=>return Ok(Self(file)),
+                Err(fs::TryLockError::WouldBlock)=>{
+                    ensure!(started.elapsed()<Self::WAIT,"another OpenDive task is still using the skill store; nothing was changed, so try again shortly");
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(fs::TryLockError::Error(error))=>return Err(error).context("skill store could not be locked"),
+            }
+        }
+    }
+    fn changes(&mut self)->u64{
+        use std::io::{Seek,SeekFrom};
+        let mut text=String::new();
+        let _=self.0.seek(SeekFrom::Start(0)).and_then(|_|(&self.0).take(32).read_to_string(&mut text));
+        text.trim().parse().unwrap_or(0)
+    }
+    fn count_change(&mut self)->Result<u64>{
+        use std::io::{Seek,SeekFrom};
+        let next=self.changes()+1;
+        self.0.set_len(0)?;
+        self.0.seek(SeekFrom::Start(0))?;
+        write!(self.0,"{next}")?;
+        Ok(next)
+    }
+}
+struct Store{root:Workspace,seen:u64,entries:BTreeMap<String,(SystemTime,u64)>,recipes:BTreeMap<String,Skill>,handles:BTreeMap<(String,String),BTreeSet<String>>}
 impl Store{
     fn open(path:&Path,workspace:&Workspace)->Result<Self>{
         // Must already exist and be dedicated; never create directories or
@@ -565,15 +601,17 @@ impl Store{
         let root=Workspace::open(path)?;
         ensure!(root.identity()?!=workspace.identity()?&&!root.root().starts_with(workspace.root())
             &&!workspace.root().starts_with(root.root()),"cache must be separate from workspace");
-        let lockpath=root.root().join("writer.lock");
-        let file=OpenOptions::new().write(true).create_new(true).open(&lockpath)
-            .context("cache busy or stale lock; inspect manually, never auto-unlock")?;
-        let lock=Lock{path:lockpath,_file:Some(file)};
+        let mut lock=Lock::acquire(root.root())?;
+        Self::snapshot(root,&mut lock)
+    }
+    fn snapshot(root:Workspace,lock:&mut Lock)->Result<Self>{
         let mut entries=BTreeMap::new();let mut recipes=BTreeMap::new();
         let mut handles:BTreeMap<(String,String),BTreeSet<String>>=BTreeMap::new();
         for e in fs::read_dir(root.root())?{
             let e=e?;let name=e.file_name().into_string().map_err(|_|anyhow::anyhow!("unexpected cache filename"))?;
-            if name=="writer.lock"{continue;}
+            // Our own lock and unfinished writes, and the lock file older
+            // versions could leave behind when they were killed.
+            if name=="writer.lock"||name.starts_with(".opendive-"){continue;}
             // Verified objective plans share this directory, with their own reader.
             if name.strip_suffix(".objective").is_some_and(hex){continue;}
             let id=name.strip_suffix(".skill").filter(|s|hex(s)).context("cache is not dedicated")?;
@@ -586,7 +624,7 @@ impl Store{
             recipes.insert(id.to_owned(),rec.skill);
             ensure!(entries.len()<=MAX_ENTRIES,"cache count limit exceeded");
         }
-        Ok(Self{root,_lock:lock,entries,recipes,handles})
+        Ok(Self{root,seen:lock.changes(),entries,recipes,handles})
     }
     fn load(&self,id:&str,scope:&str)->Result<Option<Skill>>{
         let k=key(id,scope)?;
@@ -597,7 +635,19 @@ impl Store{
         ensure!(self.recipes.get(&k)==Some(&rec.skill),"skill changed after validated open");
         Ok(Some(rec.skill))
     }
+    /// Take the lock and see what other tasks stored since this one looked.
+    fn exclusive(&mut self)->Result<Lock>{
+        let mut lock=Lock::acquire(self.root.root())?;
+        if lock.changes()!=self.seen{*self=Self::snapshot(Workspace::open(self.root.root())?,&mut lock)?;}
+        Ok(lock)
+    }
     fn remove(&mut self,key:&str)->Result<()>{
+        let mut lock=self.exclusive()?;
+        self.remove_locked(key)?;
+        self.seen=lock.count_change()?;
+        Ok(())
+    }
+    fn remove_locked(&mut self,key:&str)->Result<()>{
         ensure!(hex(key)&&self.entries.contains_key(key),"unknown skill record");
         let stored=self.recipes.get(key).context("missing skill record")?;
         let rec:Record=serde_json::from_str(&self.root.read(&format!("{key}.skill"))?)?;
@@ -615,6 +665,7 @@ impl Store{
     }
     fn insert_verified(&mut self,id:&str,s:Skill)->Result<bool>{
         let k=key(id,&s.scope)?;
+        let mut lock=self.exclusive()?;
         if let Some(old)=self.load(id,&s.scope)?{
             ensure!(old==s,"skill id already bound to a different structure");
             return Ok(false);
@@ -622,19 +673,21 @@ impl Store{
         let bytes=serde_json::to_vec(&Record::new(k.clone(),s.clone())?)?;
         ensure!(bytes.len()<=MAX_RECORD,"skill exceeds record limit");
         // FIFO by creation timestamp; deterministic hash tie-break. Evict
-        // before writing. A partial write/crash is rejected on next open.
+        // before writing.
         if self.entries.len()>=MAX_ENTRIES{
             let oldest=self.entries.iter().min_by(|a,b|a.1.0.cmp(&b.1.0).then(a.0.cmp(b.0))).unwrap().0.clone();
-            self.remove(&oldest)?;
+            self.remove_locked(&oldest)?;
         }
         let p=self.root.root().join(format!("{k}.skill"));
-        let mut f=OpenOptions::new().write(true).create_new(true).open(&p)?;
-        if let Err(e)=f.write_all(&bytes).and_then(|_|f.sync_all()){
-            drop(f);let _=fs::remove_file(&p);return Err(e.into());
-        }
+        // Complete or absent: a crash here cannot leave a damaged record.
+        let mut f=tempfile::Builder::new().prefix(".opendive-skill-").tempfile_in(self.root.root())?;
+        f.write_all(&bytes)?;
+        f.as_file().sync_all()?;
+        let f=f.persist_noclobber(&p).map_err(|error|error.error).context("skill record could not be stored")?;
         self.entries.insert(k.clone(),(f.metadata()?.modified().unwrap_or(SystemTime::UNIX_EPOCH),bytes.len() as u64));
         self.handles.entry((s.scope.clone(),s.handle()?)).or_default().insert(k.clone());
         self.recipes.insert(k,s);
+        self.seen=lock.count_change()?;
         Ok(true)
     }
     fn stats(&self)->serde_json::Value{
@@ -1436,8 +1489,19 @@ mod tests{
         let w=Workspace::open(&w).unwrap();let w2=Workspace::open(&w2).unwrap();
         let sc=scope(&w).unwrap();
         let s=Skill::compile(&plan("training"),&bindings("training"),sc.clone()).unwrap();
+        // A lock file left by a process that was killed, or by an older version.
+        fs::write(cache.join("writer.lock"),"").unwrap();
         let mut st=Store::open(&cache,&w).unwrap();
-        assert!(Store::open(&cache,&w).is_err());assert!(Store::open(w.root(),&w).is_err());
+        assert!(Store::open(w.root(),&w).is_err());
+        // Tasks share the store. Each sees what the other stored before it writes.
+        let mut other=Store::open(&cache,&w).unwrap();
+        assert!(other.insert_verified("shared",s.clone()).unwrap()&&st.entries.is_empty());
+        assert!(!st.insert_verified("shared",s.clone()).unwrap());
+        // A holder delays the next writer, and never blocks it for good.
+        let held=Lock::acquire(&cache).unwrap();
+        let release=std::thread::spawn(move||{std::thread::sleep(std::time::Duration::from_millis(80));drop(held);});
+        assert!(!st.insert_verified("shared",s.clone()).unwrap());
+        release.join().unwrap();
         assert!(st.insert_verified("skill",s.clone()).unwrap());assert!(!st.insert_verified("skill",s.clone()).unwrap());
         assert_eq!(st.load("skill",&sc).unwrap(),Some(s));
         assert!(st.load("skill",&scope(&w2).unwrap()).unwrap().is_none());

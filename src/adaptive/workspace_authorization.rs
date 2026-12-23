@@ -10,7 +10,8 @@ pub(super) struct WorkspaceAuthorization<'a> {
     root: &'a Workspace,
     identity: [u64; 2],
     destination: Option<String>,
-    expires: Instant,
+    granted: Instant,
+    reviewed: Duration,
     cancel: &'a Cancel,
 }
 
@@ -29,7 +30,7 @@ impl<'a> WorkspaceAuthorization<'a> {
         objective.review(super::Permission::Observe,&format!(
             "Authorize this workspace objective? Open the dedicated skill cache and inspect root names locally. If planning is needed, send the original instruction, root names and structural skill metadata only to the listed destination. Any model-planned file access or effects need one exact plan review. {}",
             crate::approval::display_json(&scope)?))?;
-        let authority=Self{objective,root,identity,destination,expires:Instant::now()+Duration::from_secs(120),cancel};
+        let authority=Self{objective,root,identity,destination,granted:Instant::now(),reviewed:cancel.review_time(),cancel};
         authority.check()?;
         println!("{}",json!({"event":"workspace_authorization_granted","scope_sha256":hash(&scope)?,
             "expires_after_secs":120,"allows_metadata_disclosure":authority.destination.is_some()}));
@@ -38,7 +39,9 @@ impl<'a> WorkspaceAuthorization<'a> {
 
     pub(super) fn check(&self) -> Result<()> {
         self.cancel.check()?;
-        ensure!(Instant::now()<self.expires,"workspace authorization expired");
+        // Waiting for the operator is not time the authorization was used.
+        let waited=self.cancel.review_time().saturating_sub(self.reviewed);
+        ensure!(self.granted.elapsed().saturating_sub(waited)<Duration::from_secs(120),"workspace authorization expired");
         ensure!(Workspace::open(self.root.root())?.identity()?==self.identity,"authorized workspace identity changed");
         Ok(())
     }
@@ -61,9 +64,10 @@ impl<'a> WorkspaceAuthorization<'a> {
         if let Some(requirements)=requirements{
             ensure!(requirements.len()==plan.steps.len(),"incomplete workspace plan");
             let bindings=requirements.iter().zip(&plan.steps).collect::<Vec<_>>();
-            self.objective.session().approve(&format!(
+            let acts=plan.steps.iter().map(super::workspace_act).collect::<Result<Vec<_>>>()?;
+            if !self.objective.instructed(&acts,true)?{self.objective.session().approve(&format!(
                 "Authorize this exact workspace plan for the reviewed objective? Every listed action and its local verification will use the selected workspace. Review each requirement, file and exact write. {}",
-                crate::approval::display_json(&bindings)?))?;
+                crate::approval::display_json(&bindings)?))?;}
         }else{
             ensure!(plan.steps.iter().all(|action|matches!(action,Action::List{..}|Action::Exists{..})),
                 "unreviewed workspace plan can only list or check existence");

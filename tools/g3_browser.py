@@ -12,6 +12,160 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 MAX_STEPS=32
 MAX_TEXT=4096
 MAX_RESPONSE=65536
+# A supervised objective may observe and act more often than one plan has steps.
+SESSION_STEPS=256
+MAX_FRAMES=8
+
+# Fixed semantic inspection of one document, never model-generated JavaScript.
+# No current input values. Prefers what the instruction's words point to when a
+# page holds more than a planner should see, and reports what was left out.
+INVENTORY=r"""terms => {
+  const interactive=[], texts=[], frames=[], picked=new Set();
+  const clean=s=>String(s||'').replace(/[\x00-\x1f\x7f\u00a0\s]+/g,' ').trim();
+  const fold=s=>clean(s).toLowerCase().replace(/(\s*(\*|:|\(required\)|\(optional\)))+$/,'');
+  const safe=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(s);
+  const attribute=(e,n)=>e.getAttribute(n);
+  const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible'&&!e.closest('[hidden],[inert],[aria-hidden="true"]');
+  const own=e=>Array.from(e.childNodes).some(n=>n.nodeType===3&&n.data.trim());
+  const root=e=>e.getRootNode();
+  const refs=(e,n)=>clean((attribute(e,n)||'').split(/\s+/).filter(Boolean).slice(0,4)
+    .map(id=>root(e).getElementById?.(id)?.innerText||'').join(' '));
+  // A label's words without the words of the control it wraps.
+  const labelText=l=>{
+    let out='';
+    const walk=n=>{for(const c of n.childNodes){
+      if(c.nodeType===3)out+=c.data+' ';
+      else if(c.nodeType===1&&!/^(SELECT|TEXTAREA|INPUT|BUTTON|SCRIPT|STYLE|OPTION)$/.test(c.tagName))walk(c);
+    }};
+    walk(l);return clean(out);
+  };
+  // In a table or a pair of siblings, the cell before names the one after.
+  const cellName=e=>{
+    const cell=e.closest('td,th,dd');
+    if(cell){
+      if(cell.tagName==='DD'){let p=cell.previousElementSibling;while(p&&p.tagName==='DD')p=p.previousElementSibling;return p&&p.tagName==='DT'?clean(p.innerText):'';}
+      const row=cell.closest('tr'),table=cell.closest('table');
+      if(!row||cell.tagName==='TH'||cell.cellIndex<1)return '';
+      const first=clean(row.cells[0]?.innerText),head=table?.tHead?.rows[0]?.cells[cell.cellIndex];
+      return row.cells.length>2&&head?clean(first+' '+head.innerText):first;
+    }
+    const parent=e.parentElement,before=e.previousElementSibling;
+    if(parent&&before&&parent.children.length===2&&!before.matches('input,select,textarea,button,a')&&!own(parent))return clean(before.innerText);
+    return '';
+  };
+  const controlName=e=>refs(e,'aria-labelledby')||clean(attribute(e,'aria-label'))
+    ||clean(Array.from(e.labels||[]).map(labelText).join(' '))||clean(attribute(e,'placeholder'))||clean(attribute(e,'title'))||cellName(e);
+  const buttonName=e=>refs(e,'aria-labelledby')||clean(attribute(e,'aria-label'))||clean(e.innerText)
+    ||(e.tagName==='INPUT'?clean(e.value||(e.type==='submit'?'Submit':e.type==='reset'?'Reset':'')):'')
+    ||clean(Array.from(e.querySelectorAll('img[alt],svg title')).map(i=>attribute(i,'alt')||i.textContent).join(' '))||clean(attribute(e,'title'));
+  const group=e=>{
+    for(let g=e.parentElement;g;g=g.parentElement){
+      if(g.tagName==='FIELDSET'){const l=Array.from(g.children).find(c=>c.tagName==='LEGEND');if(l)return clean(l.innerText).slice(0,80);}
+      if(g.matches('[role=group],[role=radiogroup],[role=region],[role=dialog],dialog,section,form,article')){
+        const n=refs(g,'aria-labelledby')||clean(attribute(g,'aria-label'))||clean(g.querySelector('h1,h2,h3,h4,h5,h6,legend')?.innerText);
+        if(n)return n.slice(0,80);
+      }
+    }
+    return '';
+  };
+  const words=terms.map(t=>t.toLowerCase());
+  const score=(...parts)=>{const text=' '+parts.join(' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ';return words.reduce((n,w)=>n+(text.includes(' '+w+' ')?1:0),0);};
+  const all=[];
+  const walk=(node,path,shadow)=>{
+    let index=0;
+    for(const e of node.children){
+      if(all.length>=20000)return;
+      const at=[...path,index++];
+      all.push([e,at,shadow]);
+      if(e.shadowRoot)walk(e.shadowRoot,[...at,'s'],true);
+      walk(e,at,shadow);
+    }
+  };
+  walk(document,[],false);
+  const counts={id:new Map(),name:new Map(),'data-testid':new Map()};
+  for(const [e,,shadow] of all)if(!shadow)for(const n in counts){const v=attribute(e,n);if(v)counts[n].set(v,(counts[n].get(v)||0)+1);}
+  let signIn=false,order=0;
+  for(const [e,at,shadow] of all){
+    const tag=e.tagName.toLowerCase(),role=attribute(e,'role')||'';
+    if(['script','style','meta','link','object','embed','noscript','template','head','title','option','optgroup'].includes(tag))continue;
+    if(!visible(e))continue;
+    if(tag==='iframe'||tag==='frame'){if(frames.length<8)frames.push(at.join('/'));continue;}
+    const type=(attribute(e,'type')||'').toLowerCase();
+    if(type==='password'){signIn=true;continue;}
+    if(['hidden','file'].includes(type)||/password|one-time-code|cc-/.test(attribute(e,'autocomplete')||''))continue;
+    if(e.disabled||attribute(e,'aria-disabled')==='true'||e.closest('[contenteditable="false"]')&&!e.closest('[contenteditable="false"] button'))continue;
+    let selector=null;
+    if(!shadow)for(const [n,prefix] of [['id','dom_id:'],['name','name:'],['data-testid','']]){
+      const v=attribute(e,n);
+      if(safe(v)&&counts[n].get(v)===1){selector=prefix+v;break;}
+    }
+    selector=selector||'path:'+at.join('/');
+    let kind=null,options=[],labels=[],text='',checked=null,label='',extra=0;
+    const editable=e.isContentEditable&&!e.parentElement?.isContentEditable;
+    if(tag==='input'&&['checkbox','radio'].includes(type)){kind='checkbox';checked=e.checked;label=controlName(e);}
+    else if(['checkbox','switch','radio','menuitemcheckbox','menuitemradio'].includes(role)&&/^(true|false)$/.test(attribute(e,'aria-checked')||'')){
+      kind='checkbox';checked=attribute(e,'aria-checked')==='true';label=controlName(e)||clean(e.innerText);picked.add(e);}
+    else if(tag==='select'&&!e.multiple){
+      kind='select';label=controlName(e);
+      let list=Array.from(e.options).filter(o=>!o.disabled&&!o.closest('optgroup[disabled]')&&o.value.length<=256);
+      if(list.length>32){
+        const ranked=list.map((o,i)=>[score(o.value,o.label),i,o]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,32).sort((a,b)=>a[1]-b[1]);
+        extra=list.length-32;list=ranked.map(r=>r[2]);
+      }
+      options=list.map(o=>o.value);labels=list.map(o=>clean(o.label||o.text).slice(0,256));
+      if(labels.every((l,i)=>l===options[i]))labels=[];
+    }
+    else if(!e.readOnly&&(tag==='textarea'||editable||['textbox','searchbox'].includes(role)&&e.isContentEditable
+        ||tag==='input'&&['','text','search','number','email','tel','url','date','time','month','week','datetime-local'].includes(type))){
+      kind='edit';label=controlName(e);if(editable)picked.add(e);}
+    else if(tag==='button'||tag==='input'&&['submit','button','reset','image'].includes(type)||tag==='a'&&e.hasAttribute('href')||tag==='summary'
+        ||['button','link','tab','menuitem'].includes(role)){
+      kind='button';label=buttonName(e);picked.add(e);if(!label)continue;}
+    else if(own(e)&&e.innerText&&!['label','legend'].includes(tag)){
+      let inside=false;for(let p=e.parentElement;p;p=p.parentElement)if(picked.has(p)){inside=true;break;}
+      if(inside)continue;
+      text=e.innerText;if(text.length>512)continue;
+      kind='text';picked.add(e);
+      label=refs(e,'aria-labelledby')||clean(attribute(e,'aria-label'))||clean(attribute(e,'title'))||cellName(e);
+      if(!label){const pair=/^\s*([^:\n]{1,80}):\s*\S/.exec(text);if(pair)label=clean(pair[1]);}
+    }
+    if(!kind)continue;
+    const where=group(e);
+    const row={at:at.join('/'),selector,kind,label:label.slice(0,256),text,options,checked};
+    if(labels.length)row.option_labels=labels;
+    if(where)row.group=where;
+    if(['date','time','number','month','week','datetime-local'].includes(type)&&kind==='edit')row.format=type;
+    if(extra)row.more_options=extra;
+    (kind==='text'?texts:interactive).push([score(label,text,where,labels.join(' ')),order++,row]);
+  }
+  // Names repeated anywhere on the page stay ambiguous even when trimmed.
+  const seen=new Map();
+  for(const [,,r] of [...interactive,...texts])if(r.label){const k=r.kind+'|'+fold(r.label);seen.set(k,(seen.get(k)||0)+1);}
+  for(const [,,r] of [...interactive,...texts]){const n=r.label?seen.get(r.kind+'|'+fold(r.label)):1;if(n>1)r.twins=n;}
+  const best=(rows,n)=>rows.sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,n).sort((a,b)=>a[1]-b[1]);
+  const controls=[...best(interactive.slice(),48),...best(texts.slice(),40)].sort((a,b)=>a[1]-b[1]);
+  return {controls,frames,sign_in:signIn,omitted:interactive.length+texts.length-controls.length};
+}"""
+
+# Lets the runtime wait out short timers a page starts in reaction to an edit.
+PENDING=r"""(()=>{
+  const set=window.setTimeout,clear=window.clearTimeout,due=new Map();
+  window.setTimeout=function(callback,delay,...args){
+    const wait=Number(delay)||0;
+    if(typeof callback!=='function'||wait>3000)return set.call(window,callback,delay,...args);
+    const id=set.call(window,(...given)=>{due.delete(id);return callback.apply(window,given);},delay,...args);
+    due.set(id,performance.now()+wait);
+    return id;
+  };
+  window.clearTimeout=function(id){due.delete(id);return clear.call(window,id);};
+  Object.defineProperty(window,'__opendive_due',{value:()=>due.size?Math.max(1,Math.max(...due.values())-performance.now()):0});
+})()"""
+
+RESOLVE=r"""path=>{
+  let node=document;
+  for(const step of path){node=step==='s'?node?.shadowRoot:node?.children?.[step];if(!node)return null;}
+  return node.nodeType===1?node:null;
+}"""
 
 def origin(url):
     if not isinstance(url,str) or len(url)>2048 or any(ord(c)<33 or ord(c)>126 for c in url) or "\\" in url:
@@ -186,6 +340,21 @@ class Browser:
         self.closed_tabs=set()
         self.opening_events=None
         self.popup_url=None
+        self.max_steps=MAX_STEPS
+        self.inflight=set()
+        self.dialogs=[]
+    def _watch(self,context):
+        """Track what the page still has under way, for `settle`."""
+        context.add_init_script(PENDING)
+        def begin(request):
+            if request.resource_type in ("document","xhr","fetch"):self.inflight.add(request)
+        context.on("request",begin)
+        context.on("requestfinished",lambda request:self.inflight.discard(request))
+        context.on("requestfailed",lambda request:self.inflight.discard(request))
+        def dialog(d):
+            self.dialogs.append(f"{d.type}: {d.message}"[:200])
+            d.dismiss()
+        context.on("dialog",dialog)
     def allowed_url(self,url):
         try:return origin(url)==self.allowed
         except (ValueError,TypeError):return False
@@ -227,7 +396,17 @@ class Browser:
                         self._local_route(r)
                         return
                     response=r.fetch(max_redirects=0,timeout=1500)
-                    if 300<=response.status<400 or not self.allowed_url(response.url):
+                    if 300<=response.status<400:
+                        # A form may answer with a redirect. Start it as a new
+                        # navigation, so that it is checked like any other.
+                        from urllib.parse import urljoin
+                        target=urljoin(r.request.url,response.headers.get("location",""))
+                        if r.request.is_navigation_request() and response.status in (301,302,303) and self.allowed_url(target):
+                            r.fulfill(status=200,content_type="text/html",body="<script>location.replace("+json.dumps(target).replace("<","\\u003c")+")</script>")
+                        else:
+                            self.blocked.append("redirect")
+                            r.abort()
+                    elif not self.allowed_url(response.url):
                         self.blocked.append("redirect")
                         r.abort()
                     else:
@@ -250,6 +429,7 @@ class Browser:
                 self.blocked.append("websocket")
                 ws.close()
             self.context.route_web_socket("**/*",websocket)
+            if self.transport=="playwright":self._watch(self.context)
             self.page=self.context.new_page()
             self.tabs["main"]=self.page
             self.context.on("page",lambda p:self._unexpected_page(p))
@@ -501,6 +681,11 @@ class Browser:
     def locator(self,s):
         # Only fixed exact attribute, accessible role or label queries.
         # Retain a concrete handle, not an auto-retrying action locator.
+        if s.startswith("path:"):
+            node=self.resolve_path(s)
+            try:self.revalidate(node,s)
+            except Exception:node.dispose();raise
+            return node
         loc=self.semantic_locator(s)
         if loc is not None:
             if loc.count()!=1:raise ValueError("missing or ambiguous semantic target")
@@ -515,8 +700,133 @@ class Browser:
             for node in nodes:node.dispose()
             raise ValueError("missing or ambiguous target")
         return nodes[0]
+    @staticmethod
+    def path_steps(s):
+        if not re.fullmatch(r"path:(\d{1,5}|f|s)(/(\d{1,5}|f|s)){0,63}",s):raise ValueError("invalid path selector")
+        segments=[[]]
+        for step in s[5:].split("/"):
+            if step=="f":segments.append([])
+            else:segments[-1].append(step if step=="s" else int(step))
+        if len(segments)>4 or not all(segments):raise ValueError("invalid frame path")
+        return segments
+    def resolve_path(self,s):
+        """The element at an exact place in the document and its own frames."""
+        frame=self.page.main_frame
+        segments=self.path_steps(s)
+        for index,segment in enumerate(segments):
+            node=frame.evaluate_handle(RESOLVE,segment).as_element()
+            if node is None:raise ValueError("missing target")
+            if index+1==len(segments):return node
+            child=node.content_frame()
+            node.dispose()
+            if child is None or not self.allowed_frame(child):raise ValueError("frame origin denied")
+            frame=child
+    def allowed_frame(self,frame):
+        """Same-site documents, and documents written into the page itself."""
+        return self.allowed_url(frame.url) or frame.url in ("about:srcdoc","about:blank") and (
+            frame.parent_frame is None or self.allowed_url(frame.parent_frame.url) or self.allowed_frame(frame.parent_frame))
+    def inventory(self,terms):
+        """Every frame's controls and text, most relevant first when trimmed."""
+        rows=[];sign_in=False;omitted=0;seen=0;names={}
+        fold=lambda row:(row["kind"],re.sub(r"(\s*(\*|:|\(required\)|\(optional\)))+$","",row["label"].lower()))
+        pending=[(self.page.main_frame,"",0)]
+        while pending:
+            frame,prefix,depth=pending.pop(0)
+            seen+=1
+            found=frame.evaluate(INVENTORY,terms)
+            sign_in=sign_in or found["sign_in"];omitted+=found["omitted"]
+            # Each document counted its own repeated names, trimmed ones included.
+            counted={fold(row):row.pop("twins",1) for _,_,row in found["controls"] if row["label"]}
+            for name,count in counted.items():names[name]=names.get(name,0)+count
+            for score,_,row in found["controls"]:
+                place=row.pop("at")
+                # An ID is unique only within its own document.
+                if prefix:row["selector"]="path:"+prefix+place
+                rows.append((score,len(rows),row))
+            for at in found["frames"]:
+                if depth>=3 or seen+len(pending)>=MAX_FRAMES:omitted+=1;continue
+                node=self.resolve_path("path:"+prefix+at) if prefix else frame.evaluate_handle(RESOLVE,[x if x=="s" else int(x) for x in at.split("/")]).as_element()
+                child=node.content_frame() if node else None
+                if node:node.dispose()
+                if child is not None and self.allowed_frame(child):pending.append((child,prefix+at+"/f/",depth+1))
+                else:omitted+=1
+        for _,_,row in rows:
+            count=names.get(fold(row),0)
+            if row["label"] and count>1:row["twins"]=min(255,count)
+        # Keep the reply within its frame and the planner's payload budget.
+        while len(rows)>88 or len(json.dumps([row for _,_,row in rows]).encode())>28000:
+            rows.remove(min(rows,key=lambda item:(item[0],-item[1])));omitted+=1
+        return {"controls":[row for _,_,row in rows],"sign_in":sign_in,"omitted":omitted}
+    def settle(self,limit=3.0):
+        """Wait for short timers and requests the page started. True if quiet."""
+        from playwright.sync_api import Error as BrowserError
+        deadline=time.monotonic()+limit
+        quiet=0
+        while True:
+            try:due=self.page.evaluate("()=>window.__opendive_due?.()||0")
+            except BrowserError:
+                due=1
+                try:self.page.wait_for_load_state("domcontentloaded",timeout=1500)
+                except BrowserError:pass
+            quiet=quiet+1 if due<=0 and not self.inflight else 0
+            if quiet>=2:return True
+            if time.monotonic()>=deadline:return False
+            self.page.wait_for_timeout(min(60,max(15,due)))
+    def visible_text(self):
+        """Short visible text, to tell what a press changed."""
+        found=self.inventory([])
+        return [text for row in found["controls"] for text in ([row["text"][:200]] if row["text"] else [row["kind"]+" "+row["label"][:120]])]
+    def press(self,action):
+        """Press one pinned control and report what visibly changed."""
+        node=self.locator(action["id"])
+        try:
+            target=node.evaluate("""el=>{
+                const role=el.getAttribute('role')||'',tag=el.tagName,type=(el.getAttribute('type')||'').toLowerCase();
+                if(!(tag==='BUTTON'||tag==='SUMMARY'||tag==='A'&&el.hasAttribute('href')||tag==='INPUT'&&['submit','button','reset','image'].includes(type)
+                    ||['button','link','tab','menuitem'].includes(role)))return {ok:false};
+                if(el.disabled||el.getAttribute('aria-disabled')==='true')return {ok:false};
+                return {ok:true,href:tag==='A'?el.href:'',download:tag==='A'&&el.hasAttribute('download')};
+            }""")
+            if not target["ok"]:raise ValueError("this control cannot be pressed")
+            if target["download"]:raise ValueError("downloads are unavailable")
+            if target["href"] and not target["href"].startswith("javascript:") and not self.allowed_url(target["href"].split("#",1)[0]):
+                raise ValueError("this link leaves the approved site")
+            before,url=self.visible_text(),self.page.url
+            self.dialogs=[];self.opening_events=[]
+            self.revalidate(node,action["id"])
+            start=time.perf_counter_ns()
+            node.click(no_wait_after=True)
+            dispatched=time.perf_counter_ns()
+        finally:
+            node.dispose()
+        settled=self.settle()
+        opened,self.opening_events=self.opening_events,None
+        if len(opened)>1:raise RuntimeError("the press opened several windows")
+        if opened:
+            # Follow the one tab a link opened, if it stays on the site.
+            page=opened[0]
+            page.wait_for_load_state("domcontentloaded",timeout=5000)
+            if not self.allowed_url(page.url):raise RuntimeError("the press opened a page outside the approved site")
+            self.page=page
+            self.tabs={"main":page}
+            settled=self.settle()
+        if not self.allowed_url(self.page.url):raise RuntimeError("the press left the approved site")
+        after=self.visible_text()
+        added=[text for text in after if text not in before]
+        removed=[text for text in before if text not in after]
+        return start,dispatched,{"settled":settled,"changed":bool(added or removed or self.page.url!=url or self.dialogs),
+            "added":added[:24],"removed":len(removed),"url":self.page.url,"title":self.page.title()[:160],"dialogs":self.dialogs[:4]}
     def revalidate(self,node,s):
         if not self.allowed_url(self.page.url):raise ValueError("page origin denied")
+        if s.startswith("path:"):
+            again=self.resolve_path(s)
+            try:same=node.evaluate("(el,other)=>el===other&&el.isConnected",again)
+            finally:again.dispose()
+            if not same:raise ValueError("stale DOM target")
+            if node.evaluate("""el=>!!el.closest('[inert],[aria-hidden="true"]')||
+                ['password','hidden','file'].includes((el.getAttribute('type')||'').toLowerCase())""") or not node.is_visible():
+                raise ValueError("unsafe DOM target")
+            return
         loc=self.semantic_locator(s)
         if loc is not None:
             # A newly resolved matching node is not authority to act.
@@ -740,12 +1050,12 @@ class Browser:
             self.bad=True
             raise
     def _execute(self,a,approve,pin):
-        if self.steps>=MAX_STEPS:raise ValueError("step budget exceeded")
+        if self.steps>=self.max_steps:raise ValueError("step budget exceeded")
         if not isinstance(a,dict):raise ValueError("invalid action")
         kind=a.get("type")
         if pin!="exact" and (pin not in ("bind","reuse") or kind not in ("check","uncheck","fill","drag_transition")):
             raise ValueError("invalid session input contract")
-        schemas={"inspect_route":{"type","ids","capability"},"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"observe":{"type"},"scroll_into_view":{"type","id"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
+        schemas={"inspect_route":{"type","ids","capability"},"inspect_selectors":{"type","ids"},"inspect_controls":{"type"},"press":{"type","id"},"settle":{"type"},"observe":{"type"},"scroll_into_view":{"type","id"},"open":{"type","url"},"finish":{"type"},"navigate":{"type","url","expected_title"},"read":{"type","id","expected"},
                  "fill":{"type","id","value"},"click":{"type","id","verify_id","expected"},
                  "api_get":{"type","url","expected"}, "select":{"type","id","value"},
                  "check":{"type","id"},"uncheck":{"type","id"},
@@ -761,8 +1071,13 @@ class Browser:
                  "drag_transition":{"type","id","destination","verify_id","before","expected"},
                  "spa_transition":{"type","id","verify_id","before","expected","url"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
+        if kind=="inspect_controls" and "terms" in a:
+            schemas[kind]={"type","terms"}
+            if not isinstance(a["terms"],list) or len(a["terms"])>64 or not all(isinstance(t,str) and 0<len(t)<=64 for t in a["terms"]):
+                raise ValueError("invalid inventory terms")
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
+            if k=="terms":continue
             if k=="ids" and kind in ("inspect_selectors","inspect_route"):
                 if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
                     raise ValueError("invalid selector inspection")
@@ -810,46 +1125,12 @@ class Browser:
         proxy_start=self.proxy.counts() if self.proxy else None
         details={}
         if kind=="inspect_controls":
-            # Fixed semantic inspection; never execute model-generated JS.
-            # Refuse incomplete oversized inventories. No current input values.
-            controls=self.page.evaluate(r"""() => {
-              const all=Array.from(document.querySelectorAll('[id],[name],[data-testid]'));
-              if(all.length>256)throw Error('control discovery budget');
-              const result=[];
-              const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible'&&!e.closest('[hidden],[inert],[aria-hidden="true"]');
-              const safe=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(s);
-              const clean=s=>String(s||'').replace(/[\x00-\x1f\x7f]/g,' ').trim();
-              for(const e of all){
-                if(!visible(e)||e.disabled||e.closest('[contenteditable="false"]'))continue;
-                const tag=e.tagName.toLowerCase(),typ=(e.getAttribute('type')||'').toLowerCase();
-                if(['password','hidden','file'].includes(typ)||['script','style','meta','link','iframe','object','embed'].includes(tag))continue;
-                let selector=null;
-                for(const [attr,prefix] of [['id','dom_id:'],['name','name:'],['data-testid','']]){
-                  const v=e.getAttribute(attr);
-                  if(safe(v)&&all.filter(n=>n.getAttribute(attr)===v).length===1){selector=prefix+v;break;}
-                }
-                if(selector===null)continue;
-                let kind=null,options=[],text='',checked=null;
-                if(tag==='input'&&typ==='checkbox'){kind='checkbox';checked=e.checked;}
-                else if(tag==='select'&&!e.multiple){
-                  kind='select';options=Array.from(e.options).filter(o=>!o.disabled).map(o=>o.value);
-                  if(options.length>32||options.some(v=>v.length>256))throw Error('option budget');
-                }
-                else if((tag==='textarea'||tag==='input'&&['','text','search','number','email','tel','url'].includes(typ))&&!e.readOnly){kind='edit';}
-                else if(['p','span','div','h1','h2','h3','h4','td','th','output',
-                         'main','article','section','aside','header','footer','label','li','summary'].includes(tag)&&
-                         e.children.length===0&&!e.isContentEditable){
-                  kind='text';text=e.innerText;if(text.length>512)continue;
-                }
-                if(!kind)continue;
-                const label=clean(e.getAttribute('aria-label')||Array.from(e.labels||[]).map(l=>l.innerText).join(' ')||e.getAttribute('placeholder')||e.getAttribute('title')||'').slice(0,256);
-                result.push({selector,kind,label,text,options,checked});
-                if(result.length>64)throw Error('control inventory budget');
-              }
-              return result;
-            }""")
-            details["controls"]=controls
+            details=self.inventory(a.get("terms",[]))
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+        elif kind=="press":
+            start,dispatch_end,details=self.press(a);dispatch=dispatch_end-start
+        elif kind=="settle":
+            details={"settled":self.settle()};dispatch_end=perf_counter_ns();dispatch=0
         elif kind=="inspect_route":
             counts=[]
             for selector in a["ids"]:
@@ -911,10 +1192,12 @@ class Browser:
             details={"authorization":"observation_only","task_outcome_verified":False}
         elif kind in ("navigate","open"):
             response=self.page.goto(a["url"],wait_until="domcontentloaded")
-            if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"]:raise RuntimeError("navigation failed")
+            if response is None or not response.ok or not self.allowed_url(self.page.url) or self.page.url!=a["url"] and self.transport!="site":raise RuntimeError("navigation failed")
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             if self.proxy and self.proxy.counts()[0]<=proxy_start[0]:raise RuntimeError("navigation bypassed origin proxy")
-            if kind=="navigate" and self.page.title()!=a["expected_title"]:raise RuntimeError("title postcondition failed")
+            if self.transport in ("site","playwright"):self.settle()
+            if kind=="navigate" and self.page.title()!=a["expected_title"] and not (self.transport=="site" and not a["expected_title"]):raise RuntimeError("title postcondition failed")
+            if self.transport=="site":details={"url":self.page.url,"title":self.page.title()[:160]}
             if kind=="open":details={"url":self.page.url,"title":self.page.title()[:160],"authorization":"observation_only","task_outcome_verified":False}
         elif kind in ("open_tab","open_popup","switch_tab","close_tab"):
             details=self._tab_step(a)
@@ -956,7 +1239,8 @@ class Browser:
             start=perf_counter_ns()
             matched=loc.evaluate("""(el, expected) => {
                 const allowed = el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' && !el.multiple ||
-                    el.tagName === 'INPUT' && ['text','search','number','email','tel','url'].includes(el.type);
+                    el.tagName === 'INPUT' && ['text','search','number','email','tel','url','date','time','month','week','datetime-local'].includes(el.type);
+                if (el.isContentEditable) return el.innerText.trim() === expected;
                 if (!allowed || el.readOnly || /password|one-time-code|cc-/.test(el.autocomplete || ''))
                     throw Error('unsupported value probe');
                 return el.value === expected;
@@ -970,19 +1254,24 @@ class Browser:
             if (loc.get_attribute("type") or "").lower() in ("password","hidden","file") or not loc.is_visible() or not loc.is_editable():raise ValueError("unsafe fill target")
             self.revalidate(loc,a["id"])
             self.control_pin(a,pin,loc)
+            if loc.evaluate("(el,value)=>{if(el.tagName!=='INPUT')return false;const probe=el.cloneNode();probe.value=value;return probe.value!==value;}",a["value"]):raise ValueError("the field does not accept this value")
             start=perf_counter_ns();loc.fill(a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
-            if loc.input_value()!=a["value"]:raise RuntimeError("fill readback failed")
+            if not loc.evaluate("(el,value)=>(el.isContentEditable?el.innerText.trim():el.value)===value",a["value"]):raise RuntimeError("fill readback failed")
         elif kind in ("check","uncheck","check_key","uncheck_key"):
             loc=self.locator(a["id"])
-            if loc.get_attribute("type")!="checkbox" or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
+            native=loc.get_attribute("type") in ("checkbox","radio")
+            if not (native or loc.evaluate("""el=>['checkbox','switch','radio','menuitemcheckbox','menuitemradio'].includes(el.getAttribute('role'))&&
+                    /^(true|false)$/.test(el.getAttribute('aria-checked')||'')""")) or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
             target=kind in ("check","check_key")
+            if not target and "radio" in (loc.get_attribute("type"),loc.get_attribute("role")):raise ValueError("choose another option instead of clearing a radio button")
             if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
             self.revalidate(loc,a["id"])
             self.control_pin(a,pin,loc)
             start=perf_counter_ns()
             if kind.endswith("_key"):loc.press("Space")
-            else:loc.set_checked(target)
+            elif native:loc.set_checked(target)
+            else:loc.click()
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if loc.is_checked()!=target:raise RuntimeError("checkbox readback failed")

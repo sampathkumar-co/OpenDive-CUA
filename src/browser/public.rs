@@ -97,7 +97,7 @@ pub(super) fn source()->Result<String>{
 }
 #[test]
 fn public_grants(){
-    assert!(source().unwrap().len()<131072);
+    assert!(source().unwrap().len()<196608);
     let primary="https://example.org";
     let g=Grant{enabled:true,urls:vec![format!("{primary}/"),"https://example.com/a".into()],..Default::default()};
     assert!(g.validate(primary,false).is_ok());

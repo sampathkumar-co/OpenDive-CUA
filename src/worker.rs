@@ -19,6 +19,7 @@ enum Request{
     SkillCloud{query:crate::skills::SkillQuery,repair:bool},
     RecoveryCloud{query:crate::adaptive::RecoveryQuery,repair:bool},
     ReadReview{query:crate::adaptive::read_review::ReadReview},
+    CoverageReview{query:crate::adaptive::read_review::CoverageReview},
     BrowserObjectiveCloud{query:crate::adaptive::goal_agent::ObjectiveQuery,profile:Option<crate::planner::escalation::Profile>},
     ResearchSupport{query:crate::adaptive::goal_agent::ResearchSupportQuery,profile:Option<crate::planner::escalation::Profile>},
     ObjectiveDiscovery{intent:String,scope:crate::adaptive::goal_agent::DiscoveryScope,discover_destination:bool},
@@ -33,7 +34,8 @@ enum Reply{
     Value{value:Value},
     Error{message:String},
     ProviderUnavailable{http_code:u16},
-    PlanningHttp{code:u16,retry_after_secs:Option<u64>},
+    PlanningHttp{code:u16,retry_after_secs:Option<u64>,quota:bool},
+    PlanningTransport{},
     InvalidPlanningReply{message:String,usage:Value},
 }
 struct Running{
@@ -212,7 +214,8 @@ fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
         Reply::Value{value}=>Ok(value),
         Reply::Error{message}=>bail!("{message}"),
         Reply::ProviderUnavailable{http_code}=>Err(crate::perception_provider::Unavailable(http_code).into()),
-        Reply::PlanningHttp{code,retry_after_secs}=>Err(crate::planner::PlanningHttp{code,retry_after_secs}.into()),
+        Reply::PlanningHttp{code,retry_after_secs,quota}=>Err(crate::planner::PlanningHttp{code,retry_after_secs,quota}.into()),
+        Reply::PlanningTransport{}=>Err(crate::planner::PlanningTransport.into()),
         Reply::InvalidPlanningReply{message,usage}=>Err(crate::planner::InvalidPlanningReply{message,usage}.into()),
     }
 }
@@ -297,6 +300,10 @@ pub(crate) fn read_review(query:&crate::adaptive::read_review::ReadReview,cancel
     query.validate()?;
     planning_reply(&Request::ReadReview{query:query.clone()},cancel)
 }
+pub(crate) fn coverage_review(query:&crate::adaptive::read_review::CoverageReview,cancel:&Cancel)->Result<crate::adaptive::read_review::CoverageDecision>{
+    query.validate()?;
+    planning_reply(&Request::CoverageReview{query:query.clone()},cancel)
+}
 pub(crate) fn research_support(query:&crate::adaptive::goal_agent::ResearchSupportQuery,cancel:&Cancel,
     profile:Option<crate::planner::escalation::Profile>)
     ->Result<crate::adaptive::goal_agent::ResearchDecision>{
@@ -327,6 +334,7 @@ fn perform(req:Request)->Result<Value>{
         Request::SkillCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::skill_cloud(&query,repair)?)?),
         Request::RecoveryCloud{query,repair}=>Ok(serde_json::to_value(crate::planner::recovery_cloud(&query,repair)?)?),
         Request::ReadReview{query}=>Ok(serde_json::to_value(crate::planner::read_review(&query)?)?),
+        Request::CoverageReview{query}=>Ok(serde_json::to_value(crate::planner::coverage_review(&query)?)?),
         Request::BrowserObjectiveCloud{query,profile}=>Ok(serde_json::to_value(crate::planner::browser_objective_cloud(&query,profile.as_ref())?)?),
         Request::ResearchSupport{query,profile}=>Ok(serde_json::to_value(crate::planner::research_support(&query,profile.as_ref())?)?),
         Request::ObjectiveDiscovery{intent,scope,discover_destination}=>Ok(serde_json::to_value(
@@ -404,7 +412,9 @@ pub fn entry()->Result<()>{
             if let Some(status)=e.downcast_ref::<crate::perception_provider::Unavailable>(){
                 Reply::ProviderUnavailable{http_code:status.0}
             }else if let Some(status)=e.downcast_ref::<crate::planner::PlanningHttp>(){
-                Reply::PlanningHttp{code:status.code,retry_after_secs:status.retry_after_secs}
+                Reply::PlanningHttp{code:status.code,retry_after_secs:status.retry_after_secs,quota:status.quota}
+            }else if e.is::<crate::planner::PlanningTransport>(){
+                Reply::PlanningTransport{}
             }else if let Some(invalid)=e.downcast_ref::<crate::planner::InvalidPlanningReply>(){
                 Reply::InvalidPlanningReply{message:invalid.message.clone(),usage:invalid.usage.clone()}
             }else{Reply::Error{message:format!("{e:#}")}}
@@ -634,7 +644,7 @@ impl PersistentDesktop {
         let value=match serde_json::from_slice::<Reply>(&bytes)?{
             Reply::Value{value}=>value,
             Reply::Error{message}=>bail!("{message}"),
-            Reply::ProviderUnavailable{..}|Reply::PlanningHttp{..}|Reply::InvalidPlanningReply{..}=>bail!("unexpected desktop worker reply"),
+            Reply::ProviderUnavailable{..}|Reply::PlanningHttp{..}|Reply::PlanningTransport{}|Reply::InvalidPlanningReply{..}=>bail!("unexpected desktop worker reply"),
         };
         self.count+=1;
         let expected_pid=self.running.child.as_ref().context("missing desktop worker")?.id();

@@ -8,7 +8,7 @@ use serde::{de::DeserializeOwned,Serialize};
 use std::time::{Duration,Instant};
 
 pub(super) fn limiter()->Result<u8>{
-    limiter_with_default(2)
+    limiter_with_default(3)
 }
 
 pub(super) fn limiter_with_default(default:u8)->Result<u8>{
@@ -23,13 +23,24 @@ pub(super) fn limiter_with_default(default:u8)->Result<u8>{
     }
 }
 
-/// A brief provider outage. Rate limits and long delays are never retried.
-pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{
+/// Longest pause taken on a provider's behalf. A longer one ends the task with
+/// its verified work kept, so it can be run again later.
+const LONGEST_WAIT:u64=10;
+/// Brief outages one exchange may wait out. Each still spends an objective call.
+const TRANSIENT_RETRIES:u8=2;
+
+/// How long to wait out a brief provider fault: a rate limit, an overloaded or
+/// failing server, or a lost connection. An exhausted quota is not one.
+pub(super) fn recovery_delay(error:&anyhow::Error)->Option<Duration>{transient_delay(error,0)}
+fn transient_delay(error:&anyhow::Error,attempt:u8)->Option<Duration>{
+    let backoff=Duration::from_millis(500<<(2*u32::from(attempt.min(2))));
+    if error.is::<crate::planner::PlanningTransport>(){return Some(backoff);}
     let status=error.downcast_ref::<crate::planner::PlanningHttp>()?;
-    match(status.code,status.retry_after_secs){
-        (503,None)=>Some(Duration::from_millis(500)),
-        (503,Some(seconds @ 0..=2))=>Some(Duration::from_secs(seconds)),
-        _=>None,
+    if status.quota||!matches!(status.code,408|429|500|502|503|504|529){return None;}
+    match status.retry_after_secs{
+        None=>Some(backoff),
+        Some(seconds) if seconds<=LONGEST_WAIT=>Some(Duration::from_secs(seconds).max(Duration::from_millis(100))),
+        Some(_)=>None,
     }
 }
 
@@ -78,12 +89,19 @@ pub(super) struct Exchange<'r,Q,P>{
     pub(super) valid:&'r dyn Fn(&Q,&P)->Result<()>,
 }
 
+/// A well-formed reply that does not do what the request asks. It earns the one
+/// corrected attempt, like a malformed reply.
+pub(super) fn rejected(message:impl std::fmt::Display)->anyhow::Error{
+    crate::planner::InvalidPlanningReply{message:message.to_string(),usage:json!({})}.into()
+}
+
 pub(super) struct Planning<'a>{
     cancel:&'a Cancel,
     phase:&'static str,
     budget:u8,
     calls:u8,
     retried:bool,
+    transient:u8,
     failures:u8,
     memory:Option<&'a PlanMemory>,
     escalation:Option<(Budget,&'a ObjectiveSession<'a>)>,
@@ -92,7 +110,7 @@ pub(super) struct Planning<'a>{
 impl<'a> Planning<'a>{
     /// One reply and at most one retry, for phases that observe nothing.
     pub(super) fn single(cancel:&'a Cancel,phase:&'static str,memory:Option<&'a PlanMemory>)->Self{
-        Self{cancel,phase,budget:2,calls:0,retried:false,failures:0,memory,escalation:None}
+        Self{cancel,phase,budget:2,calls:0,retried:false,transient:0,failures:0,memory,escalation:None}
     }
     pub(super) fn surface(cancel:&'a Cancel,phase:&'static str,budget:u8,memory:Option<&'a PlanMemory>,
         escalation:Budget,task:&'a ObjectiveSession<'a>)->Self{
@@ -127,18 +145,25 @@ impl<'a> Planning<'a>{
             let reply=(exchange.ask)(&query,repair,None);
             let failed_contract=match &reply{Ok(proposal)=>(exchange.abstained)(proposal),Err(error)=>rejected_contract(error)};
             if failed_contract{self.failures=self.failures.saturating_add(1);}
-            let delay=reply.as_ref().err().and_then(planning_retry_delay);
-            if let Some(delay)=delay.filter(|_|!self.retried&&!self.exhausted()&&self.cancel.planning_retry_available()){
+            let fault=reply.as_ref().err().and_then(|error|transient_delay(error,self.transient)).filter(|_|self.transient<TRANSIENT_RETRIES);
+            let delay=fault.or_else(||(failed_contract&&reply.is_err()&&!self.retried&&!self.exhausted()).then_some(Duration::ZERO))
+                .filter(|_|self.cancel.planning_retry_available());
+            if let Some(delay)=delay{
                 (exchange.retry)()?;
                 wait_for_planning_retry(self.cancel,delay)?;
                 ensure!(crate::planner::planning_destination()?==destination,"planning destination changed");
                 repair=failed_contract;
-                self.retried=true;
+                if fault.is_some(){
+                    // The provider planned nothing, so the surface keeps its budget.
+                    self.transient+=1;
+                    self.budget=self.budget.saturating_add(1);
+                }else{self.retried=true;}
                 if let Some(refresh)=exchange.refresh.as_mut(){
                     query=refresh()?;
                     (exchange.disclose)(&query)?;
                 }
-                println!("{}",json!({"event":"planning_retry","phase":self.phase,"repair":repair,"effect_dispatched":false}));
+                println!("{}",json!({"event":"planning_retry","phase":self.phase,"repair":repair,"provider_fault":fault.is_some(),
+                    "waited_ms":delay.as_millis(),"effect_dispatched":false}));
                 continue;
             }
             if let Some((budget,task))=self.escalation.as_mut().filter(|_|failed_contract){
@@ -166,7 +191,7 @@ mod tests{
     use std::cell::Cell;
 
     fn invalid()->anyhow::Error{InvalidPlanningReply{message:"bad".into(),usage:json!({})}.into()}
-    fn http(code:u16,retry_after_secs:Option<u64>)->anyhow::Error{PlanningHttp{code,retry_after_secs}.into()}
+    fn http(code:u16,retry_after_secs:Option<u64>)->anyhow::Error{PlanningHttp{code,retry_after_secs,quota:false}.into()}
 
     fn attempt(mut failures:Vec<anyhow::Error>,refuse_retry:bool,limit:u8)->(Result<String>,u8,Vec<bool>){
         let cancel=Cancel::default().with_planning_limit(limit).unwrap();
@@ -185,17 +210,21 @@ mod tests{
     }
 
     #[test]
-    fn one_transient_or_malformed_reply_recovers_and_a_second_stops(){
+    fn brief_faults_and_one_malformed_reply_recover_within_bounds(){
         assert_eq!(attempt(vec![invalid()],false,9).2,[false,true]);
-        assert_eq!(attempt(vec![http(503,Some(0))],false,9).2,[false,false]);
+        for fault in [http(503,Some(0)),http(429,Some(0)),http(500,Some(0)),http(504,Some(0))]{assert_eq!(attempt(vec![fault],false,9).2,[false,false]);}
+        // A fault does not use up the one correction, and neither is unlimited.
+        assert_eq!(attempt(vec![http(502,Some(0)),invalid()],false,9).2,[false,false,true]);
         let (result,calls,_)=attempt(vec![invalid(),invalid()],false,9);
         assert!(result.is_err()&&calls==2);
+        let (result,calls,_)=attempt(vec![http(503,Some(0)),http(503,Some(0)),http(503,Some(0)),http(503,Some(0))],false,9);
+        assert!(result.is_err()&&calls==3);
     }
 
     #[test]
-    fn limits_denials_and_exhausted_budgets_never_retry(){
-        for (failure,refuse,limit) in [(http(429,None),false,9),(http(503,Some(30)),false,9),(http(500,None),false,9),
-            (invalid(),true,9),(invalid(),false,1)]{
+    fn long_waits_denials_and_exhausted_budgets_never_retry(){
+        for (failure,refuse,limit) in [(http(503,Some(30)),false,9),(http(401,None),false,9),
+            (PlanningHttp{code:429,retry_after_secs:None,quota:true}.into(),false,9),(invalid(),true,9),(invalid(),false,1),(http(503,None),false,1)]{
             let (result,calls,_)=attempt(vec![failure],refuse,limit);
             assert!(result.is_err()&&calls==1);
         }

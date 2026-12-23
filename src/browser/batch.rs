@@ -465,7 +465,7 @@ fn classify(e:&anyhow::Error,in_flight:bool,cancel:&Cancel)->Stop{
 }
 fn browser_effect(action:&Action)->bool{
     !matches!(action,Action::Observe|Action::Read{..}|Action::ProbeText{..}|Action::ApiGet{..}
-        |Action::InspectRoute{..}|Action::InspectControls{}|Action::InspectSelectors{..}|Action::Finish)
+        |Action::InspectRoute{..}|Action::InspectControls{..}|Action::Settle|Action::InspectSelectors{..}|Action::Finish)
 }
 
 #[cfg(test)]

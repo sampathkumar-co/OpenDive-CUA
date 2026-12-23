@@ -1,5 +1,6 @@
 //! Typed, independently checked objectives for one approved browser document.
 use super::*;
+use super::wording::{self,Act,Kind,Reading};
 use super::coordinator::{AcceptanceKind,AcceptanceRequirement,AcceptanceSurface};
 use super::read_review::{in_request_order,presentable,Observation,ReadReview};
 use crate::browser::Action as BrowserAction;
@@ -43,7 +44,13 @@ pub(crate) struct ObjectiveQuery{
     rejected_answer:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     quotation:Option<bool>,
+    /// Why the runtime refused the previous plan for this same page.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    rejected:Option<String>,
 }
+
+/// Fields, choices, presses and reads one page may take part in.
+const MAX_GOALS_PER_PAGE:usize=12;
 
 impl ObjectiveQuery{
     pub(crate) fn research_pages(&self)->usize{self.research.len()}
@@ -85,7 +92,7 @@ impl ObjectiveQuery{
             return Ok(());
         }
         self.observation.validate()?;
-        ensure!(!self.repair&&self.rejected_answer.is_none()&&self.verified_requirements.len()<=4,"invalid browser objective metadata");
+        ensure!(!self.repair&&self.rejected_answer.is_none()&&self.verified_requirements.len()<=MAX_GOALS_PER_PAGE,"invalid browser objective metadata");
         Ok(())
     }
 }
@@ -97,6 +104,8 @@ pub(crate) enum FieldGoal{
     FillFromFile{label:String,path:String},
     Select{label:String,value:String},
     Checkbox{label:String,checked:bool},
+    /// `expect` is the visible outcome the user stated, if any.
+    Press{label:String,#[serde(default,skip_serializing_if="Option::is_none")] expect:Option<String>},
     Read{label:String,#[serde(default,skip_serializing_if="Option::is_none")] output:Option<String>},
 }
 
@@ -104,30 +113,44 @@ impl FieldGoal{
     fn label(&self)->&str{
         match self{
             Self::Fill{label,..}|Self::FillFromFile{label,..}|Self::Select{label,..}
-                |Self::Checkbox{label,..}|Self::Read{label,..}=>label,
+                |Self::Checkbox{label,..}|Self::Press{label,..}|Self::Read{label,..}=>label,
         }
     }
 
-    /// The text the instruction must contain for this change, if it has one.
-    fn literal(&self)->Option<&str>{
-        match self{
-            Self::Fill{value,..}|Self::Select{value,..}=>Some(value),
-            Self::FillFromFile{path,..}=>Some(path),
-            Self::Checkbox{..}|Self::Read{..}=>None,
-        }
+    /// What this change is, in the words the instruction would use.
+    fn act<'g>(&'g self,controls:&'g [BrowserControl],intent:&str)->Option<Act<'g>>{
+        let label=self.label();
+        Some(match self{
+            Self::Fill{value,..}=>Act{kind:Kind::Put,label,value:Some(value)},
+            Self::FillFromFile{path,..}=>Act{kind:Kind::Put,label,value:Some(path)},
+            // "Set Region to North Dakota" chooses the option whose value is ND.
+            Self::Select{value,..}=>{
+                let shown=self.resolve(controls,intent).ok().and_then(|control|control.option_value(value).and_then(|stored|
+                    [control.option_text(stored),Some(stored)].into_iter().flatten().find(|text|wording::states(intent,text))));
+                Act{kind:Kind::Put,label,value:Some(shown.unwrap_or(value))}
+            }
+            Self::Checkbox{checked,..}=>Act{kind:Kind::State(*checked),label,value:None},
+            Self::Press{expect,..}=>Act{kind:Kind::Press,label,value:expect.as_deref()},
+            Self::Read{..}=>return None,
+        })
     }
 
-    fn resolve<'a>(&self,controls:&'a [BrowserControl])->Result<&'a BrowserControl>{
-        let mut matches=controls.iter().filter(|control|control.label==self.label());
-        let control=matches.next().context("approved objective label is absent in the current document")?;
-        ensure!(matches.next().is_none(),"approved objective label is ambiguous in the current document");
-        let compatible=match(self,&control.kind){
-            (Self::Fill{..}|Self::FillFromFile{..},ControlKind::Edit)=>true,
-            (Self::Select{value,..},ControlKind::Select)=>control.options.iter().filter(|option|*option==value).count()==1,
-            (Self::Checkbox{..},ControlKind::Checkbox)|(Self::Read{..},ControlKind::Text)=>true,
-            _=>false,
-        };
-        ensure!(compatible,"approved field capability or option changed");
+    /// The one control this names. Repeated names need the section the user gave.
+    fn resolve<'a>(&self,controls:&'a [BrowserControl],intent:&str)->Result<&'a BrowserControl>{
+        let kind=|control:&&BrowserControl|matches!((self,&control.kind),(Self::Fill{..}|Self::FillFromFile{..},ControlKind::Edit)
+            |(Self::Select{..},ControlKind::Select)|(Self::Checkbox{..},ControlKind::Checkbox)|(Self::Press{..},ControlKind::Button)|(Self::Read{..},ControlKind::Text));
+        let named:Vec<_>=controls.iter().filter(|control|same_label(&control.label,self.label())).collect();
+        ensure!(!named.is_empty(),"approved objective label is absent in the current document");
+        let mut fit:Vec<_>=named.into_iter().filter(kind).collect();
+        ensure!(!fit.is_empty(),"approved field capability or option changed");
+        let twins=fit.iter().filter_map(|control|control.twins).max().map_or(1,usize::from).max(fit.len());
+        if twins>1{
+            ensure!(fit.len()==twins,"approved objective label is ambiguous in the current document");
+            fit.retain(|control|!control.group.is_empty()&&wording::names(intent,&control.group));
+        }
+        let [control]=fit.as_slice() else{anyhow::bail!("approved objective label is ambiguous in the current document");};
+        if let Self::Fill{value,..}=self{super::typed_value(&control.format,value)?;}
+        if let Self::Select{value,..}=self{ensure!(control.option_value(value).is_some(),"approved field capability or option changed");}
         Ok(control)
     }
 }
@@ -142,7 +165,7 @@ impl BrowserObjective{
             return Ok(());
         }
         let Self::Form{goals,..}=self else{return Ok(())};
-        ensure!((1..=4).contains(&goals.len()),"browser objective field budget");
+        ensure!((1..=8).contains(&goals.len()),"browser objective field budget");
         let mut seen=BTreeSet::new();
         for goal in goals{
             let label=goal.label();
@@ -154,6 +177,7 @@ impl BrowserObjective{
                         "invalid objective value");
                 }
                 FieldGoal::Read{output:Some(path),..}=>validate_output_name(path)?,
+                FieldGoal::Press{expect:Some(text),..}=>ensure!(presentable(text,256),"invalid press outcome"),
                 FieldGoal::FillFromFile{path,..}=>{
                     crate::workspace::validate_path(path)?;
                     ensure!(path!="."&&!path.contains(['/', '\\']),"objective source must be a workspace root file");
@@ -856,7 +880,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         let intent=objective.intent();
         let mut query=ObjectiveQuery{observation:BrowserQuery{intent:intent.to_owned(),origin:origin.clone(),
             controls:vec![]},verified_requirements:vec![],research:pages,
-            research_destination:native_output,repair:false,rejected_answer:None,quotation:Some(quotation)};
+            research_destination:native_output,repair:false,rejected_answer:None,quotation:Some(quotation),rejected:None};
         query.validate()?;
         let resuming=receipt.is_some();
         let cached=if let Some(saved)=receipt.take(){
@@ -1104,11 +1128,47 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
     Ok(())
 }
 
+/// Names the instruction could mean: what can be changed, or what can be read.
+fn live_names(controls:&[BrowserControl],text:bool)->Vec<&str>{
+    // A repeated text name cannot be read by name; the evidence review sees it.
+    controls.iter().filter(|control|matches!(control.kind,ControlKind::Text)==text&&!(text&&control.twins.is_some())).map(|control|control.label.as_str()).filter(|label|!label.is_empty()).collect()
+}
+
+/// Sections of the page that these goals' controls belong to.
+fn sections<'c>(goals:&[&FieldGoal],controls:&'c [BrowserControl],intent:&str)->Vec<&'c str>{
+    goals.iter().filter_map(|goal|goal.resolve(controls,intent).ok()).map(|control|control.group.as_str()).filter(|group|!group.is_empty()).collect()
+}
+
+/// Read back every field not already confirmed before a press.
+#[cfg(any(target_os="linux",windows))]
+fn confirm(verified:&mut [CheckedField],seal:bool,controls:&[BrowserControl],intent:&str,dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>,
+    objective:&Coordinator<'_>)->Result<()>{
+    for field in verified.iter_mut().filter(|field|!field.sealed){
+        objective.session().check()?;
+        let control=field.goal.resolve(controls,intent)?;
+        ensure!(field.reviewed_selector.as_ref().is_none_or(|selector|selector==&control.selector),
+            "reviewed browser target changed during final verification");
+        match &field.goal{
+            FieldGoal::Checkbox{checked,..}=>ensure!(control.checked==Some(*checked),"final checkbox outcome changed"),
+            FieldGoal::Read{..}=>ensure!(Some(control.text.as_str())==field.value.as_deref(),"final text outcome changed"),
+            _=>{
+                let result=dispatch(&BrowserAction::ProbeValue{id:control.selector.clone(),expected:field.value.as_ref().context("missing outcome witness")?.clone()})?;
+                ensure!(result["matched"]==true,"final field outcome changed");
+            }
+        }
+        objective.verify(field.slot);
+        field.sealed=seal;
+    }
+    Ok(())
+}
+
 /// One live browser document. Stages of an objective share it, so a later
 /// stage sees what an earlier one changed.
 pub(super) struct Page<'d>{
     pub(super) dispatch:&'d mut dyn FnMut(&BrowserAction)->Result<Value>,
     pub(super) opened:bool,
+    /// Where a press or a redirect led, if not the approved address itself.
+    pub(super) location:Option<(String,String)>,
 }
 
 #[cfg(any(target_os="linux",windows))]
@@ -1116,7 +1176,7 @@ pub(super) fn with_page(python:&Path,origin:&str,cancel:&Cancel,page:Option<&mut
     body:&mut dyn FnMut(&mut Page<'_>)->Result<()>)->Result<()>{
     match page{
         Some(page)=>body(page),
-        None=>crate::browser::workflow_session(python,origin,cancel,&mut |dispatch|body(&mut Page{dispatch,opened:false})),
+        None=>crate::browser::workflow_session(python,origin,cancel,&mut |dispatch|body(&mut Page{dispatch,opened:false,location:None})),
     }
 }
 
@@ -1124,24 +1184,62 @@ pub(super) fn with_page(python:&Path,origin:&str,cancel:&Cancel,page:Option<&mut
 pub(super) fn open_page(browser:&BrowserOffer,page:&mut Page<'_>,approve:&dyn Fn(&str)->Result<()>)->Result<()>{
     if page.opened{
         let document=(page.dispatch)(&BrowserAction::Observe)?;
-        ensure!(document["url"].as_str()==Some(&browser.url)&&document["title"].as_str()==Some(&browser.expected_title),
+        let (url,title)=page.location.as_ref().map_or((browser.url.as_str(),browser.expected_title.as_str()),|(url,title)|(url,title));
+        ensure!(document["url"].as_str()==Some(url)&&(title.is_empty()||document["title"].as_str()==Some(title)),
             "the shared browser page left its approved document");
         return Ok(());
     }
     let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
-    approve(&format!("Open this exact isolated page for the objective? This also permits up to 16 local control observations of the selected document. Changes and provider disclosures need separate approval. {}",
+    let public=if crate::browser::public_site(&browser.origin){
+        "This is a public website: the session is anonymous, stays on this site, never signs in, and is discarded afterwards. "
+    }else{""};
+    approve(&format!("Open this exact isolated page for the objective? {public}This also permits local observations of its controls and visible text. Changes and provider disclosures need separate approval. {}",
         crate::approval::display_json(&navigate)?))?;
-    (page.dispatch)(&navigate)?;
+    let reply=(page.dispatch)(&navigate)?;
+    if let (Some(url),Some(title))=(reply["url"].as_str(),reply["title"].as_str()){page.location=Some((url.to_owned(),title.to_owned()));}
     page.opened=true;
     Ok(())
 }
 
 /// A field outcome checked once and rechecked before completion.
-struct CheckedField{goal:FieldGoal,value:Option<String>,slot:usize,reviewed_selector:Option<String>}
+struct CheckedField{goal:FieldGoal,value:Option<String>,slot:usize,reviewed_selector:Option<String>,
+    /// Confirmed right before a press, which may have replaced the page.
+    sealed:bool,
+    section:Option<String>}
 
-fn read_requirements(labels:&[&str],requirements:&[(u8,AcceptanceRequirement)])->Vec<u8>{
-    requirements.iter().filter(|(_,requirement)|labels.iter().filter(|label|
-        names_output(&requirement.excerpt.to_lowercase(),&label.to_lowercase())).count()==1).map(|(id,_)|*id).collect()
+/// One observation. Text without a name is kept here and never sent to a planner.
+struct View{query:BrowserQuery,controls:Vec<BrowserControl>,sign_in:bool}
+
+fn inventory_terms(intent:&str)->Vec<String>{
+    let mut terms=Vec::new();
+    for word in intent.split(|c:char|!c.is_alphanumeric()){
+        if !word.is_empty()&&word.chars().count()<=64&&!terms.iter().any(|known:&String|known.eq_ignore_ascii_case(word)){terms.push(word.to_owned());}
+    }
+    terms.truncate(64);
+    terms
+}
+
+/// How each requested answer stands: proven by the labels read, or in need of
+/// an independent look at the text. A named value nobody read is a gap.
+fn read_accounts(reads:&[&str],requirements:&[(u8,AcceptanceRequirement)],live:&[&str],context:&[&str])->Result<(Vec<u8>,bool)>{
+    let mut proven=Vec::new();
+    let mut review=false;
+    for (id,requirement) in requirements{
+        let acts:Vec<_>=reads.iter().filter(|label|wording::names(&requirement.excerpt,label)).map(|label|Act{kind:Kind::Read,label,value:None}).collect();
+        match wording::account(&requirement.excerpt,&acts,live,context){
+            Reading::Full if !acts.is_empty()=>proven.push(*id),
+            Reading::Missing(name)=>return Err(super::planning::rejected(format!("the plan leaves part of the question unanswered: {name}"))),
+            _=>review=true,
+        }
+    }
+    Ok((proven,review))
+}
+
+/// Words a page uses to say an operation did not work.
+fn reports_failure(text:&str)->bool{
+    let text=text.to_lowercase();
+    text.split(|c:char|!c.is_alphanumeric()).any(|word|matches!(word,"error"|"errors"|"invalid"|"failed"|"failure"|"denied"|"required"|"incorrect"|"unable"|"expired"|"rejected"))
+        ||text.contains("try again")||text.contains("not found")||text.contains("must be")||text.contains("please enter")||text.contains("please fill")
 }
 
 #[cfg(any(target_os="linux",windows))]
@@ -1153,122 +1251,176 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         anyhow::bail!("objective planning requires one model call and the configured budget is zero");
     }
     let carries_file=request.filesystem.is_some();
-    let browser=request.browser.context("objective planning requires one selected local browser page")?;
+    let browser=request.browser.context("objective planning requires one selected browser page")?;
+    let public=crate::browser::public_site(&browser.origin);
+    let intent=request.intent.as_str();
     let start=Instant::now();
     let task=objective.session();
     let mut planning=Planning::surface(cancel,"browser_objective",budget,objective.memory(),crate::planner::escalation::Budget::load()?,task);
     let mut verified_actions=0usize;
     let mut first_useful=None;
     let mut reads=Vec::new();
+    let terms=inventory_terms(intent);
     let within_budget=||task.check();
     let approve=|prompt:&str|task.approve(prompt);
     let attempt=with_page(&browser.python,&browser.origin,cancel,page,&mut |page|{
-        let contract=objective.semantic_contract(&request.intent,AcceptanceSurface::Browser)?;
+        let contract=objective.semantic_contract(intent,AcceptanceSurface::Browser)?;
         open_page(&browser,page,&|prompt|objective.review(Permission::Observe,prompt))?;
+        let location=&mut page.location;
         let dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>=&mut *page.dispatch;
-        let query_from=|value:&Value|->Result<BrowserQuery>{
-            let query=BrowserQuery{intent:request.intent.clone(),origin:browser.origin.clone(),
-                controls:serde_json::from_value(value["controls"].clone())?};
+        let inspect=BrowserAction::InspectControls{terms:terms.clone()};
+        let view=|value:&Value|->Result<View>{
+            let controls:Vec<BrowserControl>=serde_json::from_value(value["controls"].clone())?;
+            let sign_in=value["sign_in"]==true;
+            ensure!(!controls.is_empty(),if sign_in{"this page asks for a sign-in, which OpenDive never does for you"}else{"the page shows no controls or text that can be used"});
+            let query=BrowserQuery{intent:intent.to_owned(),origin:browser.origin.clone(),
+                controls:controls.iter().filter(|control|!control.label.is_empty()).cloned().collect()};
             query.validate()?;
-            Ok(query)
+            Ok(View{query,controls,sign_in})
         };
-        let mut query=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+        let host=browser.origin.rsplit('/').next().unwrap_or_default();
+        let context=[browser.label.as_str(),browser.expected_title.as_str(),host,"page","section"];
+        let mut current=view(&dispatch(&inspect)?)?;
         objective.observe();
         let mut verified:Vec<CheckedField>=Vec::new();
-        let mut effects=BTreeSet::new();
-        let mut unbound=false;
         let mut output=None;
+        let answers=contract.answer_requirements();
+        let delivery=contract.delivery().and_then(|(_,requirement)|requirement.destination.clone());
+        // What a plan amounts to, together with everything already done.
+        let check=|view:&View,verified:&[CheckedField],goals:&[FieldGoal],follow_up:bool|->Result<()>{
+            ensure!(verified.len()+goals.len()<=MAX_GOALS_PER_PAGE,"total browser objective field budget");
+            let controls=&view.query.controls;
+            for goal in goals{
+                if verified.iter().any(|prior|same_label(prior.goal.label(),goal.label())){return Err(super::planning::rejected(format!("{} was already handled",goal.label())));}
+                let shown=controls.iter().any(|control|same_label(&control.label,goal.label()));
+                if shown||!follow_up&&!matches!(goal,FieldGoal::Read{..})&&goals.len()==1{
+                    goal.resolve(controls,intent).map_err(super::planning::rejected)?;
+                }
+            }
+            let all:Vec<&FieldGoal>=verified.iter().map(|field|&field.goal).chain(goals).collect();
+            let acts:Vec<Act<'_>>=all.iter().filter_map(|goal|goal.act(controls,intent)).collect();
+            let live=live_names(controls,false);
+            let context=[context.to_vec(),sections(&all,controls,intent)].concat();
+            contract.check_plan(&acts,&live,&context,!follow_up&&contract.has_other())?;
+            if !follow_up&&!answers.is_empty(){
+                let labels:Vec<_>=all.iter().filter(|goal|matches!(goal,FieldGoal::Read{..})).map(|goal|goal.label()).collect();
+                read_accounts(&labels,&answers,&live_names(controls,true),&context)?;
+            }
+            Ok(())
+        };
         loop{
             let done=||verified.iter().map(|field|field.goal.clone()).collect::<Vec<_>>();
+            let rejection=std::cell::RefCell::new(None::<String>);
             let plan_for=|observation:BrowserQuery|ObjectiveQuery{observation,verified_requirements:done(),
-                research:vec![],research_destination:false,repair:false,rejected_answer:None,quotation:None};
+                research:vec![],research_destination:false,repair:false,rejected_answer:None,quotation:None,rejected:rejection.borrow_mut().take()};
+            let seen=std::cell::RefCell::new(current);
+            let first=plan_for(seen.borrow().query.clone());
             let mut refresh=||->Result<ObjectiveQuery>{
-                let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
+                let fresh=view(&dispatch(&inspect)?)?;
                 objective.observe();
                 println!("{}",json!({"event":"browser_objective_replan","verified_requirements":verified.len(),
                     "reason":"pre_dispatch_planning_failure"}));
-                Ok(plan_for(fresh))
+                let query=plan_for(fresh.query.clone());
+                seen.replace(fresh);
+                Ok(query)
             };
-            let (planned,proposal)=planning.propose(plan_for(query.clone()),Exchange{
+            let fits=|proposal:&BrowserObjective|->Result<()>{
+                match proposal{
+                    BrowserObjective::Form{goals,follow_up}=>check(&seen.borrow(),&verified,goals,*follow_up),
+                    BrowserObjective::Satisfied{} if !verified.is_empty()=>check(&seen.borrow(),&verified,&[],false),
+                    _=>Ok(()),
+                }
+            };
+            let (_,proposal)=planning.propose(first,Exchange{
                 disclose:&|planning|objective.review(Permission::Disclose,&format!("Send the instruction, verified requirements and current control metadata to {}? {}",
                     crate::planner::planning_destination()?,crate::approval::display_json(planning)?)),
                 retry:&||objective.review(Permission::Disclose,"No action from this plan was dispatched. Refresh the same approved page and request one corrected plan?"),
                 refresh:Some(&mut refresh),
-                ask:&mut |planning,_,profile|worker::browser_objective_cloud(planning,cancel,profile),
+                ask:&mut |planning,_,profile|{
+                    let proposal=worker::browser_objective_cloud(planning,cancel,profile)?;
+                    fits(&proposal).inspect_err(|error|{
+                        println!("{}",json!({"event":"objective_plan_rejected","reason":error.to_string()}));
+                        *rejection.borrow_mut()=Some(error.to_string());
+                    })?;
+                    Ok(proposal)
+                },
                 abstained:&|proposal|matches!(proposal,BrowserObjective::Abstain{}),
                 // Structure only. Text on the page never enters the digest.
                 shape:Some(&|planning|json!([planning.observation.controls.iter().map(|control|(&control.kind,&control.label,&control.options))
                     .collect::<Vec<_>>(),planning.verified_requirements.iter().map(FieldGoal::label).collect::<Vec<_>>()])),
-                valid:&|_,proposal|proposal.validate(),
+                valid:&|_,proposal|{proposal.validate()?;fits(proposal)},
             })?;
-            query=planned.observation;
+            current=seen.into_inner();
             within_budget()?;
-            let (goals,follow_up)=match proposal{
+            let (mut goals,follow_up)=match proposal{
                 BrowserObjective::Form{goals,follow_up}=>(goals,follow_up),
                 BrowserObjective::Satisfied{} if !verified.is_empty()=>{
                     objective.review(Permission::Observe,"The planner found no remaining supported requirements. Check the already-approved outcomes and finish?")?;
                     break;
                 }
+                // Nothing on the page has the answer's name. Its text may still hold it.
+                BrowserObjective::Abstain{} if verified.is_empty()&&contract.read_only()&&!answers.is_empty()&&!planning.exhausted()=>(vec![],false),
                 _=>{
                     objective.unsupported();
+                    if current.sign_in{anyhow::bail!("this page asks for a sign-in, which OpenDive never does for you");}
                     anyhow::bail!("planner abstained; objective unsupported or ambiguous");
                 }
             };
-            ensure!(verified.len()+goals.len()<=4,"total browser objective field budget");
-            goals[0].resolve(&query.controls)?;
+            // A read the planner named but the page does not is left to the review.
+            if contract.read_only(){goals.retain(|goal|goal.resolve(&current.query.controls,intent).is_ok());}
+            if let Some(path)=delivery.as_deref().filter(|_|output.is_none()){
+                // The approved delivery applies whether or not the planner repeated it.
+                let mut read=goals.iter_mut().filter_map(|goal|if let FieldGoal::Read{output,..}=goal{Some(output)}else{None});
+                if let (Some(only),None)=(read.next(),read.next()){only.get_or_insert_with(||path.to_owned());}
+            }
             for (index,goal) in goals.iter().enumerate(){
                 if let FieldGoal::Read{output:Some(path),..}=goal{
-                    ensure!(output.is_none()&&names_output(&request.intent,path),"invalid or repeated objective output");
-                    ensure!(contract.delivery().and_then(|(_,r)|r.destination.as_deref())==Some(path.as_str()),
-                        "browser output is outside the approved delivery requirement");
+                    ensure!(output.is_none()&&names_output(intent,path),"invalid or repeated objective output");
+                    ensure!(delivery.as_deref()==Some(path.as_str()),"browser output is outside the approved delivery requirement");
                     output=Some((goal.clone(),path.clone(),verified.len()+index));
                 }
-                ensure!(!verified.iter().any(|prior|prior.goal.label()==goal.label()),"planner repeated a verified target");
-                if query.controls.iter().any(|control|control.label==goal.label()){goal.resolve(&query.controls)?;}
             }
-            // Tie each change to the clause that asked for it, in every review mode.
             let changes:Vec<_>=goals.iter().filter(|goal|!matches!(goal,FieldGoal::Read{..})).collect();
-            let bound=contract.bind_effects(changes.iter().map(|goal|Some((goal.label(),goal.literal()))));
-            if let Some(bound)=&bound{
-                effects.extend(bound.iter().map(|(id,_)|*id));
-                if !follow_up{
-                    let done:Vec<_>=verified.iter().map(|field|&field.goal).chain(&goals).map(|goal|(goal.label(),goal.literal())).collect();
-                    let missed=contract.unfinished(&effects,&done,query.controls.iter()
-                        .filter(|control|!matches!(control.kind,ControlKind::Text)).map(|control|control.label.as_str()));
-                    ensure!(missed.is_none(),"the plan leaves part of its requirement undone: {}",missed.unwrap_or_default());
-                }
-            }else{
-                ensure!(!carries_file&&!changes.iter().any(|goal|matches!(goal,FieldGoal::FillFromFile{..})),
-                    "source and destination must share a reviewed transfer requirement");
-                unbound=true;
+            let acts:Vec<Act<'_>>=changes.iter().filter_map(|goal|goal.act(&current.query.controls,intent)).collect();
+            if !changes.is_empty(){
+                // Every word of the governing clauses is explained before anything changes.
+                let every:Vec<&FieldGoal>=verified.iter().map(|field|&field.goal).chain(&goals).collect();
+                let all:Vec<Act<'_>>=every.iter().filter_map(|goal|goal.act(&current.query.controls,intent)).collect();
+                let context=[context.to_vec(),sections(&every,&current.query.controls,intent)].concat();
+                objective.settle(&contract,&all,&live_names(&current.query.controls,false),&context,!follow_up)?;
             }
-            let selectors:Option<Vec<String>>=changes.iter().map(|goal|goal.resolve(&query.controls).ok().map(|control|control.selector.clone())).collect();
-            let detail:Option<Vec<Value>>=bound.as_ref().map(|bound|bound.iter().zip(&changes).enumerate().map(|(index,((_,requirement),goal))|
-                json!({"requirement":requirement,"goal":goal,"selector":selectors.as_ref().map(|all|&all[index])})).collect());
-            let batch=objective.scoped_review()&&changes.len()==goals.len()&&detail.is_some()&&selectors.is_some();
+            let bound=contract.bind_effects(&acts).context("a change no longer matches the request")?;
+            let selectors:Option<Vec<String>>=changes.iter().map(|goal|goal.resolve(&current.query.controls,intent).ok().map(|control|control.selector.clone())).collect();
+            let detail:Vec<Value>=bound.iter().zip(&changes).enumerate().map(|(index,((_,requirement),goal))|
+                json!({"requirement":requirement,"goal":goal,"selector":selectors.as_ref().map(|all|&all[index])})).collect();
+            let instructed=selectors.is_some()&&objective.instructed(&acts,!public)?;
+            let batch=instructed||objective.scoped_review()&&!changes.is_empty()&&selectors.is_some();
             if batch{
-                approve(&format!("Authorize these exact changes in the selected browser document? Review each action and its matching original requirement. {}",
-                    crate::approval::display_json(&json!({"instruction":request.intent,"document":browser.url,
-                        "title":browser.expected_title,"actions":detail}))?))?;
+                if !instructed{approve(&format!("Authorize these exact changes in the selected browser document? {}Review each action and its matching original requirement. {}",
+                    objective.repeat_warning(&acts),crate::approval::display_json(&json!({"instruction":intent,"document":location.as_ref().map_or(&browser.url,|(url,_)|url),
+                        "title":browser.expected_title,"actions":detail}))?))?;}
             }else{
                 let prompt=format!("Approve these exact outcome requirements for the original instruction? {}Each mutation and source file still needs approval. {}",
-                    if changes.is_empty()||detail.is_none(){""}else{"Confirm that the listed changes together fully satisfy each matching original requirement. "},
-                    crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals,"matched":detail,"follow_up":follow_up}))?);
+                    if changes.is_empty(){""}else{"Confirm that the listed changes together fully satisfy each matching original requirement. "},
+                    crate::approval::display_json(&json!({"instruction":intent,"requirements":goals,"matched":detail,"follow_up":follow_up}))?);
                 if changes.is_empty(){objective.review(Permission::Interpret,&prompt)?;}else{approve(&prompt)?;}
             }
             for goal in &goals{
                 let slot=objective.require(if matches!(goal,FieldGoal::Read{..}){Criterion::Answer}else{Criterion::ObservedOutcome});
-                let position=changes.iter().position(|change|change.label()==goal.label());
+                let position=changes.iter().position(|change|std::ptr::eq(*change,goal));
                 let reviewed=batch.then(||selectors.as_ref().zip(position).map(|(all,index)|all[index].clone())).flatten();
                 let mut rebound=false;
                 let (value,selector)=loop{
                     within_budget()?;
-                    let current=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-                    let control=goal.resolve(&current.controls)?;
+                    let now=view(&dispatch(&inspect)?)?;
+                    let control=goal.resolve(&now.query.controls,intent)?;
                     let id=control.selector.clone();
                     let mut source=None;
                     let (value,action)=match goal{
-                        FieldGoal::Fill{value,..}=>(Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value:value.clone()})),
+                        FieldGoal::Fill{value,..}=>{
+                            let value=super::typed_value(&control.format,value)?;
+                            (Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value}))
+                        }
                         FieldGoal::FillFromFile{path,..}=>{
                             let scope=Workspace::open(workspace)?;
                             let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
@@ -1281,13 +1433,18 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                             source=Some((scope,policy,read));
                             (Some(value.clone()),Some(BrowserAction::Fill{id:id.clone(),value}))
                         }
-                        FieldGoal::Select{value,..}=>(Some(value.clone()),Some(BrowserAction::Select{id:id.clone(),value:value.clone()})),
+                        FieldGoal::Select{value,..}=>{
+                            let value=control.option_value(value).context("approved option is no longer offered")?.to_owned();
+                            (Some(value.clone()),Some(BrowserAction::Select{id:id.clone(),value}))
+                        }
                         FieldGoal::Checkbox{checked,..}=>(None,Some(if *checked{BrowserAction::Check{id:id.clone()}}
                             else{BrowserAction::Uncheck{id:id.clone()}})),
+                        FieldGoal::Press{..}=>(None,Some(BrowserAction::Press{id:id.clone()})),
                         FieldGoal::Read{..}=>(Some(control.text.clone()),None),
                     };
                     let mut holds=|control:&BrowserControl|->Result<bool>{
                         Ok(match goal{
+                            FieldGoal::Press{..}=>false,
                             FieldGoal::Checkbox{checked,..}=>control.checked==Some(*checked),
                             _=>dispatch(&BrowserAction::ProbeValue{id:control.selector.clone(),
                                 expected:value.clone().context("missing value witness")?})?["matched"]==true,
@@ -1302,10 +1459,12 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                     if reviewed.as_ref()==Some(&id){
                         println!("{}",json!({"event":"browser_action_authorized","action_sha256":super::hash(&serde_json::to_value(&action)?)?}));
                     }else{
-                        approve(&format!("Approve exact browser action in this document? {}",crate::approval::display_json(&action)?))?;
+                        let act=goal.act(&now.query.controls,intent);
+                        approve(&format!("Approve exact browser action in this document? {}{}",
+                            act.as_ref().map_or("",|act|objective.repeat_warning(std::slice::from_ref(act))),crate::approval::display_json(&action)?))?;
                     }
-                    let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-                    let fresh_control=goal.resolve(&fresh.controls)?;
+                    let fresh=view(&dispatch(&inspect)?)?;
+                    let fresh_control=goal.resolve(&fresh.query.controls,intent)?;
                     if fresh_control.selector!=id{
                         // The page replaced this control while the review was open. Nothing
                         // was dispatched, so its replacement may be reviewed once.
@@ -1319,6 +1478,31 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                         ensure!(latest["text"].as_str()==value.as_deref(),"approved source changed before dispatch");
                     }
                     within_budget()?;
+                    if let FieldGoal::Press{expect,..}=goal{
+                        // The press may replace the page, so confirm earlier fields first.
+                        confirm(&mut verified,true,&fresh.query.controls,intent,dispatch,objective)?;
+                        let shown=|controls:&[BrowserControl],text:&str|controls.iter().any(|control|wording::states(&control.text,text)||control.text.trim()==text);
+                        let before=expect.as_ref().is_some_and(|text|shown(&fresh.controls,text));
+                        if let Some(act)=goal.act(&fresh.query.controls,intent){objective.note_press(&act)?;}
+                        objective.recheck(Some(&mut *dispatch))?;
+                        objective.dispatch_mutation()?;
+                        let reply=dispatch(&action)?;
+                        verified_actions+=1;
+                        let added:Vec<&str>=reply["added"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                        let failure=added.iter().find(|text|reports_failure(text)).copied();
+                        println!("{}",json!({"event":"browser_press_observed","label":goal.label(),"changed":reply["changed"],"settled":reply["settled"],
+                            "dialogs":reply["dialogs"],"page_reports_failure":failure.is_some()}));
+                        let after=view(&dispatch(&inspect)?)?;
+                        if let (Some(url),Some(title))=(reply["url"].as_str(),reply["title"].as_str()){*location=Some((url.to_owned(),title.to_owned()));}
+                        reads.push(json!({"pressed":goal.label(),"page_now_shows":added}));
+                        ensure!(reply["changed"]==true,"pressing {} changed nothing visible, so its outcome is unknown",goal.label());
+                        match expect{
+                            Some(text)=>ensure!(shown(&after.controls,text)&&!before,"the page does not show {text:?} as a result of pressing {}",goal.label()),
+                            None=>ensure!(failure.is_none(),"after pressing {} the page reports a problem: {}",goal.label(),failure.unwrap_or_default()),
+                        }
+                        objective.verify_mutation();
+                        break (expect.clone(),id);
+                    }
                     let mut holds=|control:&BrowserControl|->Result<bool>{
                         Ok(match goal{
                             FieldGoal::Checkbox{checked,..}=>control.checked==Some(*checked),
@@ -1327,85 +1511,72 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                         })
                     };
                     if !holds(fresh_control)?{
+                        objective.recheck(Some(&mut *dispatch))?;
                         Coordinator::verified_mutation(Some(objective),||dispatch(&action))?;
                         verified_actions+=1;
                     }
                     break (value,id);
                 };
                 first_useful.get_or_insert_with(||start.elapsed().as_micros());
-                verified.push(CheckedField{goal:goal.clone(),value,slot,reviewed_selector:reviewed.map(|_|selector)});
+                let sealed=matches!(goal,FieldGoal::Press{..});
+                verified.push(CheckedField{goal:goal.clone(),value,slot,reviewed_selector:reviewed.map(|_|selector),sealed,
+                    section:goal.resolve(&current.query.controls,intent).ok().map(|control|control.group.clone())});
+                if sealed{objective.verify(slot);}
                 println!("{}",json!({"event":"browser_objective_step_checked","requirements_checked":verified.len(),
                     "verified_actions":verified_actions}));
             }
-            let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-            let revealed=fresh.controls.iter().any(|control|{
-                !matches!(control.kind,ControlKind::Text)
-                    &&!control.label.is_empty()
-                    &&!query.controls.iter().any(|prior|prior.label==control.label)
-                    &&!verified.iter().any(|field|field.goal.label()==control.label)
-            });
-            query=fresh;
-            if carries_file||!revealed&&!follow_up{break;}
-            println!("{}",json!({"event":"browser_objective_replan","newly_visible_controls":revealed,
-                "verified_requirements":verified.len()}));
+            current=view(&dispatch(&inspect)?)?;
+            // The plan accounts for the whole request, or says that more must follow.
+            if carries_file||!follow_up{break;}
+            println!("{}",json!({"event":"browser_objective_replan","verified_requirements":verified.len()}));
         }
-        let final_state=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-        for field in &verified{
-            within_budget()?;
-            let control=field.goal.resolve(&final_state.controls)?;
-            ensure!(field.reviewed_selector.as_ref().is_none_or(|selector|selector==&control.selector),
-                "reviewed browser target changed during final verification");
-            match &field.goal{
-                FieldGoal::Checkbox{checked,..}=>ensure!(control.checked==Some(*checked),"final checkbox outcome changed"),
-                FieldGoal::Read{..}=>ensure!(Some(control.text.as_str())==field.value.as_deref(),"final text outcome changed"),
-                _=>{
-                    let result=dispatch(&BrowserAction::ProbeValue{id:control.selector.clone(),expected:field.value.as_ref().context("missing outcome witness")?.clone()})?;
-                    ensure!(result["matched"]==true,"final field outcome changed");
-                }
-            }
-            objective.verify(field.slot);
+        // Give the page time to finish reacting before its outcome counts.
+        if verified_actions>0{
+            let settled=dispatch(&BrowserAction::Settle)?["settled"]==true;
+            println!("{}",json!({"event":"browser_page_settled","quiet":settled}));
         }
-        if !unbound&&!effects.is_empty(){
-            let done:Vec<_>=verified.iter().map(|field|(field.goal.label(),field.goal.literal())).collect();
-            match contract.unfinished(&effects,&done,final_state.controls.iter()
-                .filter(|control|!matches!(control.kind,ControlKind::Text)).map(|control|control.label.as_str())){
-                None=>objective.accept_evidence(&contract,&effects.iter().copied().collect::<Vec<_>>())?,
-                Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","remaining":label})),
-            }
-        }
-        let answers=contract.answer_requirements();
+        let final_state=view(&dispatch(&inspect)?)?;
+        confirm(&mut verified,false,&final_state.query.controls,intent,dispatch,objective)?;
+        let done:Vec<Act<'_>>=verified.iter().filter_map(|field|field.goal.act(&current.query.controls,intent)).collect();
+        let live=live_names(&final_state.query.controls,false);
+        // What was handled before a press keeps the names it had then.
+        let mut known=context.to_vec();
+        known.extend(verified.iter().filter_map(|field|field.section.as_deref()));
+        let context=known;
+        let settled=objective.settle(&contract,&done,&live,&context,contract.has_other())?;
+        if !settled.is_empty(){objective.accept_evidence(&contract,&settled)?;}
         if !answers.is_empty(){
             let labels:Vec<_>=verified.iter().filter(|field|matches!(field.goal,FieldGoal::Read{..})).map(|field|field.goal.label()).collect();
-            for (_,requirement) in &answers{
-                if let Some(operation)=super::wording::unsupported_operation(&requirement.excerpt,&labels){
-                    anyhow::bail!("the requirement also asks for an unsupported operation: {operation}");
-                }
-            }
-            let mut accepted=read_requirements(&labels,&answers);
-            if accepted.len()<answers.len()&&!planning.exhausted(){
-                // The wording does not name the label. Ask for exact proof in the
-                // observed text instead of assuming the planner chose correctly.
-                let mut observations:Vec<Observation>=Vec::new();
-                for control in final_state.controls.iter().filter(|control|matches!(control.kind,ControlKind::Text)
-                    &&presentable(&control.label,160)&&presentable(&control.text,160)){
-                    if observations.len()<32&&final_state.controls.iter().filter(|other|other.label==control.label).count()==1{
-                        observations.push(Observation::text(observations.len()+1,&control.label,&control.text));
-                    }
-                }
-                let review=ReadReview{intent:request.intent.clone(),source:browser.label.clone(),
-                    proposed_labels:labels.iter().map(|label|label.to_string()).collect(),observations,requirements:answers.clone()};
-                if review.validate().is_ok(){
-                    approve(&format!("Send these exact short page values to {} to check that they answer the request? {}",
+            let named=live_names(&final_state.query.controls,true);
+            let (mut accepted,review)=read_accounts(&labels,&answers,&named,&context)?;
+            if review{
+                // The wording is not fully explained by what was read. Ask for exact
+                // proof in the observed text instead of assuming the plan was right.
+                let shown:Vec<&BrowserControl>=final_state.controls.iter().filter(|control|matches!(control.kind,ControlKind::Text)
+                    &&presentable(control.text.trim(),160)).take(32).collect();
+                let names:Vec<String>=shown.iter().enumerate().map(|(index,control)|
+                    if !presentable(&control.label,150){format!("Text {}",index+1)}else if control.twins.is_some(){format!("{} ({})",control.label,index+1)}else{control.label.clone()}).collect();
+                let observations=shown.iter().zip(&names).enumerate().map(|(index,(control,name))|Observation::text(index+1,name,control.text.trim())).collect();
+                let review=ReadReview{intent:intent.to_owned(),source:browser.label.clone(),
+                    proposed_labels:labels.iter().take(4).map(|label|label.to_string()).collect(),observations,requirements:answers.clone()};
+                if review.validate().is_ok()&&!planning.exhausted(){
+                    objective.review(Permission::Answer,&format!("Send these exact short page values to {} to check that they answer the request? {}",
                         crate::planner::planning_destination()?,crate::approval::display_json(&review)?))?;
                     planning.charge("read_review")?;
                     let reply=worker::read_review(&review,cancel)?;
                     let proven=review.resolve(&reply)?;
+                    for (id,_) in &proven{
+                        // Every value the question names must be part of its answer.
+                        let clause=&answers.iter().find(|(answer,_)|answer==id).context("unknown answer requirement")?.1.excerpt;
+                        if let Some(missed)=named.iter().find(|name|wording::names(clause,name)&&!labels.contains(name)&&!proven.values().any(|label|label==*name)){
+                            anyhow::bail!("the answer does not cover {missed}");
+                        }
+                    }
                     for label in in_request_order(&proven){
                         if labels.contains(&label){continue;}
-                        let goal=FieldGoal::Read{label:label.to_string(),output:None};
-                        let control=goal.resolve(&final_state.controls)?;
-                        dispatch(&BrowserAction::Read{id:control.selector.clone(),expected:control.text.clone()})?;
-                        if !reads.iter().any(|read:&Value|read["label"]==*label){reads.push(json!({"label":label,"text":control.text}));}
+                        let at=names.iter().position(|name|name==label).context("unknown proven text")?;
+                        dispatch(&BrowserAction::Read{id:shown[at].selector.clone(),expected:shown[at].text.clone()})?;
+                        if !reads.iter().any(|read:&Value|read["label"]==*label){reads.push(json!({"label":label,"text":shown[at].text.trim()}));}
                     }
                     accepted=proven.keys().copied().collect();
                     // This proof rests on page text, so it is never learned.
@@ -1413,7 +1584,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                 }
             }
             if !accepted.is_empty(){
-                task.approve(&format!("Confirm these freshly checked page values answer the matched requirements? {}",
+                objective.review(Permission::Interpret,&format!("Confirm these freshly checked page values answer the matched requirements? {}",
                     crate::approval::display_json(&json!({"requirements":answers,
                         "matched_requirement_ids":accepted,"reads":reads}))?))?;
                 objective.accept_evidence(&contract,&accepted)?;
@@ -1422,14 +1593,15 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         for read in &reads{objective.read(read.clone());}
         if let Some((goal,path,index))=output{
             let expected=verified[index].value.as_deref().context("output read missing")?;
-            let selector=&goal.resolve(&final_state.controls)?.selector;
-            save_verified_output(workspace,&request.intent,&path,expected,objective,||{
-                let fresh=query_from(&dispatch(&BrowserAction::InspectControls{})?)?;
-                let field=goal.resolve(&fresh.controls)?;
+            let selector=&goal.resolve(&final_state.query.controls,intent)?.selector;
+            save_verified_output(workspace,intent,&path,expected,objective,||{
+                let fresh=view(&dispatch(&inspect)?)?;
+                let field=goal.resolve(&fresh.query.controls,intent)?;
                 ensure!(&field.selector==selector,"output source control changed");
-                let current=field.text.clone();
-                dispatch(&BrowserAction::Read{id:field.selector.clone(),expected:current.clone()})?;
-                Ok(current)
+                let text=field.text.clone();
+                dispatch(&BrowserAction::Read{id:field.selector.clone(),expected:text.clone()})?;
+                objective.recheck(Some(&mut *dispatch))?;
+                Ok(text)
             })?;
             if let Some((id,_))=contract.delivery(){objective.accept_evidence(&contract,&[id])?;}
         }
@@ -1543,12 +1715,12 @@ mod tests{
     }
 
     #[test]
-    fn cooldown_does_not_retry_rate_limits_or_long_provider_delays(){
-        let status=|code,retry_after_secs|crate::planner::PlanningHttp{code,retry_after_secs}.into();
-        assert_eq!(recovery_delay(&status(503,None)),Some(Duration::from_millis(500)));
-        assert_eq!(recovery_delay(&status(503,Some(2))),Some(Duration::from_secs(2)));
-        assert!(recovery_delay(&status(503,Some(5))).is_none());
-        assert!(recovery_delay(&status(429,Some(1))).is_none());
+    fn brief_provider_faults_wait_and_long_or_exhausted_ones_stop(){
+        let status=|code,retry_after_secs,quota|crate::planner::PlanningHttp{code,retry_after_secs,quota}.into();
+        for code in [429,500,502,503,504]{assert_eq!(recovery_delay(&status(code,None,false)),Some(Duration::from_millis(500)));}
+        assert_eq!(recovery_delay(&status(429,Some(5),false)),Some(Duration::from_secs(5)));
+        assert_eq!(recovery_delay(&crate::planner::PlanningTransport.into()),Some(Duration::from_millis(500)));
+        for refused in [status(503,Some(60),false),status(429,None,true),status(401,None,false),status(400,None,false)]{assert!(recovery_delay(&refused).is_none());}
     }
 
     #[cfg(any(windows,target_os="linux"))]
@@ -1639,11 +1811,23 @@ mod tests{
     fn goal_uses_new_selector_only_for_a_unique_compatible_label(){
         let goal=FieldGoal::Select{label:"Priority".into(),value:"High".into()};
         let control=BrowserControl{selector:"dom_id:new".into(),kind:ControlKind::Select,label:"Priority".into(),
-            text:String::new(),options:vec!["High".into()],checked:None};
-        assert_eq!(goal.resolve(std::slice::from_ref(&control)).unwrap().selector,"dom_id:new");
-        assert!(goal.resolve(&[control.clone(),control.clone()]).is_err());
+            text:String::new(),options:vec!["H".into()],checked:None,option_labels:vec!["High".into()],group:"Billing".into(),twins:None,more_options:None,format:String::new()};
+        let intent="Set Priority to High";
+        assert_eq!(goal.resolve(std::slice::from_ref(&control),intent).unwrap().selector,"dom_id:new");
+        assert_eq!(goal.act(std::slice::from_ref(&control),intent).unwrap().value,Some("High"));
+        assert!(goal.resolve(&[control.clone(),control.clone()],intent).is_err());
+        // The section the user names decides between controls of one name.
+        let mut other=control.clone();
+        other.selector="dom_id:other".into();
+        other.group="Shipping".into();
+        assert_eq!(goal.resolve(&[other.clone(),control.clone()],"Set Priority to High in the Billing section").unwrap().selector,"dom_id:new");
+        assert!(goal.resolve(&[other,control.clone()],intent).is_err());
+        let mut trimmed=control.clone();
+        trimmed.twins=Some(2);
+        assert!(goal.resolve(&[trimmed],"Set Priority to High in the Billing section").is_err());
         let mut changed=control;
         changed.options.clear();
-        assert!(goal.resolve(&[changed]).is_err());
+        changed.option_labels.clear();
+        assert!(goal.resolve(&[changed],intent).is_err());
     }
 }

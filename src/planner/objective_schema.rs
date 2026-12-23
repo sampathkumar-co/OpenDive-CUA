@@ -9,6 +9,7 @@ pub(super) enum Proposal{
     Native{semantic_only:bool,has_verified:bool},
     NativeRead,
     ReadReview,
+    Coverage,
     NativeDestination,
     Visual,
 }
@@ -46,8 +47,8 @@ fn kinds(names:&[&str])->Value{json!({"type":"string","enum":names})}
 fn semantic_plan(surface:Proposal)->Value{
     let (mut proposals,goal,has_verified,allow_visual)=match surface{
         Proposal::Browser{has_verified}=>{
-            let goal=object(&[("kind",kinds(&["fill","select","fill_from_file","checkbox","read"])),
-                ("label",text())],&[("value",text()),("path",text()),("checked",flag()),("output",text())]);
+            let goal=object(&[("kind",kinds(&["fill","select","fill_from_file","checkbox","press","read"])),
+                ("label",text())],&[("value",text()),("path",text()),("checked",flag()),("expect",text()),("output",text())]);
             (vec!["form","abstain"],goal,has_verified,false)
         }
         Proposal::Native{semantic_only,has_verified}=>{
@@ -103,6 +104,8 @@ impl Proposal{
             Self::Visual=>("visual_objective",choices(vec![visual(),abstain()])),
             Self::NativeDestination=>("native_destination",object(
                 &[("label",choices(vec![text(),json!({"type":"null"})]))],&[])),
+            Self::Coverage=>("coverage_review",object(&[("phrases",array(object(&[("id",number()),
+                ("meaning",kinds(&["background","request","limit"]))],&[])))],&[])),
             Self::ReadReview=>("read_review",object(&[("observation_ids",array(number()))],&[
                 ("proofs",array(object(&[("requirement_id",number()),("observation_id",number()),
                     ("excerpt",text())],&[]))),

@@ -30,7 +30,7 @@ document.addEventListener("input", report, true);
 function report({target, type}) {
   if (type === "input" && (target.type === "checkbox" || target.tagName === "SELECT")) return;
   if (type === "change" && target.type !== "checkbox" && target.tagName !== "SELECT") return;
-  const value = target.type === "checkbox" ? String(target.checked) : target.value;
+  const value = target.type === "checkbox" ? String(target.checked) : target.isContentEditable ? target.innerText : target.value;
   const call = new XMLHttpRequest();
   call.open("GET", "/__witness?id=" + encodeURIComponent(target.dataset.witness || target.id) + "&value=" + encodeURIComponent(value), false);
   call.send();
@@ -103,6 +103,8 @@ class SyntheticPlanner:
             return "workflow"
         if "root_names" in query:
             return "workspace"
+        if "unexplained" in query:
+            return "coverage"
         if "observations" in query:
             return "review"
         if "surface" in query or "words" in query:

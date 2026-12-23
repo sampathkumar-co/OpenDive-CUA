@@ -15,6 +15,8 @@ fn configure_browser_env(command:&mut std::process::Command){
 }
 const MAX_PLAN:usize=65536;
 const MAX_STEPS:usize=32;
+/// Observations and actions one supervised objective may make in its session.
+const SESSION_STEPS:usize=256;
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
@@ -43,7 +45,12 @@ pub(crate) enum Action{
     Select{id:String,value:String},ApiGet{url:String,expected:Value},
     InspectSelectors{ids:Vec<String>},
     InspectRoute{ids:Vec<String>,capability:RouteCapability},
-    InspectControls{},
+    /// Controls and text, most relevant to these instruction words first.
+    InspectControls{#[serde(default,skip_serializing_if="Vec::is_empty")] terms:Vec<String>},
+    /// Press one button or link. The reply says what visibly changed.
+    Press{id:String},
+    /// Wait for short timers and requests the page already started.
+    Settle,
 }
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +69,17 @@ impl RouteCapability{
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan{pub(crate) version:u8,pub(crate) steps:Vec<Action>}
 pub(crate) fn validate_origin(s:&str)->Result<()>{validate_origin_mode(s,false)}
+pub(crate) fn public_site(origin:&str)->bool{origin.starts_with("https://")}
+/// Where an objective may work: a page on this computer, or one public site.
+pub(crate) fn validate_objective_origin(origin:&str)->Result<()>{
+    if public_site(origin){
+        let host=&origin[8..];
+        ensure!(public::origin_of(&format!("{origin}/"))?==origin&&!host.rsplit('.').next().unwrap_or_default().bytes().all(|b|b.is_ascii_digit()),
+            "a public site needs a plain https:// name");
+        return Ok(());
+    }
+    validate_origin(origin)
+}
 fn validate_origin_mode(s:&str,network_fixture:bool)->Result<()>{
     let prefix=if network_fixture{"http://192.0.2.1:"}else{"http://127.0.0.1:"};
     let port=s.strip_prefix(prefix).context("origin outside selected deployment scope")?;
@@ -75,6 +93,10 @@ fn semantic_role(s:&str)->bool{
     matches!(s,"button"|"link"|"checkbox"|"radio"|"textbox"|"combobox"|"listbox"|"heading"|"status"|"spinbutton")
 }
 pub(crate) fn id(s:&str)->bool{
+    // An exact place in the document, through its own frames and shadow roots.
+    if let Some(path)=s.strip_prefix("path:"){
+        return s.len()<=400&&path.split('/').all(|step|matches!(step,"f"|"s")||!step.is_empty()&&step.len()<=5&&step.bytes().all(|b|b.is_ascii_digit()));
+    }
     if let Some(name)=s.strip_prefix("label:"){return semantic_name(name);}
     if let Some(role)=s.strip_prefix("unique_role:"){return semantic_role(role);}
     if let Some(rest)=s.strip_prefix("role:"){return rest.split_once(':').is_some_and(|(role,name)|semantic_role(role)&&semantic_name(name));}
@@ -164,7 +186,9 @@ impl Plan{
                 },
                 Action::ClickTransition{id:s,verify_id,before,expected}=>{ensure!(id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"transition field budget or unchanged state");},
                 Action::ScrollIntoView{id:s}|Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid control ID");},
-                Action::InspectControls{}=>{},
+                Action::Settle=>{},
+                Action::InspectControls{terms}=>ensure!(terms.len()<=64&&terms.iter().all(|term|!term.is_empty()&&term.chars().count()<=64),"invalid inventory terms"),
+                Action::Press{id:s}=>ensure!(id(s),"invalid control ID"),
                 Action::InspectRoute{ids,capability}=>{
                     ensure!(ids.len()==capability.count()&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid route capability inspection");
                 },
@@ -182,11 +206,11 @@ impl Action{
             Self::PublicPopup{..}|Self::PublicPost{..}|Self::OpenPopup{..}|Self::ScrollIntoView{..}|
             Self::SpaTransition{..}|Self::ClickFrameButton{..}|Self::DragTransition{..}|Self::Fill{..}|
             Self::Click{..}|Self::Activate{..}|Self::ClickTransition{..}|Self::Check{..}|Self::Uncheck{..}|
-            Self::CheckKey{..}|Self::UncheckKey{..}|Self::Select{..}=>true,
+            Self::CheckKey{..}|Self::UncheckKey{..}|Self::Select{..}|Self::Press{..}=>true,
             Self::PublicResearchText{..}|Self::OpenPublicResearchTab{..}|Self::Observe|Self::Open{..}|
             Self::Finish|Self::OpenTab{..}|Self::SwitchTab{..}|Self::CloseTab{..}|Self::Navigate{..}|
             Self::Read{..}|Self::ProbeText{..}|Self::ProbeValue{..}|Self::ReadFrameText{..}|Self::ApiGet{..}|
-            Self::InspectSelectors{..}|Self::InspectRoute{..}|Self::InspectControls{}=>false,
+            Self::InspectSelectors{..}|Self::InspectRoute{..}|Self::InspectControls{..}|Self::Settle=>false,
         }
     }
 
@@ -367,7 +391,7 @@ where F:FnMut(Value)->Result<Vec<Action>>,G:FnMut(&Action)->Result<()>{
 
     validate_origin(origin)?;
     ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
-    let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{}]};
+    let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{terms:vec![]}]};
     plan.validate(origin)?;
     let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(ObservedCallbacks{propose:Some(&mut propose),before_dispatch:&mut before_dispatch}),
         None,cancel,false,false,false,false,false,None)?;
@@ -385,7 +409,7 @@ type WorkflowDriver<'a> = dyn FnMut(&mut dyn FnMut(&Action)->Result<Value>)->Res
 
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn workflow_session(python:&std::path::Path,origin:&str,cancel:&Cancel,driver:&mut WorkflowDriver<'_>)->Result<()>{
-    validate_origin(origin)?;
+    validate_objective_origin(origin)?;
     run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,None).map(|_|())
 }
 
@@ -457,7 +481,7 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
             let source=if public.is_some(){
                 embedded=public::source()?;
                 &embedded
-            }else{concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_embedded_worker.py"))};
+            }else{concat!(include_str!("../tools/g3_browser.py"),"\n",include_str!("../tools/g3_site_session.py"),"\n",include_str!("../tools/g3_embedded_worker.py"))};
             let mut command=Command::new(python);
             configure_browser_env(&mut command);
             // Fixed short bootstrap; only the compiled-in source is sent over
@@ -467,12 +491,12 @@ fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],al
 header=sys.stdin.buffer.readline(16)
 if not header.endswith(b'\n') or not header[:-1].isdigit(): raise SystemExit(2)
 n=int(header)
-if not 1<=n<=131072: raise SystemExit(2)
+if not 1<=n<=196608: raise SystemExit(2)
 source=sys.stdin.buffer.read(n)
 if len(source)!=n: raise SystemExit(2)
 exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
 "#;
-            ensure!(!source.is_empty()&&source.len()<=131072,"embedded browser source exceeds bootstrap budget");
+            ensure!(!source.is_empty()&&source.len()<=196608,"embedded browser source exceeds bootstrap budget");
             command.args(["-I","-c",BOOTSTRAP,origin,transport,if headed{"headed"}else{"headless"}]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             // Trusted interpreter/environment is required; -I ignores PYTHONPATH.
             #[cfg(target_os="linux")] {
@@ -584,7 +608,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         let mut sequence=0;
         let mut terminal=false;
         let mut run=|action:&Action|->Result<Value>{
-            ensure!(!terminal&&sequence+1<MAX_STEPS,"browser workflow session ended or exhausted");
+            ensure!(!terminal&&sequence+1<SESSION_STEPS,"browser workflow session ended or exhausted");
             ensure!(!matches!(action,Action::Finish),"workflow driver owns session close");
             if let Some(grant)=public{
                 grant.research_action(action,&source_url.borrow())?;
@@ -627,7 +651,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         cancel.check()?;
         ensure!(crate::approval::consent(&format!("Approve exact browser action at {origin}? {}",crate::approval::display_json(a)?),cancel)?,"browser action declined");
         cancel.check()?;
-        let inventory=matches!(a,Action::InspectControls{})&&observed.is_some();
+        let inventory=matches!(a,Action::InspectControls{..})&&observed.is_some();
         if let Some(callbacks)=&mut observed{
             if callbacks.propose.is_none(){
                 (callbacks.before_dispatch)(a)?;

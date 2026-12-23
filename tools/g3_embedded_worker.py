@@ -17,11 +17,14 @@ def embedded_main():
     with sync_playwright() as pw:
         if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed"):raise ValueError("invalid display mode")
         if sys.argv[3]=="headed" and sys.argv[2]!="local_http":raise ValueError("local foreground only")
-        shared=pw.chromium.launch(headless=sys.argv[3]=="headless",**({"proxy":proxy.config()} if proxy else {}))
-        stateless=StatelessLoopback(sys.argv[1]) if sys.argv[2]=="local_http" and origin(sys.argv[1])[1]=="127.0.0.1" else None
+        site=sys.argv[1].startswith("https://")
+        if site and sys.argv[2:]!=["playwright","headless"]:raise ValueError("invalid public site mode")
+        gate=Gate() if site else None
+        shared=SiteSession.launch(pw,gate) if site else pw.chromium.launch(headless=sys.argv[3]=="headless",**({"proxy":proxy.config()} if proxy else {}))
+        stateless=StatelessLoopback(sys.argv[1]) if not site and sys.argv[2]=="local_http" and origin(sys.argv[1])[1]=="127.0.0.1" else None
         launch_us=(time.perf_counter_ns()-launch_start)//1000
         try:
-            for _ in range(MAX_TASKS*MAX_STEPS):
+            for _ in range(MAX_TASKS*SESSION_STEPS):
                 raw=sys.stdin.buffer.readline(16385)
                 if not raw:return
                 if len(raw)>16384 or not raw.endswith(b"\n"):raise ValueError("invalid request")
@@ -37,10 +40,13 @@ def embedded_main():
                         task+=1
                         seq=0
                         started=time.perf_counter_ns()
-                        active=Browser(sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy,stateless=stateless)
+                        active=SiteSession(sys.argv[1],shared,gate) if site else Browser(
+                            sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy,stateless=stateless)
+                        # The host bounds each plan; this bounds one session.
+                        active.max_steps=SESSION_STEPS
                         active.__enter__()
                         setup_us=(time.perf_counter_ns()-started)//1000
-                    if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=MAX_STEPS:
+                    if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=SESSION_STEPS:
                         raise ValueError("invalid action sequence")
                     seq+=1
                     result=active.execute(frame["action"],lambda _:True,pin=frame["pin"])
@@ -64,4 +70,5 @@ def embedded_main():
                 finally:
                     if stateless:stateless.close()
                     if proxy:proxy.close()
+                    if gate:gate.close()
 embedded_main()

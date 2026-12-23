@@ -14,6 +14,9 @@ const MAX_RECIPE:u64=32768;
 const MAX_RECIPES:usize=64;
 const MAX_VALUES:usize=8;
 const EXTENSION:&str="objective";
+/// Raised whenever verification becomes stricter. A plan learned under weaker
+/// checks may have been wrong, so it is removed instead of replayed.
+const VERSION:u8=2;
 /// Private-use characters mark removed values, so ordinary text cannot collide.
 const FIRST_SLOT:u32=0xE000;
 /// Proposal fields that carry a user's value instead of naming a control.
@@ -165,7 +168,7 @@ fn load(path:&Path)->Result<Recipe>{
     file.take(MAX_RECIPE+1).read_to_end(&mut raw)?;
     ensure!(raw.len() as u64<=MAX_RECIPE,"objective recipe exceeds its size limit");
     let recipe:Recipe=serde_json::from_slice(&raw)?;
-    ensure!(recipe.version==1&&(1..=16).contains(&recipe.steps.len())&&recipe.template.len()<=4096,"invalid objective recipe");
+    ensure!(recipe.version==VERSION&&(1..=16).contains(&recipe.steps.len())&&recipe.template.len()<=4096,"invalid objective recipe");
     Ok(recipe)
 }
 
@@ -175,6 +178,18 @@ fn recipes(directory:&Path)->Vec<PathBuf>{
         .filter(|path|path.extension().is_some_and(|extension|extension==EXTENSION)).collect();
     paths.sort();
     paths
+}
+
+/// Delete our own plans from before the current checks. Nothing else is touched.
+fn discard_outdated(directory:&Path){
+    #[derive(Deserialize)]
+    struct Header{version:u8,#[serde(rename="scope")] _scope:String,#[serde(rename="template")] _template:String,#[serde(rename="steps")] _steps:Vec<Value>}
+    let outdated=recipes(directory).into_iter().filter(|path|{
+        let mut raw=Vec::new();
+        crate::memory::open_entry(path).is_ok_and(|file|file.take(MAX_RECIPE).read_to_end(&mut raw).is_ok())
+            &&serde_json::from_slice::<Header>(&raw).is_ok_and(|header|header.version<VERSION)
+    }).filter(|path|std::fs::remove_file(path).is_ok()).count();
+    if outdated>0{println!("{}",json!({"event":"objective_plans_invalidated","count":outdated,"reason":"learned before the current verification"}));}
 }
 
 fn wording(template:&str)->String{
@@ -203,6 +218,7 @@ impl PlanMemory{
     pub(super) fn open(directory:&Path,scope:&Value,intent:&str,reuse:bool,approve:impl Fn(&str)->Result<()>)->Result<Self>{
         let memory=Self{directory:directory.to_owned(),scope:hash(scope)?,intent:intent.to_owned(),
             replay:RefCell::new(None),recorded:RefCell::new(Some(Vec::new()))};
+        discard_outdated(directory);
         let stored=if reuse{recipes(directory)}else{vec![]};
         if stored.is_empty(){return Ok(memory);}
         approve("Look for a previously verified plan in the trusted objective cache?")?;
@@ -251,7 +267,7 @@ impl PlanMemory{
         let recorded=self.recorded.borrow();
         let Some(steps)=recorded.as_ref().filter(|steps|(1..=16).contains(&steps.len())) else{return Ok(false);};
         let Some((template,steps))=generalize(&self.intent,steps) else{return Ok(false);};
-        let recipe=Recipe{version:1,scope:self.scope.clone(),template,steps};
+        let recipe=Recipe{version:VERSION,scope:self.scope.clone(),template,steps};
         let raw=serde_json::to_vec(&recipe)?;
         if raw.len() as u64>MAX_RECIPE{return Ok(false);}
         if !approve(&format!("Store this verified plan for reuse without another model call? It keeps this wording and the control labels, not your values or anything read. {}",
@@ -345,6 +361,12 @@ mod tests{
         let foreign=PlanMemory::open(directory.path(),&json!(["desktop"]),next,true,|_|Ok(())).unwrap();
         assert!(foreign.recall::<Value>("p",&json!("screen"),|_|Ok(())).unwrap().is_none());
         assert!(PlanMemory::open(directory.path(),&scope,next,true,|_|anyhow::bail!("declined")).is_err());
+        let path=directory.path().join(&key).with_extension(EXTENSION);
+        let mut old:Value=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old["version"]=json!(1);
+        std::fs::write(directory.path().join("0".repeat(64)).with_extension(EXTENSION),old.to_string()).unwrap();
+        open(next);
+        assert_eq!(recipes(directory.path()),[path]);
         remove(directory.path(),&key).unwrap();
         assert!(recipes(directory.path()).is_empty());
     }

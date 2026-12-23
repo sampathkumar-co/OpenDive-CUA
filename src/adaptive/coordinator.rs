@@ -1,6 +1,6 @@
 //! Shared Workbench objective lifecycle. Execution authority stays with scoped brokers.
 use super::*;
-use super::planning::{Exchange,Planning};
+use super::{planning::{rejected,Exchange,Planning},wording::{self,Act,Kind,Reading}};
 use std::{cell::{Cell,OnceCell,RefCell},collections::BTreeMap,time::Duration};
 
 pub(super) fn objective_cancel()->Result<Cancel>{
@@ -56,7 +56,22 @@ pub(super) enum Confirmation{
     Strict,
     /// One reviewed plan covers its exact listed effects.
     Scoped,
+    /// The instruction itself covers ordinary edits it states word for word.
+    /// Presses, public sites and anything uncertain still need a plan review.
+    Instructed,
 }
+
+/// The fact a conditional stage depends on, kept so that it can be observed
+/// again right before each change the stage makes.
+pub(super) struct Guard{
+    pub(super) fact:Fact,
+    pub(super) equals:bool,
+}
+pub(super) enum Fact{
+    Check{workspace:std::path::PathBuf,request:Box<RoutedRequest>,route:Route,check:StageCheck},
+    Probe(crate::browser::Action),
+}
+pub(super) type Dispatch<'d>=dyn FnMut(&crate::browser::Action)->Result<Value>+'d;
 
 /// Something the operator has either granted for the whole objective or must
 /// review now. Effects are absent on purpose: a grant never covers one.
@@ -70,9 +85,11 @@ pub(super) enum Permission<'p>{
     Interpret,
     /// Read one workspace file the instruction names.
     Source(&'p str),
+    /// Send short visible text from a selected scope to check an answer.
+    Answer,
 }
 
-struct Grant{expires:Instant,destination:String,workspace:Option<(std::path::PathBuf,[u64;2])>}
+struct Grant{reviewed:Duration,granted:Instant,destination:String,workspace:Option<(std::path::PathBuf,[u64;2])>}
 
 pub(super) struct Coordinator<'a>{
     intent:String,
@@ -91,7 +108,14 @@ pub(super) struct Coordinator<'a>{
     grant:RefCell<Option<Grant>>,
     memory:OnceCell<plan_memory::PlanMemory>,
     reads:RefCell<Vec<Value>>,
+    guard:RefCell<Option<Guard>>,
+    guard_fresh:Cell<bool>,
+    background:RefCell<BTreeSet<String>>,
+    journal:OnceCell<journal::Journal>,
 }
+
+/// Time an objective grant covers, not counting waits for the operator.
+const GRANT:Duration=Duration::from_secs(300);
 
 impl<'a> Coordinator<'a>{
     pub(super) fn new(intent:String,scopes:Vec<&'static str>,cancel:&'a Cancel)->Result<Self>{
@@ -101,7 +125,8 @@ impl<'a> Coordinator<'a>{
             requirements:RefCell::new(vec![Requirement{criterion:Criterion::OriginalIntent,satisfied:false,stage:None,skipped:false,excerpt:None}]),
             acceptance_slot:Cell::new(0),in_flight:Cell::new(false),effects:Cell::new(0),observations:Cell::new(0),
             reason:Cell::new(None),read_only:Cell::new(false),confirmation:Confirmation::Strict,
-            grant:RefCell::new(None),memory:OnceCell::new(),reads:RefCell::new(Vec::new())};
+            grant:RefCell::new(None),memory:OnceCell::new(),reads:RefCell::new(Vec::new()),
+            guard:RefCell::new(None),guard_fresh:Cell::new(false),background:RefCell::new(BTreeSet::new()),journal:OnceCell::new()};
         println!("{}",json!({"event":"objective_started","intent_sha256":hash(&json!(state.intent))?,
             "authorized_scope_kinds":state.scopes}));
         Ok(state)
@@ -110,7 +135,37 @@ impl<'a> Coordinator<'a>{
         self.confirmation=policy;
         self
     }
-    pub(super) fn scoped_review(&self)->bool{self.confirmation==Confirmation::Scoped}
+    pub(super) fn scoped_review(&self)->bool{self.confirmation!=Confirmation::Strict}
+    pub(super) fn instructed_review(&self)->bool{self.confirmation==Confirmation::Instructed}
+    /// Whether the reviewed instruction already authorizes these acts: ordinary
+    /// edits on the operator's own surfaces, each stated in full.
+    pub(super) fn instructed(&self,acts:&[Act<'_>],own_surface:bool)->Result<bool>{
+        let ordinary=self.confirmation==Confirmation::Instructed&&own_surface&&!acts.is_empty()
+            &&acts.iter().all(|act|!matches!(act.kind,Kind::Press))&&self.covered(Permission::Observe)?;
+        if ordinary{
+            println!("{}",json!({"event":"effects_covered_by_instruction","acts":acts.iter().map(describe).collect::<Vec<_>>()}));
+        }
+        Ok(ordinary)
+    }
+    /// Make every change until `lift` depend on this fact still holding.
+    pub(super) fn set_guard(&self,guard:Option<Guard>){
+        *self.guard.borrow_mut()=guard;
+        self.guard_fresh.set(false);
+    }
+    /// Observe the governing condition again. Call right before a change.
+    pub(super) fn recheck(&self,page:Option<&mut Dispatch<'_>>)->Result<()>{
+        let guard=self.guard.borrow();
+        let Some(guard)=guard.as_ref() else{return Ok(());};
+        let holds=match &guard.fact{
+            Fact::Check{workspace,request,route,check}=>observe_check(workspace,request,*route,check,page,self.cancel)?,
+            Fact::Probe(action)=>page.context("the condition's page is unavailable for a fresh check")?(action)?["matched"]
+                .as_bool().context("missing condition probe result")?,
+        };
+        println!("{}",json!({"event":"condition_rechecked","holds":holds==guard.equals}));
+        ensure!(holds==guard.equals,"the condition no longer holds, so the change it governs was not made");
+        self.guard_fresh.set(true);
+        Ok(())
+    }
     pub(super) fn memory(&self)->Option<&plan_memory::PlanMemory>{self.memory.get()}
     pub(super) fn remember_plans(&self,workspace:&Path,cache:&Path,scope:&Value,reuse:bool)->Result<()>{
         // A plan cache inside the workspace would be readable as user files.
@@ -121,6 +176,21 @@ impl<'a> Coordinator<'a>{
         ensure!(self.memory.set(memory).is_ok(),"objective plan memory is already open");
         Ok(())
     }
+    /// Remember presses across an interrupted run of this same objective.
+    pub(super) fn open_journal(&self,cache:&Path,scope:&Value)->Result<()>{
+        if Workspace::open(cache).is_ok(){let _=self.journal.set(journal::Journal::open(cache,&json!([self.intent,scope]))?);}
+        Ok(())
+    }
+    pub(super) fn close_journal(&self){
+        if let Some(journal)=self.journal.get().filter(|_|self.intent_verified()&&!self.in_flight.get()){journal.finish();}
+    }
+    /// A warning for the review of a press that may already have happened.
+    pub(super) fn repeat_warning(&self,acts:&[Act<'_>])->&'static str{
+        if acts.iter().any(|act|act.kind==Kind::Press&&self.journal.get().is_some_and(|journal|journal.repeats(&describe(act)))){
+            "An earlier run of this objective already pressed this and did not finish, so pressing it again may repeat its effect. "
+        }else{""}
+    }
+    pub(super) fn note_press(&self,act:&Act<'_>)->Result<()>{self.journal.get().map_or(Ok(()),|journal|journal.note(&describe(act)))}
     /// Offer to keep the plan once every original requirement is verified.
     pub(super) fn learn_plan(&self)->Result<()>{
         if let Some(memory)=self.memory().filter(|_|self.intent_verified()&&!self.in_flight.get()){
@@ -134,18 +204,22 @@ impl<'a> Coordinator<'a>{
     pub(super) fn authorize_objective(&self,scopes:&Value,workspace:Option<&Path>)->Result<()>{
         let destination=crate::planner::planning_destination()?;
         let workspace=workspace.map(|path|->Result<_>{let opened=Workspace::open(path)?;Ok((opened.root().to_owned(),opened.identity()?))}).transpose()?;
-        self.task.approve(&format!("Authorize this objective within these scopes? Allow local observation of the selected scopes, reading files the instruction names, and sending the instruction, file names and control labels only to the listed destination. Every change still needs its exact plan reviewed. {}",
+        let effects=if self.confirmation==Confirmation::Instructed{
+            "Ordinary edits and new files that the instruction states in full are made without asking again, and each one is checked. You are asked before any button is pressed, before anything is changed on a public website, and whenever the request is unclear."
+        }else{"Every change still needs its exact plan reviewed."};
+        self.task.approve(&format!("Authorize this objective within these scopes? Allow local observation of the selected scopes, reading files the instruction names, and sending the instruction, file names, control labels and the short visible text needed to check an answer only to the listed destination. {effects} {}",
             crate::approval::display_json(&json!({"instruction":self.intent,"scopes":scopes,
                 "workspace":workspace.as_ref().map(|(path,_)|path),"planning_destination":destination}))?))?;
-        *self.grant.borrow_mut()=Some(Grant{expires:Instant::now()+Duration::from_secs(300),destination,workspace});
-        println!("{}",json!({"event":"objective_authorization_granted","expires_after_secs":300,"covers_effects":false}));
+        *self.grant.borrow_mut()=Some(Grant{granted:Instant::now(),reviewed:self.cancel.review_time(),destination,workspace});
+        println!("{}",json!({"event":"objective_authorization_granted","expires_after_secs":GRANT.as_secs(),"covers_effects":self.confirmation==Confirmation::Instructed}));
         Ok(())
     }
     fn covered(&self,permission:Permission<'_>)->Result<bool>{
         let grant=self.grant.borrow();
         let Some(grant)=grant.as_ref() else{return Ok(false);};
         self.cancel.check()?;
-        ensure!(Instant::now()<grant.expires,"objective authorization expired");
+        let waited=self.cancel.review_time().saturating_sub(grant.reviewed);
+        ensure!(grant.granted.elapsed().saturating_sub(waited)<GRANT,"objective authorization expired");
         if let Some((path,identity))=&grant.workspace{
             ensure!(Workspace::open(path)?.identity()?==*identity,"authorized workspace identity changed");
         }
@@ -155,6 +229,10 @@ impl<'a> Coordinator<'a>{
                 true
             }
             Permission::Source(path)=>grant.workspace.is_some()&&goal_agent::names_output(&self.intent,path),
+            Permission::Answer=>{
+                ensure!(crate::planner::planning_destination()?==grant.destination,"authorized planning destination changed");
+                true
+            }
             Permission::Observe|Permission::Interpret=>true,
         })
     }
@@ -184,6 +262,9 @@ impl<'a> Coordinator<'a>{
     fn semantic_contract_impl(&self,intent:&str,surface:AcceptanceSurface,
         authorization:Option<&workspace_authorization::WorkspaceAuthorization<'_>>)->Result<Acceptance>{
         ensure!(self.cancel.planning_available(None),"objective-wide planning call budget exhausted");
+        // Splitting a sentence into requirements must not lose what governs it.
+        ensure!(matches!(surface,AcceptanceSurface::Research)||!wording::conditional(intent),
+            "part of this request depends on a condition that was not checked");
         let query=AcceptanceQuery{intent:intent.to_owned(),surface};
         let display=crate::approval::display_json(&query)?;
         let (_,requirements)=Planning::single(self.cancel,"objective_acceptance_contract",self.memory()).propose(query,Exchange{
@@ -234,6 +315,49 @@ impl<'a> Coordinator<'a>{
         }
         Ok(())
     }
+    /// The effect clauses these acts fully account for. Words they leave
+    /// unexplained go to one independent review, which can only call them
+    /// background. Anything else stops the objective before it changes more.
+    pub(super) fn settle(&self,contract:&Acceptance,acts:&[Act<'_>],live:&[&str],context:&[&str],complete:bool)->Result<Vec<u8>>{
+        let mut settled=Vec::new();
+        for (id,performed,reading) in contract.readings(acts,live,context,complete){
+            match reading{
+                Reading::Full=>settled.push(id),
+                Reading::Open(phrases)=>{
+                    if !complete{continue;}
+                    self.explain(&contract.requirements[usize::from(id)-1].excerpt,performed,phrases)?;
+                    settled.push(id);
+                }
+                Reading::Refused(reason)=>anyhow::bail!("{reason}"),
+                Reading::Missing(name)=>{if complete{anyhow::bail!("part of the request is not done: {name}");}}
+            }
+        }
+        Ok(settled)
+    }
+    /// Ask once whether unexplained words are only background.
+    pub(super) fn explain(&self,clause:&str,performed:Vec<String>,phrases:Vec<String>)->Result<()>{
+        let phrases:Vec<_>=phrases.into_iter().filter(|phrase|!self.background.borrow().contains(&format!("{clause}\0{phrase}"))).collect();
+        if phrases.is_empty(){return Ok(());}
+        let unclear=||format!("the request also says \"{}\", which this task did not do or could not confirm",phrases.join("\", \""));
+        ensure!(phrases.len()<=12&&!performed.is_empty()&&self.cancel.planning_available(None),"{}",unclear());
+        let query=read_review::CoverageReview{instruction:clause.to_owned(),performed,
+            unexplained:phrases.iter().enumerate().map(|(index,phrase)|(index as u8+1,phrase.clone())).collect()};
+        query.validate()?;
+        let shown=crate::approval::display_json(&query)?;
+        let disclose=||self.review(Permission::Disclose,&format!("Ask {} whether these words of the request need anything more? {shown}",
+            crate::planner::planning_destination()?));
+        let (_,decision)=Planning::single(self.cancel,"coverage_review",self.memory()).propose(query.clone(),Exchange{
+            disclose:&|_|disclose(),retry:&disclose,refresh:None,
+            ask:&mut |query,_,_|worker::coverage_review(query,self.cancel),abstained:&|_|false,
+            shape:Some(&|query|json!(query)),valid:&|_,_|Ok(()),
+        }).with_context(unclear)?;
+        if let Some(phrase)=query.unmet(&decision){
+            println!("{}",json!({"event":"objective_requirement_unfinished","remaining":phrase}));
+            anyhow::bail!("{}",unclear());
+        }
+        self.background.borrow_mut().extend(phrases.iter().map(|phrase|format!("{clause}\0{phrase}")));
+        Ok(())
+    }
     pub(super) fn accept_original(&self){self.verify(self.acceptance_slot.get());}
     pub(super) fn intent_verified(&self)->bool{self.requirements.borrow().iter().all(|r|r.satisfied)}
     pub(super) fn observe(&self){self.observations.set(self.observations.get()+1);}
@@ -259,6 +383,7 @@ impl<'a> Coordinator<'a>{
     pub(super) fn dispatch_mutation(&self)->Result<()>{
         self.cancel.check()?;
         ensure!(!self.read_only.get(),"the discovered objective grants only read-only work");
+        ensure!(self.guard.borrow().is_none()||self.guard_fresh.replace(false),"a conditional change was not rechecked");
         ensure!(!self.in_flight.replace(true),"cannot replay an uncertain objective effect");
         self.progress(Progress::ActionDispatched);
         Ok(())
@@ -416,9 +541,8 @@ impl Acceptance{
     /// literal value or outcome. Review and fresh verification are separate.
     pub(super) fn effect_binding(&self,target:&str,literal:Option<&str>)->Option<(u8,&AcceptanceRequirement)>{
         let mut matches=self.requirements.iter().enumerate().filter(|(_,requirement)|
-            requirement.kind==AcceptanceKind::Other&&
-            goal_agent::names_output(&requirement.excerpt.to_lowercase(),&target.to_lowercase())&&
-            literal.is_none_or(|value|requirement.excerpt.contains(value)));
+            requirement.kind==AcceptanceKind::Other&&wording::names(&requirement.excerpt,target)&&
+            literal.is_none_or(|value|wording::states(&requirement.excerpt,value)));
         let (index,requirement)=matches.next()?;
         if matches.next().is_some(){return None;}
         Some((u8::try_from(index+1).ok()?,requirement))
@@ -426,24 +550,39 @@ impl Acceptance{
 
     /// Bind every proposed change to its original clause, or none of them. One
     /// clause may ask for several changes.
-    pub(super) fn bind_effects<'e>(&self,effects:impl IntoIterator<Item=Option<(&'e str,Option<&'e str>)>>)
-        ->Option<Vec<(u8,&AcceptanceRequirement)>>{
-        effects.into_iter().map(|effect|{
-            let (target,literal)=effect?;
-            self.effect_binding(target,literal).filter(|(_,requirement)|
-                literal.is_none_or(|value|wording::states_whole(&requirement.excerpt,value,target)))
+    pub(super) fn bind_effects(&self,acts:&[Act<'_>])->Option<Vec<(u8,&AcceptanceRequirement)>>{
+        acts.iter().map(|act|self.effect_binding(act.label,act.value)).collect()
+    }
+
+    /// Read each clause against the acts that belong to it. `complete` means no
+    /// later plan will add to them, so every effect clause must be explained.
+    fn readings(&self,acts:&[Act<'_>],live:&[&str],context:&[&str],complete:bool)->Vec<(u8,Vec<String>,Reading)>{
+        self.requirements.iter().enumerate().filter(|(_,requirement)|requirement.kind==AcceptanceKind::Other).filter_map(|(index,requirement)|{
+            let id=index as u8+1;
+            let own=acts.iter().filter(|act|self.effect_binding(act.label,act.value).is_some_and(|(bound,_)|bound==id)).copied().collect::<Vec<_>>();
+            if own.is_empty()&&!complete{return None;}
+            let reading=if own.is_empty()&&!wording::only_protects(&requirement.excerpt,live,context){Reading::Missing(requirement.excerpt.clone())}
+                else{wording::account(&requirement.excerpt,&own,live,context)};
+            Some((id,own.iter().map(describe).collect(),reading))
         }).collect()
     }
 
-    /// What these clauses still ask for beyond the changes made: another live
-    /// control, unless it is only being protected, or an unsupported operation.
-    pub(super) fn unfinished<'l>(&self,ids:&BTreeSet<u8>,done:&[(&str,Option<&str>)],live:impl IntoIterator<Item=&'l str>)->Option<String>{
-        let handled:Vec<&str>=done.iter().flat_map(|(label,value)|[Some(*label),*value]).flatten().collect();
-        let clauses:Vec<&str>=ids.iter().filter_map(|id|self.requirements.get(usize::from(*id).checked_sub(1)?))
-            .map(|requirement|requirement.excerpt.as_str()).collect();
-        clauses.iter().find_map(|clause|wording::unsupported_operation(clause,&handled)).or_else(||
-            live.into_iter().filter(|label|!label.is_empty()&&!done.iter().any(|(known,_)|known==label))
-                .find(|label|clauses.iter().any(|clause|wording::names_unhandled(clause,&handled,label))).map(str::to_owned))
+    /// Whether this plan can be what the request asks for. A refusal or a gap
+    /// earns the planner its one corrected attempt.
+    pub(super) fn check_plan(&self,acts:&[Act<'_>],live:&[&str],context:&[&str],complete:bool)->Result<()>{
+        for act in acts{
+            if self.effect_binding(act.label,act.value).is_none(){
+                return Err(rejected(format!("no single part of the request asks to {}",describe(act))));
+            }
+        }
+        for (_,_,reading) in self.readings(acts,live,context,complete){
+            match reading{
+                Reading::Refused(reason)=>return Err(rejected(reason)),
+                Reading::Missing(name) if complete=>return Err(rejected(format!("the plan leaves part of the request undone: {name}"))),
+                _=>{}
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn answer_requirements(&self)->Vec<(u8,AcceptanceRequirement)>{
@@ -453,11 +592,28 @@ impl Acceptance{
     pub(super) fn delivery(&self)->Option<(u8,&AcceptanceRequirement)>{
         self.requirements.iter().enumerate().find(|(_,r)|r.kind.is_delivery()).map(|(i,r)|(i as u8+1,r))
     }
+    pub(super) fn has_effects(&self)->bool{self.has_other()||self.delivery().is_some()}
     pub(super) fn read_only(&self)->bool{
         self.requirements.iter().all(|r|matches!(r.kind,AcceptanceKind::Answer|AcceptanceKind::Quotation))
     }
     pub(super) fn has_other(&self)->bool{
         self.requirements.iter().any(|r|r.kind==AcceptanceKind::Other)
+    }
+}
+
+pub(super) fn describe(act:&Act<'_>)->String{
+    let (label,value)=(act.label,act.value.unwrap_or_default());
+    match act.kind{
+        Kind::Put=>format!("put {value:?} in {label:?}"),
+        Kind::State(on)=>format!("turn {label:?} {}",if on{"on"}else{"off"}),
+        Kind::Press if value.is_empty()=>format!("press {label:?}"),
+        Kind::Press=>format!("press {label:?} and see {value:?}"),
+        Kind::Read=>format!("report the value of {label:?}"),
+        Kind::Create if value.is_empty()=>format!("create {label:?}"),
+        Kind::Create=>format!("create the file {label:?} containing {value:?}"),
+        Kind::Exists=>format!("report whether {label:?} exists"),
+        Kind::ReadFile=>format!("report the full contents of the file {label:?}"),
+        Kind::List=>"list the names in the workspace".into(),
     }
 }
 
@@ -689,7 +845,7 @@ pub(super) fn discover(workspace:&Path,cache:&Path,learn:bool,checkpoint:Option<
         match &contract[index]{
             DiscoveredStage::Workspace{..}=>{
                 let request=Request::Natural{intent:requirement,learn,use_skills:true,model_recovery:false,initial_plan:None};
-                run_workspace(workspace,cache,request,false,state.cancel,Some(state)).map(|calls|(calls,None))
+                run_workspace(workspace,cache,request,false,state.cancel,Some(state),None).map(|calls|(calls,None))
             }
             DiscoveredStage::InstalledApplication{application,..}=>{
                 #[cfg(windows)]
