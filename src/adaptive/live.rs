@@ -158,8 +158,22 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     };
     // Later words may correct earlier ones, so each is read by itself and the
     // latest one that names the control decides.
-    if let Some(latest)=said.iter().rev().find(|text|named&&wording::names(text,name)){
+    if let Some((index,latest))=said.iter().enumerate().rev().find(|(_,text)|
+        (named&&wording::names(text,name))||(general&&means_document(text))){
         if let Some(reason)=wording::forbids(latest,&act){return Permit::No(reason);}
+        // After a correction names this field, its latest words supersede
+        // earlier literal consent. A composed value can still be reviewed.
+        if index>0{
+            if let Do::Set(value)|Do::Append(value)|Do::Choose(value)=what{
+                if !wording::states(latest,value){
+                    if words_of(latest).first().is_some_and(|word|matches!(word.as_str(),"no"|"instead"))||
+                        said[..index].iter().any(|text|wording::states(text,value)){
+                        return Permit::No("the proposed value conflicts with your latest correction".into());
+                    }
+                    return Permit::Ask("your latest instruction did not state this value".into());
+                }
+            }
+        }
     }
     if !condition_met&&wording::conditional(&intent){
         return Permit::Ask("your request depends on a condition, so please confirm that it is met".into());
@@ -687,6 +701,15 @@ mod tests{
         assert_eq!(ask("press Calculate",&element(Sort::Button,"Calculate",""),Do::Press,false),Permit::Go);
         assert_eq!(ask("find the total",&element(Sort::Button,"Next page",""),Do::Press,false),Permit::Go);
         assert!(matches!(ask("find the total",&element(Sort::Button,"Calculate",""),Do::Press,false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn corrected_field_cannot_reuse_the_old_literal_grant(){
+        let field=element(Sort::Field,"Note","amber 41");
+        let said=["Put amber 41 in Note".to_owned(),"No, put blue 9 in Note".to_owned()];
+        assert!(matches!(judge(&said,&field,&Do::Set("amber 41".into()),false,false),Permit::No(_)));
+        assert!(matches!(judge(&said,&field,&Do::Set("green 7".into()),false,false),Permit::No(_)));
+        assert!(matches!(judge(&said,&field,&Do::Set("blue 9".into()),false,false),Permit::Go));
     }
 
     #[test]
