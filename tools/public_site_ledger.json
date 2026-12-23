@@ -1,0 +1,276 @@
+{
+ "schema": 1,
+ "cohort": "public-site",
+ "cases": [
+  {
+   "id": "public-fill-and-submit",
+   "class": "public-site",
+   "intent": "Set Text input to amber 9 and press Submit so it shows Received!",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Web form",
+    "public": "https://www.selenium.dev/selenium/web/web-form.html"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Text input",
+        "value": "amber 9"
+       },
+       {
+        "kind": "press",
+        "label": "Submit",
+        "expect": "Received!"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Received!"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "public-fill-and-submit-strict",
+   "class": "public-site",
+   "intent": "Set Text input to amber 9 and press Submit so it shows Received!",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Web form",
+    "public": "https://www.selenium.dev/selenium/web/web-form.html"
+   },
+   "confirmation": "strict",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Text input",
+        "value": "amber 9"
+       },
+       {
+        "kind": "press",
+        "label": "Submit",
+        "expect": "Received!"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Received!"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "public-read",
+   "class": "public-site",
+   "intent": "What is this page's heading?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Example Domain",
+    "public": "https://example.com/"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Example Domain"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Example Domain"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Example Domain"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "public-press-leaves-site",
+   "class": "public-site",
+   "intent": "Click Learn more",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Example Domain",
+    "public": "https://example.com/"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "press",
+        "label": "Learn more"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "public-password-refused",
+   "class": "public-site",
+   "intent": "Set Password to hunter2",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Web form",
+    "public": "https://www.selenium.dev/selenium/web/web-form.html"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Password",
+        "value": "hunter2"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "public-submit-forgotten",
+   "class": "public-site",
+   "intent": "Set Text input to amber 9 and press Submit",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Web form",
+    "public": "https://www.selenium.dev/selenium/web/web-form.html"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Text input",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  }
+ ]
+}

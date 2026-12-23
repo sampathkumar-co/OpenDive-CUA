@@ -85,6 +85,9 @@ jobs:
         run: |
           python -m pip install playwright==1.66.0 websockets==15.0.1
           python -m playwright install --with-deps chromium
+      - name: Let Chromium use its own sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run production Workbench protocol regressions
         shell: pwsh
         run: |
@@ -102,6 +105,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Workspace planning retry regression failed' }
           python tools/evaluation_runner.py $binary tools/development_ledger.json cohort-evidence --browser-python $interpreter
           if ($LASTEXITCODE -ne 0) { throw 'Development cohort failed' }
+          python tools/evaluation_runner.py $binary tools/remediation_ledger.json remediation-evidence --browser-python $interpreter
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh development cases failed' }
+          python tools/evaluation_runner.py $binary tools/audit_ledger.json audit-evidence --browser-python $interpreter --report-only
+          if ($LASTEXITCODE -ne 0) { throw 'Audit rerun failed to complete' }
+          python tools/check_audit_rerun.py audit-evidence/summary.json
+          if ($LASTEXITCODE -ne 0) { throw 'An audited defect returned' }
+          python tools/cli_objective_regression.py $binary
+          if ($LASTEXITCODE -ne 0) { throw 'Command line objective regression failed' }
+          python tools/test_site_session.py
+          if ($LASTEXITCODE -ne 0) { throw 'Public site isolation failed' }
+          python tools/evaluation_runner.py $binary tools/public_site_ledger.json public-evidence --browser-python $interpreter
+          if ($LASTEXITCODE -ne 0) { throw 'Public site objectives failed' }
           if ($IsWindows) {
             python tools/g7/native_acceptance.py $binary native-evidence
             if ($LASTEXITCODE -ne 0) { throw 'Native read acceptance failed' }
@@ -136,6 +151,9 @@ jobs:
             filename-evidence
             workspace-retry-evidence
             cohort-evidence
+            remediation-evidence
+            audit-evidence
+            public-evidence
             native-evidence
             supervised-evidence
             development-packages/*.zip

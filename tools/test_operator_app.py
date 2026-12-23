@@ -114,7 +114,7 @@ def main():
         app.set_voice_draft("Prepare the form for the morning delivery",time.monotonic())
         app.run_button.invoke()
         wait(root,lambda:app.pending is not None)
-        assert app.pending["prompt"].startswith("Open this exact isolated page for the objective?")
+        assert app.pending["prompt"].startswith("Authorize this objective within these scopes?")
         app.deny.invoke()
         wait(root,lambda:app.process is None)
         assert not app.final_verified and app.calls==0

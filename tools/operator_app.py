@@ -44,6 +44,8 @@ def validate_approval_event(event,session,last_id):
         raise ValueError("Runtime approval belongs to another session or prompt")
     return review_id
 
+# How often to ask. Every choice keeps the silent per-action checks.
+APPROVALS={"Only when it matters":"objective","Once for each plan":"objective_plan","For every step":"strict"}
 OBJECTIVE_STATUS = {
     "fully_verified": "Verification recorded",
     "partially_satisfied": "Objective partially verified",
@@ -201,7 +203,7 @@ class Workbench:
         self.voice_draft_origin = None
         self.last_verified_timing = None
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
-        self.plan_review=tk.BooleanVar(value=True)
+        self.approvals=tk.StringVar(value=next(iter(APPROVALS)))
         self.objective_mode = tk.BooleanVar(value=True)
         self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
@@ -343,7 +345,8 @@ class Workbench:
         ttk.Checkbutton(row,text="Plan objective",variable=self.objective_mode).pack(side="left")
         ttk.Checkbutton(row,text="Discover apps (read-only)",variable=self.auto_discovery).pack(side="left")
         ttk.Checkbutton(row,text="Offer skill storage",variable=self.learn).pack(side="left",padx=(10,0))
-        ttk.Checkbutton(row,text="Review plan once",variable=self.plan_review).pack(side="left")
+        ttk.Label(row,text="Ask me").pack(side="left",padx=(10,4))
+        ttk.Combobox(row,textvariable=self.approvals,values=list(APPROVALS),state="readonly",width=22).pack(side="left")
         self.cancel_button=ttk.Button(row,text="Cancel",command=self.cancel,state="disabled")
         self.cancel_button.pack(side="right")
         self.pause_button=ttk.Button(row,text="Pause at review",command=self.pause,state="disabled")
@@ -465,23 +468,28 @@ class Workbench:
             dialog.destroy()
 
         def use_browser():
-            url=simpledialog.askstring("Local browser","Exact loopback page URL",parent=dialog)
+            url=simpledialog.askstring("Web page","Page address. A public https:// site opens in a private session that never signs in.",parent=dialog)
             if not url:
                 return
-            title=simpledialog.askstring("Local browser","Expected page title",parent=dialog)
-            if not title:
-                return
+            url=url.strip()
             try:
                 parts=urlsplit(url)
+                local=parts.scheme=="http" and parts.hostname=="127.0.0.1" and not (parts.username or parts.password)
+                public=parts.scheme=="https" and parts.hostname and parts.netloc==parts.hostname and "." in parts.hostname
             except ValueError:
-                self.status.set("Enter a valid loopback HTTP URL")
+                local=public=False
+            if not (local or public):
+                self.status.set("Enter an https:// site, or a page on this computer at http://127.0.0.1")
                 return
-            if parts.scheme!="http" or parts.hostname!="127.0.0.1" or parts.username or parts.password:
-                self.status.set("Select a loopback HTTP page")
+            if public and not (self.objective_mode.get() and self.cloud.get()):
+                self.status.set("Enable objective planning and model access for a public website")
                 return
+            if not parts.path:
+                url+="/"
+            title=simpledialog.askstring("Web page","Expected page title (optional)",parent=dialog) or ""
             python=str(Path(sys.executable).with_name("python.exe"))
-            self.set_task_scope("browser",{"label":"Selected browser page","origin":f"http://{parts.netloc}",
-                                            "url":url,"expected_title":title,"python":python})
+            self.set_task_scope("browser",{"label":parts.hostname if public else "Selected browser page","origin":f"{parts.scheme}://{parts.netloc}",
+                                            "url":url,"expected_title":title.strip(),"python":python})
             dialog.destroy()
 
         def use_public():
@@ -536,7 +544,7 @@ class Workbench:
                 self.target.set(name.strip())
                 dialog.destroy()
 
-        for title,action in (("Workspace files",use_files),("Add workspace files to this task",add_files),("Local browser page",use_browser),("Public research pages",use_public),
+        for title,action in (("Workspace files",use_files),("Add workspace files to this task",add_files),("Web page",use_browser),("Public research pages",use_public),
                              ("Discover public sources",use_public_discovery),("Discover installed application",use_app_discovery),
                              ("Discover sources and destination app",lambda:use_public_discovery(True)),
                              ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
@@ -749,13 +757,8 @@ class Workbench:
             self.status.set("Select the destination Windows window for this objective")
             return
         if self.objective_mode.get() and self.cloud.get() and self.route_offer:
-            if self.plan_review.get():
-                if set(self.route_offer)=={"browser"}:
-                    request["confirmation"]="browser_plan"
-                elif set(self.route_offer)=={"desktop"}:
-                    request["confirmation"]="native_plan"
-                elif set(self.route_offer)<={"filesystem","browser","desktop"}:
-                    request["confirmation"]="objective_plan"
+            if set(self.route_offer)<={"filesystem","browser","desktop"}:
+                request["confirmation"]=APPROVALS[self.approvals.get()]
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
             if any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):
@@ -768,8 +771,8 @@ class Workbench:
                 return
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,"mode":"discover"},workflow=True)
         else:
-            if self.plan_review.get():
-                request["confirmation"]="workspace_plan"
+            # Without a model nothing can be planned, so a task is one exact local command.
+            request["confirmation"]=APPROVALS[self.approvals.get()] if self.cloud.get() else "strict"
             self.scoped_start(["adaptive","--operator-objective"],initial={"kind":"natural",**request,"mode":"task"},workflow=True)
 
     def pick_graph(self):
@@ -1047,6 +1050,16 @@ class Workbench:
                 self.line("Objective","Broker action dispatched")
             elif phase=="effect_independently_verified":
                 self.line("Objective","Effect independently verified")
+        elif name=="effects_covered_by_instruction":
+            self.line("Objective","Covered by your instruction: "+"; ".join(data["acts"])[:200])
+        elif name=="condition_rechecked":
+            self.line("Objective","Condition still holds" if data.get("holds") else "Condition no longer holds")
+        elif name=="effect_already_present":
+            self.line("Workspace",f'Already in place: {data["path"]}')
+        elif name in {"browser_press_observed","native_press_observed"}:
+            self.line("Browser" if name.startswith("browser") else "Windows",f'Pressed {data["label"]}')
+        elif name=="objective_requirement_unfinished":
+            self.line("Objective",f'Not done: {data["remaining"]}')
         elif name=="live_frame_skipped":
             self.voice.screen_status.set("No new approved frame to send")
         elif name=="operator_windows":

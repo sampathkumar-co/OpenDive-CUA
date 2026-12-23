@@ -177,7 +177,7 @@ pub(super) fn conditional(text:&str)->bool{
         "long"=>list.get(index+1).is_some_and(|next|next.plain=="as"),
         "case"=>index>0&&list[index-1].plain=="in",
         // "Check whether it exists" asks; it does not decide anything.
-        "whether"|"if"=>!(index>0&&matches!(list[index-1].plain.as_str(),"check"|"see"|"verify"|"confirm"|"know"|"tell"|"me")
+        "whether"|"if"=>!(index>0&&matches!(list[index-1].plain.as_str(),"check"|"see"|"verify"|"confirm"|"know"|"tell"|"me"|"report"|"say"|"determine"|"out"|"show")
             &&!list[index..].iter().rev().skip(1).any(|later|later.ends)),
         "given"=>index==0||list.get(index+1).is_some_and(|next|next.plain=="that"),
         other=>CONDITIONS.contains(&other),
@@ -465,7 +465,7 @@ mod tests{
             assert!(conditional(clause),"{clause}");
             assert!(matches!(page(clause,&[state("Hold shipment",true)]),Reading::Refused(_)),"{clause}");
         }
-        for clause in ["When is the delivery due?","Check whether notes.txt exists","Does notes.txt exist?","Put \"if in doubt, ask\" in Parcel note",
+        for clause in ["When is the delivery due?","Check whether notes.txt exists","Report whether notes.txt exists","Find out whether notes.txt exists","Does notes.txt exist?","Put \"if in doubt, ask\" in Parcel note",
             "Name should be Asha","Put amber 9 in Parcel note"]{assert!(!conditional(clause),"{clause}");}
     }
 
