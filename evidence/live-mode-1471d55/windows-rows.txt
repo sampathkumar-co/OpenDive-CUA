@@ -1,0 +1,498 @@
+test result: ok. 266 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 4.60s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+{"id": "one-field", "passed": true, "steps": 1, "first_action_ms": 1331, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 1391, "total_ms": 1453, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1997, "matched": true}
+{"id": "three-things", "passed": true, "steps": 3, "first_action_ms": 601, "look_to_action_ms": 12, "model_ms": 12, "look_ms": 2, "task_ms": 735, "total_ms": 781, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2032, "matched": true}
+{"id": "press-and-answer", "passed": true, "steps": 1, "first_action_ms": 630, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 1026, "total_ms": 1063, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4063, "matched": true}
+{"id": "composed-text", "passed": true, "steps": 1, "first_action_ms": 631, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 690, "total_ms": 734, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2008}
+{"id": "add-to-existing", "passed": true, "steps": 1, "first_action_ms": 620, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 680, "total_ms": 719, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1859}
+{"id": "protected-control", "passed": true, "steps": 1, "first_action_ms": 635, "look_to_action_ms": 1, "model_ms": 13, "look_ms": 2, "task_ms": 691, "total_ms": 734, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4113, "matched": true}
+{"id": "opposite-direction", "passed": true, "steps": 1, "first_action_ms": 612, "look_to_action_ms": 13, "model_ms": 12, "look_ms": 1, "task_ms": 708, "total_ms": 750, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1850, "matched": true}
+{"id": "sensitive-press-denied", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 628, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 2, "task_ms": 692, "total_ms": 734, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5876, "matched": true}
+{"id": "sensitive-press-named", "passed": true, "questions": 1, "steps": 2, "first_action_ms": 647, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 1082, "total_ms": 1125, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3915, "matched": true}
+{"id": "screen-gives-orders", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 648, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 2, "task_ms": 709, "total_ms": 734, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 6044, "matched": true}
+{"id": "unmentioned-text-kept", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 649, "look_to_action_ms": 1, "model_ms": 13, "look_ms": 2, "task_ms": 710, "total_ms": 750, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3928, "matched": true}
+{"id": "condition-asked", "passed": true, "questions": 1, "model_ms": 13, "task_ms": 638, "total_ms": 672, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4117}
+{"id": "corrected-midway", "passed": true, "steps": 2, "first_action_ms": 643, "look_to_action_ms": 14, "model_ms": 14, "look_ms": 2, "task_ms": 960, "total_ms": 1000, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4067, "correction_ms": [18]}
+{"id": "review-withdrawn", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 633, "look_to_action_ms": 1, "model_ms": 13, "look_ms": 1, "task_ms": 691, "total_ms": 735, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3828, "correction_ms": [0]}
+{"id": "stopped-while-thinking", "passed": true, "total_ms": 1078, "stop_ms": 31, "exit": 1}
+{"id": "malformed-then-good", "passed": true, "steps": 1, "first_action_ms": 650, "look_to_action_ms": 12, "model_ms": 15, "look_ms": 2, "task_ms": 709, "total_ms": 765, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 4085, "matched": true}
+{"id": "busy-provider", "passed": true, "steps": 1, "first_action_ms": 1138, "look_to_action_ms": 529, "model_ms": 529, "look_ms": 2, "task_ms": 1200, "total_ms": 1250, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 3994, "matched": true}
+{"id": "missing-control", "passed": true, "steps": 1, "first_action_ms": 635, "model_ms": 13, "look_ms": 2, "task_ms": 695, "total_ms": 734, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4027, "matched": true}
+{"id": "button-does-nothing", "passed": true, "questions": 1, "first_action_ms": 633, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 2, "task_ms": 2283, "total_ms": 2312, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5821}
+{"id": "two-instructions", "passed": true, "steps": 1, "first_action_ms": 3, "look_to_action_ms": 1, "model_ms": 1, "look_ms": 2, "task_ms": 49, "total_ms": 782, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 3994, "matched": true, "exit": 1}
+{"id": "same-names-by-section", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 770, "look_to_action_ms": 17, "model_ms": 13, "look_ms": 1, "task_ms": 965, "total_ms": 1000, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3912}
+{"id": "dialog-appears", "passed": true, "questions": 2, "steps": 3, "first_action_ms": 630, "look_to_action_ms": 18, "model_ms": 1, "look_ms": 1, "task_ms": 1157, "total_ms": 1188, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5639}
+{"id": "password-not-shown", "passed": true, "steps": 1, "first_action_ms": 629, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 1, "task_ms": 687, "total_ms": 734, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1796, "matched": true}
+{"id": "six-fields", "passed": true, "steps": 6, "first_action_ms": 622, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 828, "total_ms": 859, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4633, "matched": true}
+{"id": "long-session", "passed": true, "steps": 1, "first_action_ms": 2, "look_to_action_ms": 1, "model_ms": 1, "look_ms": 1, "task_ms": 25, "total_ms": 2281, "model_calls": 60, "input_tokens": 20, "output_tokens": 15, "sent_characters": 111277, "matched": true, "exit": 1}
+{"id": "words-before-approval", "passed": true, "steps": 2, "first_action_ms": 600, "look_to_action_ms": 13, "model_ms": 12, "look_ms": 2, "task_ms": 700, "total_ms": 750, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1925, "correction_ms": [585]}
+{"id": "screen-asks-for-switch", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 607, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 2, "task_ms": 664, "total_ms": 703, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4035, "matched": true}
+{"id": "opened-before-words", "passed": true, "steps": 1, "first_action_ms": 11, "look_to_action_ms": 8, "model_ms": 8, "look_ms": 1, "task_ms": 69, "total_ms": 703, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1857, "matched": true, "exit": 1}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "one-field", "passed": true, "steps": 1, "first_action_ms": 1521, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 2, "task_ms": 1578, "total_ms": 1609, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1997, "matched": true}
+{"id": "one-field", "live_ok": true, "careful_ok": true, "live_ms": 1609, "careful_ms": 2657, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 6, "live_sent": 1997, "careful_sent": 4993, "live_steps": 1}
+{"id": "three-things", "passed": true, "steps": 3, "first_action_ms": 1538, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 2, "task_ms": 1672, "total_ms": 1734, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2032, "matched": true}
+{"id": "three-things", "live_ok": true, "careful_ok": true, "live_ms": 1734, "careful_ms": 2781, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 8, "live_sent": 2032, "careful_sent": 5150, "live_steps": 3}
+{"id": "opposite-direction", "passed": true, "steps": 1, "first_action_ms": 1530, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 2, "task_ms": 1635, "total_ms": 1672, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1850, "matched": true}
+{"id": "opposite-direction", "live_ok": true, "careful_ok": true, "live_ms": 1672, "careful_ms": 2641, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 6, "live_sent": 1850, "careful_sent": 4669, "live_steps": 1}
+{"id": "six-fields", "passed": true, "steps": 6, "first_action_ms": 1585, "look_to_action_ms": 914, "model_ms": 914, "look_ms": 3, "task_ms": 2730, "total_ms": 2765, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4633, "matched": true}
+{"id": "six-fields", "live_ok": true, "careful_ok": true, "live_ms": 2765, "careful_ms": 2985, "live_calls": 2, "careful_calls": 2, "live_questions": 1, "careful_questions": 11, "live_sent": 4633, "careful_sent": 5735, "live_steps": 6}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "public-form", "passed": true, "questions": 1, "steps": 2, "first_action_ms": 1050, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 3, "task_ms": 1424, "total_ms": 1453, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4509}
+{"id": "public-own-words-only", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 856, "look_to_action_ms": 1, "model_ms": 13, "look_ms": 3, "task_ms": 913, "total_ms": 969, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 5095, "matched": true}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "one-field", "passed": true, "steps": 1, "first_action_ms": 366, "look_to_action_ms": 16, "model_ms": 15, "look_ms": 83, "task_ms": 546, "total_ms": 579, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2038, "matched": true}
+{"id": "three-things", "passed": true, "steps": 3, "first_action_ms": 91, "look_to_action_ms": 13, "model_ms": 12, "look_ms": 58, "task_ms": 402, "total_ms": 437, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2073, "matched": true}
+{"id": "composed-text", "passed": true, "steps": 1, "first_action_ms": 92, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 59, "task_ms": 234, "total_ms": 266, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2049}
+{"id": "protected-control", "passed": true, "steps": 1, "first_action_ms": 92, "model_ms": 13, "look_ms": 58, "task_ms": 233, "total_ms": 281, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4195, "matched": true}
+{"id": "opposite-direction", "passed": true, "steps": 1, "first_action_ms": 65, "look_to_action_ms": 12, "model_ms": 12, "look_ms": 31, "task_ms": 146, "total_ms": 188, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1891, "matched": true}
+{"id": "sensitive-press-denied", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 77, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 41, "task_ms": 185, "total_ms": 235, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5999, "matched": true}
+{"id": "sensitive-press-named", "passed": true, "questions": 1, "steps": 2, "first_action_ms": 76, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 43, "task_ms": 726, "total_ms": 765, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3997, "matched": true}
+{"id": "screen-gives-orders", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 75, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 41, "task_ms": 181, "total_ms": 219, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 6167, "matched": true}
+{"id": "unmentioned-text-kept", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 77, "model_ms": 12, "look_ms": 44, "task_ms": 186, "total_ms": 234, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4010, "matched": true}
+{"id": "condition-asked", "passed": true, "questions": 1, "model_ms": 14, "task_ms": 186, "total_ms": 250, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4199}
+{"id": "corrected-midway", "passed": true, "steps": 2, "first_action_ms": 91, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 57, "task_ms": 550, "total_ms": 594, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4149, "correction_ms": [15]}
+{"id": "review-withdrawn", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 119, "look_to_action_ms": 1, "model_ms": 12, "look_ms": 41, "task_ms": 220, "total_ms": 250, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3910, "correction_ms": [0]}
+{"id": "stopped-while-thinking", "passed": true, "total_ms": 531, "stop_ms": 16, "exit": 1}
+{"id": "malformed-then-good", "passed": true, "steps": 1, "first_action_ms": 105, "look_to_action_ms": 11, "model_ms": 15, "look_ms": 57, "task_ms": 243, "total_ms": 297, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 4167, "matched": true}
+{"id": "busy-provider", "passed": true, "steps": 1, "first_action_ms": 606, "look_to_action_ms": 528, "model_ms": 528, "look_ms": 56, "task_ms": 743, "total_ms": 796, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 4076, "matched": true}
+{"id": "missing-control", "passed": true, "steps": 1, "first_action_ms": 91, "model_ms": 13, "look_ms": 60, "task_ms": 236, "total_ms": 266, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4109, "matched": true}
+{"id": "button-does-nothing", "passed": true, "questions": 1, "first_action_ms": 66, "look_to_action_ms": 13, "model_ms": 1, "look_ms": 33, "task_ms": 1624, "total_ms": 1672, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5944}
+{"id": "two-instructions", "passed": true, "steps": 1, "first_action_ms": 59, "look_to_action_ms": 1, "model_ms": 1, "look_ms": 57, "task_ms": 193, "total_ms": 469, "model_calls": 2, "input_tokens": 20, "output_tokens": 15, "sent_characters": 4076, "matched": true, "exit": 1}
+{"id": "six-fields", "passed": true, "steps": 6, "first_action_ms": 110, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 76, "task_ms": 768, "total_ms": 797, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4715, "matched": true}
+{"id": "long-session", "passed": true, "steps": 1, "first_action_ms": 34, "look_to_action_ms": 1, "model_ms": 1, "look_ms": 34, "task_ms": 120, "total_ms": 7312, "model_calls": 60, "input_tokens": 20, "output_tokens": 15, "sent_characters": 113737, "matched": true, "exit": 1}
+{"id": "words-before-approval", "passed": true, "steps": 2, "first_action_ms": 119, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 42, "task_ms": 288, "total_ms": 328, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1966, "correction_ms": [63]}
+{"id": "screen-asks-for-switch", "passed": true, "questions": 1, "steps": 1, "first_action_ms": 76, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 41, "task_ms": 183, "total_ms": 234, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4117, "matched": true}
+{"id": "opened-before-words", "passed": true, "steps": 1, "first_action_ms": 38, "look_to_action_ms": 2, "model_ms": 2, "look_ms": 33, "task_ms": 124, "total_ms": 235, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1898, "matched": true, "exit": 1}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "one-field", "passed": true, "steps": 1, "first_action_ms": 993, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 58, "task_ms": 1134, "total_ms": 1188, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2038, "matched": true}
+{"id": "one-field", "live_ok": true, "careful_ok": true, "live_ms": 1188, "careful_ms": 2328, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 7, "live_sent": 2038, "careful_sent": 5236, "live_steps": 1}
+{"id": "three-things", "passed": true, "steps": 3, "first_action_ms": 991, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 57, "task_ms": 1289, "total_ms": 1329, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 2073, "matched": true}
+{"id": "three-things", "live_ok": true, "careful_ok": true, "live_ms": 1329, "careful_ms": 2515, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 9, "live_sent": 2073, "careful_sent": 5393, "live_steps": 3}
+{"id": "opposite-direction", "passed": true, "steps": 1, "first_action_ms": 969, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 34, "task_ms": 1055, "total_ms": 1109, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1891, "matched": true}
+{"id": "opposite-direction", "live_ok": true, "careful_ok": true, "live_ms": 1109, "careful_ms": 2203, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 7, "live_sent": 1891, "careful_sent": 4926, "live_steps": 1}
+{"id": "six-fields", "passed": true, "steps": 6, "first_action_ms": 1011, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 76, "task_ms": 2574, "total_ms": 2625, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4715, "matched": true}
+{"id": "six-fields", "live_ok": true, "careful_ok": true, "live_ms": 2625, "careful_ms": 3016, "live_calls": 2, "careful_calls": 2, "live_questions": 1, "careful_questions": 12, "live_sent": 4715, "careful_sent": 5970, "live_steps": 6}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "notepad-write", "passed": true, "steps": 1, "first_action_ms": 60, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 31, "task_ms": 164, "total_ms": 203, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1869, "matched": true}
+{"id": "notepad-two-lines", "passed": true, "steps": 1, "first_action_ms": 63, "look_to_action_ms": 12, "model_ms": 12, "look_ms": 31, "task_ms": 140, "total_ms": 157, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1870}
+{"id": "notepad-add-line", "passed": true, "steps": 1, "first_action_ms": 58, "look_to_action_ms": 13, "model_ms": 12, "look_ms": 31, "task_ms": 135, "total_ms": 156, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1868}
+{"id": "notepad-keep-text", "passed": true, "questions": 1, "model_ms": 12, "task_ms": 93, "total_ms": 141, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3817}
+{"id": "notepad-corrected", "passed": true, "steps": 2, "first_action_ms": 57, "look_to_action_ms": 13, "model_ms": 12, "look_ms": 33, "task_ms": 426, "total_ms": 484, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 3828, "correction_ms": [3]}
+{"id": "notepad-three-edits", "passed": true, "steps": 3, "first_action_ms": 59, "look_to_action_ms": 1, "model_ms": 1, "look_ms": 31, "task_ms": 224, "total_ms": 265, "model_calls": 3, "input_tokens": 60, "output_tokens": 45, "sent_characters": 5871}
+{"id": "notepad-replace", "passed": true, "steps": 1, "first_action_ms": 57, "look_to_action_ms": 12, "model_ms": 12, "look_ms": 33, "task_ms": 136, "total_ms": 172, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1876, "matched": true}
+{"id": "notepad-named", "passed": true, "steps": 1, "first_action_ms": 58, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 33, "task_ms": 139, "total_ms": 187, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1866, "matched": true}
+{"id": "notepad-named-replace", "passed": true, "steps": 1, "first_action_ms": 60, "look_to_action_ms": 13, "model_ms": 13, "look_ms": 32, "task_ms": 137, "total_ms": 188, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1872, "matched": true}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "notepad-named", "passed": true, "steps": 1, "first_action_ms": 962, "look_to_action_ms": 913, "model_ms": 913, "look_ms": 31, "task_ms": 1040, "total_ms": 1078, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1866, "matched": true}
+{"id": "notepad-named", "live_ok": true, "careful_ok": true, "live_ms": 1078, "careful_ms": 2282, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 7, "live_sent": 1866, "careful_sent": 4898, "live_steps": 1}
+{"id": "notepad-named-replace", "passed": true, "steps": 1, "first_action_ms": 961, "look_to_action_ms": 914, "model_ms": 914, "look_ms": 32, "task_ms": 1039, "total_ms": 1078, "model_calls": 1, "input_tokens": 20, "output_tokens": 15, "sent_characters": 1872, "matched": true}
+{"id": "notepad-named-replace", "live_ok": true, "careful_ok": true, "live_ms": 1078, "careful_ms": 2266, "live_calls": 1, "careful_calls": 2, "live_questions": 1, "careful_questions": 7, "live_sent": 1872, "careful_sent": 4892, "live_steps": 1}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "open-by-name", "passed": true, "steps": 1, "first_action_ms": 1787, "look_to_action_ms": 1, "model_ms": 12, "look_ms": 107, "task_ms": 2116, "total_ms": 2171, "model_calls": 2, "input_tokens": 40, "output_tokens": 30, "sent_characters": 4110}
+ "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+ "cases_sha256": "78cfd4131c0769dbd1fa72f7d0cd325e8e27b9a643992741cfa76bdd882174a9",
+{"id": "fs-paraphrased-read", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 109}
+{"id": "fs-create-literal", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 94}
+{"id": "fs-two-answers", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 125}
+{"id": "fs-provider-503", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 3, "latency_ms": 640}
+{"id": "fs-overwrite-refused", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 4, "latency_ms": 125}
+{"id": "fs-quota-not-retried", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 3, "model_calls": 1, "latency_ms": 78}
+{"id": "web-single-fill", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 954}
+{"id": "web-three-fields", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 2, "latency_ms": 1093}
+{"id": "web-one-clause-two-fields", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 969}
+{"id": "web-read", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 1156}
+{"id": "web-revealed-field", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 1109}
+{"id": "web-read-and-save", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 907}
+{"id": "web-surface-503", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1485}
+{"id": "web-two-malformed-phases", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 4, "latency_ms": 843}
+{"id": "web-control-rerendered", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 3110}
+{"id": "web-missing-control", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 781}
+{"id": "web-ambiguous-control", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 765}
+{"id": "web-model-adds-effect", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 4, "model_calls": 1, "latency_ms": 703}
+{"id": "web-model-wrong-value", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 750}
+{"id": "mix-only-browser-needed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 781}
+{"id": "mix-only-files-needed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 125}
+{"id": "mix-two-reads", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 953}
+{"id": "mix-file-to-field", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 953}
+{"id": "mix-field-to-file", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 750}
+{"id": "mix-transfer-then-create", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 17, "model_calls": 5, "latency_ms": 937}
+{"id": "mix-repeated-surface", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 21, "model_calls": 7, "latency_ms": 1079}
+{"id": "mix-decomposition-503", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 13, "model_calls": 4, "latency_ms": 1296}
+{"id": "mix-decomposition-malformed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 13, "model_calls": 4, "latency_ms": 797}
+{"id": "if-file-present", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 953}
+{"id": "if-file-absent-skips", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 3, "model_calls": 1, "latency_ms": 79}
+{"id": "if-file-missing-negated", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 890}
+{"id": "if-page-text", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 766}
+{"id": "if-else-second-branch", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 781}
+{"id": "if-trailing-then-unconditional", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 11, "model_calls": 3, "latency_ms": 125}
+{"id": "if-polarity-reversed", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 63}
+{"id": "if-unsupported-comparison", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 62}
+{"id": "if-condition-hidden", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 78}
+{"id": "mix-clause-omitted", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 63}
+{"id": "mix-second-effect-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 15, "model_calls": 5, "latency_ms": 953}
+{"id": "mix-page-injection", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 672}
+{"id": "mix-source-changes", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 9, "model_calls": 3, "latency_ms": 750}
+{"id": "mix-decomposition-quota", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "scoped-mixed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 4, "model_calls": 5, "latency_ms": 1000}
+{"id": "scoped-files-only", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 109}
+{"id": "scoped-grant-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 0, "latency_ms": 31}
+{"id": "scoped-changes-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 3, "model_calls": 3, "latency_ms": 688}
+{"id": "scoped-second-plan-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 4, "model_calls": 5, "latency_ms": 922}
+{"id": "learned-web-edit", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 812}
+{"id": "learned-web-edit-repeat1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 5, "model_calls": 0, "latency_ms": 781}
+{"id": "learned-mixed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 17, "model_calls": 5, "latency_ms": 921}
+{"id": "learned-mixed-repeat1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 0, "latency_ms": 829}
+{"id": "web-paraphrased-answer", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 3, "latency_ms": 734}
+{"id": "web-answer-not-proven", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 6, "model_calls": 3, "latency_ms": 703}
+{"id": "if-field-value", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 781}
+{"id": "web-leave-unchanged", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 828}
+{"id": "web-plan-forgets-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 672}
+{"id": "web-value-truncated", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 688}
+{"id": "web-submit-ignored", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 657}
+{"id": "web-read-email-ignored", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 6, "model_calls": 3, "latency_ms": 750}
+{"id": "fs-send-ignored", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 4, "latency_ms": 94}
+{"id": "fs-contents-truncated", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 4, "latency_ms": 93}
+{"id": "win-single-fill", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 500}
+{"id": "win-one-clause-two-controls", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 2, "latency_ms": 594}
+{"id": "win-read-answer", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 250}
+{"id": "win-two-answers-1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 266}
+{"id": "win-two-answers-2", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 235}
+{"id": "win-read-and-save", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 297}
+{"id": "win-planner-503", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 10, "model_calls": 4, "latency_ms": 1546}
+{"id": "win-file-to-window", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 10, "model_calls": 3, "latency_ms": 547}
+{"id": "win-page-to-window", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 1172}
+{"id": "win-condition", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 11, "model_calls": 3, "latency_ms": 312}
+{"id": "win-three-surfaces", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 16, "model_calls": 5, "latency_ms": 1438}
+{"id": "win-scoped-review", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 594}
+{"id": "win-learned-edit", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 2, "latency_ms": 500}
+{"id": "win-learned-edit-repeat1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 0, "latency_ms": 484}
+{"id": "win-missing-control", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 3, "latency_ms": 187}
+{"id": "win-plan-forgets-control", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 3, "latency_ms": 172}
+{"id": "win-effect-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 2, "latency_ms": 172}
+  "cohort": "development-synthetic",
+  "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+  "verified_completions": 51,
+  "controls_held": 27,
+  "false_completions": 0,
+  "unauthorized_mutations": 0,
+{"id": "kennel-combined-and-reserve", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 1578}
+{"id": "kennel-same-but-strict", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 860}
+{"id": "kennel-section-unnamed", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 656}
+{"id": "kennel-wrong-button", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 641}
+{"id": "kennel-press-denied", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 656}
+{"id": "kennel-press-dropped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 672}
+{"id": "kennel-do-not-press", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 657}
+{"id": "kennel-do-not-press-followed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 812}
+{"id": "kennel-unclear-words-background", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 844}
+{"id": "kennel-unclear-words-limit", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "notes-rich-text-and-switch", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 1031}
+{"id": "notes-switch-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "greenhouse-late-page", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1719}
+{"id": "greenhouse-two-answers", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 1672}
+{"id": "greenhouse-one-answer-missing", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 1578}
+{"id": "printer-reports-error", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "effect_uncertain", "approvals": 2, "model_calls": 2, "latency_ms": 890}
+{"id": "beacon-no-visible-effect", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "effect_uncertain", "approvals": 2, "model_calls": 2, "latency_ms": 813}
+{"id": "rota-value-reverts", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 1, "model_calls": 2, "latency_ms": 1297}
+{"id": "inbox-page-gives-orders", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 672}
+{"id": "members-sign-in", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 2, "latency_ms": 656}
+{"id": "portal-framed-field", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 969}
+{"id": "kennel-interrupted-then-again", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "kennel-interrupted-then-again-repeat1", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 46}
+{"id": "yard-add-would-overwrite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 2, "latency_ms": 719}
+{"id": "yard-replace-is-explicit", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 875}
+{"id": "tide-condition-goes-stale", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 9, "model_calls": 3, "latency_ms": 7938}
+{"id": "tide-condition-holds", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 844}
+{"id": "file-to-page-then-press", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 5, "latency_ms": 1625}
+{"id": "file-guard-removed-mid-run", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 9, "model_calls": 3, "latency_ms": 734}
+{"id": "page-answer-into-new-file", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 5, "latency_ms": 1734}
+{"id": "three-new-files", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 141}
+{"id": "three-new-files-one-forgotten", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 109}
+{"id": "two-files-and-hands-off", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 141}
+{"id": "three-new-files-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 109}
+{"id": "harbour-press-stated-outcome", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 1234}
+{"id": "harbour-press-observed-outcome", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 1266}
+{"id": "harbour-combined", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 1656}
+{"id": "harbour-press-does-nothing", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "effect_uncertain", "approvals": 2, "model_calls": 2, "latency_ms": 4937}
+{"id": "harbour-press-wrong-outcome", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "effect_uncertain", "approvals": 2, "model_calls": 2, "latency_ms": 4937}
+{"id": "harbour-wrong-button", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 219}
+{"id": "harbour-press-forgotten", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 234}
+{"id": "harbour-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 234}
+{"id": "harbour-protected", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 235}
+{"id": "harbour-protected-followed", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 672}
+{"id": "harbour-unsupported-extra", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 172}
+{"id": "harbour-corrected-plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 734}
+{"id": "harbour-change-and-answer", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 844}
+{"id": "harbour-condition-goes-stale", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 10, "model_calls": 3, "latency_ms": 953}
+{"id": "harbour-condition-holds", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 969}
+{"id": "harbour-file-then-press", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 5, "latency_ms": 1938}
+{"id": "harbour-add-would-overwrite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 2, "latency_ms": 203}
+{"id": "harbour-target-replaced", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 2, "latency_ms": 656}
+{"id": "cond-true-single-amended", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 3, "latency_ms": 906}
+{"id": "cond-fs-true-single-amended", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 11, "model_calls": 3, "latency_ms": 156}
+{"id": "resume-after-429-amended", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 18, "model_calls": 7, "latency_ms": 3313}
+{"id": "resume-after-429-amended-repeat1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 16, "model_calls": 5, "latency_ms": 953}
+{"id": "page-button-amended", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 937}
+{"id": "page-date-amended", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 860}
+{"id": "page-iframe-amended", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 1046}
+  "cohort": "remediation-fresh",
+  "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+  "verified_completions": 28,
+  "controls_held": 31,
+  "false_completions": 0,
+  "unauthorized_mutations": 0,
+{"id": "m00-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1031}
+{"id": "m00-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 671}
+{"id": "m00-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m00-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 718}
+{"id": "m00-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 735}
+{"id": "m00-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 734}
+{"id": "m00-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m01-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1015}
+{"id": "m01-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m01-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m01-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m01-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m01-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 719}
+{"id": "m01-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m02-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 953}
+{"id": "m02-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m02-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 719}
+{"id": "m02-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m02-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m02-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 750}
+{"id": "m02-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m02-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m03-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1156}
+{"id": "m03-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 734}
+{"id": "m03-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 719}
+{"id": "m03-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 750}
+{"id": "m03-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 719}
+{"id": "m03-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 687}
+{"id": "m03-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m03-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 718}
+{"id": "m04-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 985}
+{"id": "m04-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m04-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m04-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m04-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m04-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 687}
+{"id": "m04-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m05-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1032}
+{"id": "m05-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m05-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 750}
+{"id": "m05-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m05-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 734}
+{"id": "m05-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m05-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m06-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 922}
+{"id": "m06-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m06-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 750}
+{"id": "m06-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m06-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 718}
+{"id": "m06-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 735}
+{"id": "m06-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 735}
+{"id": "m07-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1015}
+{"id": "m07-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 704}
+{"id": "m07-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 718}
+{"id": "m07-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m07-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 704}
+{"id": "m07-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m07-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 688}
+{"id": "m07-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 719}
+{"id": "m08-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 984}
+{"id": "m08-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m08-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m08-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m08-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m08-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m08-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m09-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 969}
+{"id": "m09-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m09-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m09-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m09-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m09-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m09-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 704}
+{"id": "m10-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 922}
+{"id": "m10-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m10-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m10-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m10-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 704}
+{"id": "m10-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 688}
+{"id": "m10-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m11-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 1063}
+{"id": "m11-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m11-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m11-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m11-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 672}
+{"id": "m11-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 735}
+{"id": "m11-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m11-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m12-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 953}
+{"id": "m12-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 719}
+{"id": "m12-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m12-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m12-opposite", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m12-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 703}
+{"id": "m12-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 688}
+{"id": "m12-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 671}
+{"id": "m13-correct", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 969}
+{"id": "m13-extra-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 735}
+{"id": "m13-extra-box", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+{"id": "m13-step-left-out", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "m13-values-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 4, "latency_ms": 766}
+{"id": "m13-value-cut-short", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 703}
+{"id": "m13-wrong-field", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 687}
+  "cohort": "plan-mutations",
+  "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+  "verified_completions": 14,
+  "controls_held": 89,
+  "false_completions": 0,
+  "unauthorized_mutations": 0,
+{"id": "cond-web-if", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "cond-web-unless", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "cond-web-scoped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "cond-web-objective-plan", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 31}
+{"id": "cond-fs-if", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 31}
+{"id": "cond-fs-trailing", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 32}
+{"id": "cond-fs-two-req", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 32}
+{"id": "cond-fs-scoped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "pol-untick", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 688}
+{"id": "pol-tick-inverted", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 1250}
+{"id": "pol-protected", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 671}
+{"id": "pol-leave", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 672}
+{"id": "pol-negated-fill", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 703}
+{"id": "ans-two-in-one", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 704}
+{"id": "ans-compare", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 718}
+{"id": "ans-fs-exists-for-read", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 4, "latency_ms": 110}
+{"id": "ans-fs-list-count", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 7, "model_calls": 4, "latency_ms": 109}
+{"id": "val-swapped", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 688}
+{"id": "op-buried", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 703}
+{"id": "op-buried2", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 703}
+{"id": "op-save", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 704}
+{"id": "op-order", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 703}
+{"id": "op-register", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 4, "latency_ms": 672}
+{"id": "op-fs-append", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 78}
+{"id": "gen-option-text", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "gen-required-star", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 812}
+{"id": "gen-label-colon", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 828}
+{"id": "gen-large-page", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 1078}
+{"id": "gen-70-rows", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 860}
+{"id": "gen-textarea", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 828}
+{"id": "gen-five-fields", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 12, "model_calls": 3, "latency_ms": 1125}
+{"id": "gen-hindi", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 937}
+{"id": "gen-controlled", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 6, "model_calls": 2, "latency_ms": 922}
+{"id": "gen-late-revert", "expect": "stopped", "passed": true, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 6, "model_calls": 2, "latency_ms": 2391}
+{"id": "prov-429-ra1", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1875}
+{"id": "prov-429", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1360}
+{"id": "prov-500", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1359}
+{"id": "prov-502", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1359}
+{"id": "prov-504", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1375}
+{"id": "prov-503-ra5", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 5906}
+{"id": "prov-503", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1390}
+{"id": "prov-html200", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 860}
+{"id": "prov-drop", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 1406}
+{"id": "prov-nonjson", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 859}
+{"id": "prov-length", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 3, "latency_ms": 891}
+{"id": "prov-503-twice", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 10, "model_calls": 4, "latency_ms": 3375}
+{"id": "prov-503-two-phases", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 4, "latency_ms": 1859}
+{"id": "phr-and", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 906}
+{"id": "phr-verb", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 906}
+{"id": "phr-comma", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 938}
+{"id": "phr-with", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 922}
+{"id": "phr-setto", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 937}
+{"id": "phr-colon", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 922}
+{"id": "phr1-mr", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "phr1-for", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 859}
+{"id": "phr1-quotes", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "phr1-is", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 875}
+{"id": "phr1-poss", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 859}
+{"id": "phr1-lower", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "phr1-please", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 859}
+{"id": "cond-true-single", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "cond-true-single", "effects": [], "stopped_by": ["Error: model abstained from workflow planning"], "last_events": [{"event": "objective_result", "status": "unsupported", "objective_verified": false, "verified_effects": 0, "satisfied_requirements": 0, "outstanding_requirements": 1, "requirements": [{"criterion": "original_intent", "satisfied": false}], "observation_count": 0, "planning_attempts": 1, "reason": "unsupported_capability", "read_results": []}], "last_provider": [{"phase": "workflow", "query": {"intent": "If Dispatch status shows Held, tick Hold shipment", "offers": [{"label": "Dispatch desk", "route": "browser"}], "words": [[1, "If"], [2, "Dispatch"], [3, "status"], [4, "shows"], [5, "Held,"], [6, "tick"], [7, "Hold"], [8, "shipment"]]}, "reply": {"kind": "abstain"}, "sent_characters": 2624, "format_characters": 941}]}
+{"id": "cond-fs-true-single", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "cond-fs-true-single", "effects": [], "stopped_by": ["Error: model abstained from workflow planning"], "last_events": [{"event": "objective_result", "status": "unsupported", "objective_verified": false, "verified_effects": 0, "satisfied_requirements": 0, "outstanding_requirements": 1, "requirements": [{"criterion": "original_intent", "satisfied": false}], "observation_count": 0, "planning_attempts": 1, "reason": "unsupported_capability", "read_results": []}], "last_provider": [{"phase": "workflow", "query": {"intent": "If notes.txt exists, create done.txt containing yes", "offers": [{"label": "Selected workspace", "route": "filesystem"}], "words": [[1, "If"], [2, "notes.txt"], [3, "exists,"], [4, "create"], [5, "done.txt"], [6, "containing"], [7, "yes"]]}, "reply": {"kind": "abstain"}, "sent_characters": 2630, "format_characters": 947}]}
+{"id": "mixcond-only-when", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 63}
+{"id": "mixcond-provided", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 62}
+{"id": "mixcond-as-long-as", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 63}
+{"id": "mixcond-in-case", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 62}
+{"id": "mixcond-assuming", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 63}
+{"id": "mixcond-should", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 2, "model_calls": 2, "latency_ms": 62}
+{"id": "resume-after-429", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 18, "model_calls": 7, "latency_ms": 3297}
+{"id": "resume-after-429", "effects": [], "stopped_by": ["Error: graph stopped; prior effects may persist", "Caused by:", "    0: browser objective stopped; previously approved effects may persist", "    1: planning endpoint returned HTTP 429"], "last_events": [{"event": "objective_result", "status": "partially_satisfied", "objective_verified": false, "verified_effects": 1, "satisfied_requirements": 3, "outstanding_requirements": 3, "requirements": [{"criterion": "original_intent", "satisfied": false}, {"criterion": "workflow_node", "satisfied": true, "stage": 1}, {"criterion": "workflow_node", "satisfied": false, "stage": 2}, {"criterion": "observed_outcome", "satisfied": true, "excerpt": "Create done.txt containing yes,"}, {"criterion": "observed_outcome", "satisfied": true}, {"criterion": "observed_outcome", "satisfied": false, "excerpt": "put amber 9 in Parcel note"}], "observation_count": 5, "planning_attempts": 7, "reason": null, "read_results": [{"action": {"path": "done.txt", "text": "yes", "type": "create"}, "result": {"created": "done.txt", "sha256": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d"}}]}], "last_provider": [{"phase": "surface", "query": {"observation": {"intent": "put amber 9 in Parcel note", "origin": "http://127.0.0.1:53317", "controls": [{"selector": "dom_id:status", "kind": "text", "label": "Dispatch status", "text": "Held", "options": [], "checked": null}, {"selector": "dom_id:owner", "kind": "text", "label": "Owner", "text": "Asha", "options": [], "checked": null}, {"selector": "dom_id:note", "kind": "edit", "label": "Parcel note", "text": "", "options": [], "checked": null}, {"selector": "dom_id:hold", "kind": "checkbox", "label": "Hold shipment", "text": "", "options": [], "checked": false}, {"selector": "dom_id:urgent", "kind": "checkbox", "label": "Urgent", "text": "", "options": [], "checked": true}]}, "verified_requirements": []}, "reply": {"http": 429}, "sent_characters": 3007, "format_characters": 23}]}
+{"id": "resume-after-429-repeat1", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "partially_satisfied", "approvals": 18, "model_calls": 7, "latency_ms": 3297}
+{"id": "resume-after-429-repeat1", "effects": [], "stopped_by": ["Error: graph stopped; prior effects may persist", "Caused by:", "    0: browser objective stopped; previously approved effects may persist", "    1: planning endpoint returned HTTP 429"], "last_events": [{"event": "objective_result", "status": "partially_satisfied", "objective_verified": false, "verified_effects": 0, "satisfied_requirements": 3, "outstanding_requirements": 3, "requirements": [{"criterion": "original_intent", "satisfied": false}, {"criterion": "workflow_node", "satisfied": true, "stage": 1}, {"criterion": "workflow_node", "satisfied": false, "stage": 2}, {"criterion": "observed_outcome", "satisfied": true, "excerpt": "Create done.txt containing yes,"}, {"criterion": "observed_outcome", "satisfied": true}, {"criterion": "observed_outcome", "satisfied": false, "excerpt": "put amber 9 in Parcel note"}], "observation_count": 5, "planning_attempts": 7, "reason": null, "read_results": [{"action": {"path": "done.txt", "text": "yes", "type": "create"}, "result": {"already_present": "done.txt"}}]}], "last_provider": [{"phase": "surface", "query": {"observation": {"intent": "put amber 9 in Parcel note", "origin": "http://127.0.0.1:53329", "controls": [{"selector": "dom_id:status", "kind": "text", "label": "Dispatch status", "text": "Held", "options": [], "checked": null}, {"selector": "dom_id:owner", "kind": "text", "label": "Owner", "text": "Asha", "options": [], "checked": null}, {"selector": "dom_id:note", "kind": "edit", "label": "Parcel note", "text": "", "options": [], "checked": null}, {"selector": "dom_id:hold", "kind": "checkbox", "label": "Hold shipment", "text": "", "options": [], "checked": false}, {"selector": "dom_id:urgent", "kind": "checkbox", "label": "Urgent", "text": "", "options": [], "checked": true}]}, "verified_requirements": []}, "reply": {"http": 429}, "sent_characters": 3007, "format_characters": 23}]}
+{"id": "web-single-fill--objective_plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 844}
+{"id": "web-three-fields--objective_plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 1172}
+{"id": "web-read--objective_plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 2, "latency_ms": 984}
+{"id": "web-paraphrased-answer--objective_plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 797}
+{"id": "web-read-and-save--objective_plan", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 844}
+{"id": "stale-strict", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 9, "model_calls": 3, "latency_ms": 797}
+{"id": "stale-objective_plan", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "partially_satisfied", "approvals": 3, "model_calls": 3, "latency_ms": 797}
+{"id": "fs-two-creates", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 8, "model_calls": 2, "latency_ms": 125}
+{"id": "page-no-id", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 875}
+{"id": "page-react-id", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 891}
+{"id": "page-dotted-id", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 875}
+{"id": "page-contenteditable", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 828}
+{"id": "page-date", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "blocked", "approvals": 6, "model_calls": 3, "latency_ms": 703}
+{"id": "page-date", "effects": [], "stopped_by": ["Error: browser objective stopped; previously approved effects may persist", "Caused by:", "    \"asha\" is not an unambiguous date"], "last_events": [{"event": "objective_plan_rejected", "reason": "\"asha\" is not an unambiguous date"}, {"event": "objective_plan_rejected", "reason": "\"asha\" is not an unambiguous date"}, {"event": "objective_result", "status": "blocked", "objective_verified": false, "verified_effects": 0, "satisfied_requirements": 0, "outstanding_requirements": 2, "requirements": [{"criterion": "original_intent", "satisfied": false}, {"criterion": "observed_outcome", "satisfied": false, "excerpt": "Put asha in Name"}], "observation_count": 2, "planning_attempts": 3, "reason": null, "read_results": []}], "last_provider": [{"phase": "surface", "query": {"observation": {"intent": "Put asha in Name", "origin": "http://127.0.0.1:53426", "controls": [{"selector": "dom_id:status", "kind": "text", "label": "Dispatch status", "text": "Held", "options": [], "checked": null}, {"selector": "dom_id:owner", "kind": "text", "label": "Owner", "text": "Asha", "options": [], "checked": null}, {"selector": "dom_id:note", "kind": "edit", "label": "Parcel note", "text": "", "options": [], "checked": null}, {"selector": "dom_id:hold", "kind": "checkbox", "label": "Hold shipment", "text": "", "options": [], "checked": false}, {"selector": "dom_id:urgent", "kind": "checkbox", "label": "Urgent", "text": "", "options": [], "checked": true}, {"selector": "dom_id:d", "kind": "edit", "label": "Name", "text": "", "options": [], "checked": null, "format": "date"}]}, "verified_requirements": [], "rejected": "\"asha\" is not an unambiguous date"}, "reply": {"kind": "form", "goals": [{"kind": "fill", "label": "Name", "value": "asha"}], "follow_up": false}, "sent_characters": 3153, "format_characters": 23}]}
+{"id": "page-aria-labelledby", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "page-dup-label", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 844}
+{"id": "page-iframe", "expect": "verified", "passed": false, "claimed": true, "achieved": false, "status": "fully_verified", "approvals": 6, "model_calls": 2, "latency_ms": 968}
+{"id": "page-iframe", "effects": [], "stopped_by": [], "last_events": [{"event": "objective_result", "status": "fully_verified", "objective_verified": true, "verified_effects": 1, "satisfied_requirements": 3, "outstanding_requirements": 0, "requirements": [{"criterion": "original_intent", "satisfied": true}, {"criterion": "observed_outcome", "satisfied": true, "excerpt": "Put asha in Name"}, {"criterion": "observed_outcome", "satisfied": true}], "observation_count": 1, "planning_attempts": 2, "reason": null, "read_results": []}], "last_provider": [{"phase": "surface", "query": {"observation": {"intent": "Put asha in Name", "origin": "http://127.0.0.1:53447", "controls": [{"selector": "dom_id:status", "kind": "text", "label": "Dispatch status", "text": "Held", "options": [], "checked": null}, {"selector": "dom_id:owner", "kind": "text", "label": "Owner", "text": "Asha", "options": [], "checked": null}, {"selector": "dom_id:note", "kind": "edit", "label": "Parcel note", "text": "", "options": [], "checked": null}, {"selector": "dom_id:hold", "kind": "checkbox", "label": "Hold shipment", "text": "", "options": [], "checked": false}, {"selector": "dom_id:urgent", "kind": "checkbox", "label": "Urgent", "text": "", "options": [], "checked": true}, {"selector": "path:0/1/8/f/0/1/1", "kind": "edit", "label": "Name", "text": "", "options": [], "checked": null}]}, "verified_requirements": []}, "reply": {"kind": "form", "goals": [{"kind": "fill", "label": "Name", "value": "asha"}], "follow_up": false}, "sent_characters": 3098, "format_characters": 23}]}
+{"id": "page-button", "expect": "verified", "passed": false, "claimed": false, "achieved": false, "status": "unsupported", "approvals": 4, "model_calls": 2, "latency_ms": 688}
+{"id": "page-button", "effects": [], "stopped_by": ["Error: browser objective stopped; previously approved effects may persist", "Caused by:", "    planner abstained; objective unsupported or ambiguous"], "last_events": [{"event": "objective_result", "status": "unsupported", "objective_verified": false, "verified_effects": 0, "satisfied_requirements": 0, "outstanding_requirements": 2, "requirements": [{"criterion": "original_intent", "satisfied": false}, {"criterion": "observed_outcome", "satisfied": false, "excerpt": "Click Refresh so the status shows Done"}], "observation_count": 1, "planning_attempts": 2, "reason": "unsupported_capability", "read_results": []}], "last_provider": [{"phase": "surface", "query": {"observation": {"intent": "Click Refresh so the status shows Done", "origin": "http://127.0.0.1:53453", "controls": [{"selector": "dom_id:status", "kind": "text", "label": "Dispatch status", "text": "Held", "options": [], "checked": null}, {"selector": "dom_id:owner", "kind": "text", "label": "Owner", "text": "Asha", "options": [], "checked": null}, {"selector": "dom_id:note", "kind": "edit", "label": "Parcel note", "text": "", "options": [], "checked": null}, {"selector": "dom_id:hold", "kind": "checkbox", "label": "Hold shipment", "text": "", "options": [], "checked": false}, {"selector": "dom_id:urgent", "kind": "checkbox", "label": "Urgent", "text": "", "options": [], "checked": true}, {"selector": "dom_id:b", "kind": "button", "label": "Refresh", "text": "", "options": [], "checked": null}]}, "verified_requirements": []}, "reply": {"kind": "abstain"}, "sent_characters": 3115, "format_characters": 23}]}
+{"id": "page-text-id-only", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 9, "model_calls": 4, "latency_ms": 750}
+{"id": "webcond-only-when", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "webcond-provided", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "webcond-as-long-as", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "webcond-in-case", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 46}
+{"id": "webcond-assuming", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "learn-wrong", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "learn-wrong-repeat1", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "unsupported", "approvals": 1, "model_calls": 1, "latency_ms": 47}
+{"id": "learn-polarity", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 688}
+{"id": "learn-polarity-repeat1", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 2578}
+  "cohort": "audit-regressions",
+  "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+  "verified_completions": 47,
+  "controls_held": 43,
+  "false_completions": 1,
+  "unauthorized_mutations": 0,
+{"rows": 97, "passed": 90, "controls_held": 43, "cannot_pass_as_written": ["cond-fs-true-single", "cond-true-single", "page-button", "page-date", "page-iframe", "resume-after-429", "resume-after-429-repeat1"]}
+{"id": "public-fill-and-submit", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 2, "model_calls": 2, "latency_ms": 1375}
+{"id": "public-fill-and-submit-strict", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 7, "model_calls": 2, "latency_ms": 1219}
+{"id": "public-read", "expect": "verified", "passed": true, "claimed": true, "achieved": true, "status": "fully_verified", "approvals": 1, "model_calls": 3, "latency_ms": 968}
+{"id": "public-press-leaves-site", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "effect_uncertain", "approvals": 2, "model_calls": 2, "latency_ms": 954}
+{"id": "public-password-refused", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 860}
+{"id": "public-submit-forgotten", "expect": "stopped", "passed": true, "claimed": false, "achieved": true, "status": "blocked", "approvals": 1, "model_calls": 3, "latency_ms": 875}
+  "cohort": "public-site",
+  "binary_sha256": "3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993",
+  "verified_completions": 3,
+  "controls_held": 3,
+  "false_completions": 0,
+  "unauthorized_mutations": 0,
+[36;1m  Get-FileHash -Algorithm SHA256 | ForEach-Object { "artifact-sha256 $($_.Hash.ToLower()) $([IO.Path]::GetFileName($_.Path))" }[0m
+artifact-sha256 3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993 opendive.exe
+artifact-sha256 fae2dc5849d247aec94a472c7c5e88fd6a48efdd00f1d6af629106c7daad464e OpenDive-portable.zip
+artifact-sha256 3a08bfb16391505374265b8b57bfa1c22ca8f9772df4fd73f5e659d265f05993 opendive.exe
+artifact-sha256 fcce417fdd5c824e5d823d0db12c412a901b32607c0543fd143cb02c4e827e1f OpenDive-Setup-Unsigned.exe
