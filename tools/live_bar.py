@@ -81,7 +81,7 @@ def plain_question(prompt):
         goes = target.get("endpoint", "") if isinstance(target, dict) else str(target)
         host = re.sub(r"^https?://([^/]+).*$", r"\1", goes) or "your model"
         title = scope.get("window") if isinstance(scope.get("window"), str) else ""
-        return f"Use {str(where)[:60]}?", (f"{title[:70]}\n" if title else "") + f"What this window shows and what you say go to {host}. Password fields are left out."
+        return f"Use {str(where)[:60]}?", (f"{title[:70]}\n" if title else "") + f"What this window shows and what you say go to {host}. Boxes for passwords, PINs, codes and keys are left out."
     question, _, reason = text.partition(" Reason for asking: ")
     question = re.sub(r"^Live wants to (.*)\. Allow (it|all of it)\?$", r"\1?", question)
     return question[:1].upper() + question[1:260], ("Asking because " + reason.rstrip(". ") + ".")[:200] if reason else ""
