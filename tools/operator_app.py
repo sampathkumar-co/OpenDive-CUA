@@ -456,6 +456,14 @@ class Workbench:
             self.target.set("Workspace files")
             dialog.destroy()
 
+        def add_files():
+            if not (self.objective_mode.get() and self.cloud.get() and self.route_offer
+                    and {"browser","desktop"}&set(self.route_offer)):
+                self.status.set("Select a page or window with objective planning first, then add workspace files")
+                return
+            self.set_task_scope("filesystem",{"label":"Selected workspace"})
+            dialog.destroy()
+
         def use_browser():
             url=simpledialog.askstring("Local browser","Exact loopback page URL",parent=dialog)
             if not url:
@@ -528,7 +536,7 @@ class Workbench:
                 self.target.set(name.strip())
                 dialog.destroy()
 
-        for title,action in (("Workspace files",use_files),("Local browser page",use_browser),("Public research pages",use_public),
+        for title,action in (("Workspace files",use_files),("Add workspace files to this task",add_files),("Local browser page",use_browser),("Public research pages",use_public),
                              ("Discover public sources",use_public_discovery),("Discover installed application",use_app_discovery),
                              ("Discover sources and destination app",lambda:use_public_discovery(True)),
                              ("Windows window",use_native),("Add read-only Windows source",lambda:use_native(True)),
@@ -547,8 +555,11 @@ class Workbench:
             selected.pop("public_research",None)
         if route == "browser":
             selected.pop("desktop_source", None)
+        elif route == "filesystem":
+            selected.pop("desktop_source", None)
         elif route == "desktop_source":
             selected.pop("browser", None)
+            selected.pop("filesystem", None)
         selected[route] = offer
         self.route_offer = selected
         self.target.set(" + ".join(
@@ -743,6 +754,8 @@ class Workbench:
                     request["confirmation"]="browser_plan"
                 elif set(self.route_offer)=={"desktop"}:
                     request["confirmation"]="native_plan"
+                elif set(self.route_offer)<={"filesystem","browser","desktop"}:
+                    request["confirmation"]="objective_plan"
             self.scoped_start(["adaptive","--operator-objective"],initial={**request,**self.route_offer,"mode":"goal"},workflow=True)
         elif self.route_offer:
             if any(key in self.route_offer for key in ("launch_app","discover_app","desktop_source","public_research")):

@@ -1522,6 +1522,21 @@ mod tests{
     }
 
     #[test]
+    fn the_work_deadline_excludes_operator_review_but_not_forever(){
+        let cancel=Cancel::default();
+        let ago=|seconds|Instant::now().checked_sub(Duration::from_secs(seconds));
+        // A machine that booted moments ago cannot represent these instants.
+        let (Some(recent),Some(long),Some(ancient))=(ago(149),ago(151),ago(901)) else{return;};
+        assert!(!overdue(recent,&cancel)&&overdue(long,&cancel));
+        {
+            let _waiting=cancel.reviewing();
+            std::thread::sleep(Duration::from_millis(1100));
+        }
+        assert!(cancel.review_time()>=Duration::from_secs(1));
+        assert!(!overdue(long,&cancel)&&overdue(ancient,&cancel));
+    }
+
+    #[test]
     fn cooldown_does_not_retry_rate_limits_or_long_provider_delays(){
         let status=|code,retry_after_secs|crate::planner::PlanningHttp{code,retry_after_secs}.into();
         assert_eq!(recovery_delay(&status(503,None)),Some(Duration::from_millis(500)));

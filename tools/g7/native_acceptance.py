@@ -43,8 +43,8 @@ class Gateway(BaseHTTPRequestHandler):
         query = json.loads(data["messages"][1]["content"])
         if query.get("surface") == "native":
             proposal = {"requirements": [{"kind": "answer", "excerpt": clause} for clause in CLAUSES]}
-        elif "read_review" in query:
-            observed = {row["text"]: row["id"] for row in query["read_review"]["observations"]}
+        elif "observations" in query:
+            observed = {row["text"]: row["id"] for row in query["observations"]}
             values = VALUES[:1] if self.server.incomplete else VALUES
             proposal = {"observation_ids": [observed[value] for value in values],
                         "proofs": [{"requirement_id": number, "observation_id": observed[value],

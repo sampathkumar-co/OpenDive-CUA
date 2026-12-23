@@ -128,7 +128,9 @@ class ObjectiveResults(unittest.TestCase):
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],"strict")
         app.plan_review=SimpleNamespace(get=lambda:True)
         for scope,policy in ((None,"workspace_plan"),({"browser":{"origin":"http://localhost:8000"}},"browser_plan"),
-                             ({"desktop":{"label":"Owned app"}},"native_plan")):
+                             ({"desktop":{"label":"Owned app"}},"native_plan"),
+                             ({"filesystem":{"label":"Files"},"browser":{"origin":"http://localhost:8000"}},"objective_plan"),
+                             ({"desktop":{"label":"Owned app"},"desktop_source":{"label":"Other"}},"strict")):
             app.route_offer=scope
             app.run_task()
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],policy)
@@ -145,6 +147,19 @@ class ObjectiveResults(unittest.TestCase):
             app.pick_graph()
         app.scoped_start.assert_called_with(["adaptive", "--operator-workflow"],
                                             tail=["owned-workflow.json"], workflow=True)
+
+
+    def test_workspace_files_join_an_app_scope_but_never_a_window_source(self):
+        app = workbench()
+        app.target = Mock()
+        app.objective_mode = app.cloud = SimpleNamespace(get=lambda: True)
+        app.route_offer = {"desktop": {"label": "Desk"}, "desktop_source": {"label": "Source"}}
+        app.set_task_scope("filesystem", {"label": "Selected workspace"})
+        self.assertEqual(set(app.route_offer), {"desktop", "filesystem"})
+        app.set_task_scope("browser", {"label": "Page"})
+        self.assertEqual(set(app.route_offer), {"desktop", "filesystem", "browser"})
+        app.set_task_scope("desktop_source", {"label": "Source"})
+        self.assertEqual(set(app.route_offer), {"desktop", "desktop_source"})
 
 
 class LiveObjectiveResult(unittest.TestCase):

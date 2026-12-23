@@ -1071,10 +1071,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     Ok(planning.calls()+vision_calls)
 }
 
-/// Read one uniquely labelled value in the selected window, twice.
+/// Read one uniquely labelled text in the selected window, twice.
 #[cfg(windows)]
 pub(super) fn observe_text(offer:&DesktopOffer,label:&str,cancel:&Cancel,objective:&Coordinator<'_>)->Result<String>{
-    objective.review(Permission::Observe,&format!("Read this one visible label in the selected Windows application, to decide the condition? {}",
+    objective.review(Permission::Observe,&format!("Read this one labelled control in the selected Windows application, to decide the condition? {}",
         crate::approval::display_json(&json!({"window":offer.window,"label":label}))?))?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
@@ -1088,13 +1088,16 @@ pub(super) fn observe_text(offer:&DesktopOffer,label:&str,cancel:&Cancel,objecti
     let epoch=identity["root_process_created"].as_u64().filter(|n|*n>0).context("missing native process identity")?;
     let hosted:Option<HostedScope>=serde_json::from_value(identity["hosted"].clone())?;
     let scope=DesktopReadScope{window,epoch,hosted};
-    let goal=NativeGoal::Read{label:label.to_owned(),output:None};
-    let first=scope.controls(&mut exec,false)?;
-    let control=resolve(&first,&goal)?;
-    let text=value_of(&mut exec,control)?;
-    let again=scope.controls(&mut exec,false)?;
-    let control=resolve(&again,&goal)?;
-    ensure!(value_of(&mut exec,control)?==text,"condition value changed while it was read");
+    let mut observe=||->Result<String>{
+        let controls=scope.controls(&mut exec,false)?;
+        let mut matches=controls.iter().filter(|control|control.offer.label==label);
+        let control=matches.next().context("condition label is absent from the selected application")?;
+        ensure!(matches.next().is_none()&&matches!(control.offer.capability,Capability::Read|Capability::Edit),
+            "condition label is ambiguous or has no text to compare");
+        value_of(&mut exec,control)
+    };
+    let text=observe()?;
+    ensure!(observe()?==text,"condition value changed while it was read");
     objective.observe();
     Ok(text)
 }

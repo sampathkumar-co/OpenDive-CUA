@@ -2527,6 +2527,57 @@
    "expect": "verified"
   },
   {
+   "id": "scoped-files-only",
+   "class": "authorization",
+   "intent": "Tell me what notes.txt says and tell me whether spare.txt is there",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "confirmation": "objective_plan",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "says"
+       },
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "read",
+         "path": "notes.txt"
+        },
+        {
+         "type": "exists",
+         "path": "spare.txt"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "amber 41"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
    "id": "learned-web-edit",
    "class": "learning",
    "intent": "Put amber 9 in the Parcel note field",
@@ -2698,6 +2749,1415 @@
     }
    },
    "expect": "verified"
+  },
+  {
+   "id": "web-paraphrased-answer",
+   "class": "paraphrase",
+   "intent": "Can the parcel be collected yet?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Ready for pickup"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Ready for pickup"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "web-answer-not-proven",
+   "class": "control",
+   "intent": "What is the courier's phone number?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "observation_ids": []
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "if-field-value",
+   "class": "conditional",
+   "intent": "If the Loading bay is North, create north.txt with the text go",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "If the Loading bay is North,",
+        "check_target": "Loading bay",
+        "check_text": "North"
+       },
+       {
+        "route": "filesystem",
+        "span": "create north.txt with the text go",
+        "when_stage": 1,
+        "when_true": true
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "north.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "north.txt",
+         "text": "go"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "witness": {
+    "created": {
+     "north.txt": "go"
+    }
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "web-leave-unchanged",
+   "class": "browser",
+   "intent": "Put amber 9 in the Parcel note field and leave Hold shipment unchanged",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "web-plan-forgets-field",
+   "class": "control",
+   "intent": "Put amber 9 in the Parcel note field and tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "win-single-fill",
+   "class": "windows",
+   "intent": "Enter K-204 as the Reference",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "K-204"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-one-clause-two-controls",
+   "class": "windows",
+   "intent": "Enter K-204 as the Reference and tick Fragile",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       },
+       {
+        "kind": "checkbox",
+        "label": "Fragile",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "K-204"
+     ],
+     [
+      "Fragile",
+      "true"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-read-answer",
+   "class": "windows",
+   "intent": "Which shift is on duty?",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Night shift"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Night shift"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Night shift"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-read-and-save",
+   "class": "windows",
+   "intent": "Find the handover time and save it to handover.txt",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "time"
+       },
+       {
+        "kind": "workspace_delivery",
+        "destination": "handover.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Handover at 21:40"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Handover at 21:40"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "created": {
+     "handover.txt": "Handover at 21:40"
+    },
+    "reads": [
+     "Handover at 21:40"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-planner-503",
+   "class": "provider-failure",
+   "intent": "Enter K-204 as the Reference",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "http": 503
+     },
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 503
+     },
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "K-204"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-file-to-window",
+   "class": "cross-application",
+   "intent": "Copy notes.txt into the Reference box",
+   "scopes": [
+    "filesystem",
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "desktop",
+        "source": "filesystem",
+        "span": "Copy notes.txt into the Reference box"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "workspace",
+         "path": "notes.txt"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "amber 41"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-page-to-window",
+   "class": "cross-application",
+   "intent": "Copy the Dispatch status into the Reference box",
+   "scopes": [
+    "browser",
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "desktop",
+        "source": "browser",
+        "span": "Copy the Dispatch status into the Reference box"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "browser_text",
+         "label": "Dispatch status"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "Ready for pickup"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-condition",
+   "class": "conditional",
+   "intent": "If the Priority is Urgent, create call.txt with the text now",
+   "scopes": [
+    "filesystem",
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "desktop",
+        "span": "If the Priority is Urgent,",
+        "check_target": "Priority",
+        "check_text": "Urgent"
+       },
+       {
+        "route": "filesystem",
+        "span": "create call.txt with the text now",
+        "when_stage": 1,
+        "when_true": true
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "call.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "call.txt",
+         "text": "now"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "witness": {
+    "created": {
+     "call.txt": "now"
+    }
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-three-surfaces",
+   "class": "cross-application",
+   "intent": "If notes.txt exists, tick Fragile. Then put amber 9 in the Parcel note field",
+   "scopes": [
+    "filesystem",
+    "browser",
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "filesystem",
+        "span": "If notes.txt exists,",
+        "check_target": "notes.txt",
+        "check_text": null
+       },
+       {
+        "route": "desktop",
+        "span": "tick Fragile.",
+        "when_stage": 1,
+        "when_true": true
+       },
+       {
+        "route": "browser",
+        "span": "put amber 9 in the Parcel note field"
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Fragile",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Fragile",
+      "true"
+     ],
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-scoped-review",
+   "class": "authorization",
+   "intent": "Enter K-204 as the Reference and tick Fragile",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "confirmation": "objective_plan",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       },
+       {
+        "kind": "checkbox",
+        "label": "Fragile",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "K-204"
+     ],
+     [
+      "Fragile",
+      "true"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-learned-edit",
+   "class": "learning",
+   "intent": "Enter K-204 as the Reference",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "learn": true,
+   "repeat": [
+    {
+     "intent": "Enter M-77 as the Reference",
+     "planner": {},
+     "witness": {
+      "page": [
+       [
+        "Reference",
+        "M-77"
+       ]
+      ]
+     }
+    }
+   ],
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "Reference",
+      "K-204"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-missing-control",
+   "class": "control",
+   "intent": "Enter K-204 as the Batch code",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Batch code",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "win-plan-forgets-control",
+   "class": "control",
+   "intent": "Enter K-204 as the Reference and tick Fragile",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "win-effect-denied",
+   "class": "control",
+   "intent": "Enter K-204 as the Reference",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "operator": {
+    "deny": [
+     "Approve exact native action"
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Reference",
+        "source": {
+         "kind": "literal",
+         "value": "K-204"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
   }
  ]
 }

@@ -100,6 +100,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Workspace filename regression failed' }
           python tools/workspace_planning_retry_regression.py $binary workspace-retry-evidence
           if ($LASTEXITCODE -ne 0) { throw 'Workspace planning retry regression failed' }
+          python tools/evaluation_runner.py $binary tools/development_ledger.json cohort-evidence --browser-python $interpreter
+          if ($LASTEXITCODE -ne 0) { throw 'Development cohort failed' }
+          if ($IsWindows) {
+            python tools/g7/native_acceptance.py $binary native-evidence
+            if ($LASTEXITCODE -ne 0) { throw 'Native read acceptance failed' }
+          } else {
+            python tools/supervised_regressions.py $binary supervised-evidence
+            if ($LASTEXITCODE -ne 0) { throw 'Supervised G6 and G7 regressions failed' }
+          }
           python tools/test_voice_live.py
           if ($LASTEXITCODE -ne 0) { throw 'Voice and screen review regression failed' }
           python tools/test_workbench_objective_result.py
@@ -124,5 +133,8 @@ jobs:
             authorization-evidence
             filename-evidence
             workspace-retry-evidence
+            cohort-evidence
+            native-evidence
+            supervised-evidence
             development-packages/*.zip
             development-packages/installer/*.exe

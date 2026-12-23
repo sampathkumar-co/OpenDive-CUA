@@ -42,7 +42,38 @@ document.addEventListener("click", ({target}) => {
   call.send();
 }, true);
 </script>"""
-CASE_KEYS = {"id", "class", "intent", "scopes", "files", "page", "planner", "operator", "witness",
+# A real WinForms application. It records each control change itself, and knows nothing of the product.
+WINDOW = r"""
+using System;
+using System.IO;
+using System.Windows.Forms;
+public static class Fixture {
+    static string log;
+    static void Report(string id, string value) { File.AppendAllText(log, id + "\t" + value + "\n"); }
+    [STAThread]
+    public static void Main(string[] args) {
+        log = args[1];
+        var form = new Form { Text = args[0], Width = 480, Height = 420 };
+        for (int i = 2, top = 12; i + 2 < args.Length; i += 3, top += 34) {
+            string label = args[i + 1], value = args[i + 2];
+            if (args[i] == "edit") {
+                var box = new TextBox { Left = 160, Top = top, Width = 260, Text = value, AccessibleName = label };
+                box.TextChanged += (sender, e) => Report(label, box.Text);
+                form.Controls.Add(box);
+            } else if (args[i] == "checkbox") {
+                var box = new CheckBox { Left = 15, Top = top, Width = 300, Text = label, Checked = value == "true" };
+                box.CheckedChanged += (sender, e) => Report(label, box.Checked ? "true" : "false");
+                form.Controls.Add(box);
+            } else {
+                form.Controls.Add(new Label { Left = 15, Top = top, AutoSize = true, Text = value });
+            }
+        }
+        form.Shown += (sender, e) => File.AppendAllText(log, "");
+        Application.Run(form);
+    }
+}
+"""
+CASE_KEYS = {"id", "class", "intent", "scopes", "files", "page", "window", "planner", "operator", "witness",
              "expect", "mode", "confirmation", "learn", "env", "repeat"}
 
 
@@ -72,6 +103,8 @@ class SyntheticPlanner:
             return "workflow"
         if "root_names" in query:
             return "workspace"
+        if "observations" in query:
+            return "review"
         if "surface" in query or "words" in query:
             return "acceptance"
         if "controls" in query or "observation" in query:
@@ -88,7 +121,12 @@ class SyntheticPlanner:
 
     @staticmethod
     def materialize(value, query):
-        """Turn quoted source text into word positions, so a ledger never counts words."""
+        """Turn quoted text into word positions and observation IDs, so a ledger never counts."""
+        if isinstance(value, dict) and "prove" in value:
+            rows = [next((row["id"] for row in query["observations"] if text in row["text"]), 0) for text in value["prove"]]
+            return {"observation_ids": sorted(set(rows)), "proofs": [
+                {"requirement_id": requirement[0], "observation_id": row, "excerpt": text}
+                for requirement, row, text in zip(query["requirements"], rows, value["prove"])]}
         words = [word for _, word in query.get("words", [])]
 
         def locate(text):
@@ -188,6 +226,37 @@ class Run:
         env.update(OPENDIVE_OPERATOR_PROTOCOL="2", OPENDIVE_OPERATOR_SESSION=uuid4().hex)
         return env
 
+    def open_window(self):
+        """Compile once, start the owned application and wait until it is really on screen."""
+        import ctypes
+        from ctypes import wintypes
+        window = self.case["window"]
+        fixture = self.folder.parent / "window-fixture.exe"
+        if not fixture.exists():
+            source = fixture.with_suffix(".cs")
+            source.write_text(WINDOW, encoding="utf-8")
+            compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            subprocess.run([str(compiler), "/nologo", "/target:winexe", "/r:System.Windows.Forms.dll",
+                            "/r:System.Drawing.dll", f"/out:{fixture}", str(source)], check=True)
+        self.window_log = self.folder / "window-events.txt"
+        title = f"{window['title']} {uuid4().hex[:8]}"
+        controls = [text for control in window["controls"] for text in (control["kind"], control.get("label", ""), control["value"])]
+        self.owned = subprocess.Popen([str(fixture), title, str(self.window_log), *controls])
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user.FindWindowW.restype = wintypes.HWND
+        user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            handle = user.FindWindowW(None, title)
+            if handle and self.window_log.exists():
+                name = ctypes.create_unicode_buffer(256)
+                assert user.GetClassNameW(handle, name, len(name))
+                self.window = {"label": window["title"], "window": {"pid": self.owned.pid, "class": name.value, "name": title}}
+                return
+            time.sleep(0.05)
+        raise AssertionError("the owned window did not appear")
+
     def request(self, port):
         case = self.case
         scopes = case.get("scopes", ["filesystem"])
@@ -204,6 +273,8 @@ class Run:
             title = case["page"]["title"]
             request["browser"] = {"label": title, "origin": origin, "url": origin + "/",
                                   "expected_title": title, "python": str(self.python)}
+        if "desktop" in scopes:
+            request["desktop"] = self.window
         return request
 
     def decide(self, prompt):
@@ -213,6 +284,7 @@ class Run:
             if change["when"] in prompt and not change.get("done"):
                 change["done"] = True
                 (self.workspace / change["file"]).write_text(change["text"], encoding="utf-8")
+        time.sleep(policy.get("pace_ms", 0) / 1000)
         wait = policy.get("wait")
         if wait and wait["when"] in prompt and not wait.get("done"):
             wait["done"] = True
@@ -220,6 +292,17 @@ class Run:
         return not any(text in prompt for text in policy.get("deny", ()))
 
     def execute(self, timeout):
+        self.owned = None
+        try:
+            if "window" in self.case:
+                self.open_window()
+            return self.drive(timeout)
+        finally:
+            if self.owned:
+                self.owned.kill()
+                self.owned.wait()
+
+    def drive(self, timeout):
         server = self.server()
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         started = time.monotonic()
@@ -278,6 +361,9 @@ class Run:
             if change.get("done"):
                 original[change["file"]] = change["text"]
         expected_files = {**original, **witness.get("created", {})}
+        if self.owned:
+            assert self.owned.poll() is None, "the owned window closed during the case"
+            self.page_events += [line.split("\t", 1) for line in self.window_log.read_text(encoding="utf-8").splitlines()]
         expected_page = witness.get("page", [])
         # Compare the last value of each control, and every control that was touched.
         final_page = list({control: [control, value] for control, value in self.page_events}.values())
@@ -359,9 +445,12 @@ def main():
     profile.update({name: os.environ[name] for name in args.pass_env})
     root = args.evidence.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    rows = []
+    rows, skipped = [], []
     for index, case in enumerate(ledger["cases"], 1):
         if args.only and case["id"] not in args.only:
+            continue
+        if "window" in case and os.name != "nt":
+            skipped.append(case["id"])
             continue
         assert "planner" in case or profile, "a case without synthetic replies needs --profile"
         cache = None
@@ -379,6 +468,10 @@ def main():
                 print(json.dumps({key: row[key] for key in ("id", "expect", "passed", "claimed", "achieved", "status",
                                                              "approvals", "model_calls", "latency_ms")}), flush=True)
     summary = summarize(rows, ledger, ledger_hash, binary, args.sealed)
+    # A skipped case is missing evidence, so it can never meet a threshold.
+    summary["skipped_on_this_platform"] = len(skipped)
+    if skipped and "require" in ledger:
+        summary["threshold_met"] = False
     (root / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({key: value for key, value in summary.items() if key != "rows"}, indent=2))
     if not summary["threshold_met"] and not args.report_only:

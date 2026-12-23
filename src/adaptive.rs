@@ -1404,15 +1404,24 @@ fn execute_graph_step(workspace:&Path,cache:&Path,r:&RoutedRequest,step:&GraphSt
     match step{
         GraphStep::Check{check,..}=>{
             let b=r.browser.as_ref().context("graph browser scope missing")?;
-            objective.review(Permission::Observe,&format!("Read this one visible label on the selected page, to decide the condition? {}",
-                crate::approval::display_json(&json!({"url":b.url,"label":check.target}))?))?;
+            objective.review(Permission::Observe,&format!("Compare this one labelled control on the selected page with an exact text, to decide the condition? {}",
+                crate::approval::display_json(&json!({"url":b.url,"condition":check}))?))?;
+            let expected=check.expected.clone().context("missing condition text")?;
             let controls:Vec<BrowserControl>=serde_json::from_value(dispatch(&B::InspectControls{})?["controls"].clone())?;
-            let mut matches=controls.iter().filter(|control|matches!(control.kind,ControlKind::Text)&&control.label==check.target);
+            let mut matches=controls.iter().filter(|control|control.label==check.target);
             let control=matches.next().context("condition label is absent from the selected page")?;
             ensure!(matches.next().is_none(),"condition label is ambiguous on the selected page");
-            dispatch(&B::Read{id:control.selector.clone(),expected:control.text.clone()})?;
+            let holds=match control.kind{
+                ControlKind::Text=>{
+                    dispatch(&B::Read{id:control.selector.clone(),expected:control.text.clone()})?;
+                    control.text==expected
+                }
+                ControlKind::Edit|ControlKind::Select=>dispatch(&B::ProbeValue{id:control.selector.clone(),expected})?["matched"]
+                    .as_bool().context("missing condition probe result")?,
+                ControlKind::Checkbox=>anyhow::bail!("a checkbox has no text to compare"),
+            };
             objective.observe();
-            Ok((0,Some(StageValue::Predicate(Some(&control.text)==check.expected.as_ref()))))
+            Ok((0,Some(StageValue::Predicate(holds))))
         }
         GraphStep::Browser{action}=>{
             ensure!(consent(&format!("Approve exact browser workflow action? {}",crate::approval::display_json(action)?),cancel)?,"graph browser action denied");
