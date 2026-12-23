@@ -271,12 +271,37 @@ pub(crate) fn review(image: &Image) -> Result<Value> {
 }
 
 pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
+    review_with(image,query,recognize)
+}
+
+/// The same review of words that a test put into its own picture.
+#[cfg(test)]
+pub(crate) fn review_words(image:&Image, query:&str, words:&[(u32,&str,RegionInput)]) -> Result<Value> {
+    review_with(image,Some(query),|_,_,_,tokens|(words.iter().map(|(line,text,r)|TextRegion{line:*line,x:r.x,y:r.y,w:r.width,h:r.height,
+        matching_tokens:tokens.iter().enumerate().map(|(i,token)|if token==text{1<<i}else if token.eq_ignore_ascii_case(text){1<<(i+8)}else{0}).sum()}).collect(),"complete"))
+}
+
+/// Whether the one label found is only a part of what is written there: "Invoice"
+/// in "Send Invoice". The other word itself is not returned.
+fn continues(words:&[TextRegion],label:RegionInput,surface:Option<RegionInput>)->bool{
+    let inside=|outer:RegionInput,word:&TextRegion|{
+        let (x,y)=(word.x+word.w/2,word.y+word.h/2);
+        x>=outer.x&&x<outer.x+outer.width&&y>=outer.y&&y<outer.y+outer.height
+    };
+    words.iter().filter(|word|!inside(label,word)).any(|word|{
+        let overlap=(word.y+word.h).min(label.y+label.height).saturating_sub(word.y.max(label.y));
+        let gap=word.x.saturating_sub(label.x+label.width).max(label.x.saturating_sub(word.x+word.w));
+        overlap*2>=word.h.min(label.height)&&gap<=word.h.max(label.height)||surface.is_some_and(|surface|inside(surface,word))
+    })
+}
+
+fn review_with(image:&Image, query:Option<&str>, read:impl Fn(u32,u32,&[u8],&[&str])->(Vec<TextRegion>,&'static str)) -> Result<Value> {
     let start=std::time::Instant::now();
     let tokens:Vec<_>=query.unwrap_or_default().split_whitespace().collect();
     anyhow::ensure!(tokens.len()<=8,"review query token budget");
     let rgb=crate::visual_controls::decode_capture(image)?;
     let decode_us=start.elapsed().as_micros();
-    let (words,ocr_status)=recognize(image.width,image.height,&rgb,&tokens);
+    let (words,ocr_status)=read(image.width,image.height,&rgb,&tokens);
     let (singles,groups)=geometry(&words,image.width,image.height);
     let (matches,unfiltered_matches,query_relation)=query_matches(&words,&tokens,image.width,image.height);
     let ocr_us=start.elapsed().as_micros()-decode_us;
@@ -313,6 +338,11 @@ pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
         | fuse(&mut inventory,edges.into_iter().map(reposition),Source::ContrastEdge)
         | fuse(&mut inventory,groups,Source::TextGroup);
     let short=if ocr_status=="complete"{shortlist(&inventory,&matches)}else{Vec::new()};
+    let extended=match (&matches[..],&short[..]){
+        ([label],[one])=>continues(&words,*label,(one["evidence"]=="enclosing_surface")
+            .then(||serde_json::from_value(one["region"].clone())).transpose()?),
+        _=>false,
+    };
     let shortlist_status=match (tokens.is_empty(),ocr_status,matches.len(),query_relation){
         (true,_,_,_)=>"no_query",
         (false,"complete",0,"context_unresolved")=>"context_unresolved",
@@ -327,7 +357,7 @@ pub(crate) fn review_query(image:&Image, query:Option<&str>) -> Result<Value> {
         "width":image.width,"height":image.height,"authority":"review_only","input_dispatched":false,
         "inventory_truncated":truncated||ocr_status=="truncated","ocr_status":ocr_status,
         "query_match_count":match_count,"unfiltered_label_matches":unfiltered_matches,
-        "query_relation":query_relation,"shortlist_status":shortlist_status,"shortlist":short,
+        "query_relation":query_relation,"label_is_part_of_longer_text":extended,"shortlist_status":shortlist_status,"shortlist":short,
         "shape_region":region,"shape_scope_complete":region==full,
         "candidates":candidates,"timings_us":{"decode":decode_us,"shape":shape_us,"ocr":ocr_us,
         "total":start.elapsed().as_micros()}}))
