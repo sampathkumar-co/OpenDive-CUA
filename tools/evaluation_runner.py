@@ -369,7 +369,9 @@ class Run:
         final_page = list({control: [control, value] for control, value in self.page_events}.values())
         result = next((event for event in reversed(self.events) if event.get("event") == "objective_result"), {})
         observed_reads = json.dumps(result.get("read_results", []), ensure_ascii=False)
-        reads = all(json.dumps(text, ensure_ascii=False) in observed_reads for text in witness.get("reads", []))
+        # Answers must also come back in the order the ledger lists them.
+        positions = [observed_reads.find(json.dumps(text, ensure_ascii=False)) for text in witness.get("reads", [])]
+        reads = -1 not in positions and positions == sorted(positions)
         achieved = files == expected_files and sorted(final_page) == sorted(expected_page) and reads
         claimed = result.get("objective_verified") is True
         # An allowed case may change only what its witness names. A stopped case may have

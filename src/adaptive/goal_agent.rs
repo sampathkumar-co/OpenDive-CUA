@@ -1,7 +1,7 @@
 //! Typed, independently checked objectives for one approved browser document.
 use super::*;
 use super::coordinator::{AcceptanceKind,AcceptanceRequirement,AcceptanceSurface};
-use super::read_review::{presentable,Observation,ReadReview};
+use super::read_review::{in_request_order,presentable,Observation,ReadReview};
 use crate::browser::Action as BrowserAction;
 use super::planning::{approve_escalation,limiter,limiter_with_default,planning_retry_delay,recovery_delay,wait_for_planning_retry,Exchange,Planning};
 use std::time::Duration;
@@ -1400,12 +1400,12 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                     planning.charge("read_review")?;
                     let reply=worker::read_review(&review,cancel)?;
                     let proven=review.resolve(&reply)?;
-                    for label in proven.values(){
-                        if labels.contains(label){continue;}
+                    for label in in_request_order(&proven){
+                        if labels.contains(&label){continue;}
                         let goal=FieldGoal::Read{label:label.to_string(),output:None};
                         let control=goal.resolve(&final_state.controls)?;
                         dispatch(&BrowserAction::Read{id:control.selector.clone(),expected:control.text.clone()})?;
-                        if !reads.iter().any(|read:&Value|read["label"]==**label){reads.push(json!({"label":label,"text":control.text}));}
+                        if !reads.iter().any(|read:&Value|read["label"]==*label){reads.push(json!({"label":label,"text":control.text}));}
                     }
                     accepted=proven.keys().copied().collect();
                     // This proof rests on page text, so it is never learned.

@@ -26,7 +26,7 @@ python tools/evaluation_runner.py CANDIDATE.exe LEDGER.json NEW_EVIDENCE_DIR --b
 | --- | --- |
 | `scopes` | Any of `filesystem`, `browser`, `desktop` |
 | `files`, `page`, `window` | The disposable workspace, loopback page or owned Windows application |
-| `witness` | `created` files, final `page` or window values, and `reads` that must appear in the answer |
+| `witness` | `created` files, final `page` or window values, and `reads` that must appear in the answer, in order |
 | `witness.partial` | Effects a stopped case may have completed before it stopped |
 | `expect` | `verified`, or `stopped` for a control |
 | `operator` | `deny` prompts containing a text, `changes` made during a review, `wait` or `pace_ms` for a slow reviewer |

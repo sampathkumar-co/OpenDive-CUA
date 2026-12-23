@@ -84,6 +84,13 @@ impl ReadReview{
     }
 }
 
+/// Proven labels in the order the instruction asked, each once.
+pub(super) fn in_request_order<'l>(answers:&BTreeMap<u8,&'l str>)->Vec<&'l str>{
+    let mut labels=Vec::new();
+    for label in answers.values(){if !labels.contains(label){labels.push(*label);}}
+    labels
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -105,6 +112,9 @@ mod tests{
         let complete=json!({"observation_ids":[1,2],"proofs":[{"requirement_id":1,"observation_id":1,"excerpt":"Ready"},
             {"requirement_id":2,"observation_id":2,"excerpt":"North 4"}]});
         assert_eq!(review.resolve(&proofs(complete.clone())).unwrap(),BTreeMap::from([(1,"State"),(2,"Bay")]));
+        // "State" sorts after "Bay", but it answers the first question.
+        assert_eq!(in_request_order(&review.resolve(&proofs(complete.clone())).unwrap()),["State","Bay"]);
+        assert_eq!(in_request_order(&BTreeMap::from([(1,"Z"),(2,"A"),(3,"Z")])),["Z","A"]);
         assert!(review.resolve(&proofs(json!({"observation_ids":[]}))).unwrap().is_empty());
         for (pointer,value) in [("/proofs/0/excerpt",json!("Closed")),("/proofs/1/requirement_id",json!(1)),("/proofs/1/observation_id",json!(9)),
             ("/observation_ids",json!([1,2,3])),("/observation_ids",json!([1,1])),("/proofs/1/requirement_id",json!(3))]{

@@ -3707,6 +3707,168 @@
    "expect": "verified"
   },
   {
+   "id": "win-two-answers-1",
+   "class": "windows",
+   "intent": "Which shift is on duty, and when is handover?",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "Which shift is on duty,"
+       },
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Night shift"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Night shift",
+       "Handover at 21:40"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Night shift",
+     "Handover at 21:40"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
+   "id": "win-two-answers-2",
+   "class": "windows",
+   "intent": "When is handover, and which shift is on duty?",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Intake desk",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Reference",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Priority",
+      "value": "Urgent"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fragile",
+      "value": "false"
+     },
+     {
+      "kind": "text",
+      "value": "Night shift"
+     },
+     {
+      "kind": "text",
+      "value": "Handover at 21:40"
+     }
+    ]
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "When is handover,"
+       },
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Handover at 21:40"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Handover at 21:40",
+       "Night shift"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Handover at 21:40",
+     "Night shift"
+    ]
+   },
+   "expect": "verified"
+  },
+  {
    "id": "win-read-and-save",
    "class": "windows",
    "intent": "Find the handover time and save it to handover.txt",

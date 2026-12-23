@@ -1,7 +1,7 @@
 //! Native adapter for the Workbench objective broker.
 use super::*;
 #[cfg(windows)]
-use super::{planning::limiter,read_review::{Observation,ReadReview}};
+use super::{planning::limiter,read_review::{in_request_order,Observation,ReadReview}};
 #[cfg(windows)]
 use std::collections::BTreeMap;
 #[cfg(windows)]
@@ -775,7 +775,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     crate::planner::planning_destination()?,crate::approval::display_json(&review)?))?;
                 planning.charge("read_review")?;
                 let reply=worker::read_review(&review,cancel)?;
-                let labels=review.resolve(&reply)?.into_values().collect::<BTreeSet<_>>();
+                let labels=in_request_order(&review.resolve(&reply)?);
                 if labels.is_empty(){
                     objective.unsupported();
                     anyhow::bail!("the observed native controls do not establish the requested answer");
