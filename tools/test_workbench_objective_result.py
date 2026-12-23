@@ -111,6 +111,26 @@ class ObjectiveResults(unittest.TestCase):
         self.assertFalse(app.final_verified)
         self.assertIsNone(app.last_verified_timing)
 
+    def test_web_page_scope_accepts_a_public_site_or_a_local_page_only(self):
+        cases = (("https://example.org/form", "https://example.org", ""), ("https://example.org", "https://example.org", "/"),
+                 ("http://127.0.0.1:8000/a", "http://127.0.0.1:8000", ""), ("http://example.org/", None, ""),
+                 ("https://user@example.org/", None, ""), ("https://example.org:8443/", None, ""), ("https://localhost/", None, ""), ("file:///c:/a", None, ""))
+        for url, origin, added in cases:
+            app = workbench()
+            app.process, app.root = None, Mock()
+            app.objective_mode = app.cloud = SimpleNamespace(get=lambda: True)
+            app.set_task_scope = Mock()
+            with patch("operator_app.tk.Toplevel"), patch("operator_app.ttk") as widgets, \
+                    patch("operator_app.simpledialog.askstring", side_effect=[url, None]):
+                app.choose_scope()
+                choose = next(call.kwargs["command"] for call in widgets.Button.call_args_list if call.kwargs["text"] == "Web page")
+                choose()
+            if origin is None:
+                app.set_task_scope.assert_not_called()
+            else:
+                route, offer = app.set_task_scope.call_args.args
+                self.assertEqual((route, offer["origin"], offer["url"], offer["expected_title"]), ("browser", origin, url + added, ""))
+
     def test_normal_tasks_and_imported_graph_enter_coordinator(self):
         app = workbench()
         app.task = SimpleNamespace(get=lambda: "Check if an approved file exists")
