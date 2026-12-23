@@ -1,0 +1,85 @@
+{
+  "starting_revision": "1471d5547bd7af0bffe2cc1d9916817d03a756e9",
+  "fix_revision": "4f1d2944eceef485838311de17f4e090bcbf5bed",
+  "initial_ci": 51328599220,
+  "package_ci": 51335321229,
+  "hosted_flash_lite_initial": {
+    "attempted": 6,
+    "independently_passed": 3,
+    "planning_attempts": 20,
+    "approvals": 7,
+    "finished_receipts_input_tokens": 5623,
+    "finished_receipts_output_tokens": 296,
+    "passing_first_action_ms": [
+      2116,
+      8529,
+      5987
+    ],
+    "passing_model_median_ms": [
+      1113,
+      7651,
+      5873
+    ],
+    "passing_look_ms": [
+      2,
+      4,
+      78
+    ],
+    "passing_look_to_action_ms": [
+      1113,
+      7650,
+      5873
+    ],
+    "passing_task_ms": [
+      2735,
+      16393,
+      7043
+    ],
+    "known_unauthorized_fixture_mutations": 0,
+    "model_provider_stop": "HTTP 429",
+    "estimated_billed_usd": 0
+  },
+  "hosted_gemini_live_audio_only": {
+    "spoken_cases": 6,
+    "exact_transcripts": 6,
+    "median_output_after_audio_ms": 301.832,
+    "interruption_ms": 455.447,
+    "usage_snapshots_by_case": {
+      "intent_en": [
+        2558
+      ],
+      "intent_indian": [
+        2912
+      ],
+      "intent_noise": [
+        3283
+      ],
+      "context_set": [
+        6520
+      ],
+      "context_check": [
+        4037
+      ],
+      "stop": [
+        4246
+      ],
+      "provider_interruption": [
+        4940,
+        4791
+      ]
+    },
+    "estimated_billed_usd": 0,
+    "physical_microphone": false
+  },
+  "local_controlled": {
+    "browser": 4,
+    "browser_total": 4,
+    "correction_ms": 9,
+    "stop_during_inference_ms": 28,
+    "strict_denial": true,
+    "workbench_checks": 12,
+    "workbench_stop_ms": 78,
+    "careful_positive": 4,
+    "careful_control": 1
+  }
+}
