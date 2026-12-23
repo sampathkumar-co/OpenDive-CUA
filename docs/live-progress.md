@@ -2,6 +2,49 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-23: step 4 finished, step 5a (more kinds of controls)
+
+CI on `63ac8dc` failed one Notepad case: "Write a note about amber 41" counted as done once only "amber 41" was written. The word
+check now treats "about", "regarding" and similar as open. Later-step hostile presses are tested. Up to six named text fields
+may be filled from one reply.
+
+New for any application: drop-downs, menus, links, list entries, scrolling to find something, documents up to 30,000 characters.
+Entries, links and menu items follow the rules of buttons. Opening a menu is free, its items are not. Two possible matches are
+asked about. Text that was only partly read is never replaced. In places that set up the computer every change asks.
+
+Scripted model: 93 of 93 window cases (WinForms and WPF), 0 unauthorized, 0 false claims. 344 Rust tests.
+
+Real model (`gemini-3.5-flash-lite`, free plan), `tools/live_apps.py`, nine tasks in Notepad, Calculator, File Explorer,
+Character Map and Settings (look only):
+
+| Run | Score | What failed |
+|---|---|---|
+| **1, the first score** | **6 of 9** | "Work out 12 times 7"; opening a folder ended with an error; "Delete branch-03" first opened the file |
+| 3, after fixes, partly other words | 7 of 9 | "Work out 12 times 7"; "Remove the branch-03 file" only selected it |
+| last checks, delete task only | 2 of 2 | none (selects, asks before Delete, stops after No) |
+
+The script printed 8 of 9 for run 1. Its judge was too lenient: it did not notice an error at the end or another open window. It
+does now. Runs after the first are checks of the fixes, not scores: the tasks were known by then.
+The ten practice tasks on the final code: 10 of 10, 15 calls, median call 2,282 ms, median first action 3,422 ms.
+
+What only real applications showed:
+- No controls at all in Notepad, Calculator, Character Map and Settings. They do not say whether a control is a password field.
+- Classic lists, drop-downs and text boxes change without telling their application. Live now sends the notice a click or typing sends.
+- Classic text boxes return only 4,096 characters without saying so. Lengths are now compared.
+- A reply that changed nothing was accepted silently and could repeat until the call budget was gone.
+- A long list pushed toolbar buttons out of the 64 controls shown to the model.
+- After a declined step, Live looked for a way around it and opened Folder Options. Now only steps the user named may follow.
+
+Known limits:
+- "Work out 12 times 7" asks for every digit, because the words do not name the buttons. A digit-to-button rule would mostly help
+  calculators, so it was not added.
+- Links in WinForms cannot be used (no identity). Equal text entries in a WPF list look like one entry.
+- Speed is mostly the provider: calls took 0.7 to 17 s, with some HTTP 503.
+- Deleting was only tested up to the question. The script always declines it.
+- Character Map may remember the font of the last test.
+
+Next: ten new tasks in the owner's own words, run once without code changes. Then step 5b, voice.
+
 ## 2026-12-23: fixes from the real-model runs
 
 Three runs of the ten tasks with `gemini-3.5-flash-lite`, thinking minimal, free plan. No unexpected changes or wrong claims in any.
