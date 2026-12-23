@@ -129,7 +129,10 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if "words" in query and requirement:
+            if browser and "offers" in query:
+                reply = {"kind": "stages", "stages": [{"route": "browser", "source": "filesystem",
+                         "from_word": 1, "through_word": len(query["words"])}]}
+            elif "words" in query and requirement:
                 boundary = len(query["words"])
                 if name == "schema-recovered" and not provider:
                     boundary = str(boundary)
@@ -148,8 +151,6 @@ def trial(binary, root, name, intent, cloud, action, requirement, baseline, brow
                 if name == "multiple-requirements":
                     steps.append({"type": "exists", "path": "spare.txt"})
                 reply = {"kind": "plan", "plan": {"version": 1, "steps": steps}}
-            elif browser and "offers" in query:
-                reply = {"kind": "browser_workspace_transfer"}
             elif browser:
                 reply = {"kind": "form", "goals": [{
                     "kind": "fill_from_file", "label": FIELD,

@@ -11,6 +11,9 @@ import time
 import shutil
 import re
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 def snapshot(root):
     result = {}
     for base, dirs, files in os.walk(root, followlinks=False):

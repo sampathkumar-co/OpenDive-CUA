@@ -1,6 +1,10 @@
 """Actual scoped app launch and selection fixture verification; no existing app mutation."""
 import argparse,ctypes as C,json,pathlib,subprocess,tempfile,time,uuid
 from ctypes import wintypes as W
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);a=p.parse_args()
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())
 k=C.WinDLL("kernel32",use_last_error=True);u=C.WinDLL("user32",use_last_error=True)

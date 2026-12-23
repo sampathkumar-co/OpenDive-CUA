@@ -3,6 +3,10 @@ and a separate selection fixture. No existing app instance is reused.
 Keep all attempted rows, no replay after failure."""
 import argparse,ctypes as C,json,math,pathlib,queue,subprocess,threading,time,uuid
 from ctypes import wintypes as W
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser()
 p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True)
 p.add_argument("--real-repetitions",type=int,default=5)

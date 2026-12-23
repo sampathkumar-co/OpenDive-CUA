@@ -3,6 +3,9 @@ Fresh PID and selector supplied; independent Win32 readback. No user apps.
 """
 import argparse,ctypes as C,json,os,pathlib,subprocess,tempfile,time,uuid
 from ctypes import wintypes as W
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 def main():
     p=argparse.ArgumentParser();p.add_argument('exe',type=pathlib.Path);p.add_argument('fixture',type=pathlib.Path);p.add_argument('out',type=pathlib.Path);a=p.parse_args()
     if os.name!='nt' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('hosted Windows CI only')

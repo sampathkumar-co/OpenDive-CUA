@@ -13,6 +13,9 @@ from threading import Thread
 from time import monotonic, sleep
 import uuid
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 CLAUSES = ("Tell me which shift is on duty,", "and give the handover time.")
 VALUES = ("Night shift", "Handover at 21:40")

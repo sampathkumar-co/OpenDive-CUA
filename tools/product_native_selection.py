@@ -14,6 +14,9 @@ from autonomous_objective_cohort import ENDPOINT, MODEL
 from owned import OwnedTree, candidates
 from replay_session import eligible
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 def trial(binary,app,goal,folder,objective,legacy):
     tree=OwnedTree(os.path.expandvars(app["exe"]),[os.path.expandvars(arg) for arg in app["args"]])
@@ -32,10 +35,10 @@ def trial(binary,app,goal,folder,objective,legacy):
         assert tree.owns(root["pid"]) and before["selected"] is False
         intent=(f'Go to the {goal["name"]} tab in this dialog.' if objective
                 else 'select '+json.dumps(goal["name"]))
-        request={"intent":intent,"desktop":{"label":"Owned Internet Options","window":{
+        request={"mode":"goal" if objective and not legacy else "route","intent":intent,"desktop":{"label":"Owned Internet Options","window":{
             key:root[key] for key in ("pid","name","class")}}}
         started=time.perf_counter_ns()
-        command=[str(binary),"adaptive","--operator-goal" if objective and not legacy else "--operator-route",
+        command=[str(binary),"adaptive","--operator-objective",
                  str(folder/"workspace"),str(folder/"cache")]
         env={key:value for key,value in os.environ.items()
              if not key.endswith("_API_KEY") and not key.startswith("OPENDIVE_OPERATOR_")}

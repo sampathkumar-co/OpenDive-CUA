@@ -14,6 +14,9 @@ import uuid
 import win32gui as gui
 from win32process import GetWindowThreadProcessId
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 def run(binary, fixture, case):
     token = "test-" + uuid.uuid4().hex[:12]
     print(case,token+" source",flush=True)

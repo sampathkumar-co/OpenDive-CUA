@@ -29,7 +29,7 @@ def owned_window(stem):
 
 def run_objective(binary, workspace, cache, request, env):
     env["OPENDIVE_OPERATOR_PROTOCOL"]="1"
-    process=subprocess.Popen([str(binary),"adaptive","--operator-goal",str(workspace),str(cache),"--cloud"],
+    process=subprocess.Popen([str(binary),"adaptive","--operator-objective",str(workspace),str(cache),"--cloud"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
         env=env,text=True,encoding="utf-8",errors="replace")
     prompts,stdout,diagnostics,approvals=Queue(),[],[],[]
@@ -55,7 +55,8 @@ def run_objective(binary, workspace, cache, request, env):
             if item is None:
                 break
             title,_,details=item["prompt"].partition("? ")
-            allowed=title.startswith(("Inspect the selected Windows application","Inspect live controls",
+            allowed=title.startswith(("Send the original instruction to ","Approve these acceptance requirements for the original objective",
+                "Inspect the selected Windows application","Inspect live controls",
                                       "Send the approved instruction","Read the selected native document"))
             if title.startswith("Approve these Windows outcome requirements"):
                 goals=json.loads(details.split(". ",1)[1])["requirements"]
@@ -106,7 +107,7 @@ def main():
         if not handle:
             raise SystemExit("An exact owned Notepad window could not be located")
         pid = GetWindowThreadProcessId(handle)[1]
-        request = {"intent": intent, "desktop":{"label":"Owned Notepad document", "window":{
+        request = {"mode":"goal","intent": intent, "desktop":{"label":"Owned Notepad document", "window":{
             "pid":pid,"class":"Notepad","name":win32gui.GetWindowText(handle)}}}
         env = {k:v for k,v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith("OPENDIVE_OPERATOR_")}
         env.update(OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT="1",

@@ -6,6 +6,9 @@ Not external application tasks or an official gate qualification.
 import argparse,html,json,math,os,pathlib,socket,subprocess,sys,tempfile,threading,time,re
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 # Fixed before evaluation. Six different miniature application domains,
 # five distinct workflow objectives per domain, same test order each repetition.
 APPS=[

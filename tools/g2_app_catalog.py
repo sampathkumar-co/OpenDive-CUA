@@ -4,6 +4,9 @@ Activation test is separately opted in: it may open/reuse an app, never closes i
 """
 import argparse,ctypes as C,json,os,pathlib,subprocess,time,queue,threading
 from ctypes import wintypes as W
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser();p.add_argument("--test-registration",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--activate-name");a=p.parse_args()
 assert os.name=="nt"
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())

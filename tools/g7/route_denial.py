@@ -11,10 +11,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='g7-route-',dir=os.environ.get('RUNNER_TEMP') if os.name=='nt' else None) as td:
         root=Path(td);w=root/'workspace';c=root/'cache';w.mkdir();c.mkdir();(w/'reports').mkdir()
         provision_windows_fixture(root,w)
-        f=root/'request.json';env=os.environ.copy();env.pop('OPENDIVE_API_KEY',None);env.pop('OPENDIVE_MODEL',None)
+        env=os.environ.copy();env['OPENDIVE_SUPERVISED_STDIN']='1';env.pop('OPENDIVE_API_KEY',None);env.pop('OPENDIVE_MODEL',None)
         def invoke(request,answers):
-            f.write_text(json.dumps(request),encoding='utf8')
-            r=subprocess.run([str(exe),'adaptive','--route',str(w),str(c),str(f),'--cloud'],input=answers,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=45,env=env)
+            frame=json.dumps({'mode':'goal',**request})+'\n'
+            r=subprocess.run([str(exe),'adaptive','--operator-objective',str(w),str(c),'--cloud'],input=frame+answers,text=True,encoding='utf8',errors='replace',capture_output=True,timeout=45,env=env)
             return dict(exit=r.returncode,stdout=r.stdout,stderr=r.stderr,rows=[json.loads(x) for x in r.stdout.splitlines() if x.strip()])
         single={'intent':'List my reports','filesystem':{'label':'Report files'}}
         # Select without model call; deny the selected execution scope.
@@ -27,12 +27,12 @@ def main():
         bad=dict(multi,browser=dict(multi['browser'],url='http://127.0.0.1:18882/form'))
         invalid=invoke(bad,'y\n'*10)
         empty=invoke({'intent':'List reports'},'y\n'*10)
-        results=dict(scope_denied=scope_deny['exit']!=0 and 'selected route declined' in scope_deny['stderr'] and not scope_deny['rows'],
-            single_local_route=observed_deny['exit']!=0 and observed_deny['rows']==[{'event':'route_selected','route':'filesystem','routing_model_calls':0}]
-                and 'model consent denied' in observed_deny['stderr'],
-            multi_network_denial=multi_deny['exit']!=0 and 'routing model consent denied' in multi_deny['stderr'] and not multi_deny['rows'],
-            invalid_scope_denial=invalid['exit']!=0 and not invalid['rows'] and 'origin denied' in invalid['stderr'],
-            no_offers_denial=empty['exit']!=0 and not empty['rows'],
+        results=dict(scope_denied=scope_deny['exit']!=0 and 'objective approval declined' in scope_deny['stderr'] and not any(x['event']=='route_selected' for x in scope_deny['rows']),
+            single_local_route=observed_deny['exit']!=0 and any(x['event']=='route_selected' and x['route']=='filesystem' for x in observed_deny['rows'])
+                and 'objective approval declined' in observed_deny['stderr'],
+            multi_network_denial=multi_deny['exit']!=0 and 'objective approval declined' in multi_deny['stderr'] and not any(x['event']=='route_selected' for x in multi_deny['rows']),
+            invalid_scope_denial=invalid['exit']!=0 and not any(x['event']=='route_selected' for x in invalid['rows']) and 'origin denied' in invalid['stderr'],
+            no_offers_denial=empty['exit']!=0 and not any(x['event']=='route_selected' for x in empty['rows']),
             no_learned_record=not list(c.glob('*.skill')),
             no_model_attempt=all('model_call_attempt' not in r['stdout'] for r in (scope_deny,observed_deny,multi_deny,invalid,empty)))
         (a.out/'events.json').write_text(json.dumps(dict(scope_deny=scope_deny,observed_deny=observed_deny,multi_deny=multi_deny,invalid=invalid,empty=empty),indent=2),encoding='utf8')

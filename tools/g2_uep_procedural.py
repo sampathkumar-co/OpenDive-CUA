@@ -4,6 +4,10 @@ Synthetic development evidence only.
 """
 import argparse,ctypes as C,json,math,pathlib,queue,random,subprocess,threading,time
 from ctypes import wintypes as W
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser();p.add_argument("--virtual-grid",action="store_true");p.add_argument("--binary",required=True);p.add_argument("--fixture",required=True);p.add_argument("--seeds",type=int,default=6);p.add_argument("--patterns-only",action="store_true");p.add_argument("--wpf-provider",action="store_true");p.add_argument("--cache-ab",action="store_true");p.add_argument("--hit-test",action="store_true");p.add_argument("--preview-test",action="store_true");p.add_argument("--visual-delta-test",action="store_true");p.add_argument("--visual-ground-test",action="store_true");p.add_argument("--visual-goal-test",action="store_true");p.add_argument("--visual-client-test",action="store_true");p.add_argument("--visual-watch-test",action="store_true");p.add_argument("--visual-reference-test",action="store_true");p.add_argument("--visual-model-test",action="store_true");p.add_argument("--visual-model-live",action="store_true");p.add_argument("--search-test",action="store_true");p.add_argument("--document-test",action="store_true");p.add_argument("--search-ab",action="store_true");p.add_argument("--goal-test",action="store_true");a=p.parse_args()
 assert 1<=a.seeds<=40
 binary=str(pathlib.Path(a.binary).resolve());fixture=str(pathlib.Path(a.fixture).resolve())

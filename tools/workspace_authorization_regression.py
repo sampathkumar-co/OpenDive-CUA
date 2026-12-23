@@ -73,7 +73,7 @@ def main():
                 False,args.browser_python.resolve(strict=True),planner=planner,decide=decide,
                 initial_extra={"confirmation":"strict" if policy=="strict" else "browser_plan","filesystem":None})
             assert row["page_witness"]==([MARKER] if expected_change else []),row
-            assert row["verified"]==(policy=="browser_plan") and row["approvals"]==(6 if policy=="strict" else 5),row
+            assert row["verified"]==expected_change and row["approvals"]==(6 if policy=="strict" else 5),row
             rows.append(row)
     (folder/"summary.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
     for row in rows:

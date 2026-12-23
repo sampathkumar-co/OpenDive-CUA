@@ -2,6 +2,9 @@
 import argparse,json,os,subprocess,tempfile
 from pathlib import Path
 from transfer import provision_windows_fixture
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 def main():
     p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
     a.out.mkdir(exist_ok=False,parents=True);exe=a.exe.resolve()

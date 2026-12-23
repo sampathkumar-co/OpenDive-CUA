@@ -38,8 +38,7 @@ def main():
             environment={key:value for key,value in os.environ.items()
                          if not key.endswith("_API_KEY") and not key.startswith("OPENDIVE_OPERATOR_")}
             environment["OPENDIVE_OPERATOR_PROTOCOL"]="1"
-            mode="--operator-goal" if args.objective else "--operator-route"
-            cmd=[str(args.binary.resolve(strict=True)),"adaptive",mode,str(workspace),str(cache)]
+            cmd=[str(args.binary.resolve(strict=True)),"adaptive","--operator-objective",str(workspace),str(cache)]
             if args.objective:
                 cmd.append("--cloud")
                 environment.update(OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,OPENDIVE_MODEL=MODEL,
@@ -66,7 +65,7 @@ def main():
                 reviewer=Thread(target=read_err,daemon=True)
                 reader.start()
                 reviewer.start()
-                request={"intent":'fill "Delivery note" with the contents of "note.txt"',
+                request={"mode":"goal" if args.objective else "route","intent":'fill "Delivery note" with the contents of "note.txt"',
                     "browser":{"label":"Owned workspace","origin":origin,
                         "url":f"{origin}/workspace?run={token}","expected_title":"Workflow workspace","python":sys.executable}}
 

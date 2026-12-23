@@ -17,6 +17,9 @@ from win32process import GetWindowThreadProcessId
 
 from autonomous_objective_cohort import ENDPOINT, Fixture, MODEL
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 def run(binary,fixture,python,server,case,folder,legacy):
     root=folder/case["id"]
@@ -38,7 +41,7 @@ def run(binary,fixture,python,server,case,folder,legacy):
             sleep(.05)
         else:
             raise RuntimeError("owned fixture did not become ready")
-        request={"intent":case["intent"],"desktop":{"label":"Owned Windows intake",
+        request={"mode":"route" if legacy else "goal","intent":case["intent"],"desktop":{"label":"Owned Windows intake",
                  "window":{"pid":child.pid,"name":name,"class":win32gui.GetClassName(hwnd)}}}
         if "browser" in case:
             token=secrets.token_hex(8)
@@ -53,7 +56,7 @@ def run(binary,fixture,python,server,case,folder,legacy):
                    OPENDIVE_OBJECTIVE_CALL_LIMIT="2",OPENDIVE_BLOCK_VISUAL_UPLOAD="1",
                    OPENDIVE_PLANNING_API_KEY=os.environ["GEMINI_API_KEY"])
         start=perf_counter()
-        result=subprocess.run([str(binary),"adaptive","--operator-route" if legacy else "--operator-goal",
+        result=subprocess.run([str(binary),"adaptive","--operator-objective",
                                str(workspace),str(cache),"--cloud"],input=json.dumps(request)+"\n"+"y\n"*30,
                               capture_output=True,encoding="utf-8",errors="replace",env=env,timeout=60)
         elapsed=(perf_counter()-start)*1000

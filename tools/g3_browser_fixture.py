@@ -2,6 +2,10 @@
 import json,threading,statistics,math,subprocess,tempfile,pathlib,sys
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from g3_browser import Browser
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 calls={"allowed":[],"outside":[]}
 PAGE="""<!doctype html><title>OpenDive G3 Fixture</title>
 <p data-testid="status">Ready</p><input data-testid="editor">

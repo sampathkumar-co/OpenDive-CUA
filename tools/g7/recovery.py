@@ -7,6 +7,9 @@ import argparse,hashlib,json,os,queue,shutil,subprocess,sys,tempfile,threading,t
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'g6'))
 from transfer import provision_windows_fixture
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 def h(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 def main():
     p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('out',type=Path);a=p.parse_args()

@@ -93,6 +93,9 @@ def check(tree,origin,visual):
             if p.poll() is None:p.terminate()
 
 from contextlib import contextmanager
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 @contextmanager
 def disposable():
     folder=pathlib.Path(tempfile.mkdtemp(prefix="opendive-picker-"))

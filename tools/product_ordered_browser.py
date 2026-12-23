@@ -81,12 +81,13 @@ def run(binary,server,folder,case,variant):
     token=secrets.token_hex(10)
     server.cases[token]={"labels":(first,second),"mode":mode,"events":[]}
     origin=f"http://127.0.0.1:{server.server_port}"
-    request={"intent":intent,"browser":{"label":"Owned browser workspace","origin":origin,
+    request={"mode":"route","intent":intent,"browser":{"label":"Owned browser workspace","origin":origin,
                 "url":f"{origin}/workspace?run={token}","expected_title":"Workflow workspace","python":sys.executable}}
     env={key:value for key,value in os.environ.items()
          if not key.endswith("_API_KEY") and not key.startswith("OPENDIVE_OPERATOR_")}
+    env["OPENDIVE_SUPERVISED_STDIN"]="1"
     started=perf_counter()
-    process=subprocess.run([str(binary),"adaptive","--operator-route",str(workspace),str(root/"cache")],
+    process=subprocess.run([str(binary),"adaptive","--operator-objective",str(workspace),str(root/"cache")],
         input=json.dumps(request)+"\n"+"y\n"*24,encoding="utf-8",errors="replace",capture_output=True,env=env,timeout=30)
     elapsed=(perf_counter()-started)*1000
     events=[json.loads(line) for line in process.stdout.splitlines() if line.startswith("{")]

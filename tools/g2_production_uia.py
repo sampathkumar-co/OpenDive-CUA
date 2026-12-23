@@ -2,6 +2,10 @@
 Independent HWND-based oracle; no user's open application is mutated."""
 import argparse,ctypes as C,json,math,pathlib,subprocess,tempfile,time,uuid
 from ctypes import wintypes as W
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 
 def main():
     p=argparse.ArgumentParser()

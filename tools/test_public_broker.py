@@ -8,6 +8,9 @@ from unittest.mock import patch
 from pathlib import Path
 from g3_public_session import PublicSession
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 URLS=["https://www.selenium.dev/selenium/web/web-form.html",
       "https://the-internet.herokuapp.com/dropdown",
       "https://jsonplaceholder.typicode.com/todos/1"]

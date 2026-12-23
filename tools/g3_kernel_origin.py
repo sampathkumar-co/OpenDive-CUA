@@ -3,6 +3,9 @@ No public network access. The approved peer uses an RFC 5737 documentation
 address in a separate namespace; two forbidden peers distinguish IP and port.
 """
 import argparse,http.server,json,os,pathlib,socket,subprocess,sys,tempfile,threading
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser();p.add_argument("--user",required=True);p.add_argument("--python",required=True);p.add_argument("--binary",required=True);a=p.parse_args()
 assert os.geteuid()==0 and os.environ.get("GITHUB_ACTIONS")=="true"
 assert os.readlink("/proc/self/ns/net")!=os.readlink("/proc/1/ns/net")

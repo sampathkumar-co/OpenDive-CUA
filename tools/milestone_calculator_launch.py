@@ -70,7 +70,7 @@ def main():
         workspace.mkdir()
         cache.mkdir()
         start=perf_counter()
-        proc=subprocess.Popen([str(a.binary.resolve(strict=True)),"adaptive","--operator-goal",str(workspace),str(cache),"--cloud"],
+        proc=subprocess.Popen([str(a.binary.resolve(strict=True)),"adaptive","--operator-objective",str(workspace),str(cache),"--cloud"],
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",errors="replace",env=env)
         queue=Queue()
         stdout=[]
@@ -92,13 +92,14 @@ def main():
         approvals=[]
         try:
             scope={"discover_app":True} if a.discover else {"launch_app":"Calculator"}
-            send({"intent":intent,**scope})
+            send({"mode":"goal","intent":intent,**scope})
             for _ in range(12):
                 prompt=queue.get(timeout=20)
                 if prompt is None:
                     break
                 label,_,data=prompt["prompt"].partition("? ")
-                allow=label.startswith(("Discover installed Windows applications","Inspect the selected Windows application",
+                allow=label.startswith(("Send the original instruction to ","Approve these acceptance requirements for the original objective",
+                    "Confirm that these freshly reread values answer every approved Windows requirement","Discover installed Windows applications","Inspect the selected Windows application",
                                         "Inspect live controls in this application","Send the approved instruction",
                                         "Send this instruction to"))
                 if label.startswith("Activate this exact Windows application"):

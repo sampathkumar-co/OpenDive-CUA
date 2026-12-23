@@ -13,6 +13,9 @@ from threading import Thread
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import g3_workflows as fixture
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 RESEARCH_CLAUSES = ("Identify the permitted use of Example Domain.", "State its warning about operational use.",
                     "Put the findings in facts.txt.")

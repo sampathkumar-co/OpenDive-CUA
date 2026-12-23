@@ -8,6 +8,10 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "research" / "g3-frame-read"))
 from tab_probe import fixture
+import os
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 
 
 def node(name, action, after=(), when=None):
@@ -19,7 +23,6 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("exe", type=Path)
     parser.add_argument("evidence", type=Path)
-    parser.add_argument("--coordinated",action="store_true")
     args=parser.parse_args()
     args.evidence.mkdir(parents=True,exist_ok=False)
     with fixture() as (origin,ledger), fixture() as (other,outside), tempfile.TemporaryDirectory() as temp:
@@ -32,19 +35,17 @@ def main():
             path.write_text(json.dumps({"intent":"Inspect owned browser session", "browser":{
                 "label":"Owned test origin","origin":origin,"url":origin+"/login","expected_title":"Sign in","python":sys.executable},
                 "graph":graph}),encoding="utf-8")
-            mode="--operator-workflow" if args.coordinated else "--workflow"
-            result=subprocess.run([str(args.exe.resolve()),"adaptive",mode,str(workspace),str(cache),str(path)],
+            result=subprocess.run([str(args.exe.resolve()),"adaptive","--workflow",str(workspace),str(cache),str(path)],
                                   input="y\n"*28,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=60)
             (args.evidence/f"{name}.json").write_text(json.dumps({
                 "exit":result.returncode,"stdout":result.stdout,"stderr":result.stderr},indent=2),encoding="utf-8")
             assert (result.returncode==0 if expected_error is None else
                     result.returncode!=0 and expected_error in result.stderr), (result.stdout,result.stderr)
             trace=[json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-            if args.coordinated:
-                terminal=[item for item in trace if item.get("event")=="objective_result"]
-                assert len(terminal)==1 and terminal[-1] is trace[-1],trace
-                assert terminal[0]["objective_verified"] is False and terminal[0]["outstanding_requirements"]>=1,terminal
-                assert terminal[0]["status"]==("partially_satisfied" if expected_error is None else "blocked"),terminal
+            terminal=[item for item in trace if item.get("event")=="objective_result"]
+            assert len(terminal)==1 and terminal[-1] is trace[-1],trace
+            assert terminal[0]["objective_verified"] is False and terminal[0]["outstanding_requirements"]>=1,terminal
+            assert terminal[0]["status"]==("partially_satisfied" if expected_error is None else "blocked"),terminal
             return trace
 
         nav=lambda suffix,title:{"type":"navigate","url":origin+suffix,"expected_title":title}

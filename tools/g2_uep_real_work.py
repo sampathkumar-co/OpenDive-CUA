@@ -6,6 +6,9 @@ scored work. These are known development tasks, not a blind holdout.
 """
 import argparse,ctypes as C,json,os,pathlib,queue,subprocess,tempfile,threading,time,zipfile,math
 from ctypes import wintypes as W
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("OPENDIVE_REAL_WORK_CI")=="1"
 p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--out",required=True);a=p.parse_args()
 binary=str(pathlib.Path(a.binary).resolve());out=pathlib.Path(a.out);out.mkdir(parents=True,exist_ok=True)

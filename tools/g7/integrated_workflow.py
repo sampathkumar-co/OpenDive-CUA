@@ -15,6 +15,9 @@ import threading
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import g3_workflows as fixture
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 def change_at_fill(command, env, source):
     lines = queue.Queue()
@@ -33,7 +36,7 @@ def change_at_fill(command, env, source):
             while (line := lines.get(timeout=40)) is not None:
                 if not line.endswith(" [y/N]\n"):
                     continue
-                if '"type":"fill"' in line and line.startswith("Approve exact browser action"):
+                if '"type":"fill"' in line and line.startswith("Approve exact browser fill"):
                     source.write_text("Changed after destination approval", encoding="utf-8")
                 process.stdin.write("y\n")
                 process.stdin.flush()
@@ -79,8 +82,9 @@ def main():
             query = json.loads(wire["messages"][1]["content"])
             requests.append({"path": self.path, "body_bytes": len(body),
                              "authenticated": "Authorization" in self.headers, "model": wire["model"]})
-            target = "dom_id:password" if query["intent"] == "Reject this proposal" else "dom_id:editor"
-            proposal = {"kind": "actions", "steps": [{"type": "fill", "id": target, "value": "provider fixture output"}]}
+            target = "Unobserved" if "Reject" in json.dumps(query) else "Value"
+            proposal = ({"requirements_by_word": [{"kind": "other", "through_word": len(query["words"])}]} if "words" in query else
+                        {"kind": "form", "follow_up": False, "goals": [{"kind": "fill", "label": target, "value": "provider fixture output"}]})
             response = json.dumps({"choices": [{"message": {"content": json.dumps(proposal)}}],
                                    "usage": {"prompt_tokens": 17, "completion_tokens": 9, "total_tokens": 26}}).encode()
             self.send_response(200)
@@ -103,7 +107,7 @@ def main():
         ("changed", "river.txt", "Disappeared control", "forbidden", "did not resolve to unique"),
         ("denied", "river.txt", "Value", "forbidden", "browser action declined"),
         ("workspace_read", "river.txt", "Value", "forbidden", "did not resolve to supported"),
-        ("changed_source", "river.txt", "Value", "forbidden", "source changed before transfer"),
+        ("changed_source", "river.txt", "Value", "forbidden", "graph transfer source changed"),
         ("invalid_graph", "river.txt", "Value", "forbidden", "unsafe path component"),
     ]
     rows = []
@@ -168,7 +172,7 @@ def main():
                 if error:
                     expected_prefix = 0 if name in {"workspace_read", "invalid_graph"} else 1
                     passed = call.returncode != 0 and error in call.stderr and not events and not end
-                    passed &= (not stop and not trace) if name == "invalid_graph" else (
+                    passed &= (not stop and not any(e.get("event") == "workflow_stage_start" for e in trace)) if name == "invalid_graph" else (
                         len(stop) == 1 and stop[0]["completed_stages"] == expected_prefix
                         and not stop[0]["automatic_replay"] and not any(e.get("stage") == 3 for e in trace))
                 else:
@@ -187,19 +191,20 @@ def main():
                 (args.evidence / f"{name}.json").write_text(json.dumps({
                     **row, "stdout": call.stdout, "stderr": call.stderr, "records": fixture.records[name],
                 }, indent=2), encoding="utf-8")
-            for name, instruction in (("provider", "Change the record according to this instruction"),
-                                      ("provider_denied", "Change the record according to this instruction"),
-                                      ("provider_rejected", "Reject this proposal")):
+            for name, instruction in (("provider", "Set Value to provider fixture output"),
+                                      ("provider_denied", "Set Value to provider fixture output"),
+                                      ("provider_rejected", "Set Value to Reject")):
                 fixture.records[name] = {"app": app, "events": [], "navigations": 0, "state_reads": 0}
-                req.write_text(json.dumps({"intent": instruction, "url": f"{origin}/app/{app[0]}?token={name}",
-                                           "expected_title": app[1]}), encoding="utf-8")
+                frame = json.dumps({"mode": "goal", "intent": instruction, "browser": {
+                    "label": "Fixture form", "origin": origin, "url": f"{origin}/app/{app[0]}?token={name}",
+                    "expected_title": app[1], "python": sys.executable}}) + "\n"
                 env_with_planner = {**env, "OPENDIVE_PLANNING_ENDPOINT": planner_url,
                                     "OPENDIVE_MODEL": "test-protocol-only",
                                     "OPENDIVE_PLANNING_API_KEY": "loopback-must-not-receive-this"}
-                answers = "y\ny\ny\nn\n" if name == "provider_denied" else "y\n" * 6
+                answers = frame + ("y\ny\ny\nn\n" if name == "provider_denied" else "y\n" * 8)
                 count = len(requests)
-                call = subprocess.run([str(args.exe.resolve()), "adaptive", "--trusted-observed-browser", str(workspace),
-                                       str(cache), str(req), origin, sys.executable, "--cloud"],
+                call = subprocess.run([str(args.exe.resolve()), "adaptive", "--operator-objective", str(workspace),
+                                       str(cache), "--cloud"],
                                       input=answers, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                       timeout=60, env=env_with_planner)
                 new_requests = requests[count:]
@@ -207,13 +212,13 @@ def main():
                 if name == "provider":
                     metrics = [json.loads(line) for line in call.stdout.splitlines() if '"planning_model_response"' in line]
                     passed = (call.returncode == 0 and events == [["filled", "provider fixture output"]]
-                              and len(metrics) == 1 and len(new_requests) == 1
+                              and len(metrics) == 2 and len(new_requests) == 2 and '"objective_verified":true' in call.stdout
                               and metrics[0]["request_body_bytes"] == new_requests[0]["body_bytes"]
                               and metrics[0]["total_tokens"] == 26 and metrics[0]["cost"] is None)
                 else:
-                    reason = "browser model consent denied" if name == "provider_denied" else "unobserved browser selector"
+                    reason = "objective approval declined" if name == "provider_denied" else "approved objective label is absent"
                     passed = call.returncode != 0 and not events and reason in call.stderr
-                    passed &= len(new_requests) == (0 if name == "provider_denied" else 1)
+                    passed &= len(new_requests) == (1 if name == "provider_denied" else 2)
                 passed &= planner_url in call.stderr and all(not sent["authenticated"] for sent in new_requests)
                 row = {"case": name, "passed": bool(passed), "exit": call.returncode,
                        "form_events": events, "protocol_requests": new_requests, "synthetic_model": True}

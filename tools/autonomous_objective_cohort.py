@@ -13,6 +13,9 @@ from threading import Thread
 from time import perf_counter, sleep
 from urllib.parse import parse_qs, urlsplit
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 
 ENDPOINT="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 MODEL="gemini-3.5-flash-lite"
@@ -106,7 +109,8 @@ def run(executable,server,case,root,budget,existing):
     env.update(OPENDIVE_PLANNING_ENDPOINT=ENDPOINT,OPENDIVE_MODEL=MODEL,OPENDIVE_OBJECTIVE_CALL_LIMIT=str(budget))
     if budget:
         env["OPENDIVE_PLANNING_API_KEY"]=os.environ["GEMINI_API_KEY"]
-    verb="--operator-route" if existing else "--operator-goal"
+    verb="--operator-objective"
+    request["mode"]="route" if existing else "goal"
     started=perf_counter()
     process=subprocess.run([str(executable),"adaptive",verb,str(workspace),str(cache),"--cloud"],
         env=env,input=json.dumps(request)+"\n"+"y\n"*20,capture_output=True,

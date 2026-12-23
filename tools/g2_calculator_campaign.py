@@ -5,6 +5,9 @@ Run only on an authorized interactive test machine. No global input or clipboard
 """
 import argparse,ctypes as C,json,math,os,pathlib,queue,subprocess,threading,time
 from ctypes import wintypes as W
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 p=argparse.ArgumentParser();p.add_argument("--binary",required=True);p.add_argument("--repetitions",type=int,default=5);p.add_argument("--binary-operations",action="store_true");p.add_argument("--structured-goals",action="store_true");p.add_argument("--batch-discovery",action="store_true");a=p.parse_args()
 assert not a.batch_discovery or a.structured_goals
 assert not (a.binary_operations and a.structured_goals),"appearance witness goals not implemented"

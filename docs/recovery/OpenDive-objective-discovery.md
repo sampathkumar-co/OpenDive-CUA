@@ -34,8 +34,8 @@ Run these from the repository root with the existing Windows build, desktop acce
 ```powershell
 python -B tools/g7/workbench_discovery.py <exe> <output>
 python -B tools/g7/objective_schedule.py <exe> <output>
-python -B tools/g7/workflow_graph.py <exe> <output> --coordinated
-python -B tools/g7/workflow_checkpoint.py <exe> <output> --coordinated
+python -B tools/g7/workflow_graph.py <exe> <output>
+python -B tools/g7/workflow_checkpoint.py <exe> <output>
 python -B tools/test_operator_app.py <exe> <output>
 ```
 

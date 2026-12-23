@@ -161,15 +161,10 @@ def run_graph(binary, python, root, case):
 def run_planned_workflow(binary, python, root, indexed=False):
     def planner(query):
         if "offers" in query:
-            if indexed:
-                assert len(query["words"]) == 9, query
-                return {"kind":"stages","stages":[
-                    {"route":"filesystem","from_word":1,"through_word":4},
-                    {"route":"browser","from_word":6,"through_word":9},
-                ]}
+            assert len(query["words"]) == 9, query
             return {"kind":"stages","stages":[
-                {"route":"filesystem","intent":"Check if samples.txt exists"},
-                {"route":"browser","intent":"read the Dispatch status"},
+                {"route":"filesystem","from_word":1,"through_word":4},
+                {"route":"browser","from_word":6,"through_word":9},
             ]}
         if "words" in query:
             return {"requirements_by_word":[{"kind":"answer","through_word":len(query["words"]),"destination":None}]}

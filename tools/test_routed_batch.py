@@ -2,6 +2,9 @@
 import ctypes, http.server, json, os, pathlib, queue, subprocess, sys, threading
 import win32gui as gui, win32con as wc, win32event
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 HTML=b"""<title>Local test</title><input type="text" id="draft"><input id="reset" type="checkbox"
  onchange="document.getElementById('state').textContent='ready'">
 <input id="swap" type="checkbox" onchange="let n=document.getElementById('draft');n.replaceWith(n.cloneNode())"><div id="state">ready</div>

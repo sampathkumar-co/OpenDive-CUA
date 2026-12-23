@@ -4,6 +4,9 @@ Independent native geometry, click-count and vision consent oracles.
 import argparse,ctypes as C,hashlib,json,os,subprocess,tempfile,time,traceback
 from ctypes import wintypes as W
 from pathlib import Path
+
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
 def main():
     p=argparse.ArgumentParser();p.add_argument('exe',type=Path);p.add_argument('fixture',type=Path);p.add_argument('out',type=Path);p.add_argument('--physical-validation',action='store_true');a=p.parse_args()
     if os.name!='nt' or (os.environ.get('GITHUB_ACTIONS')!='true' and not a.physical_validation):raise RuntimeError('requires hosted Windows or explicit physical-validation opt-in')

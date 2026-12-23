@@ -5,6 +5,9 @@ actual observation hashes, deny, absent paths, scope, and retained cache bytes.
 import argparse,csv,hashlib,json,os,re,subprocess,tempfile,time
 from pathlib import Path
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 def write(path,x):path.write_text(json.dumps(x),encoding='utf8')
 def hash_observation(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 def run(exe,w,c,mode,ident,b,plan=None,answers=''):

@@ -9,6 +9,9 @@ import win32gui as gui
 import win32con as wc
 import win32event
 
+# This harness answers approvals itself. Plain piped input is refused by default.
+os.environ.setdefault("OPENDIVE_SUPERVISED_STDIN", "1")
+
 WIDTH,HEIGHT=1920,1080
 TILE=32
 UPDATE=wc.WM_APP+71
