@@ -232,6 +232,25 @@ impl VisualClickRequest{
         (self.source.x+(self.target.x+self.target.width/2) as i32,self.source.y+(self.target.y+self.target.height/2) as i32)
     }
 }
+/// One click at a place that was just seen, without a promise of what follows. `near` is
+/// the target with its surroundings, which must still look exactly as it did.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisualPressRequest{
+    pub window:crate::semantic::Window,pub process_created:u64,
+    pub source:VisualSource,pub target:RegionInput,pub near:RegionInput,pub near_sha256_base64:String,
+}
+impl VisualPressRequest{
+    fn click(&self)->VisualClickRequest{VisualClickRequest{foreground_pointer:false,window:self.window.clone(),process_created:self.process_created,source:self.source,
+        frame_sha256_base64:self.near_sha256_base64.clone(),target:self.target,witness:"none".into()}}
+    pub fn validate(&self)->Result<()>{
+        self.click().validate()?;self.near.validate(self.source.width,self.source.height)?;
+        ensure!(self.near.x<=self.target.x&&self.near.y<=self.target.y&&self.near.x+self.near.width>=self.target.x+self.target.width
+            &&self.near.y+self.near.height>=self.target.y+self.target.height,"the surroundings do not hold the target");
+        Ok(())
+    }
+    pub fn point(&self)->(i32,i32){self.click().point()}
+}
 #[cfg(test)]
 #[test]fn visual_click_contract_rejects_invalid_frame_or_witness(){
     let mut req=VisualClickRequest{foreground_pointer:false,window:crate::semantic::Window{handle:1,pid:2,name:"Canvas".into(),class:"Fixture".into()},process_created:3,source:VisualSource{x:-200,y:50,width:640,height:480},frame_sha256_base64:"a".repeat(64),target:RegionInput{x:20,y:40,width:100,height:50},witness:"Completed".into()};

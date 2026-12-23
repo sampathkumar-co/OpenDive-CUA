@@ -2,22 +2,21 @@
 //! Windows cannot name. It reuses the G4 capture, text recognition, matching and
 //! provider request, and adds only the decision whether one clear target exists.
 //!
-//! It proposes a place. It never clicks, never asks for or grants the permission
-//! to use what it found, and never writes a picture down.
-#![allow(dead_code)] // Live does not call it yet.
+//! It proposes a place and presses one only when Live tells it to. It never asks for or
+//! grants the permission to use what it found, and never writes a picture down.
 use crate::{engine::{Action,Cancel},perception_provider::{Effort,Profile,Provider,Settings},policy::{Mode,Policy},
-    visual_grounding::{RegionInput,VisualClickRequest,VisualGroundRequest,VisualSource},
+    visual_grounding::{RegionInput,VisualGroundRequest,VisualSource},
     visual_model::{Image,ImageRequest,PerceptionFrame,Proposal,Status}};
 use anyhow::{ensure,Context,Result};
 use serde_json::Value;
-use std::time::{Duration,Instant};
+use std::time::Duration;
 
 /// Shorter than this on either side is a speck, not something to press.
 const SMALLEST:u32=8;
 /// The pixels around a target that must still be the same before it is used.
 const AROUND:u32=24;
-/// A picture older than this is not used without looking again.
-const FRESH:Duration=Duration::from_secs(2);
+/// How much of the surroundings a closer look includes.
+const CLOSE_UP:u32=80;
 /// A window that does not hold still is looked at this many times.
 const LOOKS:usize=3;
 
@@ -72,17 +71,24 @@ pub(super) enum How{
 }
 
 /// One picture of the whole window, kept in memory only.
-struct Look{frame:PerceptionFrame,rgb:Vec<u8>,at:Instant}
+struct Look{frame:PerceptionFrame,rgb:Vec<u8>}
 impl Look{
     fn take(exec:&mut Exec<'_>,scope:&ImageRequest)->std::result::Result<Self,Refusal>{
         let look=(||{
             ensure!(scope.region.is_none(),"the whole window is needed");
-            let at=Instant::now();
             let frame=PerceptionFrame::from_capture(scope,exec(&Action::DesktopVisualModelImage{request:scope.clone()})?)?;
             let rgb=crate::visual_controls::decode_capture(&frame.image)?;
-            Ok(Self{frame,rgb,at})
+            Ok(Self{frame,rgb})
         })();
         look.map_err(|error:anyhow::Error|Refusal::Unseen(error.to_string()))
+    }
+    /// A part of the same picture, for a closer look.
+    fn close_up(&self,region:RegionInput)->Result<PerceptionFrame>{
+        use sha2::{Digest,Sha256};
+        let pixels:Vec<u8>=self.patch(region).chunks_exact(3).flat_map(|p|[p[2],p[1],p[0],255]).collect();
+        let image=crate::visual_model::encode(region.width,region.height,&pixels)?;
+        let digest=format!("{:x}",Sha256::digest(image.png_base64.as_bytes()));
+        Ok(PerceptionFrame{region,image,digest,window:self.frame.window.clone(),..self.frame})
     }
     fn patch(&self,region:RegionInput)->Vec<u8>{
         let row=self.frame.source.width as usize;
@@ -111,16 +117,6 @@ impl Found{
     pub(super) fn source(&self)->VisualSource{self.look.frame.source}
     /// Only words that were read here tell what a control is. Anything else is asked about.
     pub(super) fn must_ask(&self)->bool{self.how!=How::Words||self.name.is_none()}
-    /// The existing request for one click here. It carries no permission, and the
-    /// broker compares the window with this picture once more before it acts.
-    pub(super) fn request(&self,witness:&str,now:Instant)->std::result::Result<VisualClickRequest,Refusal>{
-        if now.saturating_duration_since(self.look.at)>FRESH{return Err(Refusal::Changed("The picture is too old"));}
-        let frame=&self.look.frame;
-        let request=VisualClickRequest{foreground_pointer:false,window:frame.window.clone(),process_created:frame.process_created,
-            source:frame.source,frame_sha256_base64:frame.digest.clone(),target:self.bounds,witness:witness.into()};
-        request.validate().map_err(|_|Refusal::Unclear("its place or its expected result is not usable"))?;
-        Ok(request)
-    }
 }
 
 fn valid(query:&str)->std::result::Result<(),Refusal>{
@@ -172,6 +168,15 @@ fn meets(a:RegionInput,b:RegionInput)->bool{
     a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height
 }
 
+/// The model that may be asked, if the saved settings can reach one: the owner's own
+/// Google model, with uploads allowed in the settings.
+pub(super) fn online_model()->Option<String>{
+    let set=|name:&str|std::env::var(name).ok().filter(|value|!value.is_empty());
+    if std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_some()||set("OPENDIVE_GEMINI_API_KEY").is_none(){return None;}
+    let google=url::Url::parse(&set("OPENDIVE_PLANNING_ENDPOINT")?).ok()?.host_str()==Some("generativelanguage.googleapis.com");
+    set("OPENDIVE_LIVE_MODEL").or_else(||set("OPENDIVE_MODEL")).filter(|_|google)
+}
+
 /// The owner's yes to sending pictures of one window to one model. Only `ask` makes
 /// one, it cannot be copied, stored or read from text, and `find_with_model` needs it.
 pub(super) struct MaySend{handle:u64,pid:u32,created:u64,settings:Settings}
@@ -182,7 +187,7 @@ impl MaySend{
         let settings=Settings{primary:Profile{provider:Provider::Gemini,model:model.into(),endpoint:None,timeout_ms:22_000,max_image_side:None,
             effort:Some(Effort::Low),detail:None,structured_schema:true,streaming:false},fallback:None};
         settings.primary.validate().and_then(|()|scope.validate()).map_err(|error|Refusal::NoAnswer(error.to_string()))?;
-        owner(&format!("Windows cannot name this control. May OpenDive send a picture of the whole window {:?} to Google ({model}) to look for it? \
+        owner(&format!("If it is not found there, a picture of the whole window {:?} is sent to Google ({model}) to look for it. \
             Everything visible in that window is sent. On Google's free plan, Google may use it to improve its products. \
             Your answer holds for this window until this session ends.",scope.window.name)).map_err(|_|Refusal::NotAllowed)?;
         Ok(Self{handle:scope.window.handle,pid:scope.window.pid,created:scope.process_created,settings})
@@ -207,19 +212,31 @@ pub(super) fn find_with_model(exec:&mut Exec<'_>,send:&mut Send<'_>,permission:&
     if !permission.covers(scope){return Err(Refusal::NotAllowed);}
     let look=Look::take(exec,scope)?;
     let failed=|error:anyhow::Error|Refusal::NoAnswer(error.to_string());
-    let answer=send(permission,&look.frame,query).map_err(failed)?;
-    let (proposal,bounds)=(||{
-        ensure!(answer["perception"]["image_sha256_base64"]==look.frame.digest,"the answer belongs to another picture");
-        let proposal:Proposal=serde_json::from_value(answer["proposal"].clone())?;
-        let bounds=proposal.map(look.frame.region)?.map(|r|RegionInput{x:r.x,y:r.y,width:r.width,height:r.height});
-        Ok((proposal,bounds))
-    })().map_err(failed)?;
-    let bounds=match proposal.status{
-        Status::Target=>bounds.context("no place").map_err(failed)?,
-        Status::NotFound=>return Err(Refusal::Missing),
-        Status::Ambiguous=>return Err(Refusal::Several),
-        Status::Uncertain=>return Err(Refusal::Unclear("the picture does not show it clearly enough")),
+    let mut ask=|frame:&PerceptionFrame|->std::result::Result<(Proposal,RegionInput),Refusal>{
+        let answer=send(permission,frame,query).map_err(failed)?;
+        let (proposal,bounds)=(||{
+            ensure!(answer["perception"]["image_sha256_base64"]==frame.digest,"the answer belongs to another picture");
+            let proposal:Proposal=serde_json::from_value(answer["proposal"].clone())?;
+            let bounds=proposal.map(frame.region)?.map(|r|RegionInput{x:r.x,y:r.y,width:r.width,height:r.height});
+            Ok((proposal,bounds))
+        })().map_err(failed)?;
+        match proposal.status{
+            Status::Target=>Ok((proposal,bounds.context("no place").map_err(failed)?)),
+            Status::NotFound=>Err(Refusal::Missing),
+            Status::Ambiguous=>Err(Refusal::Several),
+            Status::Uncertain=>Err(Refusal::Unclear("the picture does not show it clearly enough")),
+        }
     };
+    let (_,rough)=ask(&look.frame)?;
+    sized(rough,look.frame.source)?;
+    // In a whole window a model can be off by the height of a button. A closer look at that
+    // part has to find the same thing, and its place is the one that counts.
+    let part=grown(rough,CLOSE_UP,look.frame.source);
+    let (proposal,bounds)=match ask(&look.close_up(part).map_err(failed)?){
+        Err(Refusal::Missing)=>return Err(Refusal::Unclear("a closer look did not find it again")),
+        answer=>answer?,
+    };
+    if !meets(bounds,rough){return Err(Refusal::Unclear("a closer look found it somewhere else"));}
     sized(bounds,look.frame.source)?;
     alone(&look,bounds)?;
     // "Button" or "icon" says what kind of thing it is, not what it does.
@@ -231,9 +248,14 @@ pub(super) fn find_with_model(exec:&mut Exec<'_>,send:&mut Send<'_>,permission:&
 }
 /// The model's box holds something, and nothing else in the window looks exactly the same.
 fn alone(look:&Look,bounds:RegionInput)->std::result::Result<(),Refusal>{
-    let middle=|start:u32,size:u32|{let part=size.min(64);(start+(size-part)/2,part)};
-    let ((x,width),(y,height))=(middle(bounds.x,bounds.width),middle(bounds.y,bounds.height));
-    let pixels=look.patch(RegionInput{x,y,width,height});
+    // The part with the most in it. A wide button is mostly empty, and empty parts look
+    // alike everywhere.
+    let (width,height)=(bounds.width.min(64),bounds.height.min(64));
+    let places=|start:u32,size:u32,part:u32|{let last=start+size-part;(start..last).step_by(8).chain([last])};
+    let detail=|part:&RegionInput|look.patch(*part).chunks_exact(3*width as usize).map(|row|row.chunks_exact(3).zip(row.chunks_exact(3).skip(1)).filter(|(a,b)|a!=b).count()).sum::<usize>();
+    let part=places(bounds.y,bounds.height,height).flat_map(|y|places(bounds.x,bounds.width,width).map(move |x|RegionInput{x,y,width,height}))
+        .max_by_key(detail).unwrap_or(RegionInput{width,height,..bounds});
+    let pixels=look.patch(part);
     if pixels.chunks_exact(3).all(|pixel|pixel==&pixels[..3]){return Err(Refusal::Unclear("there is nothing to see at that place"));}
     match crate::visual_reference::match_rgb(look.frame.source.width,look.frame.source.height,&look.rgb,width,height,&pixels){
         Ok(places) if places.len()==1=>Ok(()),
@@ -257,9 +279,24 @@ pub(super) fn revalidate(exec:&mut Exec<'_>,scope:&ImageRequest,found:Found)->st
     if found.look.patch(near)!=look.patch(near){return Err(Refusal::Changed("The window changed at that place"));}
     Ok(Found{look,..found})
 }
-fn around(bounds:RegionInput,source:VisualSource)->RegionInput{
-    let (x,y)=(bounds.x.saturating_sub(AROUND),bounds.y.saturating_sub(AROUND));
-    RegionInput{x,y,width:(bounds.x+bounds.width+AROUND).min(source.width)-x,height:(bounds.y+bounds.height+AROUND).min(source.height)-y}
+fn around(bounds:RegionInput,source:VisualSource)->RegionInput{grown(bounds,AROUND,source)}
+fn grown(bounds:RegionInput,by:u32,source:VisualSource)->RegionInput{
+    let (x,y)=(bounds.x.saturating_sub(by),bounds.y.saturating_sub(by));
+    RegionInput{x,y,width:(bounds.x+bounds.width+by).min(source.width)-x,height:(bounds.y+bounds.height+by).min(source.height)-y}
+}
+
+/// Press what was found, once. It is looked at again first, and the worker compares its
+/// surroundings one last time. An error means that the outcome is unknown.
+pub(super) fn press(exec:&mut Exec<'_>,scope:&ImageRequest,found:Found)->Result<Found>{
+    use sha2::{Digest,Sha256};
+    let found=revalidate(exec,scope,found)?;
+    let near=around(found.bounds,found.source());
+    let piece:Image=serde_json::from_value(exec(&Action::DesktopVisualModelImage{request:ImageRequest{region:Some(near),..scope.clone()}})?["image"].take())?;
+    ensure!(crate::visual_controls::decode_capture(&piece)?==found.look.patch(near),"{}",Refusal::Changed("The window changed at that place"));
+    let request=crate::visual_grounding::VisualPressRequest{window:scope.window.clone(),process_created:scope.process_created,source:found.source(),target:found.bounds,near,
+        near_sha256_base64:format!("{:x}",Sha256::digest(piece.png_base64.as_bytes()))};
+    ensure!(exec(&Action::DesktopVisualPress{request})?["verified"]==true,"the click was not confirmed as sent");
+    Ok(found)
 }
 
 /// What is different in the window after a step. None of these proves the result.
@@ -361,9 +398,21 @@ mod tests{
             let words=self.scenes.borrow()[0].words.clone();
             find(&mut |action|self.run(action),&|image,query|crate::visual_inventory::review_words(image,query,&words),&scope(1),query)
         }
-        fn ask_model(&self,permission:&MaySend,answer:Value)->(std::result::Result<Found,Refusal>,usize){
+        fn ask_model(&self,permission:&MaySend,answer:Value)->(std::result::Result<Found,Refusal>,usize){self.ask_twice(permission,answer,None)}
+        fn ask_twice(&self,permission:&MaySend,answer:Value,closer:Option<Value>)->(std::result::Result<Found,Refusal>,usize){
             let mut sent=0;
-            let found=find_with_model(&mut |action|self.run(action),&mut |_,frame,_|{sent+=1;frame.review(json!({"proposal":answer}),"stand_in")},permission,&scope(1),"the gear");
+            let found=find_with_model(&mut |action|self.run(action),&mut |_,frame,_|{
+                sent+=1;
+                // The stand-in sees the same thing at its place in the part it was given.
+                let mut answer=answer.clone();
+                if let Some(at)=answer["box"].as_array().map(|at|at.iter().map(|n|n.as_u64().unwrap() as u32).collect::<Vec<_>>()).filter(|at|at.iter().all(|n|*n<=1000)){
+                    let (r,(w,h))=(frame.region,SIZE);
+                    let part=|n:u32,whole:u32,from:u32,size:u32|((n*whole/1000).saturating_sub(from)*1000).div_ceil(size).min(1000);
+                    answer["box"]=json!([part(at[0],w,r.x,r.width),part(at[1],h,r.y,r.height),part(at[2],w,r.x,r.width),part(at[3],h,r.y,r.height)]);
+                }
+                if closer.is_some()&&sent==2{answer=closer.clone().unwrap();}
+                frame.review(json!({"proposal":answer}),"stand_in")
+            },permission,&scope(1),"the gear");
             (found,sent)
         }
     }
@@ -385,9 +434,6 @@ mod tests{
         assert_eq!(found.digest().len(),64);
         // Nothing that is printed holds the picture.
         assert!(format!("{found:?}").len()<400);
-        let request=found.request("Exported",Instant::now()).unwrap();
-        assert_eq!((request.frame_sha256_base64.as_str(),request.target),(found.digest(),found.bounds));
-        assert!(found.request("",Instant::now()).is_err());
     }
 
     #[test]
@@ -453,12 +499,6 @@ mod tests{
     }
 
     #[test]
-    fn an_old_picture_is_not_used(){
-        let found=Desk::new([Scene::new().text(60,40,"Open")]).find("Open").unwrap();
-        assert_eq!(found.request("Done",Instant::now()+FRESH*2).unwrap_err(),Refusal::Changed("The picture is too old"));
-    }
-
-    #[test]
     fn no_picture_is_sent_without_the_owners_yes(){
         let asked=RefCell::new(String::new());
         let refused=MaySend::ask(&scope(1),"gemini-3.5-flash-lite",&|question|{*asked.borrow_mut()=question.into();anyhow::bail!("no")});
@@ -483,9 +523,17 @@ mod tests{
         let desk=||Desk::new([Scene::new().icon(100,100,1)]);
         let (found,sent)=desk().ask_model(&allowed(),target(icon,"Settings gear"));
         let found=found.unwrap();
-        assert_eq!((sent,found.how.clone(),found.name.as_ref().unwrap().untrusted(),found.must_ask()),(1,How::Model("gemini-3.5-flash-lite".into()),"Settings gear",true));
+        assert_eq!((sent,found.how.clone(),found.name.as_ref().unwrap().untrusted(),found.must_ask()),(2,How::Model("gemini-3.5-flash-lite".into()),"Settings gear",true));
         // It cannot be told what it is, so there is no name to judge.
         assert!(desk().ask_model(&allowed(),target(icon,"unknown icon")).0.unwrap().name.is_none());
+        // The closer look decides, and it has to agree.
+        for (closer,why) in [(json!({"status":"not_found","box":null,"identity":null}),"a closer look did not find it again"),(json!({"status":"target","identity":"Gear","box":[0,0,150,150]}),"a closer look found it somewhere else")]{
+            assert_eq!(desk().ask_twice(&allowed(),target(icon,"Gear"),Some(closer)).0.unwrap_err(),Refusal::Unclear(why));
+        }
+        // A wide button that is empty except for its icon, alone and beside its double.
+        let wide=RegionInput{x:92,y:96,width:220,height:24};
+        assert_eq!(desk().ask_model(&allowed(),target(wide,"Settings gear")).0.unwrap().bounds.width.abs_diff(220)<4,true);
+        assert_eq!(Desk::new([Scene::new().icon(100,100,1).icon(100,160,1)]).ask_model(&allowed(),target(wide,"Gear")).0.unwrap_err(),Refusal::Several);
         let refused=|desk:Desk,answer:Value|desk.ask_model(&allowed(),answer).0.unwrap_err();
         assert_eq!(refused(Desk::new([Scene::new().icon(100,100,1).icon(300,100,1)]),target(icon,"Gear")),Refusal::Several);
         for (status,why) in [("not_found",Refusal::Missing),("ambiguous",Refusal::Several),("uncertain",Refusal::Unclear("the picture does not show it clearly enough"))]{
@@ -543,13 +591,26 @@ mod tests{
             Action::DesktopVisualGround{request}=>crate::windows_uia::visual_ground(request),
             _=>unreachable!(),
         };
-        let started=Instant::now();
+        let started=std::time::Instant::now();
         match find(&mut exec,&read_here,&scope,&label){
             Ok(found)=>{
                 println!("{found:?} in {} ms",started.elapsed().as_millis());
                 println!("again: {:?}",revalidate(&mut exec,&scope,found));
             }
             Err(refusal)=>println!("{refusal} {refusal:?}"),
+        }
+        // With a model of the tester's own, the same search by its looks.
+        let Some(model)=online_model() else{return;};
+        let may=MaySend::ask(&scope,&model,&|_|Ok(())).unwrap();
+        // The request itself, without the separate worker that only the program has.
+        let mut send=|may:&MaySend,frame:&PerceptionFrame,query:&str|{
+            let result=crate::perception_provider::infer(&may.settings.primary,false,query,&frame.image)?;
+            frame.review(result,"authorized_remote")
+        };
+        match find_with_model(&mut exec,&mut send,&may,&scope,&label){
+            Ok(found)=>println!("ONLINE {} {} {} {} of {} {} as {:?} in {} ms",found.bounds.x,found.bounds.y,found.bounds.width,found.bounds.height,
+                found.source().width,found.source().height,found.name,started.elapsed().as_millis()),
+            Err(refusal)=>println!("ONLINE none: {refusal} {refusal:?}"),
         }
     }
 }

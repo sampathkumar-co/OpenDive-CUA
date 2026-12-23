@@ -594,6 +594,33 @@ pub fn visual_frame(req:&crate::visual_model::ImageRequest)->Result<Value>{
     captured["executable_target"]=json!(false);
     Ok(captured)
 }
+/// Pictures and clicks need the window in front.
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_front(_:&crate::visual_model::ImageRequest)->Result<Value>{anyhow::bail!("local visual feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_front(req:&crate::visual_model::ImageRequest)->Result<Value>{
+    extern "C"{fn od_visual_front(handle:usize,pid:u32)->*const c_char;}
+    req.validate()?;scope_check(&req.window,None)?;
+    let(_p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale window process");
+    check(unsafe{od_visual_front(hwnd(req.window.handle)? as usize,req.window.pid)})?;
+    Ok(json!({"verified":true,"adapter":"foreground_window"}))
+}
+#[cfg(not(feature="visual-ocr"))]
+pub fn visual_press(_:&crate::visual_grounding::VisualPressRequest)->Result<Value>{anyhow::bail!("local visual input feature unavailable")}
+#[cfg(feature="visual-ocr")]
+pub fn visual_press(req:&crate::visual_grounding::VisualPressRequest)->Result<Value>{
+    use sha2::{Digest,Sha256};
+    extern "C"{fn od_visual_press(handle:usize,pid:u32,sx:i32,sy:i32,w:u32,h:u32,x:i32,y:i32)->*const c_char;}
+    req.validate()?;scope_check(&req.window,None)?;
+    let(_p,created)=process(req.window.pid)?;ensure!(created==req.process_created,"stale window process");
+    let now=visual_model_image(&crate::visual_model::ImageRequest{window:req.window.clone(),process_created:req.process_created,region:Some(req.near)})?;
+    ensure!(serde_json::from_value::<crate::visual_grounding::VisualSource>(now["source"].clone())?==req.source,"the window moved");
+    let png=now["image"]["png_base64"].as_str().ok_or_else(||anyhow::anyhow!("missing picture"))?;
+    ensure!(format!("{:x}",Sha256::digest(png.as_bytes()))==req.near_sha256_base64,"the window changed at that place");
+    let(x,y)=req.point();
+    check(unsafe{od_visual_press(hwnd(req.window.handle)? as usize,req.window.pid,req.source.x,req.source.y,req.source.width,req.source.height,x,y)})?;
+    Ok(json!({"verified":true,"adapter":"picture_press","input_dispatched":true,"outcome_observed":false}))
+}
 #[cfg(not(feature="visual-ocr"))]
 pub fn visual_click(_:&crate::visual_grounding::VisualClickRequest)->Result<Value>{anyhow::bail!("local visual input feature unavailable")}
 #[cfg(feature="visual-ocr")]

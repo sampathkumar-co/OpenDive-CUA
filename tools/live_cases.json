@@ -11300,6 +11300,622 @@
    "live": {
     "questions": 0
    }
+  },
+  {
+   "id": "painted-button-forms",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "Stock is new"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh stock"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh stock",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "painted-picture-declined-forms",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "Stock is new"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "picture of this window"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh stock"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "calls": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-twice-refused-forms",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "A"
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "B"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-send-asks-forms",
+   "intent": "Press Send order.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "may send"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "look": "Send order"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Send order"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 2,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-part-of-label-forms",
+   "intent": "Press Order.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Send Order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Order"
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-not-asked-for-forms",
+   "intent": "Put milk in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "A"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "painted-button-wpf",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "Stock is new"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh stock"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh stock",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "painted-picture-declined-wpf",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "Stock is new"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "picture of this window"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh stock"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "calls": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-twice-refused-wpf",
+   "intent": "Press Refresh stock.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "A"
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "B"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-send-asks-wpf",
+   "intent": "Press Send order.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "may send"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "look": "Send order"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Send order"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 2,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-part-of-label-wpf",
+   "intent": "Press Order.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Send Order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Order"
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   }
+  },
+  {
+   "id": "painted-not-asked-for-wpf",
+   "intent": "Put milk in Note.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "painted",
+     "label": "Refresh stock",
+     "value": "A"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "look": "Refresh stock"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   }
   }
  ]
 }

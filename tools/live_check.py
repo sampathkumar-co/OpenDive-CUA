@@ -98,7 +98,7 @@ class LivePlanner:
             # A caption can read the same as the control it belongs to.
             usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
             return (usable or rows or [64])[0]
-        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep")}
+        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep", "look")}
         if reply.get("open") == "$back":
             reply["open"] = query["other_windows"][0]
         # Something that was read off the screen, not known beforehand.

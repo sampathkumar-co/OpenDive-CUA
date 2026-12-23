@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <stdexcept>
+#include "windows_front.h"
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;
@@ -725,6 +726,48 @@ extern "C" const char* od_visual_client_pointer(uintptr_t handle,uint32_t pid,in
     catch(...){return "visual client click failed or outcome uncertain";}
 }
 
+
+// Bring the chosen window to the front, as pictures and clicks need it there.
+extern "C" const char* od_visual_front(uintptr_t handle,uint32_t pid) noexcept{
+    try{
+        HWND hwnd=reinterpret_cast<HWND>(handle);DWORD owner=0;GetWindowThreadProcessId(hwnd,&owner);
+        need(IsWindow(hwnd)&&owner==pid&&IsWindowVisible(hwnd)&&!IsIconic(hwnd),"the window is not on screen");
+        need(bring_front(hwnd),"the window could not be brought to the front");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[160];std::snprintf(msg,sizeof(msg),"%.150s",e.what());return msg;}
+    catch(...){return "the window could not be brought to the front";}
+}
+// One real left click at a place that was just seen, inside the front window or a control
+// of it. The pointer is put back. It reports that input was sent, never what it did.
+extern "C" const char* od_visual_press(uintptr_t handle,uint32_t pid,int32_t sx,int32_t sy,uint32_t w,uint32_t h,int32_t x,int32_t y) noexcept{
+    try{
+        Dpi dpi;HWND hwnd=reinterpret_cast<HWND>(handle);
+        Geometry approved{sx,sy,int32_t(w),int32_t(h)};
+        POINT point{x,y},before{};
+        need(same(approved,geometry(hwnd,pid))&&IsWindowEnabled(hwnd),"the window moved or cannot be used");
+        need(x>=sx&&y>=sy&&int64_t(x)<int64_t(sx)+w&&int64_t(y)<int64_t(sy)+h,"the place is outside the window");
+        HWND at=WindowFromPoint(point);
+        need(at&&GetAncestor(at,GA_ROOT)==hwnd,"something else covers that place");
+        DWORD owner=0;GetWindowThreadProcessId(at,&owner);need(owner==pid,"that place belongs to another program");
+        LRESULT zone=0;DWORD_PTR hit=0;
+        need(SendMessageTimeoutW(at,WM_NCHITTEST,0,MAKELPARAM(x,y),SMTO_ABORTIFHUNG|SMTO_BLOCK,200,&hit)!=0,"the window does not respond");zone=LRESULT(hit);
+        need(zone==HTCLIENT,"that place is the frame of the window");
+        for(int key:{VK_LBUTTON,VK_RBUTTON,VK_MBUTTON,VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN})need(!(GetAsyncKeyState(key)&0x8000),"a key or mouse button is held down");
+        need(GetCursorPos(&before)!=0,"the pointer is unavailable");
+        const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN),wide=GetSystemMetrics(SM_CXVIRTUALSCREEN),high=GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        need(wide>1&&high>1,"the screen is unavailable");
+        INPUT input[3]{};
+        // Moving and clicking go as one, so that nothing comes in between.
+        for(auto& one:input){one.type=INPUT_MOUSE;one.mi.dx=LONG((int64_t(x-left)*65536+wide/2)/wide);one.mi.dy=LONG((int64_t(y-top)*65536+high/2)/high);one.mi.dwFlags=MOUSEEVENTF_ABSOLUTE|MOUSEEVENTF_VIRTUALDESK|MOUSEEVENTF_MOVE;}
+        input[1].mi.dwFlags|=MOUSEEVENTF_LEFTDOWN;input[2].mi.dwFlags|=MOUSEEVENTF_LEFTUP;
+        UINT sent=SendInput(3,input,sizeof(INPUT));
+        if(sent==2)SendInput(1,&input[2],sizeof(INPUT)); // release only
+        Sleep(30);SetCursorPos(before.x,before.y);
+        need(sent==3,"the click was not delivered completely");
+        return nullptr;
+    }catch(const std::exception& e){static thread_local char msg[200];std::snprintf(msg,sizeof(msg),"no click: %.180s",e.what());return msg;}
+    catch(...){return "the click failed; outcome uncertain";}
+}
 
 extern "C" {
 struct OdReviewTextRegion {uint32_t line,x,y,w,h,matching_tokens;};
