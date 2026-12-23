@@ -127,10 +127,10 @@ class ObjectiveResults(unittest.TestCase):
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["mode"], mode)
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],"strict")
         app.plan_review=SimpleNamespace(get=lambda:True)
-        for scope,policy in ((None,"workspace_plan"),({"browser":{"origin":"http://localhost:8000"}},"browser_plan"),
+        for scope,policy in ((None,"workspace_plan"),({"desktop":{"label":"Owned app"},"desktop_source":{"label":"Other"}},"strict"),
+                             ({"browser":{"origin":"http://localhost:8000"}},"browser_plan"),
                              ({"desktop":{"label":"Owned app"}},"native_plan"),
-                             ({"filesystem":{"label":"Files"},"browser":{"origin":"http://localhost:8000"}},"objective_plan"),
-                             ({"desktop":{"label":"Owned app"},"desktop_source":{"label":"Other"}},"strict")):
+                             ({"filesystem":{"label":"Files"},"browser":{"origin":"http://localhost:8000"}},"objective_plan")):
             app.route_offer=scope
             app.run_task()
             self.assertEqual(app.scoped_start.call_args.kwargs["initial"]["confirmation"],policy)

@@ -123,6 +123,8 @@ jobs:
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler unavailable on Windows runner' }
           tools/windows-installer/build.ps1 -Compiler $compiler -Stage development-packages/stage -Output development-packages/installer
+          Get-ChildItem target/release/opendive.exe,development-packages/OpenDive-portable.zip,development-packages/stage/opendive.exe,development-packages/installer/*.exe |
+            Get-FileHash -Algorithm SHA256 | ForEach-Object { "artifact-sha256 $($_.Hash.ToLower()) $([IO.Path]::GetFileName($_.Path))" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

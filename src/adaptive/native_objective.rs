@@ -663,8 +663,10 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     refresh:Some(&mut refresh),
                     ask:&mut |query,_,profile|worker::native_objective_cloud(query,cancel,profile),
                     abstained:&|plan|matches!(plan,NativeObjective::Abstain{}),
-                    // Structure only: capability and label of each offered control.
-                    shape:Some(&|query|json!([query.controls.iter().map(|offer|(offer.capability,&offer.label)).collect::<Vec<_>>(),
+                    // Structure only. A static label is named by its own text, so
+                    // only controls that can change identify the application.
+                    shape:Some(&|query|json!([query.controls.iter().filter(|offer|offer.capability!=Capability::Read)
+                            .map(|offer|(offer.capability,&offer.label)).collect::<Vec<_>>(),
                         &query.browser_text_labels,query.desktop_source.as_ref().map(|source|&source.labels),
                         query.verified_requirements.iter().map(NativeGoal::label).collect::<Vec<_>>()])),
                     valid:&|_,plan|plan.validate(),
