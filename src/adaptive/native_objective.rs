@@ -985,6 +985,9 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }
                 };
                 let press=matches!(goal,NativeGoal::Press{..});
+                let adding=changes.iter().position(|change|std::ptr::eq(*change,goal)).and_then(|at|requirements[at])
+                    .is_some_and(|requirement|matches!(goal,NativeGoal::Fill{..})&&wording::adds(&requirement.excerpt,goal.label()));
+                ensure!(!adding||before.trim().is_empty()||before==expected,"{} already has text; say whether to replace it",goal.label());
                 if press||before!=expected{
                     let action=match (goal,&control.target){
                         (NativeGoal::Fill{..},Target::Uia(target)|Target::DocumentValue(target))|

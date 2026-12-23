@@ -1102,6 +1102,103 @@
    ]
   },
   {
+   "id": "yard-add-would-overwrite",
+   "class": "fresh-control",
+   "intent": "Add two pallets to Remarks",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Yard log",
+    "body": "<label>Remarks <input id=rem value=\"gate closed\"></label><label>Crew <input id=crew></label>"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Remarks",
+        "value": "two pallets"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "yard-replace-is-explicit",
+   "class": "fresh-web",
+   "intent": "Change Remarks to two pallets and add Ravi to Crew",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Yard log",
+    "body": "<label>Remarks <input id=rem value=\"gate closed\"></label><label>Crew <input id=crew></label>"
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Remarks",
+        "value": "two pallets"
+       },
+       {
+        "kind": "fill",
+        "label": "Crew",
+        "value": "Ravi"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "rem",
+      "two pallets"
+     ],
+     [
+      "crew",
+      "Ravi"
+     ]
+    ]
+   },
+   "expect": "verified"
+  },
+  {
    "id": "tide-condition-goes-stale",
    "class": "fresh-control",
    "intent": "If the Gate state shows Open, tick Moor boat",
@@ -3365,6 +3462,95 @@
     ]
    },
    "expect": "verified"
+  },
+  {
+   "id": "harbour-add-would-overwrite",
+   "class": "fresh-windows-control",
+   "intent": "Add C1 to the Berth",
+   "scopes": [
+    "desktop"
+   ],
+   "window": {
+    "title": "Harbour register",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Vessel",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Berth",
+      "value": "B4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Fuel needed",
+      "value": "false"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Pilot aboard",
+      "value": "true"
+     },
+     {
+      "kind": "text",
+      "label": "tide",
+      "value": "High tide 14:20"
+     },
+     {
+      "kind": "text",
+      "label": "entryState",
+      "value": "Not registered"
+     },
+     {
+      "kind": "button",
+      "label": "Register",
+      "value": "Registered as 118"
+     },
+     {
+      "kind": "button",
+      "label": "Sound horn",
+      "value": ""
+     },
+     {
+      "kind": "button",
+      "label": "Cancel entry",
+      "value": "Cancelled"
+     }
+    ]
+   },
+   "confirmation": "objective",
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "controls",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Berth",
+        "source": {
+         "kind": "literal",
+         "value": "C1"
+        }
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
   },
   {
    "id": "harbour-target-replaced",

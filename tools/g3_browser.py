@@ -757,21 +757,21 @@ class Browser:
         while len(rows)>88 or len(json.dumps([row for _,_,row in rows]).encode())>28000:
             rows.remove(min(rows,key=lambda item:(item[0],-item[1])));omitted+=1
         return {"controls":[row for _,_,row in rows],"sign_in":sign_in,"omitted":omitted}
-    def settle(self,limit=3.0):
-        """Wait for short timers and requests the page started. True if quiet."""
+    def settle(self,limit=3.0,loading=12.0):
+        """Wait for short timers, requests and page loads. True if quiet."""
         from playwright.sync_api import Error as BrowserError
-        deadline=time.monotonic()+limit
+        started=time.monotonic()
         quiet=0
         while True:
-            try:due=self.page.evaluate("()=>window.__opendive_due?.()||0")
-            except BrowserError:
-                due=1
-                try:self.page.wait_for_load_state("domcontentloaded",timeout=1500)
-                except BrowserError:pass
-            quiet=quiet+1 if due<=0 and not self.inflight else 0
-            if quiet>=2:return True
-            if time.monotonic()>=deadline:return False
-            self.page.wait_for_timeout(min(60,max(15,due)))
+            try:due,state=self.page.evaluate("()=>[window.__opendive_due?.()||0,document.body?document.readyState:'loading']")
+            except BrowserError:due,state=1,"loading"
+            # A press may have started a page load. Until that page has content,
+            # nothing it shows can count, however slow the network is.
+            arriving=state=="loading" or any(request.resource_type=="document" for request in list(self.inflight))
+            quiet=quiet+1 if due<=0 and state=="complete" and not self.inflight else 0
+            if quiet>=3:return True
+            if time.monotonic()-started>=(loading if arriving else limit):return False
+            self.page.wait_for_timeout(min(60,max(25,due)))
     def visible_text(self):
         """Short visible text, to tell what a press changed."""
         found=self.inventory([])

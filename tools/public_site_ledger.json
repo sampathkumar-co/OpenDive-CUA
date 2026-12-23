@@ -110,8 +110,8 @@
     "browser"
    ],
    "page": {
-    "title": "Example Domain",
-    "public": "https://example.com/"
+    "title": "Web form",
+    "public": "https://www.selenium.dev/selenium/web/web-form.html"
    },
    "confirmation": "objective",
    "planner": {
@@ -132,7 +132,7 @@
       "goals": [
        {
         "kind": "read",
-        "label": "Example Domain"
+        "label": "Heading"
        }
       ],
       "follow_up": false
@@ -141,14 +141,14 @@
     "review": [
      {
       "prove": [
-       "Example Domain"
+       "Web form"
       ]
      }
     ]
    },
    "witness": {
     "reads": [
-     "Example Domain"
+     "Web form"
     ]
    },
    "expect": "verified"

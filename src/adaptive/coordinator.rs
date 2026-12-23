@@ -299,6 +299,11 @@ impl<'a> Coordinator<'a>{
             valid:&|query,proposal|proposal.clone().requirements_for_review(query).map(|_|()),
         })?;
         let AcceptanceProposal::Verbatim{requirements}=requirements else{anyhow::bail!("unreviewable acceptance contract");};
+        // "What happens if a pod fails?" is a topic. "If it fails, save it" is an
+        // order for the delivery, which research has no way to check.
+        ensure!(!matches!(surface,AcceptanceSurface::Research)||!requirements.iter().any(|item|item.kind.is_delivery())
+            ||!wording::orders_conditionally(intent)&&!requirements.iter().any(|item|item.kind.is_delivery()&&wording::conditional(&item.excerpt)),
+            "saving or transferring this result depends on a condition that was not checked");
         if authorization.is_none(){
             self.review(Permission::Interpret,&format!("Approve these acceptance requirements for the original objective? Execution still needs separate approval. {}",
                 crate::approval::display_json(&requirements)?))?;

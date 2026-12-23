@@ -1452,12 +1452,15 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                                 expected:value.clone().context("missing value witness")?})?["matched"]==true,
                         })
                     };
+                    let adding=position.is_some_and(|at|matches!(goal,FieldGoal::Fill{..}|FieldGoal::FillFromFile{..})&&wording::adds(&bound[at].1.excerpt,goal.label()));
                     let Some(action)=action else{
                         dispatch(&BrowserAction::Read{id:id.clone(),expected:value.clone().context("missing read witness")?})?;
                         reads.push(json!({"label":goal.label(),"text":value}));
                         break (value,id);
                     };
                     if holds(control)?{break (value,id);}
+                    ensure!(!adding||dispatch(&BrowserAction::ProbeValue{id:id.clone(),expected:String::new()})?["matched"]==true,
+                        "{} already has text; say whether to replace it",goal.label());
                     if reviewed.as_ref()==Some(&id){
                         println!("{}",json!({"event":"browser_action_authorized","action_sha256":super::hash(&serde_json::to_value(&action)?)?}));
                     }else{

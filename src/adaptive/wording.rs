@@ -184,6 +184,26 @@ pub(super) fn conditional(text:&str)->bool{
     })
 }
 
+/// Whether the clause adds to what is there. In a field that already has text
+/// this could mean replacing or extending it.
+pub(super) fn adds(clause:&str,label:&str)->bool{
+    let list=words(clause);
+    label_mentions(&list,label).first().and_then(|span|list[..span.start].iter().rev().find(|word|matches!(word.plain.as_str(),
+        "add"|"insert"|"put"|"enter"|"type"|"write"|"set"|"fill"|"change"|"update"|"copy"|"paste"|"transfer"|"record"|"replace"|"make")))
+        .is_some_and(|word|matches!(word.plain.as_str(),"add"|"insert"))
+}
+
+/// Whether the text opens with a condition on an order, not on a question.
+pub(super) fn orders_conditionally(text:&str)->bool{
+    let text=without_quotations(text);
+    let list=words(&text);
+    let sentence=list.iter().position(|word|word.text.ends_with(['.','?','!'])).map_or(&list[..],|end|&list[..=end]);
+    sentence.first().is_some_and(|word|matches!(word.plain.as_str(),"if"|"unless"|"when"|"whenever"|"once"|"provided"|"assuming"|"should"|"after"|"until"|"only"))
+        &&!sentence.last().is_some_and(|word|word.text.contains('?'))
+        &&!sentence.iter().any(|word|matches!(word.plain.as_str(),"what"|"how"|"why"|"which"|"who"|"where"|"explain"|"describe"|"does"|"do"|"is"|"are")&&word.start>0
+            &&!sentence.iter().take_while(|other|other.start<word.start).all(|other|!other.ends&&!other.text.ends_with(',')))
+}
+
 fn glue(word:&str)->bool{GLUE.contains(&word)||CONNECTORS.contains(&word)||ARTICLES.contains(&word)}
 fn explains(kind:Kind,word:&str)->bool{
     match kind{
@@ -467,6 +487,13 @@ mod tests{
         }
         for clause in ["When is the delivery due?","Check whether notes.txt exists","Report whether notes.txt exists","Find out whether notes.txt exists","Does notes.txt exist?","Put \"if in doubt, ask\" in Parcel note",
             "Name should be Asha","Put amber 9 in Parcel note"]{assert!(!conditional(clause),"{clause}");}
+    }
+
+    #[test]
+    fn a_topic_is_not_a_condition_on_saving(){
+        for text in ["If the page reports a fault, save it to a.txt","Unless it is closed, save the hours to a.txt.","When the price is below 5, save it to a.txt"]{assert!(orders_conditionally(text),"{text}");}
+        for text in ["What happens if a pod fails? Save it to a.txt","If a pod fails, what restarts it? Save it to a.txt","Explain when a lease renews and save it to a.txt",
+            "When a lease expires, how is it renewed? Save the answer to a.txt"]{assert!(!orders_conditionally(text),"{text}");}
     }
 
     #[test]
