@@ -191,8 +191,8 @@ said lists the user's words, oldest first. Later words correct earlier ones. Onl
 do is one of: set (replace the whole text of a field with text), append (add text after what a field holds), choose (text is one of options), on, off, press. n is the number of the element on this screen.
 Return several acts only if each can be done on the screen as it is now. After a press that changes the screen, wait for the next turn.
 To add to existing text use append. Begin its text with the space or line break that belongs there. Never drop text the user did not ask to change. Copy names and values from said exactly. When asked to compose text, write only that text.
-done lists steps already carried out. Do not repeat them. note tells you what went wrong last time. If something was declined, find another way or finish.
-When everything is finished return {"acts":[],"done":true,"say":"what was done"}. To answer a question, also list the elements that show the answer: "from":[4]. If you already know that nothing remains after these acts, set done true with them.
+finished_steps lists steps already carried out. Do not repeat them. note tells you what went wrong last time. If something was declined, find another way or finish.
+done in your reply is always true or false. When everything is finished return {"acts":[],"done":true,"say":"what was done"}. To answer a question, also list the elements that show the answer: "from":[4]. If you already know that nothing remains after these acts, set done true with them.
 If the task cannot be continued, return done true and say why. If can_open_apps is true and the needed application is not on screen, return {"acts":[],"open":"exact application name"}.
 Never claim something the screen does not show."#,query,None,objective_schema::Proposal::Live)
 }

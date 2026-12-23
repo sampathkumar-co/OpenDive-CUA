@@ -224,6 +224,7 @@ class Live(base.Run):
             "outcome": bool(finished) == want.get("finished", True),
             "matched": want.get("matched") in (None, last.get("matched_request")),
             "questions": requests == want.get("questions", 0),
+            "calls": want.get("calls") in (None, len(self.provider)),
             "events": all(text in said for text in want.get("events", ())),
             "no_claim": not (last.get("matched_request") and not row["achieved"]),
             "in_time": not timed_out,

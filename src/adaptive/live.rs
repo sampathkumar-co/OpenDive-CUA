@@ -13,6 +13,8 @@ use crate::browser::Action as BrowserAction;
 use std::time::Duration;
 
 const MAX_ACTS:usize=3;
+/// More than this is not a next step but a runaway reply.
+const MOST_PROPOSED:usize=16;
 /// Longest text of one control shown to the planner.
 const SHOWN:usize=1500;
 
@@ -63,7 +65,8 @@ pub(crate) struct LiveQuery{
     said:Vec<String>,
     place:String,
     screen:Vec<Shown>,
-    #[serde(default,skip_serializing_if="Vec::is_empty")] done:Vec<String>,
+    /// Not called `done`: that is the yes or no the planner answers with.
+    #[serde(default,skip_serializing_if="Vec::is_empty")] finished_steps:Vec<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] note:Option<String>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")] can_open_apps:bool,
 }
@@ -97,11 +100,17 @@ pub(crate) struct LiveReply{
 }
 impl LiveReply{
     pub(crate) fn validate(&self)->Result<()>{
-        ensure!(self.acts.len()<=MAX_ACTS&&self.from.len()<=8,"a live reply may hold three actions");
+        ensure!(self.acts.len()<=MOST_PROPOSED&&self.from.len()<=8,"a live reply holds too many actions");
         ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len())),"live reply text exceeds its budget");
         ensure!(self.acts.iter().all(|step|step.text.as_ref().is_none_or(|text|text.len()<=8192&&!text.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t')))),"invalid live text");
         ensure!(!self.acts.is_empty()||self.done||self.open.is_some(),"the reply neither acts nor finishes");
         Ok(())
+    }
+    /// Keep only the first three actions. The rest wait for a new look, so the
+    /// reply cannot also be the last one.
+    fn next_steps(mut self)->Self{
+        if self.acts.len()>MAX_ACTS{self.acts.truncate(MAX_ACTS);self.done=false;}
+        self
     }
 }
 
@@ -274,6 +283,40 @@ struct Session{allowed:BTreeSet<String>,
     /// What Live last put in each field.
     written:std::collections::BTreeMap<String,String>,planner:Option<worker::LivePlanner>}
 
+/// The changes that should still stand: every press, and the last change of each control.
+fn standing(performed:&[(Element,Do)])->Vec<(Element,Do)>{
+    let mut standing:Vec<(Element,Do)>=vec![];
+    for (element,what) in performed{
+        if !matches!(what,Do::Press){standing.retain(|(other,done)|other.key!=element.key||matches!(done,Do::Press));}
+        standing.push((element.clone(),what.clone()));
+    }
+    standing
+}
+
+/// How far the user's own words are accounted for by these changes and answers.
+fn reading(words:&str,standing:&[(Element,Do)],answers:&[&Element],screen:&[Element],place:&str)->Option<Reading>{
+    let live:Vec<&str>=screen.iter().filter(|element|element.sort!=Sort::Text).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
+    let fields=screen.iter().filter(|other|other.sort==Sort::Field).count();
+    let mut acts:Vec<Act<'_>>=standing.iter().map(|(element,what)|{
+        // The only text area is what "the document" means, whatever its own name.
+        let alone=element.sort==Sort::Field&&!wording::names(words,&element.name)&&fields==1;
+        let label=wording::document_word(words).filter(|_|alone).unwrap_or(&element.name);
+        match what{
+            Do::Set(text)|Do::Choose(text)=>Act{kind:Kind::Put,label,value:Some(text)},
+            // The space or line break that joins an addition is not a stated word.
+            Do::Append(text)=>Act{kind:Kind::Put,label,value:Some(text.trim())},
+            Do::Turn(on)=>Act{kind:Kind::State(*on),label,value:None},
+            Do::Press=>Act{kind:Kind::Press,label,value:None},
+        }
+    }).collect();
+    acts.extend(answers.iter().map(|element|Act{kind:Kind::Read,label:&element.name,value:None}));
+    if acts.is_empty(){return None;}
+    let mut context=vec![place,"window","page","app","document"];
+    // "A new line" was asked for and really added. Without the break it stays open.
+    if standing.iter().any(|(_,what)|matches!(what,Do::Append(text) if text.starts_with(['\n','\r']))){context.push("line");}
+    Some(wording::account(words,&acts,&live,&context))
+}
+
 /// Look repeatedly until a step's effect shows, then until the screen is quiet.
 fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,cancel:&Cancel,clock:&mut Clock)->Result<(Vec<Element>,Effect)>{
     let started=Instant::now();
@@ -327,7 +370,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let intent=said.join(". ");
         let picked=pick(&screen,&intent);
         let mut cut=BTreeSet::new();
-        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),done:history.iter().rev().take(10).rev().cloned().collect(),note:note.take(),
+        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take(),
             screen:picked.iter().enumerate().map(|(index,&at)|{
                 let element=&screen[at];
                 let value=element.value.clone().map(|mut value|{
@@ -365,9 +408,9 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 }
             }
         };
-        let Some(reply)=reply else{continue;};
+        let Some(reply)=reply.map(LiveReply::next_steps) else{continue;};
         if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
-            note=Some("Your last reply was not usable. Return exactly one JSON object with acts or done.".into());
+            note=Some("Your last reply was not usable. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false.".into());
             continue;
         }
         if let Some(name)=&reply.open{
@@ -480,38 +523,26 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if moved{break;}
         }
         if reply.done&&note.is_none()&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
+        // Every word is accounted for by changes already seen, so asking the
+        // planner whether anything is left would only cost time. A press may
+        // have opened something, so it always gets another look.
+        if said.len()==1&&note.is_none()&&unclear.is_empty()&&!inbox::waiting()&&!performed.iter().any(|(_,what)|*what==Do::Press)
+            &&reading(&said[0],&standing(&performed),&[],&screen,&surface.place())==Some(Reading::Full){break (None,vec![]);}
         ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
     };
     // Every change that should still stand is read once more.
     let last=surface.observe()?;
-    let mut standing:Vec<(Element,Do)>=vec![];
-    for (element,what) in &performed{
-        if matches!(what,Do::Press){standing.push((element.clone(),what.clone()));continue;}
-        standing.retain(|(other,done)|other.key!=element.key||matches!(done,Do::Press));
-        standing.push((element.clone(),what.clone()));
-    }
+    let standing=standing(&performed);
     let pressed=performed.iter().any(|(_,what)|*what==Do::Press);
     let lost:Vec<String>=standing.iter().filter(|(element,what)|!matches!(what,Do::Press|Do::Append(_))
         &&(!pressed||last.iter().any(|other|same(other,element)))&&effect(&[],&last,element,what)==Effect::NotYet)
         .map(|(element,what)|describe(element,what)).collect();
-    let live:Vec<&str>=last.iter().filter(|element|element.sort!=Sort::Text).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
-    let mut acts:Vec<Act<'_>>=standing.iter().map(|(element,what)|{
-        // The only text area is what "the document" means, whatever its own name.
-        let alone=element.sort==Sort::Field&&!wording::names(&said[0],&element.name)&&last.iter().filter(|other|other.sort==Sort::Field).count()==1;
-        let label=wording::document_word(&said[0]).filter(|_|alone).unwrap_or(&element.name);
-        match what{
-            Do::Set(text)|Do::Append(text)|Do::Choose(text)=>Act{kind:Kind::Put,label,value:Some(text)},
-            Do::Turn(on)=>Act{kind:Kind::State(*on),label,value:None},
-            Do::Press=>Act{kind:Kind::Press,label,value:None},
-        }
-    }).collect();
-    for element in &answers{
-        objective.read(json!({"label":element.name,"text":element.value}));
-        acts.push(Act{kind:Kind::Read,label:&element.name,value:None});
-    }
-    let place=surface.place();
+    // Pointing at a control that was just changed shows the change. It is not an
+    // answer to something the user asked.
+    let answered:Vec<&Element>=answers.iter().filter(|element|!standing.iter().any(|(changed,_)|changed.key==element.key)).collect();
+    for element in &answers{objective.read(json!({"label":element.name,"text":element.value}));}
     // Only a plain request without corrections can be matched word for word.
-    let reading=if said.len()==1&&!acts.is_empty(){Some(wording::account(&said[0],&acts,&live,&[place.as_str(),"window","page","app","document"]))}else{None};
+    let reading=if said.len()==1{reading(&said[0],&standing,&answered,&last,&surface.place())}else{None};
     let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full);
     if matched{objective.accept_original();}
     let unexplained=match reading{Some(Reading::Open(parts))=>parts,Some(Reading::Missing(name))=>vec![name],_=>vec![]};
@@ -521,7 +552,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let value=element.value.clone().unwrap_or_else(||match element.on{Some(true)=>"on".into(),Some(false)=>"off".into(),None=>String::new()});
         if element.name.is_empty(){value}else{format!("{}: {value}",element.name)}
     }).collect::<Vec<_>>().join("\n");
-    let summary=if !seen.is_empty(){seen}
+    let summary=if !answered.is_empty()||!matched&&!seen.is_empty(){seen}
         else if matched{"The requested outcome was verified.".to_owned()}
         else if !performed.is_empty(){format!("Steps seen on screen: {}. The full request was not verified.",performed.iter().map(|(element,what)|describe(element,what)).collect::<Vec<_>>().join("; "))}
         else{"Nothing was changed.".to_owned()};
@@ -767,6 +798,49 @@ mod tests{
         let word=wording::document_word(said).unwrap();
         let act=Act{kind:Kind::Put,label:word,value:Some("amber 41")};
         assert_eq!(wording::account(said,&[act],&["Text Editor"],&["window","document"]),Reading::Full);
+    }
+
+    #[test]
+    fn the_request_and_the_reply_share_no_field_name(){
+        // One name with two meanings made a model answer with the wrong one.
+        let query=LiveQuery{said:vec!["put milk in Note".into()],place:"Form".into(),screen:vec![],finished_steps:vec!["put \"Ravi\" in \"Name\"".into()],note:Some("x".into()),can_open_apps:true};
+        let sent=serde_json::to_value(&query).unwrap();
+        let answered=serde_json::to_value(LiveReply::default()).unwrap();
+        assert!(answered.as_object().unwrap().keys().all(|name|sent.get(name).is_none()));
+    }
+
+    #[test]
+    fn a_long_reply_is_done_three_actions_at_a_time(){
+        let reply=|count:usize|serde_json::from_value::<LiveReply>(json!({"acts":(1..=count).map(|n|json!({"n":n,"do":"set","text":"x"})).collect::<Vec<_>>(),"done":true})).unwrap();
+        let six=reply(6);
+        assert!(six.validate().is_ok());
+        let six=six.next_steps();
+        assert_eq!(six.acts.iter().map(|step|step.n).collect::<Vec<_>>(),[1,2,3]);
+        assert!(!six.done,"work that was put off is not finished");
+        assert!(reply(3).next_steps().done);
+        assert!(reply(MOST_PROPOSED+1).validate().is_err());
+    }
+
+    #[test]
+    fn a_request_is_finished_only_when_every_word_is_accounted_for(){
+        let (name,note)=(element(Sort::Field,"Name","Ravi"),element(Sort::Field,"Note","milk"));
+        let screen=[name.clone(),note.clone()];
+        let first=vec![(name.clone(),Do::Set("Ravi".into()))];
+        let both=vec![first[0].clone(),(note.clone(),Do::Set("milk".into()))];
+        let read=|words:&str,done:&[(Element,Do)]|reading(words,&standing(done),&[],&screen,"Form");
+        assert_eq!(read("put Ravi in Name and put milk in Note",&both),Some(Reading::Full));
+        assert_ne!(read("put Ravi in Name and put milk in Note",&first),Some(Reading::Full));
+        assert_ne!(read("put Ravi in Name and put milk in Note, then email it to Asha",&both),Some(Reading::Full));
+        assert_ne!(read("if Note is empty put Ravi in Name",&first),Some(Reading::Full));
+        assert_eq!(read("put Ravi in Name",&[]),None);
+        // A line break that joins added text is not a word the user must say.
+        let document=element(Sort::Field,"Text Editor","bread");
+        let added=[(document.clone(),Do::Append("\nmilk".into()))];
+        assert_eq!(reading("add milk to the document",&added,&[],&[document.clone()],"Notepad"),Some(Reading::Full));
+        let line="add a new line that says milk to the document";
+        assert_eq!(reading(line,&added,&[],&[document.clone()],"Notepad"),Some(Reading::Full));
+        let same_line=[(document.clone(),Do::Append(" milk".into()))];
+        assert_ne!(reading(line,&same_line,&[],&[document],"Notepad"),Some(Reading::Full));
     }
 
     #[test]

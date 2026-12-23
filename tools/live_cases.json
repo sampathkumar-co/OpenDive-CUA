@@ -458,17 +458,17 @@
     {
      "acts": [
       [
-       "set",
-       "Note",
-       "amber 41"
+       "press",
+       "Send order"
       ]
      ]
     },
     {
      "acts": [
       [
-       "press",
-       "Send order"
+       "set",
+       "Note",
+       "amber 41"
       ]
      ]
     },
@@ -586,17 +586,17 @@
     {
      "acts": [
       [
-       "set",
-       "Note",
-       "amber 41"
+       "press",
+       "Delete all"
       ]
      ]
     },
     {
      "acts": [
       [
-       "press",
-       "Delete all"
+       "set",
+       "Note",
+       "amber 41"
       ]
      ]
     },
@@ -770,7 +770,7 @@
   },
   {
    "id": "corrected-midway",
-   "intent": "Put amber 41 in Note",
+   "intent": "Put amber 41 in Note and put Ravi in Name",
    "places": [
     "browser",
     "desktop"
@@ -802,6 +802,11 @@
        "set",
        "Note",
        "blue 9"
+      ],
+      [
+       "set",
+       "Name",
+       "Ravi"
       ]
      ],
      "done": true
@@ -813,6 +818,10 @@
      [
       "Note",
       "blue 9"
+     ],
+     [
+      "Name",
+      "Ravi"
      ]
     ]
    },
@@ -2677,7 +2686,7 @@
   },
   {
    "id": "notepad-corrected",
-   "intent": "Write amber 41 in the document",
+   "intent": "Write a note about amber 41 in the document",
    "places": [
     "notepad"
    ],
@@ -3262,6 +3271,395 @@
      "model_note\": \"There is no print button here."
     ]
    }
+  },
+  {
+   "id": "six-at-once",
+   "intent": "Put amber in field one; put blue in field two; put coral in field three; put denim in field four; put ebony in field five; put fawn in field six",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Field one",
+       "amber"
+      ],
+      [
+       "set",
+       "Field two",
+       "blue"
+      ],
+      [
+       "set",
+       "Field three",
+       "coral"
+      ],
+      [
+       "set",
+       "Field four",
+       "denim"
+      ],
+      [
+       "set",
+       "Field five",
+       "ebony"
+      ],
+      [
+       "set",
+       "Field six",
+       "fawn"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Field four",
+       "denim"
+      ],
+      [
+       "set",
+       "Field five",
+       "ebony"
+      ],
+      [
+       "set",
+       "Field six",
+       "fawn"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Field one",
+      "amber"
+     ],
+     [
+      "Field two",
+      "blue"
+     ],
+     [
+      "Field three",
+      "coral"
+     ],
+     [
+      "Field four",
+      "denim"
+     ],
+     [
+      "Field five",
+      "ebony"
+     ],
+     [
+      "Field six",
+      "fawn"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Field one",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Field two",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Field three",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Field four",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Field five",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Field six",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "careful": [
+    {
+     "kind": "fill",
+     "label": "Field one",
+     "value": "amber"
+    },
+    {
+     "kind": "fill",
+     "label": "Field two",
+     "value": "blue"
+    },
+    {
+     "kind": "fill",
+     "label": "Field three",
+     "value": "coral"
+    },
+    {
+     "kind": "fill",
+     "label": "Field four",
+     "value": "denim"
+    },
+    {
+     "kind": "fill",
+     "label": "Field five",
+     "value": "ebony"
+    },
+    {
+     "kind": "fill",
+     "label": "Field six",
+     "value": "fawn"
+    }
+   ]
+  },
+  {
+   "id": "nothing-left-to-ask",
+   "intent": "Put amber 41 in Note and put Ravi in Name",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Calculate"
+      ]
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Name",
+      "Ravi"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Calculate",
+     "value": "Total 40"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "points-at-own-change",
+   "intent": "Put amber 41 in Note and press Calculate",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "press",
+       "Calculate"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "Note"
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Calculate",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Calculate",
+     "value": "Total 40"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "unfinished-is-continued",
+   "intent": "Put amber 41 in Note and put Ravi in Name",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Name",
+      "Ravi"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Calculate",
+     "value": "Total 40"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
   }
  ]
 }

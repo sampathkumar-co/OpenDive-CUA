@@ -178,6 +178,7 @@ def run(binary, settings, output, timeout=90, pause=1.0):
                    "asked": len(work.reviews) - 1, "input_tokens": sum(event.get("input_tokens") or 0 for event in usage),
                    "output_tokens": sum(event.get("output_tokens") or 0 for event in usage), "stop_ms": info["stop_ms"], "correction_ms": info["correction_ms"],
                    "unexpected_change": any(name not in dict(case["witness"]["page"]) and "contains" not in case for name in work.final),
+                   "said": finished.get("say"), "unexplained": finished.get("unexplained"),
                    "claimed_wrongly": bool(finished.get("matched_request")) and not work.good, "seen": work.final, "stopped_by": work.diagnostics[-2:]}
             rows.append(row)
             print(f"  {row['task']:<20} {result:<15} {row['calls']} calls  {row['call_ms']} ms each", flush=True)

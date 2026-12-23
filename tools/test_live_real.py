@@ -29,15 +29,18 @@ class Handler(BaseHTTPRequestHandler):
         query = json.loads(json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"][-1]["content"])
         time.sleep(0.6)
         said, screen = query["said"][-1], query["screen"]
-        plan = PLANS.get(said) or [("set", name, value) for name, value in
+        # Each version of Notepad has its own name for its only text area.
+        area = next((row["name"] for row in screen if row["sort"] == "field"), "")
+        plan = [(verb, area if name == "Text Editor" else name, text) for verb, name, text in PLANS.get(said, [])] or [("set", name, value) for name, value in
                                    (("Item", "chain"), ("Weight", "12"), ("Purity", "22K"), ("Length", "45"), ("Maker", "Asha"), ("Bin", "B7"))]
         if said.startswith("What does"):
             reply = {"acts": [], "done": True, "say": "At 14:20", "from": [row["n"] for row in screen if "14:20" in (row.get("value") or "")]}
         else:
-            done = " ".join(query.get("done", []))
-            left = [step for step in plan if f'"{step[1]}"' not in done and "declined" not in query.get("note", "")][:3]
+            done = " ".join(query.get("finished_steps", []))
+            left = [step for step in plan if f'"{step[1]}"' not in done and "declined" not in query.get("note", "")]
             acts = [{"n": next(row["n"] for row in screen if row["name"] == name), "do": verb, **({"text": text} if text else {})} for verb, name, text in left]
-            reply = {"acts": acts, "done": not left, "say": "Done"}
+            # Like a real model: every step at once, and pointing at a field it filled is not an answer.
+            reply = {"acts": acts, "done": not left, "say": "Done", "from": [] if left else [row["n"] for row in screen if row["name"] == plan[0][1]]}
         body = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(reply)}}],
                            "usage": {"prompt_tokens": 700, "completion_tokens": 40, "total_tokens": 740}}).encode()
         try:
