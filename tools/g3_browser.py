@@ -1075,6 +1075,8 @@ class Browser:
                  "drag_transition":{"type","id","destination","verify_id","before","expected"},
                  "spa_transition":{"type","id","verify_id","before","expected","url"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
+        if kind=="inspect_controls" and a.get("values") is True:
+            schemas[kind]={"type","values"}
         if kind=="inspect_controls" and "terms" in a:
             schemas[kind]={"type","terms"}|({"values"} if a.get("values") is True else set())
             if not isinstance(a["terms"],list) or len(a["terms"])>64 or not all(isinstance(t,str) and 0<len(t)<=64 for t in a["terms"]):

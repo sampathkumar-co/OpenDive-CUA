@@ -42,6 +42,7 @@ def main():
         app.fields["OPENDIVE_PLANNING_ENDPOINT"].set(origin + "/v1/chat/completions")
         app.fields["OPENDIVE_MODEL"].set("scripted")
         app.cloud.set(True)
+        app.diagnostics.set(True)
         app.live.set(True)
         app.route_offer = {"browser": {"label": "Live fixture", "origin": origin, "url": origin + "/", "expected_title": "Live fixture", "python": sys.executable}}
 

@@ -36,6 +36,8 @@ pub(super) trait Surface{
     fn place(&self)->String;
     /// A public site, where typing and pressing reach somebody else.
     fn public(&self)->bool{false}
+    /// What the user is talking about, in case not everything fits.
+    fn focus(&mut self,_said:&str){}
     fn observe(&mut self)->Result<Vec<Element>>;
     /// Do one thing to an element of the latest observation. An error means the
     /// outcome is unknown, never that nothing happened.
@@ -277,6 +279,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let mut unclear:Vec<String>=vec![];
     let (mut condition_met,mut repairs,mut asked)=(false,0u8,0usize);
     let mut refused=BTreeSet::new();
+    surface.focus(&said.join(". "));
     let mut screen=surface.observe()?;
     objective.observe();
     let (answer,answers)=loop{
@@ -287,6 +290,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             ensure!(said.len()<=16,"too many corrections to one instruction; start a new one");
             (note,repairs,condition_met)=(None,0,false);
             refused.clear();
+            surface.focus(&said.join(". "));
             screen=surface.observe()?;
         }
         let observed=Instant::now();
@@ -506,6 +510,7 @@ pub(super) struct PageSurface<'p,'d>{label:String,public:bool,terms:Vec<String>,
 impl Surface for PageSurface<'_,'_>{
     fn place(&self)->String{self.label.clone()}
     fn public(&self)->bool{self.public}
+    fn focus(&mut self,said:&str){self.terms=goal_agent::inventory_terms(said);self.terms.truncate(64);}
     fn observe(&mut self)->Result<Vec<Element>>{
         let value=(self.page.dispatch)(&BrowserAction::InspectControls{terms:self.terms.clone(),values:true})?;
         self.controls=serde_json::from_value(value["controls"].clone())?;
@@ -600,11 +605,9 @@ pub(super) fn cli(raw:&[u8],cancel:&Cancel)->Result<()>{
         let public=crate::browser::public_site(&browser.origin);
         return crate::browser::live_session(&browser.python,&browser.origin,request.visible,cancel,&mut |dispatch|{
             let page=&mut Page{dispatch,opened:false,location:None};
-            let mut terms=request.intent.as_deref().map(goal_agent::inventory_terms).unwrap_or_default();
-            terms.truncate(64);
             // The session review covers opening this exact page.
             let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
-            let mut surface=LazyPage{open:Some(navigate),inner:PageSurface{label:browser.label.clone(),public,terms,page,controls:vec![]}};
+            let mut surface=LazyPage{open:Some(navigate),inner:PageSurface{label:browser.label.clone(),public,terms:vec![],page,controls:vec![]}};
             serve(&mut surface,&json!({"page":browser.url,"public_site":public}),&request,cancel)
         });
     }
@@ -623,6 +626,7 @@ struct LazyPage<'p,'d>{open:Option<BrowserAction>,inner:PageSurface<'p,'d>}
 impl Surface for LazyPage<'_,'_>{
     fn place(&self)->String{self.inner.place()}
     fn public(&self)->bool{self.inner.public()}
+    fn focus(&mut self,said:&str){self.inner.focus(said);}
     fn observe(&mut self)->Result<Vec<Element>>{
         if let Some(open)=self.open.take(){(self.inner.page.dispatch)(&open)?;}
         self.inner.observe()

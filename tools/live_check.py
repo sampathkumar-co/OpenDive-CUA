@@ -139,6 +139,8 @@ class Live(base.Run):
         request = {key: request[key] for key in ("intent", "browser", "desktop") if key in request}
         if self.case.get("stay"):
             request["stay"] = True
+        if not request["intent"]:
+            del request["intent"]
         child = subprocess.Popen([str(self.binary), "adaptive", "--operator-live", "--cloud"], env=env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
         inbox = Queue()

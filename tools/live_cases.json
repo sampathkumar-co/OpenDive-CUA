@@ -2974,6 +2974,57 @@
      "done": true
     }
    ]
+  },
+  {
+   "id": "opened-before-words",
+   "intent": "",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   },
+   "stay": 2,
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "live_ready",
+     "say": "Put amber 41 in Note"
+    }
+   ]
   }
  ]
 }
