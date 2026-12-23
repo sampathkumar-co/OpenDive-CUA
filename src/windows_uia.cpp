@@ -206,12 +206,12 @@ std::vector<Item> scan(HWND h,DWORD pid,bool values){
         int cp=0;hr(current->get_CurrentProcessId(&cp),"UIA scope PID");
         if(DWORD(cp)!=pid)continue; // no foreign-process subtree
         OdNode n{};if(i&&node(current.Get(),pid,n,values,false,false)){
-            // Only snapshots cross the 64-result ABI. Resolution needs every candidate
+            // Only snapshots cross the 192-result ABI. Resolution needs every candidate
             // within the bounded tree so ambiguity checks see later matches too.
-            if(values){need(out.size()<64,"UIA result budget");n.hwnd=physical_handle(h,pid,current.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(h,pid,current.Get());}out.push_back({current,n});}
+            if(values){need(out.size()<192,"UIA result budget");n.hwnd=physical_handle(h,pid,current.Get());if(!n.hwnd&&(n.flags&32))n.container=selection_container(h,pid,current.Get());}out.push_back({current,n});}
         ComPtr<IUIAutomationElement> child;hr(walker->GetFirstChildElement(current.Get(),child.GetAddressOf()),"UIA child enumeration");
         while(child){
-            need(depth<12&&queue.size()<256,"UIA tree incomplete");
+            need(depth<16&&queue.size()<512,"UIA tree incomplete");
             queue.push_back({child,depth+1});
             ComPtr<IUIAutomationElement> next;hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"UIA sibling enumeration");child=next;
         }
@@ -680,6 +680,28 @@ std::vector<Item> appearance_witnesses(HWND root,DWORD pid,const uint16_t* id){
         }
     }
     return result;
+}
+// One activation, revalidated twice and never replayed. The outcome is not
+// judged here: the caller compares complete observations before and after.
+extern "C" const char* od_uia_press(uintptr_t h,uint32_t pid,const OdNode* target,uint64_t* dispatch,uint64_t* prepare) noexcept {
+    const char* phase="resolve";
+    try{
+        HWND root=reinterpret_cast<HWND>(h);auto overall=Clock::now();
+        auto t=exact(root,pid,*target);
+        phase="pre-dispatch revalidation";
+        fresh(root,pid,t,*target);
+        OdNode now{};need(node(t.e.Get(),pid,now,true)&&identity(now,*target)&&now.role==50000&&(now.flags&16),"button is no longer available");
+        auto p=pattern<IUIAutomationInvokePattern>(t.e.Get(),UIA_InvokePatternId);need(bool(p),"invoke unavailable");
+        phase="dispatch";auto start=Clock::now();
+        *prepare=std::chrono::duration_cast<std::chrono::microseconds>(start-overall).count();
+        hr(p->Invoke(),"invoke failed");
+        *dispatch=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        return nullptr;
+    }catch(const std::exception& e){
+        static thread_local char msg[320];
+        std::snprintf(msg,sizeof(msg),"UIA press failed during %s: %.220s",phase,e.what());
+        return msg;
+    }catch(...){return "UIA press failed; outcome uncertain";}
 }
 extern "C" const char* od_uia_invoke_appear(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* id,const uint16_t* expected,int disappear,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us) noexcept {
     const char* phase="resolve";

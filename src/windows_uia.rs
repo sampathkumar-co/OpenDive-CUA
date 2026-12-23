@@ -27,6 +27,7 @@ extern "C"{
     fn od_uia_observed_transition(root:usize,pid:u32,target:*const Node,op:i32,expected:f64,value:f64,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_page(root:usize,pid:u32,path:*const u32,length:u32,parent_id:*const i32,parent_n:u32,offset:u32,limit:u32,out:*mut Node,count:*mut u32,next_offset:*mut u32,skipped:*mut u32,identity_skipped:*mut u32,parent_out:*mut Node,cached_mode:u32,exact_ids:*const *const u16,id_count:u32,exact_name:*const u16)->*const c_char;
     fn od_uia_observe(root:usize,pid:u32,role:i32,label:*const u16,out:*mut Node,cap:u32,count:*mut u32,missing:*mut u32)->*const c_char;
+    fn od_uia_press(root:usize,pid:u32,target:*const Node,dispatch:*mut u64,prepare:*mut u64)->*const c_char;
     fn od_uia_invoke_appear(root:usize,pid:u32,target:*const Node,id:*const u16,expected:*const u16,disappear:i32,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64)->*const c_char;
     fn od_uia_change(root:usize,pid:u32,target:*const Node,op:i32,expected:*const u16,value:*const u16,postcondition:*const u16,witness:*const Node,dispatch:*mut u64,prepare:*mut u64,verify:*mut u64,post_target:*mut Node,edit_route:*mut i32)->*const c_char;
 }
@@ -69,12 +70,12 @@ fn only_typed_missing_identity_negotiates(){
 }
 fn observe_scoped(root:&Window,hosted:Option<&HostedScope>,role:i32,label:Option<&str>)->Result<Value>{
     let filter=label.map(wide);
-    scope_check(root,hosted)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();64];let mut count=0;
+    scope_check(root,hosted)?;let(p,created)=process(root.pid)?;let mut nodes=vec![empty();192];let mut count=0;
     let mut missing=0;
-    let error=unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,role,filter.as_ref().map_or(std::ptr::null(),|s|s.as_ptr()),nodes.as_mut_ptr(),64,&mut count,&mut missing)};
+    let error=unsafe{od_uia_observe(hwnd(root.handle)? as usize,root.pid,role,filter.as_ref().map_or(std::ptr::null(),|s|s.as_ptr()),nodes.as_mut_ptr(),192,&mut count,&mut missing)};
     if missing==1&&!error.is_null(){return Err(MissingRuntime.into());}
     check(error)?;
-    ensure!(count<=64,"UIA node count");let mut out=Vec::new();
+    ensure!(count<=192,"UIA node count");let mut out=Vec::new();
     for n in &nodes[..count as usize]{
         ensure!((1..=32).contains(&n.n),"UIA runtime ID length");
         let t=UiaTarget{tree_path:None,hosted:hosted.cloned(),native_handle:if n.hwnd==0{None}else{Some(n.hwnd)},selection_container_handle:if n.container==0{None}else{Some(n.container)},root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
@@ -110,6 +111,15 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     Ok(result)
 }
 
+/// Activate one exact button. A verified reply means it was dispatched once;
+/// what it did is for the caller to observe.
+pub fn press(t:&UiaTarget)->Result<Value>{
+    t.validate()?;ensure!(t.role==50000,"not a button");
+    scope_check(&t.root,t.hosted.as_ref())?;let(_pin,created)=process(t.root.pid)?;ensure!(created==t.process_created,"stale UIA process");
+    let n=target_node(t)?;let(mut dispatch,mut prepare)=(0,0);
+    check(unsafe{od_uia_press(hwnd(t.root.handle)? as usize,t.root.pid,&n,&mut dispatch,&mut prepare)})?;
+    Ok(json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"outcome_observed":false}))
+}
 pub fn invoke_appear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{invoke_with_witness(t,id,expected,false)}
 pub fn invoke_disappear(t:&UiaTarget,id:&str,expected:&str)->Result<Value>{invoke_with_witness(t,id,expected,true)}
 fn invoke_with_witness(t:&UiaTarget,id:&str,expected:&str,disappear:bool)->Result<Value>{

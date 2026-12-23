@@ -608,6 +608,8 @@ pub(super) fn describe(act:&Act<'_>)->String{
         Kind::State(on)=>format!("turn {label:?} {}",if on{"on"}else{"off"}),
         Kind::Press if value.is_empty()=>format!("press {label:?}"),
         Kind::Press=>format!("press {label:?} and see {value:?}"),
+        Kind::Edit if wording::document_word(label).is_some_and(|word|word==label)=>format!("add {value:?} at the end of the document"),
+        Kind::Edit=>format!("replace {label:?} with {value:?} in the document"),
         Kind::Read=>format!("report the value of {label:?}"),
         Kind::Create if value.is_empty()=>format!("create {label:?}"),
         Kind::Create=>format!("create the file {label:?} containing {value:?}"),

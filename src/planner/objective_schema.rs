@@ -56,8 +56,8 @@ fn semantic_plan(surface:Proposal)->Value{
                 &[("value",text()),("path",text()),("label",text())]);
             let edit=object(&[("kind",kinds(&["replace","append"]))],
                 &[("old",text()),("new",text()),("text",text())]);
-            let goal=object(&[("kind",kinds(&["fill","checkbox","select","read","edit_document"])),
-                ("label",text())],&[("source",source),("checked",flag()),("edit",edit),("output",text())]);
+            let goal=object(&[("kind",kinds(&["fill","checkbox","select","press","read","edit_document"])),
+                ("label",text())],&[("source",source),("checked",flag()),("expect",text()),("edit",edit),("output",text())]);
             (vec!["controls","abstain"],goal,has_verified,!semantic_only)
         }
         _=>unreachable!("semantic plan schema requires a native or browser proposal"),

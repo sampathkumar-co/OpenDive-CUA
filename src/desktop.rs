@@ -20,7 +20,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopUiaRevealGridCell{target,..}|Action::DesktopUiaSetValue{target,..}|
                 Action::DesktopUiaToggle{target,..}|Action::DesktopUiaInvoke{target,..}|
                 Action::DesktopUiaInvokeAppear{target,..}|Action::DesktopUiaInvokeDisappear{target,..}|
-                Action::DesktopUiaSelect{target}|Action::DesktopUiaExpand{target,..}=>Some((&target.root,target.hosted.as_ref())),
+                Action::DesktopUiaSelect{target}|Action::DesktopUiaPress{target}|Action::DesktopUiaExpand{target,..}=>Some((&target.root,target.hosted.as_ref())),
                 _=>None,
             };
             if let Some((root,hosted))=write_scope{
@@ -54,6 +54,7 @@ impl Desktop for NativeDesktop {
                 Action::DesktopLegacyObserve{window,role,name}=>crate::windows_uia::legacy_observe(window,*role,name),
                 Action::DesktopLegacySelect{target}=>crate::windows_uia::legacy_select(target),
                 Action::DesktopUiaSelect{target}=>crate::windows_uia::change(target,4,"0","1",None),
+                Action::DesktopUiaPress{target}=>crate::windows_uia::press(target),
                 Action::DesktopHostedDiscover{host}=>crate::windows_hosted::discover(host),
                 Action::DesktopHostedObserve{scope}=>crate::windows_uia::observe_hosted(scope),
                 Action::DesktopUiaTransition{target,change}=>crate::windows_uia::transition(target,change),

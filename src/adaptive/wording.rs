@@ -9,7 +9,7 @@
 use std::ops::Range;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) enum Kind{Put,State(bool),Press,Read,Create,Exists,ReadFile,List}
+pub(super) enum Kind{Put,State(bool),Press,Edit,Read,Create,Exists,ReadFile,List}
 
 /// One thing done, or proposed. `label` is a control or file name. `value` is
 /// what goes there, or the stated outcome of a press.
@@ -47,6 +47,10 @@ const OFF:[&str;14]=["untick","uncheck","disable","deselect","unselect","clear",
 const STATE:[&str;4]=["turn","switch","set","should"];
 const PRESS:[&str;22]=["click","press","tap","hit","push","activate","button","link","open","go","follow","shows","show","says","say","appears",
     "displays","reads","until","see","that","tab"];
+const EDIT:[&str;27]=["replace","change","swap","substitute","correct","fix","update","edit","append","add","insert","write","type","end","bottom","word","words",
+    "phrase","sentence","line","paragraph","instead","becomes","open","current","content","contents"];
+/// What people call the text of an open editor.
+const DOCUMENT:[&str;6]=["document","editor","draft","file","note","text"];
 const ASK:[&str;40]=["what","what's","whats","which","who","who's","where","when","read","tell","show","give","get","find","report","say","says",
     "see","does","do","did","has","have","currently","current","shown","displayed","display","return","let","know","look","up","check","listed",
     "the","about","status","message","label"];
@@ -186,12 +190,19 @@ fn explains(kind:Kind,word:&str)->bool{
         Kind::Put=>PUT.contains(&word)||SURFACE.contains(&word),
         Kind::State(_)=>STATE.contains(&word)||ON.contains(&word)||OFF.contains(&word)||SURFACE.contains(&word),
         Kind::Press=>PRESS.contains(&word)||SURFACE.contains(&word),
+        Kind::Edit=>EDIT.contains(&word)||DOCUMENT.contains(&word)||SURFACE.contains(&word),
         Kind::Read=>ASK.contains(&word)||SURFACE.contains(&word),
         Kind::Create=>CREATE.contains(&word)||FILES.contains(&word),
         Kind::Exists=>EXIST.contains(&word)||FILES.contains(&word),
         Kind::ReadFile=>ASK.contains(&word)||FILES.contains(&word)||matches!(word,"contain"|"contains"|"written"|"open"|"print"|"out"),
         Kind::List=>LISTS.contains(&word)||FILES.contains(&word),
     }
+}
+
+/// The word this clause uses for the text of an open editor.
+pub(super) fn document_word(clause:&str)->Option<&'static str>{
+    let list=words(clause);
+    DOCUMENT.into_iter().find(|name|list.iter().any(|word|word.plain==*name))
 }
 
 /// Whether the clause only protects things, so leaving them alone fulfils it.
@@ -290,7 +301,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
     }
 
     let mut open:Vec<String>=Vec::new();
-    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::State(_)|Kind::Press|Kind::Create));
+    let changes=acts.iter().any(|act|matches!(act.kind,Kind::Put|Kind::State(_)|Kind::Press|Kind::Edit|Kind::Create));
     let asks=!changes&&question(&list);
     for at in 0..count{
         if named(at){continue;}

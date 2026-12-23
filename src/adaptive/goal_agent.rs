@@ -277,8 +277,10 @@ pub(super) fn save_verified_output(
     let action=Action::Create{path:path.to_owned(),text:expected.to_owned()};
     let task=objective.session();
     objective.progress(Progress::ActionProposed);
-    task.approve(&format!("Create this exact new text file in the selected workspace? {}",
-        crate::approval::display_json(&json!({"workspace":scope.root(),"action":action}))?))?;
+    let prompt=format!("Create this exact new text file in the selected workspace? {}",
+        crate::approval::display_json(&json!({"workspace":scope.root(),"action":action}))?);
+    // An instruction that names the new file already covers creating it there.
+    if objective.instructed_review(){objective.review(Permission::Source(path),&prompt)?;}else{task.approve(&prompt)?;}
     objective.progress(Progress::ActionApproved);
     ensure!(observe()?==expected,"approved output source changed before dispatch");
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
@@ -1236,7 +1238,7 @@ fn read_accounts(reads:&[&str],requirements:&[(u8,AcceptanceRequirement)],live:&
 }
 
 /// Words a page uses to say an operation did not work.
-fn reports_failure(text:&str)->bool{
+pub(super) fn reports_failure(text:&str)->bool{
     let text=text.to_lowercase();
     text.split(|c:char|!c.is_alphanumeric()).any(|word|matches!(word,"error"|"errors"|"invalid"|"failed"|"failure"|"denied"|"required"|"incorrect"|"unable"|"expired"|"rejected"))
         ||text.contains("try again")||text.contains("not found")||text.contains("must be")||text.contains("please enter")||text.contains("please fill")

@@ -71,6 +71,8 @@ pub enum Action {
     DesktopUiaInvokeAppear { target:crate::semantic::UiaTarget, witness_id:String, expected_name:String },
     DesktopUiaInvokeDisappear { target:crate::semantic::UiaTarget, witness_id:String, expected_name:String },
     DesktopUiaSelect { target:crate::semantic::UiaTarget },
+    /// Activate one button. The caller must observe the outcome itself.
+    DesktopUiaPress { target:crate::semantic::UiaTarget },
     DesktopUiaExpand { target:crate::semantic::UiaTarget, expected:bool, value:bool, #[serde(default,skip_serializing_if="Option::is_none")] native_fast:Option<bool> },
     DesktopLaunchRegistered { app:crate::app_identity::ClassicRegistration, sha256:String },
     DesktopLaunchScoped { app:ScopedApp },
@@ -159,6 +161,7 @@ impl Action {
             |Self::DesktopUiaInvokeAppear{..}
             |Self::DesktopUiaInvokeDisappear{..}
             |Self::DesktopUiaSelect{..}
+            |Self::DesktopUiaPress{..}
             |Self::DesktopUiaExpand{..}
             |Self::DesktopLaunchRegistered{..}
             |Self::DesktopLaunchScoped{..}=>ActionClass::WindowsDesktopMutation,
@@ -276,6 +279,7 @@ impl Plan {
                             "invalid provider expansion or native mode");
                 },
                 Action::DesktopUiaSelect{target}=>{target.validate()?;ensure!(matches!(target.role,50007|50013|50019|50024|50029),"not a selection item");},
+                Action::DesktopUiaPress{target}=>{target.validate()?;ensure!(target.role==50000,"not a button");},
                 Action::DesktopUiaToggle{target,expected,value}=>{target.validate()?;ensure!(expected!=value,"unchanged toggle");},
                 Action::DesktopUiaInvokeAppear{target,witness_id,expected_name}=>{target.validate()?;crate::semantic::validate_appearance(target,witness_id,expected_name)?;},
                 Action::DesktopUiaInvokeDisappear{target,witness_id,expected_name}=>{target.validate()?;crate::semantic::validate_disappearance(target,witness_id,expected_name)?;},

@@ -1,7 +1,9 @@
 //! Native adapter for the Workbench objective broker.
 use super::*;
+#[cfg(any(windows,test))]
+use super::wording::{self,Act,Kind,Reading};
 #[cfg(windows)]
-use super::{planning::limiter,read_review::{in_request_order,Observation,ReadReview}};
+use super::{planning::{limiter,rejected},read_review::{in_request_order,Observation,ReadReview},coordinator::AcceptanceRequirement};
 #[cfg(windows)]
 use std::collections::BTreeMap;
 #[cfg(windows)]
@@ -25,6 +27,8 @@ pub(crate) enum NativeGoal{
     Fill{label:String,source:NativeSource},
     Checkbox{label:String,checked:bool},
     Select{label:String},
+    /// `expect` is the visible outcome the user stated, if any.
+    Press{label:String,#[serde(default,skip_serializing_if="Option::is_none")] expect:Option<String>},
     Read{label:String,#[serde(default,skip_serializing_if="Option::is_none")] output:Option<String>},
     EditDocument{label:String,edit:DocumentEdit,#[serde(default,skip_serializing_if="Option::is_none")] output:Option<String>},
 }
@@ -66,9 +70,12 @@ impl DocumentEdit{
     }
 }
 
+/// Changes and reads one window may take part in.
+const MAX_GOALS:usize=8;
+
 impl NativeGoal{
     fn label(&self)->&str{
-        match self{Self::Fill{label,..}|Self::Checkbox{label,..}|Self::Select{label}|Self::Read{label,..}|Self::EditDocument{label,..}=>label}
+        match self{Self::Fill{label,..}|Self::Checkbox{label,..}|Self::Select{label}|Self::Press{label,..}|Self::Read{label,..}|Self::EditDocument{label,..}=>label}
     }
     fn output(&self)->Option<&str>{
         match self{
@@ -76,19 +83,28 @@ impl NativeGoal{
             _=>None,
         }
     }
-    /// The text the instruction must contain for this change, if it has one.
-    #[cfg(windows)]
-    fn literal(&self)->Option<&str>{
-        match self{
-            Self::Fill{source:NativeSource::Literal{value},..}=>Some(value),
-            Self::Fill{source:NativeSource::Workspace{path},..}=>Some(path),
-            Self::Fill{source:NativeSource::BrowserText{label}|NativeSource::DesktopText{label},..}=>Some(label),
-            _=>None,
-        }
+    /// What this change is, in the words the instruction would use.
+    #[cfg(any(windows,test))]
+    fn act<'g>(&'g self,intent:&'g str)->Option<Act<'g>>{
+        let (kind,value)=match self{
+            Self::Fill{source,..}=>(Kind::Put,Some(match source{
+                NativeSource::Literal{value}=>value.as_str(),
+                NativeSource::Workspace{path}=>path,
+                NativeSource::BrowserText{label}|NativeSource::DesktopText{label}=>label,
+                NativeSource::PublicResearch{}=>return None,
+            })),
+            Self::Checkbox{checked,..}=>(Kind::State(*checked),None),
+            Self::Select{..}=>(Kind::State(true),None),
+            Self::Press{expect,..}=>(Kind::Press,expect.as_deref()),
+            Self::EditDocument{edit:DocumentEdit::Replace{old,new},..}=>return Some(Act{kind:Kind::Edit,label:old,value:Some(new)}),
+            Self::EditDocument{edit:DocumentEdit::Append{text},..}=>return Some(Act{kind:Kind::Edit,label:wording::document_word(intent)?,value:Some(text)}),
+            Self::Read{..}=>return None,
+        };
+        Some(Act{kind,label:self.label(),value})
     }
     fn capability(&self)->Capability{
         match self{Self::Fill{..}|Self::EditDocument{..}=>Capability::Edit,Self::Checkbox{..}=>Capability::Toggle,
-            Self::Select{..}=>Capability::Select,Self::Read{..}=>Capability::Read}
+            Self::Select{..}=>Capability::Select,Self::Press{..}=>Capability::Press,Self::Read{..}=>Capability::Read}
     }
 }
 
@@ -117,7 +133,7 @@ impl NativeObjective{
     pub(crate) fn validate(&self)->Result<()>{
         match self{
             Self::Controls{goals,..}=>{
-                ensure!((1..=4).contains(&goals.len()),"native objective control budget");
+                ensure!((1..=MAX_GOALS).contains(&goals.len()),"native objective control budget");
                 let mut labels=BTreeSet::new();
                 for goal in goals{
                     ensure!(valid_label(goal.label())&&labels.insert(goal.label()),"invalid or repeated native label");
@@ -126,6 +142,7 @@ impl NativeObjective{
                         edit.validate()?;
                     }
                     if let Some(path)=goal.output(){goal_agent::validate_output_name(path)?;}
+                    if let NativeGoal::Press{expect:Some(text),..}=goal{ensure!(super::read_review::presentable(text,256),"invalid press outcome");}
                     if let NativeGoal::Fill{source,..}=goal{
                         match source{
                             NativeSource::Literal{value}=>ensure!(value.len()<=1024&&!value.chars().any(char::is_control),
@@ -159,9 +176,9 @@ fn valid_label(value:&str)->bool{
     !value.is_empty()&&value.trim()==value&&value.len()<=160&&!value.chars().any(char::is_control)
 }
 
-#[derive(Clone,Copy,Debug,Deserialize,Serialize,Eq,PartialEq)]
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,Eq,PartialEq,Ord,PartialOrd)]
 #[serde(rename_all="snake_case")]
-enum Capability{Edit,Toggle,Select,Read}
+enum Capability{Edit,Toggle,Select,Press,Read}
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
@@ -203,6 +220,9 @@ pub(crate) struct NativeObjectiveQuery{
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     public_research_ready:bool,
     verified_requirements:Vec<NativeGoal>,
+    /// Why the runtime refused the previous plan for this same window.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    rejected:Option<String>,
 }
 impl NativeObjectiveQuery{
     pub(crate) fn read_only(&self)->bool{self.read_only}
@@ -228,7 +248,7 @@ impl NativeObjectiveQuery{
                 meta.automation_id.len()<=160&&!meta.automation_id.chars().any(char::is_control)
                 &&meta.hierarchy.as_ref().is_none_or(|path|path.len()<=24)))
             &&self.browser_text_labels.len()<=64&&self.browser_text_labels.iter().all(|label|valid_label(label))
-            &&self.verified_requirements.len()<=4&&serde_json::to_vec(self)?.len()<=32768,"native objective metadata budget");
+            &&self.verified_requirements.len()<=MAX_GOALS&&serde_json::to_vec(self)?.len()<=32768,"native objective metadata budget");
         if let Some(source)=&self.desktop_source{
             ensure!(!source.application.trim().is_empty()&&source.application.len()<=512&&
                 !source.application.chars().any(char::is_control)&&source.labels.len()<=64&&
@@ -284,6 +304,10 @@ fn inventory(exec:&mut impl FnMut(&Action)->Result<Value>,window:&Window,epoch:u
                 (Capability::Toggle,row["value"].as_str())
             }else if row["select"]==true{
                 (Capability::Select,row["value"].as_str())
+            }else if row["invoke"]==true&&target.role==50000{
+                // The frame's own buttons close or resize the window. They are not the application's.
+                if matches!(target.automation_id.as_str(),"Minimize"|"Maximize"|"Restore"|"Close"|"Minimize-Restore"|"Maximize-Restore"){continue;}
+                (Capability::Press,Some(""))
             }else if target.role==50020&&(row["content_kind"]=="label"||
                 row["content_kind"]=="value"&&valid_label(&target.automation_id)){
                 (Capability::Read,row["content"].as_str())
@@ -325,7 +349,6 @@ fn inventory(exec:&mut impl FnMut(&Action)->Result<Value>,window:&Window,epoch:u
     if hosted.is_none()&&documents&&!controls.iter().any(|c|c.offer.label=="Document text"){
         append_document_value(exec,window,epoch,&mut controls)?;
     }
-    ensure!(controls.len()<=64,"native control inventory budget");
     Ok(controls)
 }
 
@@ -417,10 +440,81 @@ fn needs_document_observation(intent:&str)->bool{
 
 #[cfg(windows)]
 fn resolve<'a>(controls:&'a [Control],goal:&NativeGoal)->Result<&'a Control>{
-    let mut matches=controls.iter().filter(|c|c.offer.label==goal.label()&&c.offer.capability==goal.capability());
+    let mut matches=controls.iter().filter(|c|super::same_label(&c.offer.label,goal.label())&&c.offer.capability==goal.capability());
     let found=matches.next().context("approved native control absent or unsupported")?;
     ensure!(matches.next().is_none(),"approved native control is ambiguous");
     Ok(found)
+}
+
+/// A native outcome checked once and rechecked before completion.
+#[cfg(windows)]
+struct Checked{goal:NativeGoal,value:String,target:Target,slot:usize,
+    /// Confirmed right before a press, which may have replaced the control.
+    sealed:bool}
+
+#[cfg(windows)]
+fn labels_of(controls:&[Control],text:bool)->Vec<&str>{
+    controls.iter().filter(|control|(control.offer.capability==Capability::Read)==text).map(|control|control.offer.label.as_str()).collect()
+}
+
+/// Everything the window shows, to tell whether a press changed anything.
+#[cfg(windows)]
+fn shown(controls:&[Control])->Vec<(&str,Capability,Option<&str>)>{
+    controls.iter().map(|control|(control.offer.label.as_str(),control.offer.capability,control.value.as_deref())).collect()
+}
+
+/// Offer at most 64 controls, keeping those the instruction could mean.
+#[cfg(windows)]
+fn offered<'a>(controls:&'a [Control],intent:&str)->Vec<&'a Control>{
+    let words:BTreeSet<String>=intent.split(|c:char|!c.is_alphanumeric()).filter(|word|word.len()>2).map(str::to_lowercase).collect();
+    let related=|control:&Control|control.offer.label.to_lowercase().split(|c:char|!c.is_alphanumeric()).any(|word|words.contains(word));
+    let mut order:Vec<usize>=(0..controls.len()).collect();
+    if controls.len()>64{
+        order.sort_by_key(|&at|(!related(&controls[at]),controls[at].offer.capability==Capability::Read));
+        order.truncate(64);
+        order.sort_unstable();
+    }
+    order.into_iter().map(|at|&controls[at]).collect()
+}
+
+/// Wait until a press has shown its result and the window is quiet again.
+#[cfg(windows)]
+fn await_press(observe:&mut dyn FnMut()->Result<Vec<Control>>,before:&[Control],expect:Option<&str>,cancel:&Cancel)->Result<Vec<Control>>{
+    let states=|controls:&[Control],text:&str|controls.iter().any(|control|[Some(control.offer.label.as_str()),control.value.as_deref()]
+        .into_iter().flatten().any(|shown|shown.trim()==text||wording::states(shown,text)));
+    ensure!(!expect.is_some_and(|text|states(before,text)),"the stated outcome was already shown before the press");
+    let started=Instant::now();
+    let mut last=observe()?;
+    loop{
+        cancel.check()?;
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let now=observe()?;
+        let quiet=shown(&now)==shown(&last);
+        last=now;
+        let changed=shown(&last)!=shown(before);
+        if quiet&&changed&&expect.is_none_or(|text|states(&last,text)){return Ok(last);}
+        if started.elapsed()>=std::time::Duration::from_secs(5){
+            match expect{
+                Some(text)=>anyhow::bail!("the window does not show {text:?} as a result of the press"),
+                None=>anyhow::bail!("the press changed nothing visible, so its outcome is unknown"),
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn delivery_of(contract:&super::coordinator::Acceptance)->Option<&str>{contract.delivery().and_then(|(_,requirement)|requirement.destination.as_deref())}
+
+/// Compare every outcome that is still open against a fresh observation.
+#[cfg(windows)]
+fn confirm(verified:&mut [Checked],seal:bool,controls:&[Control],exec:&mut impl FnMut(&Action)->Result<Value>,objective:&Coordinator<'_>)->Result<()>{
+    for done in verified.iter_mut().filter(|done|!done.sealed){
+        let control=resolve(controls,&done.goal)?;
+        ensure!(control.target==done.target&&value_of(exec,control)?==done.value,"final native outcome or target changed");
+        done.sealed=seal;
+        objective.verify(done.slot);
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -561,8 +655,6 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
     let documents=needs_document_observation(&request.intent);
     let mut reusable=Vec::new();
     let mut reusable_complete=false;
-    let mut requirements=Vec::new();
-    let mut non_document_semantic_reads=0usize;
     let mut exact_local_objective=false;
     let desktop_source=if let Some(source)=&request.desktop_source{
         task.approve(&format!("Inspect this separate Windows source for read-only transfer? {}",
@@ -580,14 +672,18 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         Some(DesktopReadScope{window:root,epoch,hosted})
     }else{None};
     let mut drive=|mut page:Option<&mut super::Page<'_>>|->Result<()>{
+        let application=request.desktop.as_ref().context("desktop scope missing")?.label.clone();
+        let context=[application.as_str(),window.name.as_str(),"window","app","application","document"];
+        let intent=request.intent.as_str();
+        let page_texts=|page:&mut super::Page<'_>|->Result<Vec<BrowserControl>>{
+            Ok(serde_json::from_value((page.dispatch)(&BrowserAction::InspectControls{terms:vec![]})?["controls"].clone())?)
+        };
         let mut labels=Vec::new();
         if let Some(scope)=&request.browser{
             let page=page.as_deref_mut().context("no approved browser source")?;
             goal_agent::open_page(scope,page,&|prompt|objective.review(Permission::Observe,prompt))?;
             objective.review(Permission::Observe,"Inspect this approved browser source for visible text and verify it before any transfer?")?;
-            let browser=&mut *page.dispatch;
-            let controls:Vec<BrowserControl>=serde_json::from_value(browser(&BrowserAction::InspectControls{})?["controls"].clone())?;
-            labels=controls.into_iter().filter(|c|matches!(c.kind,ControlKind::Text)&&valid_label(&c.label))
+            labels=page_texts(page)?.into_iter().filter(|c|matches!(c.kind,ControlKind::Text)&&valid_label(&c.label))
                 .map(|c|c.label).collect();
         }
         let source_offers=if let Some(source)=&desktop_source{
@@ -600,21 +696,33 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
             Some(DesktopReadOffer{application:request.desktop_source.as_ref().unwrap().label.clone(),labels})
         }else{None};
         let mut observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-        let mut verified:Vec<(NativeGoal,String,Target)>=Vec::new();
+        let mut verified:Vec<Checked>=Vec::new();
         let mut output=None;
-        let mut output_verified=false;
         let mut acceptance=None;
-        let mut effects=BTreeSet::new();
-        let mut unbound=false;
+        // What a plan amounts to, together with everything already done.
+        let check=|contract:Option<&super::coordinator::Acceptance>,observed:&[Control],verified:&[Checked],goals:&[NativeGoal],follow_up:bool|->Result<()>{
+            ensure!(verified.len()+goals.len()<=MAX_GOALS,"native objective total control budget");
+            for goal in goals{
+                if verified.iter().any(|prior|super::same_label(prior.goal.label(),goal.label())&&prior.goal.capability()==goal.capability()){
+                    return Err(rejected(format!("{} was already handled",goal.label())));
+                }
+                let shown=observed.iter().any(|control|super::same_label(&control.offer.label,goal.label()));
+                if !matches!(goal,NativeGoal::Read{..})&&(shown||!follow_up){resolve(observed,goal).map_err(rejected)?;}
+            }
+            let Some(contract)=contract else{return Ok(());};
+            let all:Vec<&NativeGoal>=verified.iter().map(|done|&done.goal).chain(goals).collect();
+            let acts:Vec<Act<'_>>=all.iter().filter_map(|goal|goal.act(intent)).collect();
+            contract.check_plan(&acts,&labels_of(observed,false),&context,!follow_up&&contract.has_other())
+        };
         loop{
             let document=observed.iter().filter(|c|c.offer.label=="Document text"&&c.offer.capability==Capability::Edit).count()==1;
             let local=(document&&verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none()&&research.is_none())
-                .then(||local_document_replacement(&request.intent)).flatten();
+                .then(||local_document_replacement(intent)).flatten();
             let local_destination=if let Some(transfer)=&research{
                 let mut labels=observed.iter().filter(|control|control.offer.capability==Capability::Edit
                     &&if let Some(label)=transfer.approved_label{control.offer.label==label}
-                       else if transfer.exact_label{goal_agent::names_output(&request.intent,&control.offer.label)}
-                       else{explicit_research_destination(&request.intent,&control.offer.label)});
+                       else if transfer.exact_label{goal_agent::names_output(intent,&control.offer.label)}
+                       else{explicit_research_destination(intent,&control.offer.label)});
                 let matched=labels.next().map(|control|control.offer.label.clone());
                 ensure!(labels.next().is_none(),"the named editable destination is ambiguous");
                 ensure!(!(transfer.exact_label||transfer.approved_label.is_some())||matched.is_some(),
@@ -631,37 +739,54 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 plan
             }else{
                 if research.is_none()&&acceptance.is_none(){
-                    let contract=objective.semantic_contract(&request.intent,super::coordinator::AcceptanceSurface::Native)?;
+                    let contract=objective.semantic_contract(intent,super::coordinator::AcceptanceSurface::Native)?;
                     if objective.is_read_only(){
                         ensure!(contract.read_only(),"discovered stage requires more than an installed application read");
                     }
                     acceptance=Some(contract);
                 }
                 let read_only=acceptance.as_ref().is_some_and(|contract|contract.read_only());
+                let rejection=std::cell::RefCell::new(None::<String>);
                 let query_from=|observed:&[Control]|{
                     let document_only=documents&&observed.iter().any(|c|c.offer.label=="Document text")&&
                         request.browser.is_none()&&desktop_source.is_none();
-                    NativeObjectiveQuery{intent:request.intent.clone(),application:request.desktop.as_ref().unwrap().label.clone(),
+                    NativeObjectiveQuery{intent:request.intent.clone(),application:application.clone(),
                         application_ready:bound.is_some(),read_only,
-                        controls:observed.iter().filter(|c|!document_only||c.offer.label=="Document text")
+                        controls:offered(observed,intent).into_iter().filter(|c|!document_only||c.offer.label=="Document text")
                             .map(|c|c.offer.clone()).collect(),browser_text_labels:labels.clone(),desktop_source:source_offers.clone(),
-                        public_research_ready:research.is_some(),verified_requirements:verified.iter().map(|(goal,..)|goal.clone()).collect()}
+                        public_research_ready:research.is_some(),verified_requirements:verified.iter().map(|done|done.goal.clone()).collect(),
+                        rejected:rejection.borrow_mut().take()}
                 };
-                let mut refreshed=None;
+                let seen=std::cell::RefCell::new(std::mem::take(&mut observed));
+                let first=query_from(&seen.borrow());
+                let fits=|plan:&NativeObjective|->Result<()>{
+                    match plan{
+                        NativeObjective::Controls{goals,follow_up} if research.is_none()=>check(acceptance.as_ref(),&seen.borrow(),&verified,goals,*follow_up),
+                        NativeObjective::Satisfied{} if !verified.is_empty()=>check(acceptance.as_ref(),&seen.borrow(),&verified,&[],false),
+                        _=>Ok(()),
+                    }
+                };
                 let mut refresh=||->Result<NativeObjectiveQuery>{
                     let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
                     println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len(),
                         "reason":"pre_dispatch_planning_failure"}));
                     let query=query_from(&fresh);
-                    refreshed=Some(fresh);
+                    seen.replace(fresh);
                     Ok(query)
                 };
-                let (_,plan)=planning.propose(query_from(&observed),Exchange{
+                let (_,plan)=planning.propose(first,Exchange{
                     disclose:&|query|objective.review(Permission::Disclose,&format!("Send the approved instruction and control labels to {}? {}",
                         crate::planner::planning_destination()?,crate::approval::display_json(query)?)),
                     retry:&||objective.review(Permission::Disclose,"No proposed native action was dispatched. Refresh the approved application and request one corrected plan?"),
                     refresh:Some(&mut refresh),
-                    ask:&mut |query,_,profile|worker::native_objective_cloud(query,cancel,profile),
+                    ask:&mut |query,_,profile|{
+                        let plan=worker::native_objective_cloud(query,cancel,profile)?;
+                        fits(&plan).inspect_err(|error|{
+                            println!("{}",json!({"event":"objective_plan_rejected","reason":error.to_string()}));
+                            *rejection.borrow_mut()=Some(error.to_string());
+                        })?;
+                        Ok(plan)
+                    },
                     abstained:&|plan|matches!(plan,NativeObjective::Abstain{}),
                     // Structure only. A static label is named by its own text, so
                     // only controls that can change identify the application.
@@ -669,18 +794,12 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                             .map(|offer|(offer.capability,&offer.label)).collect::<Vec<_>>(),
                         &query.browser_text_labels,query.desktop_source.as_ref().map(|source|&source.labels),
                         query.verified_requirements.iter().map(NativeGoal::label).collect::<Vec<_>>()])),
-                    valid:&|_,plan|plan.validate(),
+                    valid:&|_,plan|{plan.validate()?;fits(plan)},
                 })?;
-                if let Some(fresh)=refreshed{observed=fresh;}
+                observed=seen.into_inner();
                 plan
             };
-            if objective.is_read_only(){
-                ensure!(matches!(&plan,NativeObjective::Controls{goals,..} if goals.iter().all(|g|
-                    matches!(g,NativeGoal::Read{output:None,..})))
-                    ||matches!(&plan,NativeObjective::Satisfied{}|NativeObjective::Abstain{}),
-                    "the discovered application scope grants read-only observations");
-            }
-            if acceptance.as_ref().is_some_and(|contract|contract.read_only()){
+            if objective.is_read_only()||acceptance.as_ref().is_some_and(|contract|contract.read_only()){
                 ensure!(matches!(&plan,NativeObjective::Controls{goals,..} if goals.iter().all(|g|
                     matches!(g,NativeGoal::Read{output:None,..})))||
                     matches!(&plan,NativeObjective::Satisfied{}|NativeObjective::Abstain{}),
@@ -691,6 +810,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     if matches!(goals.as_slice(),[NativeGoal::Fill{source:NativeSource::PublicResearch{},..}])),
                     "public research requires one exact native destination field");
             }
+            let answers=acceptance.as_ref().map(|contract|contract.answer_requirements()).unwrap_or_default();
+            let delivery=acceptance.as_ref().and_then(|contract|contract.delivery().and_then(|(_,r)|r.destination.clone()));
             let (mut goals,follow_up)=match plan{
                 NativeObjective::Controls{goals,follow_up}=>(goals,follow_up),
                 NativeObjective::Satisfied{} if !verified.is_empty()=>{
@@ -699,15 +820,20 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 }
                 NativeObjective::Visual{query,witness,remote,row_label}=>{
                     ensure!(verified.is_empty()&&request.browser.is_none()&&desktop_source.is_none(),"visual objective requires its own single application effect");
-                    ensure!(!observed.iter().any(|c|c.offer.label==query&&c.offer.capability!=Capability::Read),
+                    ensure!(!observed.iter().any(|c|super::same_label(&c.offer.label,&query)&&c.offer.capability!=Capability::Read),
                         "native control exists; visual fallback refused");
                     if remote{
                         ensure!(std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_none(),"visual uploads disabled");
                     }
                     let binding=acceptance.as_ref().and_then(|contract|contract.effect_binding(&query,Some(&witness)));
+                    // A click that covers its clause is accepted only if every word of the clause is explained.
+                    let settled=if let Some((contract,_))=acceptance.as_ref().zip(binding){
+                        let anchors=[context.as_slice(),row_label.as_deref().as_slice()].concat();
+                        objective.settle(contract,&[Act{kind:Kind::Press,label:&query,value:Some(&witness)}],&labels_of(&observed,false),&anchors,true)?
+                    }else{vec![]};
                     objective.progress(Progress::ActionProposed);
                     task.approve(&format!("Approve visual target and independent outcome witness? Confirm coverage of any displayed original requirement. {}",crate::approval::display_json(
-                        &json!({"instruction":request.intent,"target":query,"witness":witness,"remote":remote,"row_label":row_label,
+                        &json!({"instruction":intent,"target":query,"witness":witness,"remote":remote,"row_label":row_label,
                             "requirement":binding.map(|(_,requirement)|requirement)}))?))?;
                     objective.progress(Progress::ActionApproved);
                     let stages=[ScheduledStage{id:"visual-effect",dependencies:&[],condition:None,after:None,exact_effect:true}];
@@ -720,148 +846,78 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     ensure!(skipped==0&&completed==1&&schedule.verified_stages(completed)==1,
                         "approved visual effect did not verify");
                     vision_calls=calls;
-                    if let Some((contract,(id,_)))=acceptance.as_ref().zip(binding){objective.accept_evidence(contract,&[id])?;}
+                    if let Some(contract)=&acceptance{objective.accept_evidence(contract,&settled)?;}
                     actions=1;
                     first_effect=Some(start.elapsed().as_micros());
                     return Ok(());
                 }
-                NativeObjective::Abstain{} if verified.is_empty()&&!planning.exhausted()
-                    &&request.browser.is_none()&&desktop_source.is_none()&&research.is_none()
-                    &&!goal_agent::names_text_output(&request.intent)&&observed.iter().any(|control|
-                        control.offer.capability==Capability::Read&&control.offer.label!="Document text")=>(Vec::new(),false),
+                // Nothing in the window has the answer's name. Its text may still hold it.
+                NativeObjective::Abstain{} if verified.is_empty()&&!planning.exhausted()&&!answers.is_empty()
+                    &&acceptance.as_ref().is_some_and(|contract|!contract.has_other())
+                    &&request.browser.is_none()&&desktop_source.is_none()&&research.is_none()=>(Vec::new(),false),
                 _=>{
                     objective.unsupported();
                     anyhow::bail!("planner abstained; objective unsupported or ambiguous");
                 },
             };
-            let mut read_witnesses=BTreeMap::new();
-            if goals.is_empty()||goals.iter().any(|goal|matches!(goal,NativeGoal::Read{label,..} if label!="Document text")){
-                ensure!(!follow_up&&goals.iter().all(|goal|matches!(goal,NativeGoal::Read{..})),
-                    "semantic reads require a complete read-only objective");
-                ensure!(!planning.exhausted(),"native semantic review planning budget exhausted");
-                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-                let mut observations=Vec::new();
-                for control in fresh.iter().filter(|c|c.offer.capability==Capability::Read){
-                    let (Target::Uia(target),Some(text))=(&control.target,&control.value) else{continue;};
-                    if !valid_label(text)||fresh.iter().filter(|other|other.offer.capability==Capability::Read
-                        &&other.offer.label==control.offer.label).count()!=1{continue;}
-                    let observation=Observation{role:Some(target.role),accessible_name:target.name.clone(),
-                        automation_id:target.automation_id.clone(),..Observation::text(observations.len()+1,&control.offer.label,text)};
-                    if [&observation.accessible_name,&observation.automation_id].iter()
-                        .any(|value|value.len()>160||value.chars().any(char::is_control)){continue;}
-                    read_witnesses.insert(observation.label.clone(),(control.target.clone(),text.clone()));
-                    observations.push(observation);
-                    if observations.len()==32{break;}
-                }
-                let contract=acceptance.as_ref().context("native reads require reviewed requirements")?;
-                let requirements=contract.answer_requirements();
-                ensure!(!requirements.is_empty(),"no approved factual requirements for native read");
-                for (_,requirement) in &requirements{
-                    let labels:Vec<_>=goals.iter().map(NativeGoal::label).collect();
-                    if let Some(operation)=super::wording::unsupported_operation(&requirement.excerpt,&labels){
-                        anyhow::bail!("the requirement also asks for an unsupported operation: {operation}");
-                    }
-                }
-                // Only one read can be exported by this adapter. The approved
-                // output applies whether or not the planner repeated it.
-                let output=contract.delivery().and_then(|(_,r)|r.destination.as_deref());
-                ensure!(goals.iter().filter_map(NativeGoal::output).all(|path|Some(path)==output),
-                    "native read proposed a destination outside the approved objective");
-                ensure!(output.is_none()||goals.len()<=1,"native export requires one factual read");
-                let review=ReadReview{intent:request.intent.clone(),source:request.desktop.as_ref().unwrap().label.clone(),
-                    proposed_labels:goals.iter().map(|goal|goal.label().to_owned()).collect(),observations,requirements};
-                review.validate()?;
-                task.approve(&format!("Send the approved instruction and control labels with the exact short read-only observations to {}? {}",
-                    crate::planner::planning_destination()?,crate::approval::display_json(&review)?))?;
-                planning.charge("read_review")?;
-                let reply=worker::read_review(&review,cancel)?;
-                let labels=in_request_order(&review.resolve(&reply)?);
-                if labels.is_empty(){
-                    objective.unsupported();
-                    anyhow::bail!("the observed native controls do not establish the requested answer");
-                }
-                ensure!(output.is_none()||labels.len()==1,"a native text export requires one reviewed factual read");
-                // The proof rests on observed text, so it is never learned.
-                if let Some(memory)=objective.memory(){memory.forget();}
-                non_document_semantic_reads+=labels.len();
-                goals=labels.into_iter().map(|label|NativeGoal::Read{label:label.to_owned(),output:output.map(str::to_owned)}).collect();
+            // A read the planner named but the window does not is left to the final review.
+            goals.retain(|goal|!matches!(goal,NativeGoal::Read{..})||resolve(&observed,goal).is_ok());
+            if let Some(path)=delivery.as_deref().filter(|_|output.is_none()){
+                // The approved delivery applies whether or not the planner repeated it.
+                let mut sources=goals.iter_mut().filter_map(|goal|match goal{
+                    NativeGoal::Read{output,..}|NativeGoal::EditDocument{output,..}=>Some(output),_=>None});
+                if let (Some(only),None)=(sources.next(),sources.next()){only.get_or_insert_with(||path.to_owned());}
             }
-            ensure!(verified.len()+goals.len()<=4,"native objective total control budget");
-            let mut outputs=goals.iter().filter_map(NativeGoal::output);
-            if let Some(path)=outputs.next(){
-                ensure!(output.is_none()&&outputs.next().is_none()&&goal_agent::names_output(&request.intent,path),
-                    "invalid or repeated native objective output");
-                if let Some(contract)=&acceptance{
-                    ensure!(contract.delivery().and_then(|(_,r)|r.destination.as_deref())==Some(path),
-                        "native objective output is outside its approved delivery requirement");
-                }
+            for (index,goal) in goals.iter().enumerate(){
+                let Some(path)=goal.output() else{continue;};
+                ensure!(output.is_none()&&goal_agent::names_output(intent,path),"invalid or repeated native objective output");
+                ensure!(acceptance.is_none()||delivery.as_deref()==Some(path),"native objective output is outside its approved delivery requirement");
+                output=Some((path.to_owned(),verified.len()+index));
             }
             objective.progress(Progress::ActionProposed);
-            // Tie each change to the clause that asked for it, in every review mode.
-            let changes=goals.iter().filter(|goal|!matches!(goal,NativeGoal::Read{..})).count();
-            let bound=acceptance.as_ref().filter(|_|changes==goals.len()&&changes>0).and_then(|contract|{
-                let bound=contract.bind_effects(goals.iter().map(|goal|match goal{
-                    NativeGoal::Fill{source:NativeSource::PublicResearch{},..}|NativeGoal::EditDocument{..}=>None,
-                    goal=>Some((goal.label(),goal.literal())),
-                }))?;
-                goals.iter().zip(bound).map(|(goal,(id,requirement))|{
-                    let control=resolve(&observed,goal).ok()?;
-                    let Target::Uia(target)=&control.target else{return None;};
-                    Some((id,control.target.clone(),json!({"requirement":requirement,"effect":goal,"target":target})))
-                }).collect::<Option<Vec<_>>>()
-            });
-            if let Some((contract,bound))=acceptance.as_ref().zip(bound.as_ref()){
-                effects.extend(bound.iter().map(|(id,..)|*id));
-                if !follow_up{
-                    let done:Vec<_>=verified.iter().map(|(goal,..)|goal).chain(&goals).map(|goal|(goal.label(),goal.literal())).collect();
-                    let missed=contract.unfinished(&effects,&done,observed.iter()
-                        .filter(|control|control.offer.capability!=Capability::Read).map(|control|control.offer.label.as_str()));
-                    ensure!(missed.is_none(),"the plan leaves part of its requirement undone: {}",missed.unwrap_or_default());
-                }
-            }else if changes>0{unbound=true;}
-            // File, page or window values are read later, so their exact write
-            // keeps its own review.
-            let batch=native_review&&bound.is_some()&&goals.iter().all(|goal|matches!(goal,
-                NativeGoal::Fill{source:NativeSource::Literal{..},..}|NativeGoal::Checkbox{..}|NativeGoal::Select{..}));
-            if let Some(bound)=&bound{
-                let prompt=if batch{
-                    "Authorize these exact changes in the selected Windows application? Confirm that the listed changes together fully satisfy each matching original requirement."
-                }else{
-                    "Approve these Windows outcome requirements? Confirm that the listed changes together fully satisfy each matching original requirement. Each exact mutation still needs approval."
-                };
-                task.approve(&format!("{prompt} {}",crate::approval::display_json(&json!({
-                    "instruction":request.intent,"window":window,"process_created":epoch,
-                    "actions":bound.iter().map(|(_,_,detail)|detail).collect::<Vec<_>>() }))?))?;
-            }else{
-                let prompt=format!("Approve these Windows outcome requirements? Each exact mutation still needs approval. {}",
-                    crate::approval::display_json(&json!({"instruction":request.intent,"requirements":goals}))?);
-                if changes==0{objective.review(Permission::Interpret,&prompt)?;}else{task.approve(&prompt)?;}
+            // Every word of the governing clauses is explained before anything changes.
+            let changes:Vec<&NativeGoal>=goals.iter().filter(|goal|!matches!(goal,NativeGoal::Read{..})).collect();
+            let acts:Vec<Act<'_>>=changes.iter().filter_map(|goal|goal.act(intent)).collect();
+            let mut requirements=vec![None;changes.len()];
+            if let Some(contract)=acceptance.as_ref().filter(|_|!changes.is_empty()){
+                let all:Vec<Act<'_>>=verified.iter().map(|done|&done.goal).chain(&goals).filter_map(|goal|goal.act(intent)).collect();
+                objective.settle(contract,&all,&labels_of(&observed,false),&context,!follow_up)?;
+                requirements=contract.bind_effects(&acts).context("a change no longer matches the request")?.into_iter().map(|(_,requirement)|Some(requirement)).collect();
             }
-            for (index,goal) in goals.into_iter().enumerate(){
+            let targets:Option<Vec<Target>>=changes.iter().map(|goal|resolve(&observed,goal).ok().map(|control|control.target.clone())).collect();
+            let detail:Vec<Value>=changes.iter().zip(&requirements).enumerate().map(|(index,(goal,requirement))|json!({"requirement":requirement,"effect":goal,
+                "target":targets.as_ref().and_then(|all|match &all[index]{Target::Uia(target)|Target::DocumentValue(target)=>Some(target),_=>None})})).collect();
+            // Text from a file, page or window is read later, so without the
+            // instruction's own authority its exact write keeps a separate review.
+            let stated=changes.iter().all(|goal|matches!(goal,NativeGoal::Fill{source:NativeSource::Literal{..},..}
+                |NativeGoal::Checkbox{..}|NativeGoal::Select{..}|NativeGoal::Press{..}));
+            let instructed=acceptance.is_some()&&targets.is_some()&&acts.len()==changes.len()&&objective.instructed(&acts,true)?;
+            let batch=instructed||native_review&&acceptance.is_some()&&!changes.is_empty()&&targets.is_some()&&stated;
+            if batch{
+                if !instructed{task.approve(&format!("Authorize these exact changes in the selected Windows application? {}Review each action and its matching original requirement. {}",
+                    objective.repeat_warning(&acts),crate::approval::display_json(&json!({"instruction":intent,"window":window,"process_created":epoch,"actions":detail}))?))?;}
+            }else{
+                let prompt=format!("Approve these Windows outcome requirements? {}Each exact mutation still needs approval. {}",
+                    if changes.is_empty(){""}else{"Confirm that the listed changes together fully satisfy each matching original requirement. "},
+                    crate::approval::display_json(&json!({"instruction":intent,"window":window,"process_created":epoch,"requirements":goals,"actions":detail}))?);
+                if changes.is_empty(){objective.review(Permission::Interpret,&prompt)?;}else{task.approve(&prompt)?;}
+            }
+            for goal in &goals{
                 let slot=objective.require(if matches!(goal,NativeGoal::Read{..}){Criterion::Answer}else{Criterion::ObservedOutcome});
-                if let Some(path)=goal.output(){
-                    ensure!(output.is_none(),"native objective supports one output");
-                    output=Some((path.to_owned(),verified.len()));
-                }
-                ensure!(!verified.iter().any(|(prior,..)|prior.label()==goal.label()),"planner repeated a verified target");
+                let reviewed=batch.then(||changes.iter().position(|change|std::ptr::eq(*change,goal))).flatten()
+                    .and_then(|index|targets.as_ref().map(|all|&all[index]));
                 let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-                let control=resolve(&fresh,&goal)?;
-                if let Some(bound)=&bound{
-                    ensure!(control.target==bound[index].1,"reviewed native target changed before dispatch");
-                }
+                let control=resolve(&fresh,goal)?;
+                ensure!(reviewed.is_none_or(|target|*target==control.target),"reviewed native target changed before dispatch");
                 objective.progress(Progress::TargetIdentified);
                 if matches!(control.target,Target::Document(_)|Target::DocumentValue(_)){
-                    task.approve("Read the selected native document for exact before-and-after verification?")?;
+                    objective.review(Permission::Observe,"Read the selected native document for exact before-and-after verification?")?;
                 }
                 let before=value_of(&mut exec,control)?;
-                if let Some((reviewed_target,reviewed_text))=read_witnesses.get(goal.label()){
-                    ensure!(&control.target==reviewed_target&&&before==reviewed_text,
-                        "native read identity or text changed after semantic review");
-                }
                 let mut source_witness=None;
                 let mut file_witness=None;
                 let mut native_witness=None;
-                let expected=match &goal{
+                let expected=match goal{
                     NativeGoal::Fill{source:NativeSource::PublicResearch{},..}=>{
                         let source=research.as_ref().context("no verified public research source")?;
                         source.expected.to_owned()
@@ -871,7 +927,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         let scope=Workspace::open(workspace)?;
                         let read=Action::Read{path:path.clone()};
                         let file_policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
-                        ensure!(goal_agent::names_output(&request.intent,path),"native source file is not named in the objective");
+                        ensure!(goal_agent::names_output(intent,path),"native source file is not named in the objective");
                         objective.review(Permission::Source(path),&format!("Read this approved source file for the native destination? {}",
                             crate::approval::display_json(&json!({"workspace":scope.root(),"path":path}))?))?;
                         let text=worker::action(&scope,file_policy,&read,cancel)?["text"].as_str()
@@ -882,8 +938,8 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }
                     NativeGoal::Fill{source:NativeSource::BrowserText{label},..}=>{
                         ensure!(labels.iter().filter(|item|*item==label).count()==1,"browser source label absent or ambiguous");
-                        let browser=&mut *page.as_deref_mut().context("no approved browser source")?.dispatch;
-                        let current:Vec<BrowserControl>=serde_json::from_value(browser(&BrowserAction::InspectControls{})?["controls"].clone())?;
+                        let page=page.as_deref_mut().context("no approved browser source")?;
+                        let current=page_texts(page)?;
                         let mut found=current.iter().filter(|c|matches!(c.kind,ControlKind::Text)&&c.label==*label);
                         let element=found.next().context("approved browser source disappeared")?;
                         ensure!(found.next().is_none(),"approved browser source is ambiguous");
@@ -891,7 +947,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         let read=BrowserAction::Read{id:element.selector.clone(),expected:element.text.clone()};
                         objective.review(Permission::Observe,&format!("Read exact browser text for the approved native destination? {}",
                             crate::approval::display_json(&json!({"label":label,"operation":read}))?))?;
-                        browser(&read)?;
+                        (page.dispatch)(&read)?;
                         source_witness=Some(read);
                         element.text.clone()
                     }
@@ -899,17 +955,17 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         let scope=desktop_source.as_ref().context("no approved Windows source")?;
                         ensure!(source_offers.as_ref().is_some_and(|offer|offer.labels.iter().filter(|s|*s==label).count()==1),
                             "Windows source label was absent or ambiguous at planning");
-                        let check=NativeGoal::Read{label:label.clone(),output:None};
+                        let probe=NativeGoal::Read{label:label.clone(),output:None};
                         let controls=scope.controls(&mut exec,documents)?;
-                        let source=resolve(&controls,&check)?;
-                        task.approve(&format!("Read this exact Windows source control for the approved destination? {}",
+                        let source=resolve(&controls,&probe)?;
+                        objective.review(Permission::Observe,&format!("Read this exact Windows source control for the approved destination? {}",
                             crate::approval::display_json(&json!({"source":scope.window,"label":label,"destination":window}))?))?;
                         let current=scope.controls(&mut exec,documents)?;
-                        let live=resolve(&current,&check)?;
+                        let live=resolve(&current,&probe)?;
                         ensure!(live.target==source.target,"Windows source control changed during approval");
                         let text=value_of(&mut exec,live)?;
                         transfer_value(&text)?;
-                        native_witness=Some((scope,check,live.target.clone()));
+                        native_witness=Some((scope,probe,live.target.clone()));
                         text
                     }
                     NativeGoal::EditDocument{edit,..}=>{
@@ -919,14 +975,16 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     }
                     NativeGoal::Checkbox{checked,..}=>if *checked{"1".into()}else{"0".into()},
                     NativeGoal::Select{..}=>"1".into(),
+                    NativeGoal::Press{expect,..}=>expect.clone().unwrap_or_default(),
                     NativeGoal::Read{label,..}=>{
                         reads.push(json!({"label":label,"text":before}));
                         first_effect.get_or_insert_with(||start.elapsed().as_micros());
                         before.clone()
                     }
                 };
-                if before!=expected{
-                    let action=match (&goal,&control.target){
+                let press=matches!(goal,NativeGoal::Press{..});
+                if press||before!=expected{
+                    let action=match (goal,&control.target){
                         (NativeGoal::Fill{..},Target::Uia(target)|Target::DocumentValue(target))|
                         (NativeGoal::EditDocument{..},Target::DocumentValue(target))=>Action::DesktopUiaSetValue{
                             target:target.clone(),expected:before.clone(),value:expected.clone(),expected_after:None},
@@ -937,19 +995,21 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                             Action::DesktopUiaToggle{target:target.clone(),expected:before=="1",value:*checked}
                         }
                         (NativeGoal::Select{..},Target::Uia(target))=>Action::DesktopUiaSelect{target:target.clone()},
+                        (NativeGoal::Press{..},Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone()},
                         _=>anyhow::bail!("unsupported native mutation"),
                     };
                     let approval=if matches!(control.target,Target::DocumentValue(_)){
                         "Approve exact native action using the document text provider (formatting may change)?"
                     }else{"Approve exact native action?"};
                     if !batch{
-                        task.approve(&format!("{approval} {}",crate::approval::display_json(&action)?))?;
+                        task.approve(&format!("{approval} {}{}",goal.act(intent).as_ref().map_or("",|act|objective.repeat_warning(std::slice::from_ref(act))),
+                            crate::approval::display_json(&action)?))?;
                     }else{
                         println!("{}",json!({"event":"native_action_authorized","action_sha256":hash(&serde_json::to_value(&action)?)?}));
                     }
                     objective.progress(Progress::ActionApproved);
                     let after_review=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-                    let rechecked=resolve(&after_review,&goal)?;
+                    let rechecked=resolve(&after_review,goal)?;
                     ensure!(rechecked.target==control.target&&value_of(&mut exec,rechecked)?==before,
                         "native control changed while approval was pending");
                     if let Some(read)=source_witness{(page.as_deref_mut().context("no approved browser source")?.dispatch)(&read)?;}
@@ -957,9 +1017,9 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         ensure!(worker::action(&scope,policy,&read,cancel)?["text"].as_str()==Some(expected.as_str()),
                             "approved source file changed before native dispatch");
                     }
-                    if let Some((scope,check,target))=native_witness{
+                    if let Some((scope,probe,target))=native_witness{
                         let current=scope.controls(&mut exec,documents)?;
-                        let live=resolve(&current,&check)?;
+                        let live=resolve(&current,&probe)?;
                         ensure!(live.target==target&&value_of(&mut exec,live)?==expected,
                             "approved Windows source changed before native dispatch");
                     }
@@ -967,76 +1027,164 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                         ensure!((source.reread)()?==source.expected,
                             "public research changed before native dispatch");
                     }
+                    if press{
+                        // The press may replace what was filled in, so confirm that first.
+                        confirm(&mut verified,true,&after_review,&mut exec,objective)?;
+                        if let Some(act)=goal.act(intent){objective.note_press(&act)?;}
+                    }
+                    objective.recheck(page.as_deref_mut().map(|page|&mut *page.dispatch))?;
                     Coordinator::verified_mutation(Some(objective),||{
                         ensure!(exec(&action)?["verified"]==true,"native dispatch was not verified");
+                        if let NativeGoal::Press{expect,label}=goal{
+                            let after=await_press(&mut ||inventory(&mut exec,&window,epoch,hosted.as_ref(),documents),&after_review,expect.as_deref(),cancel)?;
+                            let old:BTreeSet<_>=shown(&after_review).into_iter().collect();
+                            let news:Vec<&str>=shown(&after).into_iter().filter(|item|!old.contains(item)).filter_map(|(label,_,value)|value.filter(|v|!v.is_empty()).or(Some(label))).take(8).collect();
+                            println!("{}",json!({"event":"native_press_observed","label":label,"changed":true}));
+                            let failure=news.iter().find(|text|goal_agent::reports_failure(text));
+                            ensure!(expect.is_some()||failure.is_none(),"after pressing {label} the window reports a problem: {}",failure.unwrap_or(&""));
+                            reads.push(json!({"pressed":label,"window_now_shows":news}));
+                        }
                         Ok(())
                     })?;
                     actions+=1;
                     if request.learn{reusable.push(reusable_edit(&action));}
                     first_effect.get_or_insert_with(||start.elapsed().as_micros());
                 }
-                requirements.push(slot);
-                verified.push((goal,expected,control.target.clone()));
+                if press{objective.verify(slot);}
+                verified.push(Checked{goal:goal.clone(),value:expected,target:control.target.clone(),slot,sealed:press});
                 println!("{}",json!({"event":"native_objective_step_checked","requirements_checked":verified.len(),"verified_actions":actions}));
             }
             if research.is_some(){break;}
-            let current=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-            let revealed=current.iter().any(|c|c.offer.capability!=Capability::Read
-                &&!observed.iter().any(|prior|prior.offer.label==c.offer.label)
-                &&!verified.iter().any(|(goal,..)|goal.label()==c.offer.label));
-            observed=current;
-            if !revealed&&!follow_up{break;}
+            observed=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+            // The plan accounts for the whole request, or says that more must follow.
+            if !follow_up{break;}
             println!("{}",json!({"event":"native_objective_replan","verified_requirements":verified.len()}));
         }
+        // Give the application time to react before its outcome counts.
+        if actions>0{
+            let mut last=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+            for _ in 0..8{
+                cancel.check()?;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                let now=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                let quiet=shown(&now)==shown(&last);
+                last=now;
+                if quiet{break;}
+            }
+        }
         let final_state=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-        for ((goal,witness,target),slot) in verified.iter().zip(&requirements){
-            let control=resolve(&final_state,goal)?;
-            ensure!(control.target==*target&&value_of(&mut exec,control)?==*witness,"final native outcome or target changed");
-            objective.verify(*slot);
-        }
-        if let Some(contract)=acceptance.as_ref().filter(|_|!verified.is_empty()&&non_document_semantic_reads==verified.len()){
-            task.approve(&format!("Confirm that these freshly reread values answer every approved Windows requirement? {}",
-                crate::approval::display_json(&json!({"requirements":contract.answer_requirements(),"reads":reads}))?))?;
-        }
+        confirm(&mut verified,false,&final_state,&mut exec,objective)?;
         if actions==0{
             if let Some(source)=research.as_mut(){
                 ensure!((source.reread)()?==source.expected,"public research changed before final verification");
             }
         }
         reusable_complete=verified.len()==reusable.len();
-        if let Some((path,index))=output{
-            let (goal,expected,target)=&verified[index];
-            let delivery=objective.require(Criterion::Delivery);
-            goal_agent::save_verified_output(workspace,&request.intent,&path,expected,objective,||{
-                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
-                let control=resolve(&fresh,goal)?;
-                ensure!(control.target==*target,"output source control changed");
-                value_of(&mut exec,control)
-            })?;
-            objective.verify(delivery);
-            output_verified=true;
-        }
-        if research.is_none(){
-            for read in &reads{objective.read(read.clone());}
-            if exact_local_objective{
-                objective.accept_original();
-            }else if let Some(contract)=&acceptance{
-                if !unbound&&!effects.is_empty(){
-                    let done:Vec<_>=verified.iter().map(|(goal,..)|(goal.label(),goal.literal())).collect();
-                    match contract.unfinished(&effects,&done,final_state.iter()
-                        .filter(|control|control.offer.capability!=Capability::Read).map(|control|control.offer.label.as_str())){
-                        None=>objective.accept_evidence(contract,&effects.iter().copied().collect::<Vec<_>>())?,
-                        Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","remaining":label})),
+        if let Some(contract)=acceptance.as_ref().filter(|_|research.is_none()&&!exact_local_objective){
+            let done:Vec<Act<'_>>=verified.iter().filter_map(|done|done.goal.act(intent)).collect();
+            let settled=objective.settle(contract,&done,&labels_of(&final_state,false),&context,contract.has_other())?;
+            if !settled.is_empty(){objective.accept_evidence(contract,&settled)?;}
+            let answers=contract.answer_requirements();
+            if !answers.is_empty(){
+                let read=|done:&&Checked|matches!(done.goal,NativeGoal::Read{..});
+                let names:Vec<&str>=verified.iter().filter(read).map(|done|done.goal.label()).collect();
+                let document=verified.iter().any(|done|read(&done)&&done.goal.label()=="Document text");
+                let named=labels_of(&final_state,true);
+                let mut accepted=Vec::new();
+                let mut open:Vec<(u8,AcceptanceRequirement)>=Vec::new();
+                for (id,requirement) in &answers{
+                    let mut acts:Vec<Act<'_>>=names.iter().filter(|label|wording::names(&requirement.excerpt,label)).map(|label|Act{kind:Kind::Read,label,value:None}).collect();
+                    if let Some(word)=document.then(||wording::document_word(&requirement.excerpt)).flatten(){acts.push(Act{kind:Kind::Read,label:word,value:None});}
+                    match wording::account(&requirement.excerpt,&acts,&named,&context){
+                        Reading::Full if !acts.is_empty()=>accepted.push(*id),
+                        Reading::Missing(name) if !names.is_empty()=>anyhow::bail!("part of the question is not answered: {name}"),
+                        _=>open.push((*id,requirement.clone())),
                     }
                 }
-                if !verified.is_empty()&&non_document_semantic_reads==verified.len(){
-                    let mut accepted:Vec<_>=contract.answer_requirements().into_iter().map(|(id,_)|id).collect();
-                    if let Some((id,_))=contract.delivery().filter(|_|output_verified){
-                        accepted.push(id);
+                let mut extra:Option<Checked>=None;
+                if !open.is_empty(){
+                    // The wording is not fully explained by what was read. Ask for exact
+                    // proof in the observed text instead of assuming the plan was right.
+                    let mut observations=Vec::new();
+                    for control in final_state.iter().filter(|c|c.offer.capability==Capability::Read){
+                        let (Target::Uia(target),Some(text))=(&control.target,&control.value) else{continue;};
+                        if !valid_label(text)||final_state.iter().filter(|other|other.offer.capability==Capability::Read
+                            &&other.offer.label==control.offer.label).count()!=1{continue;}
+                        let observation=Observation{role:Some(target.role),accessible_name:target.name.clone(),
+                            automation_id:target.automation_id.clone(),..Observation::text(observations.len()+1,&control.offer.label,text)};
+                        if [&observation.accessible_name,&observation.automation_id].iter()
+                            .any(|value|value.len()>160||value.chars().any(char::is_control)){continue;}
+                        observations.push(observation);
+                        if observations.len()==32{break;}
                     }
+                    let review=ReadReview{intent:intent.to_owned(),source:application.clone(),
+                        proposed_labels:names.iter().filter(|label|**label!="Document text").take(4).map(|label|label.to_string()).collect(),
+                        observations,requirements:open.clone()};
+                    if review.validate().is_err()||planning.exhausted(){
+                        objective.unsupported();
+                        anyhow::bail!("the observed native controls do not establish the requested answer");
+                    }
+                    objective.review(Permission::Answer,&format!("Send the approved instruction and control labels with the exact short read-only observations to {}? {}",
+                        crate::planner::planning_destination()?,crate::approval::display_json(&review)?))?;
+                    planning.charge("read_review")?;
+                    let reply=worker::read_review(&review,cancel)?;
+                    let proven=review.resolve(&reply)?;
+                    if proven.is_empty(){
+                        objective.unsupported();
+                        anyhow::bail!("the observed native controls do not establish the requested answer");
+                    }
+                    for (id,_) in &proven{
+                        // Every value the question names must be part of its answer.
+                        let clause=&open.iter().find(|(answer,_)|answer==id).context("unknown answer requirement")?.1.excerpt;
+                        if let Some(missed)=named.iter().find(|name|wording::names(clause,name)&&!names.contains(name)&&!proven.values().any(|label|label==*name)){
+                            anyhow::bail!("the answer does not cover {missed}");
+                        }
+                    }
+                    // Only what proves an answer is reported, freshly reread.
+                    let current=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                    for label in in_request_order(&proven){
+                        let goal=NativeGoal::Read{label:label.to_owned(),output:None};
+                        let (old,new)=(resolve(&final_state,&goal)?,resolve(&current,&goal)?);
+                        ensure!(old.target==new.target&&old.value==new.value,"native read identity or text changed after semantic review");
+                        let text=new.value.clone().context("missing native value")?;
+                        if !reads.iter().any(|read:&Value|read["label"]==*label){reads.push(json!({"label":label,"text":text}));}
+                        extra=Some(Checked{goal,value:text,target:new.target.clone(),slot:0,sealed:false});
+                    }
+                    if delivery_of(contract).is_some()&&output.is_none(){ensure!(proven.values().collect::<BTreeSet<_>>().len()==1,"a native text export requires one reviewed factual read");}
+                    accepted.extend(proven.keys().copied());
+                    // The proof rests on observed text, so it is never learned.
+                    if let Some(memory)=objective.memory(){memory.forget();}
+                }
+                if let (Some(path),None,Some(extra))=(delivery_of(contract),&output,extra){
+                    output=Some((path.to_owned(),verified.len()));
+                    verified.push(extra);
+                }
+                if !accepted.is_empty(){
+                    objective.review(Permission::Interpret,&format!("Confirm that these freshly reread values answer every approved Windows requirement? {}",
+                        crate::approval::display_json(&json!({"requirements":answers,"matched_requirement_ids":accepted,"reads":reads}))?))?;
                     objective.accept_evidence(contract,&accepted)?;
                 }
             }
+        }
+        if let Some((path,index))=output{
+            let Checked{goal,value,target,..}=&verified[index];
+            let slot=objective.require(Criterion::Delivery);
+            goal_agent::save_verified_output(workspace,intent,&path,value,objective,||{
+                let fresh=inventory(&mut exec,&window,epoch,hosted.as_ref(),documents)?;
+                let control=resolve(&fresh,goal)?;
+                ensure!(control.target==*target,"output source control changed");
+                let text=value_of(&mut exec,control)?;
+                objective.recheck(page.as_deref_mut().map(|page|&mut *page.dispatch))?;
+                Ok(text)
+            })?;
+            objective.verify(slot);
+            if let Some((contract,(id,_)))=acceptance.as_ref().and_then(|contract|contract.delivery().map(|delivery|(contract,delivery))){
+                objective.accept_evidence(contract,&[id])?;
+            }
+        }
+        if research.is_none(){
+            for read in &reads{objective.read(read.clone());}
+            if exact_local_objective{objective.accept_original();}
         }
         Ok(())
     };
@@ -1081,9 +1229,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
 
 /// Read one uniquely labelled text in the selected window, twice.
 #[cfg(windows)]
-pub(super) fn observe_text(offer:&DesktopOffer,label:&str,cancel:&Cancel,objective:&Coordinator<'_>)->Result<String>{
-    objective.review(Permission::Observe,&format!("Read this one labelled control in the selected Windows application, to decide the condition? {}",
-        crate::approval::display_json(&json!({"window":offer.window,"label":label}))?))?;
+pub(super) fn observe_text(offer:&DesktopOffer,label:&str,cancel:&Cancel)->Result<String>{
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
     let mut exec=|action:&Action|{cancel.check()?;worker.action(action,policy,cancel)};
@@ -1098,15 +1244,14 @@ pub(super) fn observe_text(offer:&DesktopOffer,label:&str,cancel:&Cancel,objecti
     let scope=DesktopReadScope{window,epoch,hosted};
     let mut observe=||->Result<String>{
         let controls=scope.controls(&mut exec,false)?;
-        let mut matches=controls.iter().filter(|control|control.offer.label==label);
+        let mut matches=controls.iter().filter(|control|super::same_label(&control.offer.label,label)&&control.offer.capability!=Capability::Press);
         let control=matches.next().context("condition label is absent from the selected application")?;
-        ensure!(matches.next().is_none()&&matches!(control.offer.capability,Capability::Read|Capability::Edit),
+        ensure!(matches.next().is_none()&&control.offer.capability!=Capability::Select,
             "condition label is ambiguous or has no text to compare");
         value_of(&mut exec,control)
     };
     let text=observe()?;
     ensure!(observe()?==text,"condition value changed while it was read");
-    objective.observe();
     Ok(text)
 }
 
@@ -1268,7 +1413,7 @@ mod tests{
         let mut request=NativeObjectiveQuery{
             intent:"Read the current total".into(),application:"Approved desktop".into(),application_ready:true,
             controls:vec![Offer{label:"CurrentTotal".into(),capability:Capability::Read,semantics:None}],
-            browser_text_labels:vec![],desktop_source:None,public_research_ready:false,verified_requirements:vec![],read_only:false,
+            browser_text_labels:vec![],desktop_source:None,public_research_ready:false,verified_requirements:vec![],read_only:false,rejected:None,
         };
         let wire=serde_json::to_value(&request).unwrap();
         assert!(serde_json::from_value::<NativeObjectiveQuery>(wire).unwrap().application_ready());
