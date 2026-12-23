@@ -505,21 +505,36 @@ struct LiveRequest{
     #[serde(default)] desktop:Option<DesktopOffer>,
     /// Keep listening for further instructions after each one.
     #[serde(default)] stay:bool,
+    /// Show the page in a window the person can watch.
+    #[serde(default)] visible:bool,
 }
 
 /// One review opens the session. It names the place, what may happen without
 /// asking and where the screen text goes.
 fn authorize(task:&goal_agent::ObjectiveSession<'_>,scope:&Value,public:bool)->Result<()>{
     let changes=if public{"type words you said, choose options and use ordinary buttons on this site"}else{"type, choose options and use ordinary buttons there"};
-    task.approve(&format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
-It asks before anything that may send, spend, submit, remove or sign in, and before buttons you did not mention. Password fields are never read. Say or press stop at any time. {}",
-        crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?))
+    let text=format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
+It asks before any button that looks like it sends, spends, submits, removes or signs in, and before buttons you did not mention. Password fields are never read. Say or press stop at any time. {}",
+        crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?);
+    inbox::starting(true);
+    let answer=task.approve(&text);
+    inbox::starting(false);
+    answer
 }
 
 fn serve(surface:&mut dyn Surface,scope:&Value,request:&LiveRequest,cancel:&Cancel)->Result<()>{
     let mut session=Session::default();
     let mut next=request.intent.clone().map(|intent|(intent,Instant::now()));
     let mut opened=false;
+    if next.is_none(){
+        // Review, open the place and connect now, so that the first words run at once.
+        let objective=Coordinator::new("start a Live session".into(),vec!["live"],cancel)?;
+        authorize(objective.session(),scope,surface.public())?;
+        opened=true;
+        surface.observe()?;
+        session.planner=Some(worker::LivePlanner::start(cancel)?);
+        println!("{}",json!({"event":"live_ready"}));
+    }
     loop{
         let (intent,heard)=match next.take(){Some(found)=>found,None=>match inbox::wait(cancel,Duration::from_secs(1800))?{Some(found)=>found,None=>return Ok(())}};
         let budget=cancel.clone().with_planning_limit(super::planning::live_limit()?)?;
@@ -547,7 +562,8 @@ pub(super) fn cli(raw:&[u8],cancel:&Cancel)->Result<()>{
     if let Some(browser)=request.browser.clone(){
         crate::browser::validate_objective_origin(&browser.origin)?;
         let public=crate::browser::public_site(&browser.origin);
-        return goal_agent::with_page(&browser.python,&browser.origin,cancel,None,&mut |page|{
+        return crate::browser::live_session(&browser.python,&browser.origin,request.visible,cancel,&mut |dispatch|{
+            let page=&mut Page{dispatch,opened:false,location:None};
             let mut terms=request.intent.as_deref().map(goal_agent::inventory_terms).unwrap_or_default();
             terms.truncate(64);
             // The session review covers opening this exact page.

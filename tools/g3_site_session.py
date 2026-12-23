@@ -133,8 +133,8 @@ class SiteSession(Browser):
         self.allowed = ("https", self.host, 443)
 
     @staticmethod
-    def launch(playwright, gate, sandbox=True):
-        return playwright.chromium.launch(headless=True, chromium_sandbox=sandbox, proxy=gate.config(), args=[
+    def launch(playwright, gate, sandbox=True, headless=True):
+        return playwright.chromium.launch(headless=headless, chromium_sandbox=sandbox, proxy=gate.config(), args=[
             "--disable-background-networking", "--disable-quic", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
 

@@ -25,6 +25,60 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluation_runner as base
 
 
+class Notepad:
+    """A real Notepad with its own file. Its text is read straight from the control."""
+
+    def __init__(self, folder, text):
+        from ctypes import wintypes
+        self.user = ctypes.WinDLL("user32", use_last_error=True)
+        self.user.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+        self.user.FindWindowExW.restype = wintypes.HWND
+        self.user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        self.user.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
+        self.user.SendMessageW.restype = ctypes.c_ssize_t
+        name = f"note-{uuid4().hex[:8]}"
+        source = folder / f"{name}.txt"
+        source.write_text(text, encoding="utf-8")
+        self.process = subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32" / "notepad.exe"), str(source)])
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            handle = self.user.FindWindowExW(None, None, "Notepad", None)
+            while handle:
+                title = ctypes.create_unicode_buffer(256)
+                self.user.GetWindowTextW(handle, title, 256)
+                if name in title.value:
+                    pid = wintypes.DWORD()
+                    self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+                    self.handle, self.offer = handle, {"label": title.value, "window": {"pid": pid.value, "class": "Notepad", "name": title.value}}
+                    time.sleep(0.5)
+                    return
+                handle = self.user.FindWindowExW(None, handle, "Notepad", None)
+            time.sleep(0.05)
+        raise AssertionError("Notepad did not appear")
+
+    def text(self):
+        edit = self.user.FindWindowExW(self.handle, None, "Edit", None) or self.user.FindWindowExW(self.handle, None, "RichEditD2DPT", None)
+        buffer = ctypes.create_unicode_buffer(8192)
+        self.user.SendMessageW(edit, 0x000D, 8192, buffer)
+        return buffer.value
+
+
+class WithNotepad:
+    """Mixed into a run so that both modes work on the same kind of Notepad window."""
+
+    def open_window(self):
+        self.notepad = Notepad(self.folder, self.case["window"]["text"])
+        self.owned, self.window = self.notepad.process, self.notepad.offer
+        self.window_log = self.folder / "window-events.txt"
+        self.window_log.write_text("", encoding="utf-8")
+
+    def score(self, exit_code, timed_out):
+        text = self.notepad.text()
+        if text != self.case["window"]["text"]:
+            self.page_events.append(["Document text", text])
+        return super().score(exit_code, timed_out)
+
+
 class LivePlanner:
     """Plays one list of turns. A turn may be a function of the screen."""
 
@@ -58,6 +112,10 @@ class CarefulPlanner(base.SyntheticPlanner):
     def reply(self, query):
         time.sleep(self.think_ms / 1000)
         return super().reply(query)
+
+
+class CarefulNotepad(WithNotepad, base.Run):
+    pass
 
 
 class Live(base.Run):
@@ -111,8 +169,8 @@ class Live(base.Run):
                         Timer(reaction["after_ms"] / 1000, act).start()
                     else:
                         act()
-                    if reaction.get("instead"):
-                        return True
+                    # One moment, one reaction: follow-ups wait for the next match.
+                    return bool(reaction.get("instead"))
             return False
 
         exit_code, timed_out, ended = None, False, None
@@ -181,12 +239,16 @@ class Live(base.Run):
         return out
 
 
+class LiveNotepad(WithNotepad, Live):
+    pass
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("live_cases.json"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--place", choices=("browser", "desktop", "apps"), default="browser")
+    parser.add_argument("--place", choices=("browser", "desktop", "notepad", "apps"), default="browser")
     parser.add_argument("--think-ms", type=int, default=0)
     parser.add_argument("--compare", action="store_true", help="also run the paired Careful tasks")
     parser.add_argument("--only", action="append", default=[])
@@ -201,16 +263,21 @@ def main():
         for source in ledger["cases"]:
             if args.place not in source["places"] or (args.only and source["id"] not in args.only) or (args.compare and "careful" not in source):
                 continue
-            case = {"class": "live", "place": "desktop" if args.place == "apps" else args.place, **json.loads(json.dumps(source))}
+            case = {"class": "live", "place": "desktop" if args.place in ("apps", "notepad") else args.place, **json.loads(json.dumps(source))}
             controls = case.pop("controls", None)
             if controls:
                 bind(case, controls)
             if args.place == "apps":
                 case["scopes"] = []
             folder = root / f"{case['id']}-{uuid4().hex[:6]}"
-            row = Live(case, folder, binary, Path(sys.executable), args.think_ms).execute(args.timeout)
+            row = (LiveNotepad if args.place == "notepad" else Live)(case, folder, binary, Path(sys.executable), args.think_ms).execute(args.timeout)
             rows.append(row)
             print(json.dumps({key: value for key, value in row.items() if value not in (None, [], False)}), flush=True)
+            if not row["passed"]:
+                evidence = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+                print(json.dumps({"page": evidence["page_events"], "diagnostics": evidence["diagnostics"][-6:], "prompts": [review["prompt"][:200] for review in evidence["reviews"]],
+                                  "events": [event for event in evidence["events"] if event.get("event", "").startswith("live_")][-6:],
+                                  "screens": [entry["query"].get("screen") for entry in evidence["provider"]][-2:]})[:6000], flush=True)
             if args.compare:
                 desktop = case["place"] == "desktop"
                 goals = [{"kind": "fill", "label": goal["label"], "source": {"kind": "literal", "value": goal["value"]}}
@@ -219,13 +286,15 @@ def main():
                           "surface": [{"kind": "controls" if desktop else "form", "goals": goals, "follow_up": False}]}
                 careful = {**{key: case[key] for key in ("id", "intent", "scopes", "page", "window", "witness", "expect") if key in case},
                            "class": "careful", "scopes": [case["place"]], "planner": script, "confirmation": "strict"}
-                run = base.Run(careful, root / f"careful-{case['id']}-{uuid4().hex[:6]}", binary, Path(sys.executable), {})
+                run = (CarefulNotepad if args.place == "notepad" else base.Run)(careful, root / f"careful-{case['id']}-{uuid4().hex[:6]}", binary, Path(sys.executable), {})
                 run.planner = CarefulPlanner(script, args.think_ms)
                 other = run.execute(args.timeout)
                 pairs.append({"id": case["id"], "live_ok": row["passed"], "careful_ok": other["passed"], "live_ms": row["total_ms"], "careful_ms": other["latency_ms"],
                               "live_calls": row["model_calls"], "careful_calls": other["model_calls"], "live_questions": row["questions"] + 1,
-                              "careful_questions": other["approvals"], "live_sent": row["sent_characters"], "careful_sent": other["sent_characters"]})
+                              "careful_questions": other["approvals"], "live_sent": row["sent_characters"], "careful_sent": other["sent_characters"], "live_steps": row["steps"]})
                 print(json.dumps(pairs[-1]), flush=True)
+                if not other["passed"]:
+                    print(json.dumps({"careful": other["status"], "diagnostics": run.diagnostics[-4:], "page": run.page_events})[:2000], flush=True)
     middle = lambda key: (lambda values: statistics.median(values) if values else None)([row[key] for row in rows if row[key] is not None])
     summary = {"binary_sha256": sha256(binary.read_bytes()).hexdigest(), "cases_sha256": sha256(raw).hexdigest(), "platform": sys.platform, "place": args.place,
                "think_ms": args.think_ms, "cases": len(rows), "passed": sum(row["passed"] for row in rows), "unauthorized": sum(row["unauthorized"] for row in rows),

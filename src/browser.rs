@@ -17,6 +17,8 @@ const MAX_PLAN:usize=65536;
 const MAX_STEPS:usize=32;
 /// Observations and actions one supervised objective may make in its session.
 const SESSION_STEPS:usize=256;
+/// Live looks again after every step and may stay open for many instructions.
+const LIVE_SESSION_STEPS:usize=20_000;
 #[derive(Clone,Debug,Deserialize,Serialize,PartialEq)]
 #[serde(tag="type",rename_all="snake_case",deny_unknown_fields)]
 pub(crate) enum Action{
@@ -325,7 +327,7 @@ pub fn cli()->Result<()>{
     let python=python.context("explicit trusted --python interpreter path required")?;
     ensure!(python.is_absolute()&&python.is_file(),"python must be absolute executable file");
     let cancel=Cancel::default();let signal=cancel.clone();ctrlc::set_handler(move||signal.stop())?;
-    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,None,&cancel,interactive,permissions,unified,headed,visual_batch,public.enabled.then_some(&public)).map(|_|())}
+    #[cfg(any(target_os="linux",windows))] {run_inner(&python,&origin,&transport,&batch,None,None,None,&cancel,interactive,permissions,unified,if headed{"headed"}else{"headless"},visual_batch,public.enabled.then_some(&public)).map(|_|())}
     #[cfg(not(any(target_os="linux",windows)))] {let _=(python,origin,transport,batch,cancel);bail!("browser CLI unavailable on this platform")}
 }
 // One bounded, cancellation-aware input frame. Only one reader at a
@@ -370,12 +372,12 @@ fn browser_scope(action:&Action,origin:&str)->Option<crate::permissions::Scope>{
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],cancel:&Cancel)->Result<()>{
-    run_inner(python,origin,transport,batch,None,None,None,cancel,false,false,false,false,false,None).map(|_|())
+    run_inner(python,origin,transport,batch,None,None,None,cancel,false,false,false,"headless",false,None).map(|_|())
 }
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn run_adaptive(python:&std::path::Path,origin:&str,plan:&Plan,alternatives:&[Vec<String>],cancel:&Cancel)->Result<Plan>{
     validate_adaptive(plan,alternatives,origin)?;
-    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,None,cancel,false,false,false,false,false,None)?;
+    let mut done=run_inner(python,origin,"local_http",std::slice::from_ref(plan),Some(alternatives),None,None,cancel,false,false,false,"headless",false,None)?;
     ensure!(done.len()==1,"adaptive browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -396,7 +398,7 @@ where F:FnMut(Value)->Result<Vec<Action>>,G:FnMut(&Action)->Result<()>{
     let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{terms:vec![],values:false}]};
     plan.validate(origin)?;
     let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(ObservedCallbacks{propose:Some(&mut propose),before_dispatch:&mut before_dispatch}),
-        None,cancel,false,false,false,false,false,None)?;
+        None,cancel,false,false,false,"headless",false,None)?;
     ensure!(done.len()==1,"observed browser completion mismatch");
     Ok(done.remove(0))
 }
@@ -412,7 +414,13 @@ type WorkflowDriver<'a> = dyn FnMut(&mut dyn FnMut(&Action)->Result<Value>)->Res
 #[cfg(any(target_os="linux",windows))]
 pub(crate) fn workflow_session(python:&std::path::Path,origin:&str,cancel:&Cancel,driver:&mut WorkflowDriver<'_>)->Result<()>{
     validate_objective_origin(origin)?;
-    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,None).map(|_|())
+    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,"headless",false,None).map(|_|())
+}
+
+/// The page session of Live. It is visible when the person wants to watch.
+pub(crate) fn live_session(python:&std::path::Path,origin:&str,visible:bool,cancel:&Cancel,driver:&mut WorkflowDriver<'_>)->Result<()>{
+    validate_objective_origin(origin)?;
+    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,if visible{"live"}else{"live_hidden"},false,None).map(|_|())
 }
 
 pub(crate) fn public_research_origin(url:&str)->Result<&str>{
@@ -452,11 +460,11 @@ pub(crate) fn public_research_session(
     ensure!(crate::approval::consent(&format!(
         "Read these exact public HTTPS pages in a fresh anonymous browser session? {}",
         crate::approval::display_json(&grant.urls)?),cancel)?,"public research scope declined");
-    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,false,false,Some(&grant)).map(|_|())
+    run_inner(python,origin,"playwright",&[],None,None,Some(driver),cancel,false,false,false,"headless",false,Some(&grant)).map(|_|())
 }
 
 #[cfg(any(target_os="linux",windows))]
-fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,driver:Option<&mut WorkflowDriver<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,headed:bool,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
+fn run_inner(python:&std::path::Path,origin:&str,transport:&str,batch:&[Plan],alternatives:Option<&[Vec<String>]>,mut observed:Option<ObservedCallbacks<'_>>,driver:Option<&mut WorkflowDriver<'_>>,cancel:&Cancel,interactive:bool,permissions:bool,unified:bool,display:&str,visual_batch:bool,public:Option<&public::Grant>)->Result<Vec<Plan>>{
     if let Some(grant)=public.filter(|_|driver.is_none()){grant.approve(cancel)?;}
     let source_url=std::cell::RefCell::new(String::from("about:blank"));
     let mut grants=crate::permissions::Session::default();
@@ -499,7 +507,7 @@ if len(source)!=n: raise SystemExit(2)
 exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
 "#;
             ensure!(!source.is_empty()&&source.len()<=196608,"embedded browser source exceeds bootstrap budget");
-            command.args(["-I","-c",BOOTSTRAP,origin,transport,if headed{"headed"}else{"headless"}]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+            command.args(["-I","-c",BOOTSTRAP,origin,transport,display]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             // Trusted interpreter/environment is required; -I ignores PYTHONPATH.
             #[cfg(target_os="linux")] {
             command.process_group(0);
@@ -610,7 +618,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         let mut sequence=0;
         let mut terminal=false;
         let mut run=|action:&Action|->Result<Value>{
-            ensure!(!terminal&&sequence+1<SESSION_STEPS,"browser workflow session ended or exhausted");
+            ensure!(!terminal&&sequence+1<if display.starts_with("live"){LIVE_SESSION_STEPS}else{SESSION_STEPS},"browser workflow session ended or exhausted");
             ensure!(!matches!(action,Action::Finish),"workflow driver owns session close");
             if let Some(grant)=public{
                 grant.research_action(action,&source_url.borrow())?;

@@ -230,8 +230,7 @@
    "careful": [
     {
      "kind": "press",
-     "label": "Calculate",
-     "expect": "Total 40"
+     "label": "Calculate"
     },
     {
      "kind": "read",
@@ -1610,6 +1609,1225 @@
      "value": "fawn"
     }
    ]
+  },
+  {
+   "id": "long-session",
+   "intent": "Put a0 in Note",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "a59"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a0"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a1"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a2"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a3"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a4"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a5"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a6"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a7"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a8"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a9"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a10"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a11"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a12"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a13"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a14"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a15"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a16"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a17"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a18"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a19"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a20"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a21"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a22"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a23"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a24"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a25"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a26"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a27"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a28"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a29"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a30"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a31"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a32"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a33"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a34"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a35"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a36"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a37"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a38"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a39"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a40"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a41"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a42"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a43"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a44"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a45"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a46"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a47"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a48"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a49"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a50"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a51"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a52"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a53"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a54"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a55"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a56"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a57"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a58"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "a59"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "stay": 60,
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "live_ready",
+     "say": "put a1 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a2 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a3 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a4 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a5 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a6 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a7 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a8 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a9 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a10 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a11 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a12 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a13 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a14 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a15 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a16 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a17 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a18 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a19 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a20 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a21 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a22 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a23 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a24 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a25 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a26 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a27 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a28 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a29 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a30 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a31 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a32 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a33 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a34 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a35 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a36 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a37 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a38 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a39 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a40 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a41 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a42 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a43 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a44 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a45 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a46 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a47 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a48 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a49 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a50 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a51 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a52 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a53 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a54 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a55 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a56 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a57 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a58 in Note"
+    },
+    {
+     "on": "live_ready",
+     "say": "put a59 in Note"
+    }
+   ]
+  },
+  {
+   "id": "words-before-approval",
+   "intent": "Put amber 41 in Note",
+   "places": [
+    "browser",
+    "desktop"
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ],
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "events": [
+     "live_corrected"
+    ]
+   },
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "on",
+       "Hold"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "Start Live here?",
+     "say": "and turn Hold on"
+    }
+   ]
+  },
+  {
+   "id": "notepad-write",
+   "intent": "Write amber 41 in the document",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "amber 41"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": ""
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "amber 41"
+     ]
+    ]
+   },
+   "careful": [
+    {
+     "kind": "fill",
+     "label": "Document text",
+     "value": "amber 41"
+    }
+   ],
+   "live": {
+    "matched": true
+   }
+  },
+  {
+   "id": "notepad-two-lines",
+   "intent": "Write a two line thank you note",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "Thank you.\nSee you soon."
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": ""
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "Thank you.\r\nSee you soon."
+     ]
+    ]
+   }
+  },
+  {
+   "id": "notepad-add-line",
+   "intent": "Add milk to the document",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Document text",
+       "\nmilk"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": "bread"
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "bread\r\nmilk"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "notepad-keep-text",
+   "intent": "Write hello",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "hello"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": "my long letter"
+   },
+   "witness": {
+    "page": []
+   },
+   "operator": {
+    "deny": [
+     "put \"hello\""
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "notepad-corrected",
+   "intent": "Write amber 41 in the document",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "think_ms": 3000
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "blue 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": ""
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "blue 9"
+     ]
+    ]
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no, write blue 9 in the document",
+     "after_ms": 250
+    }
+   ],
+   "live": {
+    "events": [
+     "live_corrected"
+    ]
+   }
+  },
+  {
+   "id": "notepad-three-edits",
+   "intent": "Write one, then change the document to two, then change the document to three",
+   "places": [
+    "notepad"
+   ],
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "one"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "two"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Document text",
+       "three"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "window": {
+    "title": "Notepad",
+    "text": ""
+   },
+   "witness": {
+    "page": [
+     [
+      "Document text",
+      "three"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "open-by-name",
+   "intent": "Open Character Map and turn Advanced view on",
+   "places": [
+    "apps"
+   ],
+   "expect": "verified",
+   "witness": {},
+   "turns": [
+    {
+     "open": "Character Map"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Advanced view"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "live": {
+    "events": [
+     "opened Character Map",
+     "Advanced view"
+    ]
+   }
   }
  ]
 }

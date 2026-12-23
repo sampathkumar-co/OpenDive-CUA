@@ -15,16 +15,19 @@ def embedded_main():
     from playwright.sync_api import sync_playwright
     proxy=OriginProxy(sys.argv[1]) if sys.argv[2] in ("proxy_http","proxy_direct") else None
     with sync_playwright() as pw:
-        if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed"):raise ValueError("invalid display mode")
+        if len(sys.argv)!=4 or sys.argv[3] not in ("headless","headed","live","live_hidden"):raise ValueError("invalid display mode")
         if sys.argv[3]=="headed" and sys.argv[2]!="local_http":raise ValueError("local foreground only")
         site=sys.argv[1].startswith("https://")
-        if site and sys.argv[2:]!=["playwright","headless"]:raise ValueError("invalid public site mode")
+        if site and (sys.argv[2]!="playwright" or sys.argv[3]=="headed"):raise ValueError("invalid public site mode")
         gate=Gate() if site else None
-        shared=SiteSession.launch(pw,gate) if site else pw.chromium.launch(headless=sys.argv[3]=="headless",**({"proxy":proxy.config()} if proxy else {}))
+        # A person watches a Live page, and it may stay open for many instructions.
+        hidden=sys.argv[3] in ("headless","live_hidden")
+        steps=20000 if sys.argv[3].startswith("live") else SESSION_STEPS
+        shared=SiteSession.launch(pw,gate,headless=hidden) if site else pw.chromium.launch(headless=hidden,**({"proxy":proxy.config()} if proxy else {}))
         stateless=StatelessLoopback(sys.argv[1]) if not site and sys.argv[2]=="local_http" and origin(sys.argv[1])[1]=="127.0.0.1" else None
         launch_us=(time.perf_counter_ns()-launch_start)//1000
         try:
-            for _ in range(MAX_TASKS*SESSION_STEPS):
+            for _ in range(MAX_TASKS*steps):
                 raw=sys.stdin.buffer.readline(16385)
                 if not raw:return
                 if len(raw)>16384 or not raw.endswith(b"\n"):raise ValueError("invalid request")
@@ -43,10 +46,10 @@ def embedded_main():
                         active=SiteSession(sys.argv[1],shared,gate) if site else Browser(
                             sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy,stateless=stateless)
                         # The host bounds each plan; this bounds one session.
-                        active.max_steps=SESSION_STEPS
+                        active.max_steps=steps
                         active.__enter__()
                         setup_us=(time.perf_counter_ns()-started)//1000
-                    if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=SESSION_STEPS:
+                    if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=steps:
                         raise ValueError("invalid action sequence")
                     seq+=1
                     result=active.execute(frame["action"],lambda _:True,pin=frame["pin"])

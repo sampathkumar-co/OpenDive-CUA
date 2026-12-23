@@ -8,6 +8,10 @@ on:
         description: Run development protocol regressions without gate qualification
         type: boolean
         default: false
+      live_only:
+        description: With decision_layer_only, check only Live mode
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -80,6 +84,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - run: cargo test --locked --all-features
+        if: inputs.live_only != true
       - run: cargo build --locked --release --all-features
       - name: Install pinned fixture browser
         run: |
@@ -88,7 +93,27 @@ jobs:
       - name: Let Chromium use its own sandbox
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Check Live mode and compare it with Careful
+        shell: pwsh
+        run: |
+          $binary = if ($IsWindows) { 'target/release/opendive.exe' } else { 'target/release/opendive' }
+          New-Item -ItemType Directory -Force live-evidence | Out-Null
+          $failed = @()
+          $places = if ($IsWindows) { 'browser', 'desktop', 'notepad', 'apps' } else { ,'browser' }
+          foreach ($place in $places) {
+            python tools/live_check.py --binary $binary --place $place --output live-evidence/$place.json
+            if ($LASTEXITCODE -ne 0) { $failed += $place }
+            if ($place -ne 'apps') { python tools/live_check.py --binary $binary --place $place --compare --think-ms 900 --output live-evidence/$place-compare.json }
+          }
+          python tools/test_voice_live.py
+          if ($LASTEXITCODE -ne 0) { $failed += 'voice' }
+          if ($IsWindows) {
+            python tools/test_live_workbench.py $binary live-evidence/workbench.json
+            if ($LASTEXITCODE -ne 0) { $failed += 'workbench' }
+          }
+          if ($failed) { throw "Live checks failed: $failed" }
       - name: Run production Workbench protocol regressions
+        if: always() && inputs.live_only != true
         shell: pwsh
         run: |
           $binary = if ($IsWindows) { 'target/release/opendive.exe' } else { 'target/release/opendive' }
@@ -131,7 +156,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Voice and screen review regression failed' }
           python tools/test_workbench_objective_result.py
       - name: Package unsigned Windows deliverables
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.live_only != true
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path development-packages
@@ -148,6 +173,7 @@ jobs:
         with:
           name: decision-layer-${{ runner.os }}
           path: |
+            live-evidence
             development-evidence
             decision-evidence
             authorization-evidence

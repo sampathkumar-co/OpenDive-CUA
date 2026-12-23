@@ -112,7 +112,7 @@ pub(crate) mod inbox{
     use super::*;
     use std::{collections::VecDeque,sync::{atomic::{AtomicBool,Ordering},Condvar,Mutex,OnceLock}};
     #[derive(Default)]
-    struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool}
+    struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool,starting:bool}
     static QUEUES:OnceLock<(Mutex<Queues>,Condvar)>=OnceLock::new();
     static SPOKEN:AtomicBool=AtomicBool::new(false);
     #[derive(serde::Deserialize)]
@@ -151,6 +151,8 @@ pub(crate) mod inbox{
     }
     /// Whether the user said something that has not been considered yet.
     pub(crate) fn waiting()->bool{SPOKEN.load(Ordering::Acquire)}
+    /// While Live is being approved, early words wait instead of withdrawing the review.
+    pub(crate) fn starting(on:bool){if let Some((queues,_))=QUEUES.get(){if let Ok(mut queues)=queues.lock(){queues.starting=on;}}}
     fn pop(queues:&mut Queues)->Option<(String,Instant)>{
         let found=queues.said.pop_front();
         SPOKEN.store(!queues.said.is_empty(),Ordering::Release);
@@ -178,7 +180,7 @@ pub(crate) mod inbox{
             loop{
                 cancel.check()?;
                 if let Some(line)=held.answers.pop_front(){return Ok(line);}
-                ensure!(held.said.is_empty(),"the review was withdrawn because the user said something new");
+                ensure!(held.starting||held.said.is_empty(),"the review was withdrawn because the user said something new");
                 ensure!(!held.closed,"approval input unavailable");
                 ensure!(started.elapsed()<DEADLINE,"nobody answered the review in time, so nothing more was done; start the task again to continue");
                 held=signal.wait_timeout(held,POLL).map_err(|_|anyhow::anyhow!("Live input failed"))?.0;

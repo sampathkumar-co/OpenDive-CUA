@@ -98,6 +98,28 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(vad.feed(silence)[2])
         self.assertFalse(vad.active)
 
+    def test_live_acts_on_finished_words_once_and_before_the_reply(self):
+        events = Mock()
+        worker = Conversation(Mock(active=False), Controls(), events)
+        worker.controls.direct.set()
+        worker.waiting = True
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "Put amber in Note", "finished": True}}})
+        self.assertEqual([call.args[0] for call in events.call_args_list], ["spoken"])
+        self.assertEqual(events.call_args.args[1][0], "Put amber in Note")
+        worker.incoming({"serverContent": {"turnComplete": True}})
+        self.assertEqual([call.args[0] for call in events.call_args_list].count("spoken"), 1)
+        worker.waiting = True
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "stop", "finished": True}}})
+        self.assertEqual(events.call_args.args[0], "stop")
+        self.assertTrue(worker.controls.closed.is_set())
+
+    def test_words_only_draft_when_live_is_off(self):
+        events = Mock()
+        worker = Conversation(Mock(active=False), Controls(), events)
+        worker.waiting = True
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "Put amber in Note", "finished": True}, "turnComplete": True}})
+        self.assertNotIn("spoken", [call.args[0] for call in events.call_args_list])
+
     def test_model_output_has_no_action_authority(self):
         events = Mock()
         worker = Conversation(Mock(active=False), Controls(), events)

@@ -61,6 +61,8 @@ LEGACY_TERMINAL_EVENTS = {
 }
 PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
+    "Live model (optional, same endpoint)": "OPENDIVE_LIVE_MODEL",
+    "Live thinking (none, minimal, low, medium, high)": "OPENDIVE_LIVE_EFFORT",
     "Acceptance output (auto, json_object, json_schema)": "OPENDIVE_ACCEPTANCE_OUTPUT",
     "Workflow output (auto, json_object, json_schema)": "OPENDIVE_WORKFLOW_OUTPUT",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
@@ -184,6 +186,7 @@ def save(path, value):
 
 
 class Workbench:
+    live_session, live = False, None
     def __init__(self, root, binary, data=None):
         self.root, self.binary = root, binary
         self.data = data or Path(os.environ["LOCALAPPDATA"]) / "OpenDive"
@@ -205,6 +208,8 @@ class Workbench:
         self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
         self.approvals=tk.StringVar(value=next(iter(APPROVALS)))
         self.objective_mode = tk.BooleanVar(value=True)
+        self.live = tk.BooleanVar()
+        self.live_session = False
         self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
@@ -341,6 +346,7 @@ class Workbench:
         ttk.Button(row,text="Objective checkpoint…",command=self.research_checkpoint).pack(side="left",padx=(8,0))
         row=ttk.Frame(pane)
         row.pack(fill="x",pady=(8,12))
+        ttk.Checkbutton(row,text="Live",variable=self.live).pack(side="left",padx=(0,10))
         ttk.Checkbutton(row,text="Model fallback",variable=self.cloud).pack(side="left")
         ttk.Checkbutton(row,text="Plan objective",variable=self.objective_mode).pack(side="left")
         ttk.Checkbutton(row,text="Discover apps (read-only)",variable=self.auto_discovery).pack(side="left")
@@ -387,15 +393,16 @@ class Workbench:
         for i,(label,key) in enumerate(PROFILES.items(),1):
             ttk.Label(pane,text=label).grid(row=i,column=0,sticky="w",padx=(0,12),pady=4)
             ttk.Entry(pane,textvariable=self.fields[key]).grid(row=i,column=1,sticky="ew",pady=4)
+        base=len(PROFILES)+1
         buttons=ttk.Frame(pane)
-        buttons.grid(row=7,column=1,sticky="w",pady=(8,14))
+        buttons.grid(row=base,column=1,sticky="w",pady=(8,14))
         ttk.Button(buttons,text="Save configuration",command=self.save_profile).pack(side="left")
         ttk.Button(buttons,text="Inspect perception configuration",command=lambda:self.start(["vision-providers"])).pack(side="left",padx=8)
-        ttk.Label(pane,text="Credentials",style="Section.TLabel").grid(row=8,column=0,sticky="w",pady=(0,6))
+        ttk.Label(pane,text="Credentials",style="Section.TLabel").grid(row=base+1,column=0,sticky="w",pady=(0,6))
         self.key_slot=tk.StringVar(value="Planning gateway")
-        ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=9,column=0,sticky="ew",padx=(0,12))
+        ttk.Combobox(pane,textvariable=self.key_slot,values=list(KEYS),state="readonly").grid(row=base+2,column=0,sticky="ew",padx=(0,12))
         row=ttk.Frame(pane)
-        row.grid(row=9,column=1,sticky="ew")
+        row.grid(row=base+2,column=1,sticky="ew")
         self.key_entry=ttk.Entry(row,show="•")
         self.key_entry.pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Save key",command=lambda:self.credential(False)).pack(side="left",padx=6)
@@ -404,7 +411,7 @@ class Workbench:
             ("Permit screenshot uploads after exact consent",self.upload),
             ("Save timing and verification summaries",self.retain),
             ("Show runtime diagnostics during this session",self.diagnostics),
-        ],10):
+        ],base+3):
             ttk.Checkbutton(pane,text=label,variable=flag).grid(row=i,column=0,columnspan=2,sticky="w",pady=4)
 
     def skills_panel(self,pane):
@@ -644,6 +651,8 @@ class Workbench:
         for name,key in (("Acceptance output","OPENDIVE_ACCEPTANCE_OUTPUT"),("Workflow output","OPENDIVE_WORKFLOW_OUTPUT")):
             if profile.get(key,"auto") not in {"auto","json_object","json_schema"}:
                 raise ValueError(f"{name} must be auto, json_object or json_schema")
+        if profile.get("OPENDIVE_LIVE_EFFORT","low") not in {"none","minimal","low","medium","high"}:
+            raise ValueError("Live thinking must be none, minimal, low, medium or high")
         if "OPENDIVE_ESCALATION_CONFIG" in profile:
             settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
             limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),
@@ -745,8 +754,52 @@ class Workbench:
             ttk.Button(dialog,text=title,command=lambda mode=mode:use(mode)).pack(anchor="w",padx=16,pady=4)
         name.focus_set()
 
+    def say(self,instruction,origin=None):
+        """Give a Live session its next words. They start, continue or correct the work."""
+        if not self.live_session or not self.process or self.stopping:
+            return
+        # Whatever was under review came from the earlier words. Starting Live is
+        # still the person's to approve, and these words wait for it.
+        if not (self.pending and self.pending["prompt"].startswith("Start Live here?")):
+            self.pending=None
+            self.buttons()
+            self.show("")
+        self.instruction_started=origin
+        self.line("You",instruction[:200])
+        self.status.set("Working")
+        self.send({"say":" ".join(instruction.split())})
+
+    def run_live(self,instruction,origin=None):
+        if len(instruction.encode())>4096:
+            self.status.set("Enter an instruction of up to 4096 bytes")
+            return
+        if self.live_session and self.process:
+            if instruction:
+                self.say(instruction,origin)
+                self.task.set("")
+            return
+        if self.process:
+            self.status.set("Wait for the current task to end, then start Live")
+            return
+        if not self.cloud.get():
+            self.status.set("Live needs a model. Turn on Model fallback.")
+            return
+        offer=self.route_offer or {}
+        if set(offer)-{"browser","desktop"} or len(offer)>1:
+            self.status.set("Live works in one page or one window. With neither selected, name the application to open.")
+            return
+        request={"stay":True,"visible":True,**offer}
+        if instruction:
+            request["intent"]=" ".join(instruction.split())
+        self.start(["adaptive","--operator-live"],initial=request,workflow=True)
+        if self.process:
+            self.task.set("")
+
     def run_task(self,checkpoint=None):
         instruction=self.task.get().strip()
+        if self.live_session or (self.live and self.live.get() and checkpoint is None):
+            self.run_live(instruction)
+            return
         if not instruction or len(instruction.encode())>4096:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
             return
@@ -835,6 +888,7 @@ class Workbench:
         self.live_frame=live_frame
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=self.research_paused=False
+        self.live_session=command[:2]==["adaptive","--operator-live"]
         self.objective_protocol=command[:2] in (["adaptive","--operator-objective"],["adaptive","--operator-workflow"])
         self.objective_status=None
         self.objective_verified_at=None
@@ -846,7 +900,7 @@ class Workbench:
         self.meter.set("Awaiting runtime events")
         self.status.set("Running")
         self.tabs.select(0)
-        self.run_button.configure(state="disabled")
+        self.run_button.configure(state="normal" if self.live_session else "disabled",text="Say" if self.live_session else "Run task")
         self.pause_button.configure(state="normal",text="Pause at review")
         self.cancel_button.configure(state="normal")
 
@@ -1019,7 +1073,11 @@ class Workbench:
 
     def event(self,data):
         name=data.get("event","")
-        if name=="objective_result":
+        if name.startswith("live_") and self.live_session:
+            self.live_event(name,data)
+        elif name=="objective_result" and self.live_session:
+            pass
+        elif name=="objective_result":
             status=data.get("status")
             verified=data.get("objective_verified")
             counts=[data.get(key) for key in
@@ -1150,6 +1208,28 @@ class Workbench:
         usage=f"{self.tokens} reported tokens" if self.usage_reports else "Token data unavailable"
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
 
+    def live_event(self,name,data):
+        if name=="live_said":
+            self.line("Live",str(data["text"])[:200])
+        elif name=="live_step":
+            self.checks+=int(data["seen"])
+            self.line("Live",(data["step"] if data["seen"] else f'{data["step"]}: nothing visible changed')[:200])
+        elif name=="live_step_refused":
+            self.line("Live",f'Not done: {data["reason"]}'[:200])
+        elif name=="live_corrected":
+            self.line("Live","Changed course")
+        elif name=="live_stopped":
+            self.line("Live",f'Could not finish: {data["reason"]}'[:300])
+        elif name=="live_finished":
+            left=data["not_kept"]+data["unclear"]
+            self.line("Live",f'{data["steps"]} steps in {data["elapsed_ms"]/1000:.1f}s'
+                      +("" if data["changes_checked"] else " · Please check: "+"; ".join(left)[:160]))
+            if data.get("say"):
+                self.show(data["say"]+("" if data["matched_request"] else
+                          "\n\nThe steps were seen on screen. Whether they are all you wanted is for you to judge."))
+        elif name=="live_ready":
+            self.status.set("Live is on. Type or say what to do.")
+
     def render_history(self):
         self.history_table.delete(*self.history_table.get_children())
         for row in reversed(self.history):
@@ -1170,6 +1250,8 @@ class Workbench:
         self.process.stdin.close()
         self.stop_event.close()
         self.process=self.stop_event=self.pending=self.live_frame=None
+        live,self.live_session=self.live_session,False
+        self.run_button.configure(text="Run task")
         self.buttons()
         for button in (self.cancel_button,self.pause_button):
             button.configure(state="disabled")
@@ -1198,6 +1280,8 @@ class Workbench:
                 state=OBJECTIVE_STATUS[self.objective_status]
             elif self.objective_protocol and not code and not self.research_paused:
                 state="Objective result unavailable"
+        if live and not self.stopping:
+            state="Live ended"
         self.status.set(state)
         if not code and self.window_choices is not None and not self.closing and not self.stopping:
             self.root.after_idle(self.select_window,self.window_choices)
@@ -1244,7 +1328,9 @@ class Workbench:
                 if self.live_frame and self.upload.get():
                     self.voice.accept_frame(self.live_frame, *data)
             elif kind=="approval":
-                if (self.pending or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str)
+                # New words withdraw a review, so a later one may replace it.
+                replaced=self.live_session and self.pending and type(data.get("id")) is int and data["id"]>self.pending["id"]
+                if (self.pending and not replaced or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str)
                     or not re.fullmatch(r"[0-9a-f]{64}", str(data.get("review","")))):
                     self.cancel(True)
                     continue
@@ -1263,6 +1349,10 @@ class Workbench:
                     continue
                 self.pending=data
                 self.tabs.select(0)
+                if self.live_session:
+                    # The person is looking at the other window.
+                    self.root.attributes("-topmost",True)
+                    self.root.attributes("-topmost",False)
                 self.status.set("Paused at consent" if self.paused else "Review required")
                 self.buttons()
             elif kind=="diagnostic":
