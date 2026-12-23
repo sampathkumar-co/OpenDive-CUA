@@ -9,6 +9,7 @@ pub(crate) mod coordinator;
 mod workspace_authorization;
 mod planning;
 mod plan_memory;
+mod wording;
 pub(crate) mod read_review;
 pub(crate) mod workflow;
 pub(crate) use plan_memory::{remove as remove_objective_plan,stored as stored_objective_plans};
@@ -2136,11 +2137,15 @@ pub(crate) fn validate_workspace_plan(query:&crate::skills::SkillQuery,plan:&Pla
                     AcceptanceKind::Other=>true,
                     _=>false,
                 },"file creation does not match the reviewed requirement");
-                ensure!(text.is_empty()||source.contains(text),"file contents are absent from the original requirement");
+                ensure!(text.is_empty()||wording::states_whole(source,text,path),"file contents are absent from or incomplete in the original requirement");
             }
             Action::Mkdir{..}=>ensure!(!listed&&path!="."&&destinations.insert(path)&&requirement.kind==AcceptanceKind::Other,
                 "directory creation does not match the reviewed requirement"),
             _=>anyhow::bail!("unsupported workspace action"),
+        }
+        let text=if let Action::Create{text,..}=action{text.as_str()}else{""};
+        if let Some(operation)=wording::unsupported_operation(source,&[path,text]){
+            anyhow::bail!("the requirement also asks for an unsupported operation: {operation}");
         }
     }
     Ok(())

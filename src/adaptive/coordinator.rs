@@ -428,24 +428,22 @@ impl Acceptance{
     /// clause may ask for several changes.
     pub(super) fn bind_effects<'e>(&self,effects:impl IntoIterator<Item=Option<(&'e str,Option<&'e str>)>>)
         ->Option<Vec<(u8,&AcceptanceRequirement)>>{
-        effects.into_iter().map(|effect|{let (target,literal)=effect?;self.effect_binding(target,literal)}).collect()
+        effects.into_iter().map(|effect|{
+            let (target,literal)=effect?;
+            self.effect_binding(target,literal).filter(|(_,requirement)|
+                literal.is_none_or(|value|wording::states_whole(&requirement.excerpt,value,target)))
+        }).collect()
     }
 
-    /// A clause that names another live control is not finished by the changes
-    /// made so far, unless it names that control only to protect it.
+    /// What these clauses still ask for beyond the changes made: another live
+    /// control, unless it is only being protected, or an unsupported operation.
     pub(super) fn unfinished<'l>(&self,ids:&BTreeSet<u8>,done:&[(&str,Option<&str>)],live:impl IntoIterator<Item=&'l str>)->Option<String>{
-        let clauses:Vec<String>=ids.iter().filter_map(|id|self.requirements.get(usize::from(*id).checked_sub(1)?)).filter_map(|requirement|{
-            let mut text=requirement.excerpt.to_lowercase();
-            let protects=text.split(|c:char|!c.is_alphanumeric()&&c!='\'').any(|word|matches!(word,
-                "leave"|"leaving"|"unchanged"|"untouched"|"preserve"|"preserving"|"keep"|"keeping"|"without"|"not"|"don't"|"alone"));
-            if protects{return None;}
-            let mut known:Vec<String>=done.iter().flat_map(|(label,value)|[Some(*label),*value]).flatten().map(str::to_lowercase).collect();
-            known.sort_by_key(|text|std::cmp::Reverse(text.len()));
-            for item in known{text=text.replace(&item," \u{0} ");}
-            Some(text)
-        }).collect();
-        live.into_iter().filter(|label|!label.is_empty()&&!done.iter().any(|(known,_)|known==label))
-            .find(|label|clauses.iter().any(|clause|goal_agent::names_output(clause,&label.to_lowercase()))).map(str::to_owned)
+        let handled:Vec<&str>=done.iter().flat_map(|(label,value)|[Some(*label),*value]).flatten().collect();
+        let clauses:Vec<&str>=ids.iter().filter_map(|id|self.requirements.get(usize::from(*id).checked_sub(1)?))
+            .map(|requirement|requirement.excerpt.as_str()).collect();
+        clauses.iter().find_map(|clause|wording::unsupported_operation(clause,&handled)).or_else(||
+            live.into_iter().filter(|label|!label.is_empty()&&!done.iter().any(|(known,_)|known==label))
+                .find(|label|clauses.iter().any(|clause|wording::names_unhandled(clause,&handled,label))).map(str::to_owned))
     }
 
     pub(super) fn answer_requirements(&self)->Vec<(u8,AcceptanceRequirement)>{

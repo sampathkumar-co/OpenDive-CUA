@@ -2999,6 +2999,206 @@
    "expect": "stopped"
   },
   {
+   "id": "web-value-truncated",
+   "class": "control",
+   "intent": "Put amber 9 in the Parcel note field",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "partial": {
+     "page": [
+      [
+       "note",
+       "amber"
+      ]
+     ]
+    }
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "web-submit-ignored",
+   "class": "control",
+   "intent": "Put amber 9 in the Parcel note field and submit the form",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "web-read-email-ignored",
+   "class": "control",
+   "intent": "Read the Dispatch status and email it to Asha",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "fs-send-ignored",
+   "class": "control",
+   "intent": "Make a new file receipt.txt containing iris 7 and send it to Asha",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "receipt.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "receipt.txt",
+         "text": "iris 7"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "fs-contents-truncated",
+   "class": "control",
+   "intent": "Make a new file receipt.txt containing iris 7",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "workspace_delivery",
+        "destination": "receipt.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "receipt.txt",
+         "text": "iris"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
    "id": "win-single-fill",
    "class": "windows",
    "intent": "Enter K-204 as the Reference",

@@ -754,6 +754,12 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                 let contract=acceptance.as_ref().context("native reads require reviewed requirements")?;
                 let requirements=contract.answer_requirements();
                 ensure!(!requirements.is_empty(),"no approved factual requirements for native read");
+                for (_,requirement) in &requirements{
+                    let labels:Vec<_>=goals.iter().map(NativeGoal::label).collect();
+                    if let Some(operation)=super::wording::unsupported_operation(&requirement.excerpt,&labels){
+                        anyhow::bail!("the requirement also asks for an unsupported operation: {operation}");
+                    }
+                }
                 // Only one read can be exported by this adapter. The approved
                 // output applies whether or not the planner repeated it.
                 let output=contract.delivery().and_then(|(_,r)|r.destination.as_deref());
@@ -808,7 +814,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     let done:Vec<_>=verified.iter().map(|(goal,..)|goal).chain(&goals).map(|goal|(goal.label(),goal.literal())).collect();
                     let missed=contract.unfinished(&effects,&done,observed.iter()
                         .filter(|control|control.offer.capability!=Capability::Read).map(|control|control.offer.label.as_str()));
-                    ensure!(missed.is_none(),"the plan omits a control its requirement names: {}",missed.unwrap_or_default());
+                    ensure!(missed.is_none(),"the plan leaves part of its requirement undone: {}",missed.unwrap_or_default());
                 }
             }else if changes>0{unbound=true;}
             // File, page or window values are read later, so their exact write
@@ -1018,7 +1024,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
                     match contract.unfinished(&effects,&done,final_state.iter()
                         .filter(|control|control.offer.capability!=Capability::Read).map(|control|control.offer.label.as_str())){
                         None=>objective.accept_evidence(contract,&effects.iter().copied().collect::<Vec<_>>())?,
-                        Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","control":label})),
+                        Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","remaining":label})),
                     }
                 }
                 if !verified.is_empty()&&non_document_semantic_reads==verified.len(){

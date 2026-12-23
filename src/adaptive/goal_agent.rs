@@ -1235,7 +1235,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
                     let done:Vec<_>=verified.iter().map(|field|&field.goal).chain(&goals).map(|goal|(goal.label(),goal.literal())).collect();
                     let missed=contract.unfinished(&effects,&done,query.controls.iter()
                         .filter(|control|!matches!(control.kind,ControlKind::Text)).map(|control|control.label.as_str()));
-                    ensure!(missed.is_none(),"the plan omits a control its requirement names: {}",missed.unwrap_or_default());
+                    ensure!(missed.is_none(),"the plan leaves part of its requirement undone: {}",missed.unwrap_or_default());
                 }
             }else{
                 ensure!(!carries_file&&!changes.iter().any(|goal|matches!(goal,FieldGoal::FillFromFile{..})),
@@ -1370,12 +1370,17 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
             match contract.unfinished(&effects,&done,final_state.controls.iter()
                 .filter(|control|!matches!(control.kind,ControlKind::Text)).map(|control|control.label.as_str())){
                 None=>objective.accept_evidence(&contract,&effects.iter().copied().collect::<Vec<_>>())?,
-                Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","control":label})),
+                Some(label)=>println!("{}",json!({"event":"objective_requirement_unfinished","remaining":label})),
             }
         }
         let answers=contract.answer_requirements();
         if !answers.is_empty(){
             let labels:Vec<_>=verified.iter().filter(|field|matches!(field.goal,FieldGoal::Read{..})).map(|field|field.goal.label()).collect();
+            for (_,requirement) in &answers{
+                if let Some(operation)=super::wording::unsupported_operation(&requirement.excerpt,&labels){
+                    anyhow::bail!("the requirement also asks for an unsupported operation: {operation}");
+                }
+            }
             let mut accepted=read_requirements(&labels,&answers);
             if accepted.len()<answers.len()&&!planning.exhausted(){
                 // The wording does not name the label. Ask for exact proof in the
