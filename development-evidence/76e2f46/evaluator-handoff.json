@@ -1,0 +1,20 @@
+{
+  "candidate": "76e2f463398ca7cd295df0579b5419c6d6f828fe",
+  "candidate_branch": "dev/unified-completion",
+  "base": "6f2601ba4b70446cfbd47dac59c6ddcac709fa78",
+  "pinned_build": {
+    "run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51267796182",
+    "sha256": {
+      "opendive.exe": "65a157a3e99e2ca2fd61a88e8137bb04a1995512dae24810340af6a85efa854a",
+      "OpenDive-portable.zip": "e543c95ff55b43b69c4649ecdb31c51cbe5fefc3811522c74bb011d107da7934",
+      "OpenDive-Setup-Unsigned.exe": "1ea2cfe6b8e9df731639d5f497a690a50f8b3d54111fcbe68afc3d4566f5210c"
+    }
+  },
+  "repeat_run": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/51267811971",
+  "builds_are_bit_reproducible": false,
+  "entry_points": ["--operator-objective", "--workflow (alias --operator-workflow)"],
+  "retired_flags": ["--operator-goal", "--operator-route", "--route", "--transfer-local", "--trusted-observed-browser", "--trusted-observed-desktop"],
+  "new_or_changed_prompts_begin": ["Request one corrected workflow proposal from", "Send these exact short page values to", "Compare this one labelled control", "Check whether this exact workspace name exists", "Look for a previously verified plan", "Store this verified plan"],
+  "notes": ["Leave OPENDIVE_OBJECTIVE_CALL_LIMIT at its default of 12 for multi-stage objectives.", "Run a hosted-model smoke test before the pilot: workflow and read-review prompts changed and only a synthetic planner has exercised them.", "Bind tools/evaluation_runner.py to the sealed ledger privately with --sealed and --expect-binary-sha256."],
+  "milestone_1_complete": false
+}
