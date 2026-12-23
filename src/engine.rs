@@ -49,6 +49,8 @@ pub enum Action {
     DesktopVisualReference { request:crate::visual_reference::ReferenceRequest },
     DesktopVisualModelImage { request:crate::visual_model::ImageRequest },
     DesktopVisualFrame { request:crate::visual_model::ImageRequest },
+    DesktopVisualFront { request:crate::visual_model::ImageRequest },
+    DesktopVisualPress { request:crate::visual_grounding::VisualPressRequest },
     DesktopVisualClick { request:crate::visual_grounding::VisualClickRequest },
     DesktopVisualScroll { request:crate::visual_grounding::VisualScrollRequest },
     DesktopVisualDrag { request:crate::visual_grounding::VisualDragRequest },
@@ -157,6 +159,8 @@ impl Action {
             |Self::DesktopSetText{..}
             |Self::DesktopLegacySelect{..}
             |Self::DesktopNativeDocumentReplace{..}
+            |Self::DesktopVisualFront{..}
+            |Self::DesktopVisualPress{..}
             |Self::DesktopVisualClick{..}
             |Self::DesktopVisualScroll{..}
             |Self::DesktopVisualDrag{..}
@@ -244,6 +248,8 @@ impl Plan {
                 Action::DesktopVisualReference{request}=>request.validate()?,
                 Action::DesktopVisualModelImage{request}=>request.validate()?,
                 Action::DesktopVisualFrame{request}=>{request.validate()?;ensure!(request.region.is_none(),"visual click frame requires complete window");},
+                Action::DesktopVisualFront{request}=>request.validate()?,
+                Action::DesktopVisualPress{request}=>request.validate()?,
                 Action::DesktopVisualClick{request}=>request.validate()?,
                 Action::DesktopVisualScroll{request}=>request.validate()?,
                 Action::DesktopVisualDrag{request}=>request.validate()?,

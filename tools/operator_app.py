@@ -99,6 +99,12 @@ def function(dll, name, args, result):
     return call
 
 
+def pass_foreground():
+    """The program the user is typing in may pass on its right to come to the front. Windows
+    ignores this from any other program, and takes the right back with the next key or click."""
+    function(ctypes.WinDLL("user32"), "AllowSetForegroundWindow", [W.DWORD], W.BOOL)(0xFFFFFFFF)
+
+
 class Credential(ctypes.Structure):
     _fields_ = [
         ("flags", W.DWORD), ("kind", W.DWORD), ("target", W.LPWSTR), ("comment", W.LPWSTR),
@@ -184,8 +190,7 @@ class OpenOnce:
         self.first = ctypes.get_last_error() != 183
 
     def ask_first(self):
-        # The program just started by the user may pass on its right to come to the front.
-        function(ctypes.WinDLL("user32"), "AllowSetForegroundWindow", [W.DWORD], W.BOOL)(0xFFFFFFFF)
+        pass_foreground()
         self.signal(self.handle)
 
     def asked(self):
@@ -260,7 +265,9 @@ class Workbench:
         self.window_choices = None
         self.voice_draft_origin = None
         self.last_verified_timing = None
-        self.cloud, self.learn, self.upload = tk.BooleanVar(), tk.BooleanVar(), tk.BooleanVar()
+        self.cloud, self.learn = tk.BooleanVar(), tk.BooleanVar()
+        self.upload = tk.BooleanVar(value=self.preferences.get("uploads") is True)
+        self.upload.trace_add("write", lambda *_: self.remember("uploads", self.upload.get()))
         self.approvals=tk.StringVar(value=next(iter(APPROVALS)))
         self.objective_mode = tk.BooleanVar(value=True)
         self.live = tk.BooleanVar()
@@ -467,7 +474,7 @@ class Workbench:
         ttk.Button(row,text="Save key",command=lambda:self.credential(False)).pack(side="left",padx=6)
         ttk.Button(row,text="Remove key",command=lambda:self.credential(True)).pack(side="left")
         for i,(label,flag) in enumerate([
-            ("Permit screenshot uploads after exact consent",self.upload),
+            ("Permit screenshot uploads, asked each time",self.upload),
             ("Save timing and verification summaries",self.retain),
             ("Show runtime diagnostics during this session",self.diagnostics),
         ],base+3):
@@ -819,6 +826,10 @@ class Workbench:
                 value=self.vault.read(self.vault.target(key,profile))
                 if value:
                     env[key]=value
+            # The same Google key also covers pictures. Whether one is sent is asked each time.
+            planning=env.get("OPENDIVE_PLANNING_API_KEY")
+            if planning and urlsplit(profile.get("OPENDIVE_PLANNING_ENDPOINT","")).hostname=="generativelanguage.googleapis.com":
+                env.setdefault("OPENDIVE_GEMINI_API_KEY",planning)
         return env
 
     def set_voice_draft(self, instruction, timestamp):
@@ -863,6 +874,7 @@ class Workbench:
         self.line("You",instruction[:200])
         self.status.set("Working")
         self.bar.tell("Thinking",instruction[:60])
+        pass_foreground()
         self.send({"say":" ".join(instruction.split())})
 
     def open_live(self):
@@ -1202,6 +1214,8 @@ class Workbench:
         self.buttons()
         self.show("")
         response={"id":request["id"],"allow":allow,"review":request["review"]}
+        if allow and self.live_session:
+            pass_foreground()
         if allow and self.needs_foreground(request):
             process=self.process
             self.waiting_for_focus=True

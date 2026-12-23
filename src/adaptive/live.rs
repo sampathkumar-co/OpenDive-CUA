@@ -74,6 +74,13 @@ pub(super) trait Surface{
     /// Open an installed application by its exact name and continue there.
     fn open(&mut self,_name:&str,_ask:&dyn Fn(&str)->Result<()>)->Result<()>{anyhow::bail!("opening applications is unavailable here")}
     fn can_open(&self)->bool{false}
+    /// Find a control that Windows does not name in a picture of the window. It then stands
+    /// on the screen as a button. `ask` is used before the first picture of each window, and
+    /// its refusal is the outer error.
+    fn spot_words(&mut self,_words:&str,_ask:&dyn Fn(&str)->Result<()>)->Result<Result<()>>{anyhow::bail!("pictures are not used here")}
+    /// Why it is not certain what this control is, however it is named.
+    fn doubtful(&self,_element:&Element)->Option<String>{None}
+    fn can_spot(&self)->bool{false}
     /// Whether this session already worked in a window that goes by this name.
     fn knows(&self,_name:&str)->bool{false}
     /// Go back to the window that holds this control. False if it is gone.
@@ -105,6 +112,7 @@ pub(crate) struct LiveQuery{
     #[serde(default,skip_serializing_if="Vec::is_empty")] finished_steps:Vec<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] note:Option<String>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")] can_open_apps:bool,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")] can_look:bool,
     /// Earlier instructions, when the new words point back at them.
     #[serde(default,skip_serializing_if="Vec::is_empty")] before:Vec<Before>,
     /// What the planner chose to remember from screens it saw earlier.
@@ -148,6 +156,8 @@ pub(crate) struct LiveReply{
     #[serde(default)] from:Vec<usize>,
     /// Something on this screen that is needed after it is gone.
     #[serde(default,deserialize_with="as_text")] keep:Option<String>,
+    /// Words on a control that is missing from the screen as Windows reports it.
+    #[serde(default)] look:Option<String>,
 }
 /// Notes for later can arrive as a list or a table. They are kept as they are written.
 fn as_text<'de,D:serde::Deserializer<'de>>(from:D)->std::result::Result<Option<String>,D::Error>{
@@ -182,9 +192,9 @@ impl LiveReply{
     }
     pub(crate) fn validate(&self)->Result<()>{
         ensure!(self.acts.len()<=MOST_PROPOSED&&self.from.len()<=8,"a live reply holds too many actions");
-        ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len()))&&self.keep.as_ref().is_none_or(|text|text.len()<=2000),"live reply text exceeds its budget");
+        ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len()))&&self.keep.as_ref().is_none_or(|text|text.len()<=2000)&&self.look.as_ref().is_none_or(|text|(1..=160).contains(&text.len())),"live reply text exceeds its budget");
         ensure!(self.acts.iter().flat_map(|step|[&step.text,&step.old]).all(|text|text.as_ref().is_none_or(|text|text.len()<=8192&&!text.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t')))),"invalid live text");
-        ensure!(!self.acts.is_empty()||self.done||self.open.is_some(),"the reply neither acts nor finishes");
+        ensure!(!self.acts.is_empty()||self.done||self.open.is_some()||self.look.is_some(),"the reply neither acts nor finishes");
         Ok(())
     }
     /// Keep only the first actions. The rest wait for a new look, so the reply
@@ -462,12 +472,13 @@ fn judge(surface:&dyn Surface,session:&Session,spoken:&Spoken<'_>,screen:&[Eleme
         }
         _=>None,
     };
-    permit(&Setting{said,public:surface.public(),truncated:spoken.cut.contains(&live.at),
+    let permission=permit(&Setting{said,public:surface.public(),truncated:spoken.cut.contains(&live.at),
         only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,
         own:live.value.as_deref().is_some_and(|value|session.written.get(&live.key).is_some_and(|written|same_text(written,value))),
         earlier:&session.allowed,condition_met:spoken.condition_met,grave:grave_question(screen,&surface.place()),
         sums:screen.iter().any(|element|element.sort==Sort::Button&&matches!(element.name.to_lowercase().as_str(),"="|"equals")),
-        unsure:doubt,system:surface.system()},live,what)
+        unsure:doubt,system:surface.system()},live,what);
+    match (permission,surface.doubtful(live)){(Permit::Go,Some(reason))=>Permit::Ask(reason),(permission,_)=>permission}
 }
 
 /// What a proposed step means for this control, if it can do that.
@@ -880,7 +891,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let intent=meant.join(". ");
         let picked=pick(&screen,&intent);
         let mut cut=BTreeSet::new();
-        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
+        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),can_look:surface.can_spot(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
             before:before.clone(),kept:kept.clone(),
             other_windows:session.windows.iter().filter(|(handle,_)|here.as_ref().is_some_and(|(here,_)|here!=handle)).map(|(_,title)|title.clone()).collect(),
             screen:picked.iter().enumerate().map(|(index,&at)|{
@@ -928,7 +939,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         };
         let Some(reply)=reply else{continue;};
         let reply=reply.next_steps(|n|n.checked_sub(1).and_then(|index|picked.get(index)).is_some_and(|&at|screen[at].sort==Sort::Field&&wording::names(&intent,&screen[at].name)));
-        if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
+        if reply.acts.is_empty()&&reply.open.is_none()&&reply.look.is_none()&&!reply.done{
             let why=unusable.take().map(|why|format!(" ({})",why.chars().take(200).collect::<String>())).unwrap_or_default();
             note=Some(format!("Your last reply was not usable{why}. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false."));
             continue;
@@ -936,6 +947,30 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         if let Some(text)=reply.keep.as_ref().filter(|text|!text.trim().is_empty()&&!kept.contains(text)){
             kept.push(text.clone());
             while kept.iter().map(String::len).sum::<usize>()>6000{kept.remove(0);}
+        }
+        if let Some(words)=reply.look.as_ref().filter(|_|reply.acts.is_empty()&&reply.open.is_none()){
+            // Only what the user named is looked for, so that nothing on screen can steer it.
+            if !surface.can_spot()||!wording::names(&intent,words){repairs+=1;ensure!(repairs<=6,"the planner kept looking for things that were not asked for");note=Some(format!("{words:?} is not looked for in a picture. Use what is listed, or finish."));continue;}
+            let questions=std::cell::Cell::new(0);
+            let found=surface.spot_words(words,&|prompt|{questions.set(questions.get()+1);task.approve(prompt)});
+            asked+=questions.get();
+            let found=match found{
+                Ok(found)=>found,
+                Err(error)=>{
+                    cancel.check()?;
+                    if inbox::waiting(){continue;}
+                    if !error.to_string().contains("declined"){return Err(error);}
+                    break (Some("You declined a step, so that part was not done.".into()),vec![]);
+                }
+            };
+            cancel.check()?;
+            println!("{}",json!({"event":"live_looked_for","text":words,"in":"a picture","found":found.is_ok(),"problem":found.as_ref().err().map(|error|error.to_string())}));
+            match found{
+                Ok(())=>note=Some(format!("{words:?} was found in a picture and is now listed as a button.")),
+                Err(error)=>{repairs+=2;ensure!(repairs<=6,"{words} could not be found: {error}");note=Some(format!("{words:?}: {error}"));}
+            }
+            screen=surface.observe()?;
+            continue;
         }
         if let Some(name)=&reply.open{
             ensure!(surface.can_open(),"opening applications is unavailable here");
@@ -1582,7 +1617,7 @@ mod tests{
     #[test]
     fn the_request_and_the_reply_share_no_field_name(){
         // One name with two meanings made a model answer with the wrong one.
-        let query=LiveQuery{other_windows:vec![],before:vec![],kept:vec![],said:vec!["put milk in Note".into()],place:"Form".into(),screen:vec![],finished_steps:vec!["put \"Ravi\" in \"Name\"".into()],note:Some("x".into()),can_open_apps:true};
+        let query=LiveQuery{can_look:false,other_windows:vec![],before:vec![],kept:vec![],said:vec!["put milk in Note".into()],place:"Form".into(),screen:vec![],finished_steps:vec!["put \"Ravi\" in \"Name\"".into()],note:Some("x".into()),can_open_apps:true};
         let sent=serde_json::to_value(&query).unwrap();
         let answered=serde_json::to_value(LiveReply::default()).unwrap();
         assert!(answered.as_object().unwrap().keys().all(|name|sent.get(name).is_none()));

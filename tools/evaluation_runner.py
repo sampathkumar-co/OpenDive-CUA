@@ -49,6 +49,22 @@ using System.IO;
 using System.Windows.Forms;
 // Without this, Windows Forms reports its controls the way it did before 2017.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+public class Painted : Control {
+    public string Words;
+    protected override void OnPaint(PaintEventArgs e) {
+        e.Graphics.Clear(System.Drawing.Color.LightGray);
+        e.Graphics.DrawRectangle(System.Drawing.Pens.Black, 0, 0, Width - 1, Height - 1);
+        if (Words.StartsWith("icon ")) {
+            // Shapes on a grid of 24, points separated by commas.
+            string[] at = Words.Substring(5).Split(',');
+            var points = new System.Drawing.PointF[at.Length / 2];
+            for (int i = 0; i < points.Length; i++) points[i] = new System.Drawing.PointF(3 + float.Parse(at[2 * i]), 3 + float.Parse(at[2 * i + 1]));
+            e.Graphics.FillPolygon(System.Drawing.Brushes.Black, points);
+            return;
+        }
+        using (var font = new System.Drawing.Font("Segoe UI", 12)) e.Graphics.DrawString(Words, font, System.Drawing.Brushes.Black, 10, 3);
+    }
+}
 public static class Fixture {
     static string log;
     static bool quiet;
@@ -136,6 +152,11 @@ public static class Fixture {
                 box.TextChanged += (sender, e) => Report(label, box.Lines.Length + " lines: " + string.Join("|", Array.FindAll(box.Lines, line => Array.IndexOf(first, line + "\r") < 0 && Array.IndexOf(first, line) < 0)));
                 form.Controls.Add(box);
                 top += 66;
+            } else if (args[i] == "painted") {
+                // Drawn by the program itself. Windows knows nothing of it.
+                var box = new Painted { Left = 15, Top = top, Width = 260, Height = 30, Words = label, AccessibleRole = AccessibleRole.None };
+                box.MouseClick += (sender, e) => { Report(label, "pressed"); if (value == "") return; box.Words = value; box.Invalidate(); };
+                form.Controls.Add(box);
             } else if (args[i] == "space") {
                 top += int.Parse(value);
             } else {
@@ -186,8 +207,27 @@ using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Documents;
+public class Painted : FrameworkElement {
+    public string Words;
+    protected override AutomationPeer OnCreateAutomationPeer() { return null; }
+    protected override void OnRender(System.Windows.Media.DrawingContext to) {
+        to.DrawRectangle(System.Windows.Media.Brushes.LightGray, new System.Windows.Media.Pen(System.Windows.Media.Brushes.Black, 1), new Rect(0, 0, ActualWidth, ActualHeight));
+        if (Words.StartsWith("icon ")) {
+            string[] at = Words.Substring(5).Split(',');
+            var shape = new System.Windows.Media.StreamGeometry();
+            using (var pen = shape.Open()) for (int i = 0; i + 1 < at.Length; i += 2) {
+                var point = new Point(3 + double.Parse(at[i]), 3 + double.Parse(at[i + 1]));
+                if (i == 0) pen.BeginFigure(point, true, true); else pen.LineTo(point, false, false);
+            }
+            to.DrawGeometry(System.Windows.Media.Brushes.Black, null, shape);
+            return;
+        }
+        to.DrawText(new System.Windows.Media.FormattedText(Words, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), 16, System.Windows.Media.Brushes.Black), new Point(12, 4));
+    }
+}
 public static class Fixture {
     static string log;
     static TextBlock state;
@@ -278,6 +318,10 @@ public static class Fixture {
                 var link = new Hyperlink(new Run(label));
                 link.Click += (sender, e) => { Report(label, "pressed"); Shown(value); };
                 rows.Children.Add(new TextBlock(link) { Margin = new Thickness(8) });
+            } else if (args[i] == "painted") {
+                var box = new Painted { Width = 260, Height = 30, Words = label, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
+                box.MouseLeftButtonUp += (sender, e) => { Report(label, "pressed"); if (value == "") return; box.Words = value; box.InvalidateVisual(); };
+                rows.Children.Add(box);
             } else if (args[i] == "space") {
                 rows.Children.Add(new Border { Height = int.Parse(value) });
             } else {

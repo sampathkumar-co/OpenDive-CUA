@@ -270,7 +270,9 @@ pub(crate) fn research_destination(label:Option<String>)->NativeObjective{
 
 #[cfg(windows)]
 #[derive(Clone,PartialEq,Eq)]
-enum Target{Uia(UiaTarget),Document(NativeDocumentTarget),DocumentValue(UiaTarget)}
+enum Target{Uia(UiaTarget),Document(NativeDocumentTarget),DocumentValue(UiaTarget),
+    /// Words in a picture of the window. They are looked for again when they are used.
+    Picture}
 
 #[derive(Debug)]
 pub(crate) struct NativeContractRejected(pub(crate) anyhow::Error);
@@ -521,6 +523,7 @@ fn confirm(verified:&mut [Checked],seal:bool,controls:&[Control],exec:&mut impl 
 #[cfg(windows)]
 fn value_of(exec:&mut impl FnMut(&Action)->Result<Value>,control:&Control)->Result<String>{
     match &control.target{
+        Target::Picture=>anyhow::bail!("words in a picture are used only by Live"),
         Target::Uia(_)|Target::DocumentValue(_)=>control.value.clone().context("missing native value"),
         Target::Document(target)=>{
             let value=exec(&Action::DesktopNativeDocumentRead{target:target.clone()})?;
@@ -1365,7 +1368,15 @@ pub(super) struct WindowSurface{
     choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
     /// Windows this session worked in, with the names they went by, oldest first.
     visited:Vec<(Window,u64,Vec<String>)>,said:String,
+    /// Words found in a picture of a window, and what was seen after they were pressed.
+    pictured:Vec<Pictured>,
+    /// Windows of which pictures were allowed, and whether they may be sent.
+    looked:std::collections::BTreeMap<(u64,u64),Option<super::picture::MaySend>>,
 }
+#[cfg(windows)]
+struct Pictured{handle:u64,words:String,outcome:Option<String>,
+    /// Found by how it looks. Words are simply read again when they are used.
+    guess:Option<super::picture::Found>}
 /// One control as Live sees it, and how to reach it.
 #[cfg(windows)]
 struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
@@ -1373,7 +1384,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new()};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1460,6 +1471,11 @@ impl WindowSurface{
         }
         let hosted=self.hosted.clone();
         self.spots=self.survey(&front,epoch,hosted)?;
+        for Pictured{handle,words,outcome,..} in &self.pictured{
+            if *handle!=front.handle||self.spots.iter().any(|spot|spot.element.sort!=live::Sort::Text&&spot.element.name.eq_ignore_ascii_case(words)){continue;}
+            self.spots.push(Spot{element:live::Element{key:format!("{handle}|picture|{words}"),at:self.spots.len(),sort:live::Sort::Button,name:words.clone(),group:String::new(),value:outcome.clone(),
+                on:None,options:vec![],open:None,partial:false,twin:false},target:Target::Picture,press:Default::default()});
+        }
         Ok(())
     }
     fn survey(&mut self,window:&Window,epoch:u64,hosted:Option<HostedScope>)->Result<Vec<Spot>>{
@@ -1578,6 +1594,22 @@ impl WindowSurface{
             target:Target::Document(target.clone()),press:Default::default()});
         Ok(())
     }
+    /// Whether the window in use speaks of banking, payments or passwords right now.
+    fn sensitive(&mut self)->Result<bool>{
+        let handle=self.place.as_ref().map(|(window,_)|window.handle);
+        let now=self.windows()?.into_iter().find(|window|Some(window.handle)==handle).context("the window was closed")?;
+        self.identify(&now)?;
+        Ok(self.app.as_ref().is_none_or(|app|app.delicate))
+    }
+    /// The current window as pictures need it: in front.
+    fn framed(&mut self)->Result<(crate::visual_model::ImageRequest,u64)>{
+        ensure!(self.hosted.is_none(),"pictures of this kind of application are not used");
+        let (window,created)=self.place.clone().context("no window is open")?;
+        let scope=crate::visual_model::ImageRequest{process_created:created,window,region:None};
+        ensure!(self.run(&Action::DesktopVisualFront{request:scope.clone()})?["verified"]==true,"the window is not in front");
+        let handle=scope.window.handle;
+        Ok((scope,handle))
+    }
     fn called(&mut self,name:&str){if let Some((window,epoch))=self.place.clone(){self.note(&window,epoch,Some(name));}}
     fn spot(&self,element:&live::Element)->Result<&Spot>{self.spots.get(element.at).filter(|spot|spot.element.key==element.key).context("stale control")}
 }
@@ -1587,6 +1619,55 @@ impl live::Surface for WindowSurface{
     fn title(&self)->Option<(u64,String)>{self.place.as_ref().map(|(window,_)|(window.handle,window.name.clone()))}
     fn can_open(&self)->bool{true}
     fn focus(&mut self,said:&str){self.said=said.to_owned();}
+    fn can_spot(&self)->bool{self.place.is_some()&&self.hosted.is_none()}
+    fn spot_words(&mut self,words:&str,ask:&dyn Fn(&str)->Result<()>)->Result<Result<()>>{
+        use super::picture;
+        let words=words.trim();
+        let (window,created)=self.place.clone().context("no window is open")?;
+        let handle=window.handle;
+        let place=(handle,created);
+        if !self.looked.contains_key(&place){
+            let scope=crate::visual_model::ImageRequest{process_created:created,window,region:None};
+            let first=format!("Live wants to look at a picture of this window to find {words:?}. Allow it? Reason for asking: Windows does not name this control. The picture is not saved and is first searched on this computer");
+            let send=match picture::online_model().filter(|_|self.app.as_ref().is_some_and(|app|!app.delicate)){
+                Some(model)=>{
+                    let refused=std::cell::RefCell::new(None);
+                    let answer=picture::MaySend::ask(&scope,&model,&|text|ask(&format!("{first}. {text}")).map_err(|error|{let text=error.to_string();*refused.borrow_mut()=Some(error);anyhow::anyhow!(text)}));
+                    if let Some(error)=refused.into_inner(){return Err(error);}
+                    Some(answer?)
+                }
+                None=>{ask(&format!("{first}. It does not leave it. {}",crate::approval::display_json(&json!({"where":live::Surface::place(self)}))?))?;None}
+            };
+            self.looked.insert(place,send);
+        }
+        Ok((||{
+            let (scope,_)=self.framed()?;
+            let guess=match picture::find(&mut |action|self.run(action),&picture::read_here,&scope,words){
+                Ok(_)=>None,
+                // A browser can have moved on to a page about money since it was allowed.
+                Err(picture::Refusal::Missing) if self.looked.get(&place).is_some_and(Option::is_some)&&!self.sensitive()?=>{
+                    self.cancel.check()?;
+                    // Taken out for the time of the request, as both sides need this window.
+                    let permission=self.looked.insert(place,None).flatten().context("missing permission")?;
+                    let cancel=self.cancel.clone();
+                    let found=picture::find_with_model(&mut |action|self.run(action),&mut |permission,frame,query|picture::send_to_model(permission,frame,query,&cancel),&permission,&scope,words);
+                    self.looked.insert(place,Some(permission));
+                    Some(found?)
+                }
+                Err(refusal)=>return Err(refusal.into()),
+            };
+            self.pictured.retain(|one|one.handle!=handle||one.words!=words);
+            self.pictured.push(Pictured{handle,words:words.to_owned(),outcome:None,guess});
+            Ok(())
+        })())
+    }
+    fn doubtful(&self,element:&live::Element)->Option<String>{
+        let one=self.pictured.iter().find(|one|element.key==format!("{}|picture|{}",one.handle,one.words))?;
+        one.guess.as_ref().filter(|found|found.must_ask()).map(|found|match &found.name{
+            Some(seen)=>format!("it was found only by how it looks, as {:?}",seen.untrusted().chars().take(80).collect::<String>()),
+            None=>"it was found only by how it looks".into(),
+        })
+    }
     fn knows(&self,name:&str)->bool{!self.recall(name).is_empty()}
     fn revisit(&mut self,element:&live::Element)->Result<bool>{
         let handle=element.key.split('|').next().and_then(|handle|handle.parse::<u64>().ok());
@@ -1661,6 +1742,33 @@ impl live::Surface for WindowSurface{
     }
     fn act(&mut self,element:&live::Element,what:&live::Do)->Result<()>{
         let spot=self.spot(element)?;
+        if matches!(spot.target,Target::Picture){
+            ensure!(*what==live::Do::Press,"this control cannot do that");
+            // It is found again now. What was seen before the question may have moved.
+            let (scope,handle)=self.framed()?;
+            let at=self.pictured.iter().position(|one|one.handle==handle&&one.words==element.name).context("stale control")?;
+            let mut one=self.pictured.remove(at);
+            let guessed=one.guess.is_some();
+            let found=match one.guess.take(){
+                Some(found)=>found,
+                None=>super::picture::find(&mut |action|self.run(action),&super::picture::read_here,&scope,&element.name)?,
+            };
+            let found=super::picture::press(&mut |action|self.run(action),&scope,found)?;
+            let mut seen=super::picture::Difference::None;
+            for _ in 0..8{
+                self.cancel.check()?;
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                seen=super::picture::difference(&mut |action|self.run(action),&scope,&found);
+                if seen!=super::picture::Difference::None{break;}
+            }
+            // A window that opened or closed is seen by the next look itself.
+            if matches!(seen,super::picture::Difference::Near|super::picture::Difference::Elsewhere){
+                one.outcome=Some(format!("pressed {}. {}",if one.outcome.is_some(){"again"}else{"once"},seen.say()));
+            }
+            one.guess=guessed.then_some(found);
+            self.pictured.push(one);
+            return Ok(());
+        }
         let before=element.value.clone().unwrap_or_default();
         let text=match what{live::Do::Set(text)=>text.clone(),live::Do::Append(text)=>live::joined(&before,text),live::Do::Swap(old,new)=>live::swapped(&before,old,new)?,_=>String::new()};
         // Windows text boxes break lines only at this pair.

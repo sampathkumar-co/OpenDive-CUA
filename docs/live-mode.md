@@ -82,6 +82,14 @@ after 90 seconds of silence. A saved Google planning key is used when no voice k
 choices exactly as they were, one instruction at a time. It says what cannot be undone, such as a button
 that was pressed, and leaves alone what was changed since.
 
+**Buttons that Windows cannot name.** Some programs draw their own buttons. If you name one, Live asks before
+it takes the first picture of that window. The words on the button are looked for on this computer. If they are
+not there, and *Permit screenshot uploads* is on under **Models & privacy** with a Google planning model, the same
+question also covers sending a picture of that window to Google to find an icon. A place found that way is checked
+by a closer look, and always asked about before it is pressed. Two that look alike are refused. A visible change
+afterwards is reported as a change, never as success. Pictures are not saved. They are never sent from a window
+about banking, payments or passwords, and Store applications are not covered.
+
 **More than one application.** Name them. Live turns to a window that is open, or opens the program from
 the Start menu, and each program is allowed once. If several windows of a program are open, say part of
 the title. The window it works in is brought to the front; your keyboard stays where you are typing.
@@ -101,7 +109,7 @@ Values it needs elsewhere are carried along in the session and sent to the same 
 - Pages opened under **Scope** run in a separate browser without your sign-ins.
 - After an approved Delete, the program's own confirmation is asked about as well.
 - Undo cannot take back a pressed button, a sent message or a deleted file.
-- A page or program that Windows accessibility cannot see is not usable, except as described above.
+- A page or program that Windows accessibility cannot see is not usable, except for buttons as described above.
 
 ## Measuring it with your own model
 

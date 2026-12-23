@@ -155,6 +155,19 @@ def command(folder):
     app.once.close()
 
 
+def pictures(folder):
+    """A Google planning key also covers pictures. No other key is ever passed on for them."""
+    google, other = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "https://api.example.com/v1/chat/completions"
+    for endpoint, own, upload, wanted in ((google, None, True, "planning"), (google, "vision", True, "vision"), (other, None, True, None), (google, None, False, "planning")):
+        saved = {"OPENDIVE_PLANNING_API_KEY": "planning", "OPENDIVE_GEMINI_API_KEY": own}
+        app = SimpleNamespace(validated_profile=lambda: {"OPENDIVE_PLANNING_ENDPOINT": endpoint}, upload=SimpleNamespace(get=lambda: upload),
+                              vault=SimpleNamespace(target=lambda key, profile: key, read=saved.get))
+        env = operator_app.Workbench.environment(app, True, SimpleNamespace(name="stop"))
+        assert env.get("OPENDIVE_GEMINI_API_KEY") == wanted
+        assert ("OPENDIVE_BLOCK_VISUAL_UPLOAD" in env) is not upload
+        assert "OPENDIVE_GEMINI_API_KEY" not in operator_app.Workbench.environment(app, False, SimpleNamespace(name="stop"))
+
+
 def windows(folder):
     """The real windows. The engine is never started, so any program may stand in for it."""
     def opened(name, saved, keys=()):
@@ -189,7 +202,7 @@ def windows(folder):
 
 
 def main():
-    tests = [ready, incomplete, refused, again, command] + ([windows] if "--window" in sys.argv[1:] else [])
+    tests = [ready, incomplete, refused, again, command, pictures] + ([windows] if "--window" in sys.argv[1:] else [])
     needs()
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="easy-start-") as folder:

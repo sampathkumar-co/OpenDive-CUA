@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
+#include "windows_front.h"
 using Microsoft::WRL::ComPtr;
 using Clock=std::chrono::steady_clock;
 extern "C" {
@@ -721,7 +722,7 @@ extern "C" const char* od_uia_press(uintptr_t h,uint32_t pid,const OdNode* targe
             // The one key that goes to whatever has the keyboard, so that has to be this field.
             BOOL secret=TRUE;hr(t.e->get_CurrentIsPassword(&secret),"field state");need(!secret,"password field refused");
             HWND top=GetAncestor(root,GA_ROOT);
-            if(GetForegroundWindow()!=top)SetForegroundWindow(top);
+            bring_front(top);
             hr(t.e->SetFocus(),"focus failed");
             bool focused=false;
             for(int tries=0;tries<40&&!focused;++tries){

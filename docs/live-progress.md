@@ -22,8 +22,12 @@ installer and report. The owner is away, so what needs their click, voice or tas
 - **1.4 Follow-ups and 1.5 two or more apps: built.** "Do the same in X", "undo that" (no model call), values carried from one
   program to the next, switching to open windows, opening Start-menu programs, the Enter key for searches and addresses.
 - **1.7 Privacy: built.** Boxes named like a password, PIN, OTP, CVV or key keep their content on the computer.
-- **1.8 Easy start** and the picture finder of **1.6** were written by two helper agents in their own worktrees
-  (`agent/easy-start`, `agent/picture`) and are merged one at a time after review.
+- **1.8 Easy start: merged.** Start-menu entry "OpenDive Live", `--live`. Written by a helper agent in its own worktree, reviewed.
+- **1.6 Picture fallback: built** (finder by a helper agent, click and questions by the lead). Words are read on this computer; 12 of 12
+  scripted cases with self-drawn buttons in WinForms and WPF. Icons need the free Google model and *Permit screenshot uploads*,
+  which is off by default. Real `gemini-3.5-flash-lite`: 8 of 8 on drawn toolbars; in two test windows the first version put one of four
+  boxes at the edge of its button, so a closer look was added, after which all that were answered were right (some requests got
+  HTTP 503). A real click on an icon with the real model was **not** tested, as it needs the owner's yes.
 - Real model with Telugu-English speech text: 2 of 4 right at first (English words typed in Telugu letters, one switch missed).
   After the first fix 3 of 4. The last one is now asked back once before Telugu letters are typed.
 - Real model, tasks over two programs (`live_apps.py`, Calculator, Edge and Chrome with an empty profile, Notepad): first score
