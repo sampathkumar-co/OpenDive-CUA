@@ -123,8 +123,20 @@ fn words_of(name:&str)->Vec<String>{
     name.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()
 }
 
-/// `earlier` holds what this session was already allowed to press.
-fn permit(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool,earlier:&BTreeSet<String>,condition_met:bool)->Permit{
+/// What a permission depends on besides the step itself.
+struct Setting<'a>{
+    said:&'a [String],public:bool,
+    /// The control's text was shown to the planner only in part.
+    truncated:bool,
+    /// The only place on screen that takes text.
+    only_field:bool,
+    /// What this session was already allowed to use.
+    earlier:&'a BTreeSet<String>,
+    condition_met:bool,
+}
+
+fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
+    let Setting{said,public,truncated,only_field,earlier,condition_met}=*setting;
     let intent=said.join(". ");
     let name=element.name.as_str();
     let named=!name.is_empty()&&wording::names(&intent,name);
@@ -142,12 +154,17 @@ fn permit(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool,ea
     if !condition_met&&wording::conditional(&intent){
         return Permit::Ask("your request depends on a condition, so please confirm that it is met".into());
     }
+    let spoken=words_of(&intent);
+    let narrowed=spoken.windows(2).any(|pair|matches!((pair[0].as_str(),pair[1].as_str()),("anything"|"nothing"|"any"|"no","else"|"other")))
+        ||spoken.iter().any(|word|word=="only");
+    let known=named||earlier.contains(&element.key);
+    if narrowed&&!known&&*what!=Do::Press{return Permit::Ask("you limited the task, and did not mention this control".into());}
     match what{
         Do::Press=>{
             let parts=words_of(name);
             if parts.is_empty(){return Permit::Ask("this button has no readable name".into());}
             if parts.iter().any(|word|WEIGHTY.contains(&word.as_str())){return Permit::Ask("this may send, spend, submit or remove something".into());}
-            if named||earlier.contains(&element.key)||parts.iter().all(|word|MOVING.contains(&word.as_str())){Permit::Go}
+            if known||!narrowed&&parts.iter().all(|word|MOVING.contains(&word.as_str())){Permit::Go}
             else{Permit::Ask("you did not mention this button".into())}
         }
         Do::Set(text)=>{
@@ -158,10 +175,14 @@ fn permit(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool,ea
             if text.is_empty()&&!words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove")){return Permit::Ask("this empties the field".into());}
             // On a public site a field can be read by its owner as it is typed.
             if public&&!wording::states(&intent,text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
+            if !known&&!only_field&&!wording::states(&intent,text){return Permit::Ask("you mentioned neither this field nor this text".into());}
             Permit::Go
         }
-        Do::Append(text)=>if public&&!wording::states(&intent,text){Permit::Ask("this text is not in your words, and the site can read it".into())}else{Permit::Go},
-        Do::Choose(_)|Do::Turn(_)=>Permit::Go,
+        Do::Append(text)=>if public&&!wording::states(&intent,text){Permit::Ask("this text is not in your words, and the site can read it".into())}
+            else if !known&&!only_field{Permit::Ask("you did not mention this field".into())}else{Permit::Go},
+        // Many switches take effect at once.
+        Do::Turn(_)=>if known{Permit::Go}else{Permit::Ask("you did not mention this switch".into())},
+        Do::Choose(option)=>if known||wording::states(&intent,option){Permit::Go}else{Permit::Ask("you mentioned neither this list nor this choice".into())},
     }
 }
 
@@ -203,7 +224,16 @@ pub(super) fn joined(current:&str,more:&str)->String{
     [current,more].concat()
 }
 
-struct Clock{instruction:Instant,first_action:Option<u128>,to_action:Vec<u128>,model:Vec<u128>,observe:Vec<u128>}
+struct Clock{instruction:Instant,first_action:Option<u128>,to_action:Vec<u128>,model:Vec<u128>,observe:Vec<u128>,
+    /// Input and output tokens, or none once a call did not report them.
+    tokens:Option<(u64,u64)>}
+/// Dollars per million input and output tokens, as the user entered them.
+fn prices()->Option<(f64,f64)>{
+    let raw=std::env::var("OPENDIVE_LIVE_PRICES").ok()?;
+    let (input,output)=raw.split_once(',')?;
+    let rate=|text:&str|text.trim().parse::<f64>().ok().filter(|rate|rate.is_finite()&&*rate>=0.0);
+    rate(input).zip(rate(output))
+}
 fn median(values:&[u128])->Option<u128>{
     let mut sorted=values.to_vec();sorted.sort_unstable();
     sorted.get(sorted.len()/2).copied()
@@ -241,7 +271,7 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
 fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
     let task=objective.session();
     let mut said=vec![first];
-    let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![]};
+    let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],tokens:Some((0,0))};
     let (mut history,mut note):(Vec<String>,Option<String>)=(vec![],None);
     let mut performed:Vec<(Element,Do)>=vec![];
     let mut unclear:Vec<String>=vec![];
@@ -279,7 +309,10 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
             let outcome=session.planner.as_mut().context("live planner missing")?.next(&query,cancel,&||inbox::waiting());
             match outcome{
-                Ok(Some(reply))=>break Some(reply),
+                Ok(Some((reply,usage)))=>{
+                    clock.tokens=clock.tokens.zip(usage["input_tokens"].as_u64().zip(usage["output_tokens"].as_u64())).map(|((a,b),(c,d))|(a+c,b+d));
+                    break Some(reply);
+                }
                 // The user spoke. What the planner would have said no longer matters.
                 Ok(None)=>{session.planner=None;break None;}
                 Err(error)=>{
@@ -309,7 +342,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let covered=wording::names(&intent,name)&&(condition_met||!wording::conditional(&intent));
             let ask=|prompt:&str|if covered{Ok(())}else{task.approve(prompt)};
             match surface.open(name,&ask){
-                Ok(())=>history.push(format!("opened {name}")),
+                Ok(())=>{println!("{}",json!({"event":"live_opened","name":name}));history.push(format!("opened {name}"));}
                 Err(error)=>{cancel.check()?;repairs+=1;ensure!(repairs<=3,"{name} could not be opened: {error}");note=Some(format!("Could not open {name}: {error}"));}
             }
             clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
@@ -342,7 +375,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if refused.contains(&shown){note=Some(format!("The user declined to {shown}. Do not propose it again."));repairs+=1;break;}
             let again=matches!(what,Do::Press)&&unclear.contains(&shown);
             let permission=if again{Permit::Ask("this was already pressed once with no visible result".into())}
-                else{permit(&said,&live,&what,surface.public(),cut.contains(&live.at),&session.allowed,condition_met)};
+                else{permit(&Setting{said:&said,public:surface.public(),truncated:cut.contains(&live.at),
+                    only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,earlier:&session.allowed,condition_met},&live,&what)};
             match permission{
                 Permit::Go=>{}
                 Permit::No(reason)=>{
@@ -354,7 +388,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     asked+=1;
                     let prompt=format!("Live wants to {shown}. Allow it? Reason for asking: {reason}. {}",crate::approval::display_json(&json!({"where":surface.place(),"section":live.group,"now":live.value}))?);
                     match task.approve(&prompt){
-                        Ok(())=>{condition_met=true;if matches!(what,Do::Press)&&!words_of(&live.name).iter().any(|word|WEIGHTY.contains(&word.as_str())){session.allowed.insert(live.key.clone());}}
+                        Ok(())=>{condition_met=true;if !words_of(&live.name).iter().any(|word|WEIGHTY.contains(&word.as_str())){session.allowed.insert(live.key.clone());}}
                         Err(_) if cancel.check().is_ok()=>{
                             if inbox::waiting(){break;}
                             refused.insert(shown.clone());
@@ -438,6 +472,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
         "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
         "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),
+        "input_tokens":clock.tokens.map(|(input,_)|input),"output_tokens":clock.tokens.map(|(_,output)|output),
+        "estimated_cost_usd":clock.tokens.zip(prices()).map(|((input,output),(a,b))|(input as f64*a+output as f64*b)/1e6),
         "review_ms":task.approval_us()/1000,"elapsed_ms":clock.instruction.elapsed().as_millis()}));
     Ok(())
 }
@@ -514,7 +550,7 @@ struct LiveRequest{
 fn authorize(task:&goal_agent::ObjectiveSession<'_>,scope:&Value,public:bool)->Result<()>{
     let changes=if public{"type words you said, choose options and use ordinary buttons on this site"}else{"type, choose options and use ordinary buttons there"};
     let text=format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
-It asks before any button that looks like it sends, spends, submits, removes or signs in, and before buttons you did not mention. Password fields are never read. Say or press stop at any time. {}",
+It asks before any button that looks like it sends, spends, submits, removes or signs in, and before buttons and switches you did not mention. Password fields are never read. Say or press stop at any time. {}",
         crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?);
     inbox::starting(true);
     let answer=task.approve(&text);
@@ -600,7 +636,10 @@ mod tests{
     fn element(sort:Sort,name:&str,value:&str)->Element{
         Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![]}
     }
-    fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{permit(&[said.to_owned()],element,&what,public,false,&BTreeSet::new(),false)}
+    fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{judge(&[said.to_owned()],element,&what,public,false)}
+    fn judge(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool)->Permit{
+        permit(&Setting{said,public,truncated,only_field:true,earlier:&BTreeSet::new(),condition_met:false},element,what)
+    }
 
     #[test]
     fn ordinary_steps_go_and_weighty_ones_ask(){
@@ -622,7 +661,7 @@ mod tests{
         assert!(matches!(ask("do not touch Hold",&hold,Do::Turn(true),false),Permit::No(_)));
         assert!(matches!(ask("turn Hold off",&hold,Do::Turn(true),false),Permit::No(_)));
         let said=["turn Hold off".to_owned(),"no, turn Hold on".to_owned()];
-        assert_eq!(permit(&said,&hold,&Do::Turn(true),false,false,&BTreeSet::new(),false),Permit::Go);
+        assert_eq!(judge(&said,&hold,&Do::Turn(true),false,false),Permit::Go);
         assert!(matches!(ask("if Status is Ready, turn Hold on",&hold,Do::Turn(true),false),Permit::Ask(_)));
     }
 
@@ -633,7 +672,17 @@ mod tests{
         assert_eq!(ask("write hello",&note,Do::Set("keep this\nhello".into()),false),Permit::Go);
         assert!(matches!(ask("add hello to Note",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
         assert_eq!(ask("change Note to hello",&note,Do::Set("hello".into()),false),Permit::Go);
-        assert!(matches!(permit(&["change Note to hello".into()],&note,&Do::Set("hello".into()),false,true,&BTreeSet::new(),false),Permit::Ask(_)));
+        assert!(matches!(judge(&["change Note to hello".into()],&note,&Do::Set("hello".into()),false,true),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn controls_nobody_mentioned_are_not_used_freely(){
+        assert!(matches!(ask("put milk in Note",&element(Sort::Switch,"Share location",""),Do::Turn(true),false),Permit::Ask(_)));
+        assert!(matches!(ask("put milk in Note",&element(Sort::Choice,"Audience",""),Do::Choose("Everyone".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("set the priority to High",&element(Sort::Choice,"Level",""),Do::Choose("High".into()),false),Permit::Go);
+        assert!(matches!(ask("put milk in Note and touch nothing else",&element(Sort::Field,"Name",""),Do::Set("milk".into()),false),Permit::Ask(_)));
+        let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,earlier:&BTreeSet::new(),condition_met:false};
+        assert!(matches!(permit(&several,&element(Sort::Field,"Name",""),&Do::Set("x".into())),Permit::Ask(_)));
     }
 
     #[test]

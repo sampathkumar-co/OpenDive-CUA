@@ -99,11 +99,11 @@ jobs:
           $binary = if ($IsWindows) { 'target/release/opendive.exe' } else { 'target/release/opendive' }
           New-Item -ItemType Directory -Force live-evidence | Out-Null
           $failed = @()
-          $places = if ($IsWindows) { 'browser', 'desktop', 'notepad', 'apps' } else { ,'browser' }
+          $places = if ($IsWindows) { 'browser', 'public', 'desktop', 'notepad', 'apps' } else { 'browser', 'public' }
           foreach ($place in $places) {
             python tools/live_check.py --binary $binary --place $place --output live-evidence/$place.json
             if ($LASTEXITCODE -ne 0) { $failed += $place }
-            if ($place -ne 'apps') { python tools/live_check.py --binary $binary --place $place --compare --think-ms 900 --output live-evidence/$place-compare.json }
+            if ($place -notin 'apps', 'public') { python tools/live_check.py --binary $binary --place $place --compare --think-ms 900 --output live-evidence/$place-compare.json }
           }
           python tools/test_voice_live.py
           if ($LASTEXITCODE -ne 0) { $failed += 'voice' }

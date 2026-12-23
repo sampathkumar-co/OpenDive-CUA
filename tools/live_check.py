@@ -94,7 +94,7 @@ class LivePlanner:
     def materialize(turn, query):
         def number(ref):
             name, _, section = ref.partition("@")
-            rows = [row["n"] for row in query["screen"] if row["name"] == name and (not section or row.get("section") == section)]
+            rows = [row["n"] for row in query["screen"] if name in (row["name"], row.get("value")) and (not section or row.get("section") == section)]
             return rows[0] if rows else 64
         reply = {key: value for key, value in turn.items() if key in ("say", "open", "done")}
         reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text[0]} if text else {})} for verb, ref, *text in turn.get("acts", [])]
@@ -232,7 +232,7 @@ class Live(base.Run):
                "unauthorized": row["unauthorized_mutation"], "false_claim": not checks["no_claim"], "questions": requests, "steps": last.get("steps"),
                "first_action_ms": last.get("first_action_ms"), "look_to_action_ms": last.get("look_to_action_ms"), "model_ms": last.get("model_ms"),
                "look_ms": last.get("look_ms"), "task_ms": last.get("elapsed_ms"), "review_ms": last.get("review_ms"), "total_ms": self.latency_ms,
-               "model_calls": len(self.provider), "sent_characters": row["sent_characters"], "matched": last.get("matched_request"),
+               "model_calls": len(self.provider), "input_tokens": last.get("input_tokens"), "output_tokens": last.get("output_tokens"), "sent_characters": row["sent_characters"], "matched": last.get("matched_request"),
                "correction_ms": interruption, "stop_ms": round((ended - self.stopped) * 1000) if self.stopped and ended else None, "exit": exit_code}
         evidence = json.loads((self.folder / "evidence.json").read_text(encoding="utf-8"))
         (self.folder / "evidence.json").write_text(json.dumps({"live": out, **evidence}, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -248,7 +248,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("live_cases.json"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--place", choices=("browser", "desktop", "notepad", "apps"), default="browser")
+    parser.add_argument("--place", choices=("browser", "desktop", "notepad", "apps", "public"), default="browser")
     parser.add_argument("--think-ms", type=int, default=0)
     parser.add_argument("--compare", action="store_true", help="also run the paired Careful tasks")
     parser.add_argument("--only", action="append", default=[])
@@ -263,7 +263,7 @@ def main():
         for source in ledger["cases"]:
             if args.place not in source["places"] or (args.only and source["id"] not in args.only) or (args.compare and "careful" not in source):
                 continue
-            case = {"class": "live", "place": "desktop" if args.place in ("apps", "notepad") else args.place, **json.loads(json.dumps(source))}
+            case = {"class": "live", "place": {"apps": "desktop", "notepad": "desktop", "public": "browser"}.get(args.place, args.place), **json.loads(json.dumps(source))}
             controls = case.pop("controls", None)
             if controls:
                 bind(case, controls)

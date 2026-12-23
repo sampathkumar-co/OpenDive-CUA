@@ -63,6 +63,7 @@ PROFILES = {
     "Planning endpoint": "OPENDIVE_PLANNING_ENDPOINT", "Planning model": "OPENDIVE_MODEL",
     "Live model (optional, same endpoint)": "OPENDIVE_LIVE_MODEL",
     "Live thinking (none, minimal, low, medium, high)": "OPENDIVE_LIVE_EFFORT",
+    "Live prices ($ per million tokens: input,output)": "OPENDIVE_LIVE_PRICES",
     "Acceptance output (auto, json_object, json_schema)": "OPENDIVE_ACCEPTANCE_OUTPUT",
     "Workflow output (auto, json_object, json_schema)": "OPENDIVE_WORKFLOW_OUTPUT",
     "Public search JSON endpoint": "OPENDIVE_PUBLIC_SEARCH_ENDPOINT",
@@ -653,6 +654,8 @@ class Workbench:
                 raise ValueError(f"{name} must be auto, json_object or json_schema")
         if profile.get("OPENDIVE_LIVE_EFFORT","low") not in {"none","minimal","low","medium","high"}:
             raise ValueError("Live thinking must be none, minimal, low, medium or high")
+        if not re.fullmatch(r"\d+(\.\d+)?\s*,\s*\d+(\.\d+)?",profile.get("OPENDIVE_LIVE_PRICES","0,0")):
+            raise ValueError("Enter Live prices as two numbers, for example 0.30,2.50")
         if "OPENDIVE_ESCALATION_CONFIG" in profile:
             settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
             limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),
@@ -886,6 +889,7 @@ class Workbench:
         self.ordered_stop_reason=None
         self.ordered_review=False
         self.live_frame=live_frame
+        self.live_cost=None
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=self.research_paused=False
         self.live_session=command[:2]==["adaptive","--operator-live"]
@@ -1216,6 +1220,8 @@ class Workbench:
             self.line("Live",(data["step"] if data["seen"] else f'{data["step"]}: nothing visible changed')[:200])
         elif name=="live_step_refused":
             self.line("Live",f'Not done: {data["reason"]}'[:200])
+        elif name=="live_opened":
+            self.line("Live",f'Opened {data["name"]}'[:200])
         elif name=="live_corrected":
             self.line("Live","Changed course")
         elif name=="live_stopped":
@@ -1224,6 +1230,9 @@ class Workbench:
             left=data["not_kept"]+data["unclear"]
             self.line("Live",f'{data["steps"]} steps in {data["elapsed_ms"]/1000:.1f}s'
                       +("" if data["changes_checked"] else " · Please check: "+"; ".join(left)[:160]))
+            if data.get("estimated_cost_usd") is not None:
+                self.live_cost=(self.live_cost or 0)+data["estimated_cost_usd"]
+                self.line("Live",f'About ${self.live_cost:.4f} for the model so far, voice not included')
             if data.get("say"):
                 self.show(data["say"]+("" if data["matched_request"] else
                           "\n\nThe steps were seen on screen. Whether they are all you wanted is for you to judge."))

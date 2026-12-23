@@ -561,7 +561,7 @@ impl LivePlanner{
         Ok(Self(PersistentDesktop::open_pipe(command,cancel)?))
     }
     /// The next step, or none if the user spoke first.
-    pub(crate) fn next(&mut self,query:&crate::adaptive::live::LiveQuery,cancel:&Cancel,interrupted:&dyn Fn()->bool)->Result<Option<crate::adaptive::live::LiveReply>>{
+    pub(crate) fn next(&mut self,query:&crate::adaptive::live::LiveQuery,cancel:&Cancel,interrupted:&dyn Fn()->bool)->Result<Option<(crate::adaptive::live::LiveReply,Value)>>{
         cancel.charge_planning(false)?;
         println!("{}",serde_json::json!({"event":"model_call_attempt","phase":"live_step"}));
         let mut frame=serde_json::to_vec(query)?;frame.push(b'\n');
@@ -581,7 +581,7 @@ impl LivePlanner{
         let (reply,metrics):(crate::adaptive::live::LiveReply,Value)=serde_json::from_value(planning_outcome(serde_json::from_slice::<Reply>(&bytes)?,cancel)?)?;
         println!("{metrics}");
         reply.validate().map_err(LiveReplyRejected)?;
-        Ok(Some(reply))
+        Ok(Some((reply,metrics)))
     }
 }
 #[cfg(any(target_os="linux",windows))]
