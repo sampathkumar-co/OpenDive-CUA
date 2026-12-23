@@ -791,7 +791,7 @@ class Workbench:
         if set(offer)-{"browser","desktop"} or len(offer)>1:
             self.status.set("Live works in one page or one window. With neither selected, name the application to open.")
             return
-        request={"stay":True,"visible":True,**offer}
+        request={"stay":True,"visible":True,"strict":APPROVALS[self.approvals.get()]=="strict",**offer}
         if instruction:
             request["intent"]=" ".join(instruction.split())
         self.start(["adaptive","--operator-live"],initial=request,workflow=True)
@@ -1234,8 +1234,7 @@ class Workbench:
                 self.live_cost=(self.live_cost or 0)+data["estimated_cost_usd"]
                 self.line("Live",f'About ${self.live_cost:.4f} for the model so far, voice not included')
             if data.get("say"):
-                self.show(data["say"]+("" if data["matched_request"] else
-                          "\n\nThe steps were seen on screen. Whether they are all you wanted is for you to judge."))
+                self.show(data["say"])
         elif name=="live_ready":
             self.status.set("Live is on. Type or say what to do.")
 

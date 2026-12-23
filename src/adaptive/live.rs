@@ -281,7 +281,7 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
 }
 
 /// Carry out one spoken or typed instruction, and any corrections made on the way.
-fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
+fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,strict:bool,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
     let task=objective.session();
     let mut said=vec![first];
     let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],tokens:Some((0,0))};
@@ -293,7 +293,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     surface.focus(&said.join(". "));
     let mut screen=surface.observe()?;
     objective.observe();
-    let (answer,answers)=loop{
+    let answers=loop{
         cancel.check()?;
         if let Some((text,at))=inbox::take(){
             println!("{}",json!({"event":"live_corrected","after_ms":at.elapsed().as_millis()}));
@@ -342,7 +342,6 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         };
         let Some(reply)=reply else{continue;};
         clock.model.push(asked_model.elapsed().as_micros());
-        if let Some(text)=&reply.say{println!("{}",json!({"event":"live_said","text":text}));}
         if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
             note=Some("Your last reply was not usable. Return exactly one JSON object with acts or done.".into());
             continue;
@@ -355,7 +354,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 note=Some(format!("Refused to open {name}: {reason}."));continue;
             }
             let covered=wording::names(&intent,name)&&(condition_met||!wording::conditional(&intent));
-            let ask=|prompt:&str|if covered{Ok(())}else{task.approve(prompt)};
+            let ask=|prompt:&str|if covered&&!strict{Ok(())}else{task.approve(prompt)};
             match surface.open(name,&ask){
                 Ok(())=>{println!("{}",json!({"event":"live_opened","name":name}));history.push(format!("opened {name}"));}
                 Err(error)=>{cancel.check()?;repairs+=1;ensure!(repairs<=3,"{name} could not be opened: {error}");note=Some(format!("Could not open {name}: {error}"));}
@@ -366,7 +365,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         }
         if reply.done&&reply.acts.is_empty(){
             let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
-            break (reply.say.clone(),picked);
+            break picked;
         }
         let mut first_in_reply=true;
         let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
@@ -392,6 +391,10 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let permission=if again{Permit::Ask("this was already pressed once with no visible result".into())}
                 else{permit(&Setting{said:&said,public:surface.public(),truncated:cut.contains(&live.at),
                     only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,own:live.value.as_deref().is_some_and(|value|session.written.get(&live.key).is_some_and(|written|same_text(written,value))),earlier:&session.allowed,condition_met},&live,&what)};
+            let permission=match permission{
+                Permit::Go if strict=>Permit::Ask("strict confirmation is active".into()),
+                other=>other,
+            };
             match permission{
                 Permit::Go=>{}
                 Permit::No(reason)=>{
@@ -416,6 +419,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     screen=surface.observe()?;
                 }
             }
+            if inbox::waiting(){break;}
+            cancel.check()?;
             let Some(live)=screen.iter().find(|element|same(element,&live)&&element.value==live.value&&element.on==live.on).cloned() else{
                 note=Some(format!("The control for \"{shown}\" changed before it was used."));break;
             };
@@ -450,7 +455,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             // Later steps of this reply were chosen for the earlier screen.
             if moved{break;}
         }
-        if reply.done&&note.is_none()&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
+        if reply.done&&note.is_none()&&!inbox::waiting(){break vec![];}
         ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
     };
     // Every change that should still stand is read once more.
@@ -486,7 +491,15 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full);
     if matched{objective.accept_original();}
     let unexplained=match reading{Some(Reading::Open(parts))=>parts,Some(Reading::Missing(name))=>vec![name],_=>vec![]};
-    println!("{}",json!({"event":"live_finished","say":answer,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
+    // Model narration can claim an action before approval or report unsupported
+    // facts. Use broker observations for the operator-facing result.
+    let summary=if matched&&!answers.is_empty(){
+        Some(answers.iter().map(|element|format!("{}: {}",element.name,
+            element.value.as_deref().unwrap_or_default())).collect::<Vec<_>>().join("\n"))
+    }else if matched{Some("The requested outcome was verified.".to_owned())}
+    else if !history.is_empty(){Some("Review the observed steps. The full request was not verified.".to_owned())}
+    else{Some("No requested outcome was verified.".to_owned())};
+    println!("{}",json!({"event":"live_finished","say":summary,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
         "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
         "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
         "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),
@@ -562,14 +575,17 @@ struct LiveRequest{
     #[serde(default)] stay:bool,
     /// Show the page in a window the person can watch.
     #[serde(default)] visible:bool,
+    #[serde(default)] strict:bool,
 }
 
 /// One review opens the session. It names the place, what may happen without
 /// asking and where the screen text goes.
-fn authorize(task:&goal_agent::ObjectiveSession<'_>,scope:&Value,public:bool)->Result<()>{
+fn authorize(task:&goal_agent::ObjectiveSession<'_>,scope:&Value,public:bool,strict:bool)->Result<()>{
     let changes=if public{"type words you said, choose options and use ordinary buttons on this site"}else{"type, choose options and use ordinary buttons there"};
+    let review=if strict{"Each change or application launch requires your exact approval."}
+        else{"It asks before any button that looks like it sends, spends, submits, removes or signs in, and before buttons and switches you did not mention."};
     let text=format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
-It asks before any button that looks like it sends, spends, submits, removes or signs in, and before buttons and switches you did not mention. Password fields are never read. Say or press stop at any time. {}",
+{review} Password fields are never read. Say or press stop at any time. {}",
         crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?);
     inbox::starting(true);
     let answer=task.approve(&text);
@@ -584,7 +600,7 @@ fn serve(surface:&mut dyn Surface,scope:&Value,request:&LiveRequest,cancel:&Canc
     if next.is_none(){
         // Review, open the place and connect now, so that the first words run at once.
         let objective=Coordinator::new("start a Live session".into(),vec!["live"],cancel)?;
-        authorize(objective.session(),scope,surface.public())?;
+        authorize(objective.session(),scope,surface.public(),request.strict)?;
         opened=true;
         surface.observe()?;
         session.planner=Some(worker::LivePlanner::start(cancel)?);
@@ -595,10 +611,10 @@ fn serve(surface:&mut dyn Surface,scope:&Value,request:&LiveRequest,cancel:&Canc
         let budget=cancel.clone().with_planning_limit(super::planning::live_limit()?)?;
         let objective=Coordinator::new(intent.clone(),vec!["live"],&budget)?;
         let result=(||{
-            if !opened{authorize(objective.session(),scope,surface.public())?;opened=true;}
+            if !opened{authorize(objective.session(),scope,surface.public(),request.strict)?;opened=true;}
             // Opening time is the reader's, not the agent's.
             let heard=if objective.session().approval_us()>0{Instant::now()}else{heard};
-            pursue(surface,&mut session,intent,heard,&budget,&objective)
+            pursue(surface,&mut session,intent,heard,request.strict,&budget,&objective)
         })();
         let result=objective.finish(result);
         cancel.check()?;

@@ -80,6 +80,28 @@ def main():
             until("a spoken stop ends the session", lambda: app.process is None)
             stop_ms = round((time.monotonic() - started) * 1000)
             assert app.run_button.cget("text") == "Run task" and not app.live_session
+            app.approvals.set("For every step")
+            run.planner = LivePlanner([
+                {"acts": [["set", "Note", "blue 9"]], "done": True, "say": "I already wrote blue 9"},
+                {"acts": [], "done": True, "say": "I wrote blue 9"},
+            ], 0)
+            app.task.set("Put blue 9 in Note")
+            app.run_button.invoke()
+            until("strict Live declares exact consent", lambda: app.pending and
+                  "Each change or application launch requires your exact approval" in app.pending["prompt"])
+            app.allow.invoke()
+            until("strict Live asks before its exact edit", lambda: app.pending and
+                  "strict confirmation is active" in app.pending["prompt"])
+            assert ["Note", "blue 9"] not in run.page_events
+            app.deny.invoke()
+            until("strict Live returns after the denial", lambda: app.status.get().startswith("Live is on"))
+            assert ["Note", "blue 9"] not in run.page_events
+            timeline = [app.timeline.item(row, "values") for row in app.timeline.get_children()]
+            assert not any("I already wrote blue 9" in str(row) or "I wrote blue 9" in str(row) for row in timeline)
+            app.cancel()
+            until("strict Live session closes", lambda: app.process is None)
+            app.approvals.set("Only when it matters")
+
             with patch("operator_voice.messagebox.askyesno", side_effect=[True, False]) as ask, \
                     patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-01"}):
                 app.voice.controls = None
