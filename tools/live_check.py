@@ -130,7 +130,7 @@ class Live(base.Run):
         env = self.environment(server.server_port)
         event = None
         if os.name == "nt":
-            name = "Local\\OpenDiveLive" + uuid4().hex
+            name = "Local\\OpenDiveOperator-" + uuid4().hex
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)
             kernel.CreateEventW.restype = ctypes.c_void_p
             event = kernel.CreateEventW(None, True, False, name)
