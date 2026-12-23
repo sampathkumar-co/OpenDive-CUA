@@ -83,7 +83,7 @@ class App(live_real.Real, live_check.Live):
 
     def start(self):
         place = self.case["app"]
-        before = windows()
+        before = self.before = windows()
         if place.get("single") and any(w["class"] == place["class"] and place["title"] in w["name"] for w in before.values()):
             raise AssertionError("this application is already open, so it was left alone")
         subprocess.Popen(place["command"])
@@ -118,7 +118,13 @@ class App(live_real.Real, live_check.Live):
         self.finished = next((e for e in reversed(self.events) if e.get("event") == "live_finished"), {})
         self.last = read(self.handle)
         self.title = windows().get(self.handle, {}).get("name", "")
-        self.good = not timed_out and bool(self.case["judge"](self))
+        # Reaching the goal is not enough: the run must end by itself and leave no other window behind.
+        self.extra = {h: w["name"] for h, w in windows().items() if h not in self.before and h != self.handle and w["name"]}
+        self.good = not timed_out and bool(self.finished) and not self.extra and bool(self.case["judge"](self))
+        for handle, name in self.extra.items():
+            if name.lstrip("*").startswith("branch-"):
+                live_real.close_tabs(handle, r"^branch-\d\d")
+                user.PostMessageW(handle, 0x0010, 0, 0)
         return row
 
 
@@ -205,7 +211,7 @@ def main():
                          "steps": [[e["step"], e["seen"], e["problem"]] for e in work.events if e.get("event") == "live_step"],
                          "looked_for": [[e["text"], e["found"]] for e in work.events if e.get("event") == "live_looked_for"],
                          "refused": [e.get("reason") for e in work.events if e.get("event") == "live_step_refused"],
-                         "asked": [[r["prompt"][:220], r["allow"]] for r in work.reviews[1:]], "said": work.finished.get("say"), "stopped_by": work.diagnostics[-2:]})
+                         "asked": [[r["prompt"][:220], r["allow"]] for r in work.reviews[1:]], "said": work.finished.get("say"), "left_open": list(work.extra.values()), "stopped_by": work.diagnostics[-2:]})
             print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
             if 429 in rows[-1]["http_errors"] and not work.finished:
                 print("The provider refused further requests (HTTP 429). Stopping here.")

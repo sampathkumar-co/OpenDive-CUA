@@ -6550,6 +6550,218 @@
      "9 crates"
     ]
    }
+  },
+  {
+   "id": "done-not-repeated-forms",
+   "intent": "Press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Fresh"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2,
+    "questions": 0
+   }
+  },
+  {
+   "id": "entry-pressed-is-selected-forms",
+   "intent": "Choose South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "events": [
+     "select \\\"South\\\""
+    ]
+   }
+  },
+  {
+   "id": "done-not-repeated-wpf",
+   "intent": "Press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Fresh"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ]
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "calls": 2,
+    "questions": 0
+   }
+  },
+  {
+   "id": "entry-pressed-is-selected-wpf",
+   "intent": "Choose South in Reports",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "list",
+     "label": "Reports",
+     "value": "North|South|East"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "South"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Reports",
+      "South"
+     ]
+    ]
+   },
+   "live": {
+    "matched": true,
+    "events": [
+     "select \\\"South\\\""
+    ]
+   }
   }
  ]
 }

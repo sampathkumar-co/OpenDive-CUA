@@ -2024,8 +2024,11 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
             auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
             need(ask(EM_SETSEL,0,-1)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(text.p)),"the field did not take the text; outcome uncertain");
         }else hr(v->SetValue(text.p),"the field refused the text");
-        phase="confirm";const auto want=lines(value,value_n);auto deadline=Clock::now()+std::chrono::milliseconds(1500);
-        do{auto after=whole_text(t.e.Get(),60000,all);if(all&&lines(after.data(),after.size())==want)return nullptr;Sleep(10);}while(Clock::now()<deadline);
+        phase="confirm";const auto want=lines(value,value_n);const bool closed=expected_n&&(expected[expected_n-1]==13||expected[expected_n-1]==10);auto deadline=Clock::now()+std::chrono::milliseconds(1500);
+        do{auto after=whole_text(t.e.Get(),60000,all);auto got=lines(after.data(),after.size());
+            // A rich text box always ends with a break of its own. It had one before, so it is not new text.
+            if(closed&&!got.empty()&&got.back()==10&&got.size()==want.size()+1)got.pop_back();
+            if(all&&got==want)return nullptr;Sleep(10);}while(Clock::now()<deadline);
         return "the field does not hold the written text; outcome uncertain";
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"field writing failed (%s): %.200s",phase,e.what());return msg;}
     catch(...){return "field writing failed; outcome uncertain";}

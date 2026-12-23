@@ -360,6 +360,18 @@ fn excerpt(value:&str,most:usize,sought:Option<&str>)->Option<(String,usize)>{
     Some((text,all.len()-shown))
 }
 
+/// Pressing an entry opens it. Unless the user asked for that, it is only selected.
+fn wants_open(words:&str)->bool{
+    words_of(words).iter().any(|word|matches!(word.as_str(),"open"|"opens"|"launch"|"start"|"run"|"play"|"view"|"show"|"read"|"see"|"enter"|"go"|"into"|"inside"|"visit"|"look"|"double"|"press"|"click"|"tap"|"follow"|"load"|"switch"|"edit"|"use"))
+}
+/// The same press again, although each word of the request is already accounted
+/// for and names this control once. Doing it again would only repeat it.
+fn repeats(words:&str,element:&Element,performed:&[(Element,Do)])->bool{
+    let (text,name)=(words_of(words),words_of(&element.name));
+    !name.is_empty()&&text.windows(name.len()).filter(|part|*part==name.as_slice()).count()==1
+        &&performed.iter().any(|(done,what)|*what==Do::Press&&done.name==element.name)
+}
+
 struct Clock{instruction:Instant,first_action:Option<u128>,to_action:Vec<u128>,model:Vec<u128>,observe:Vec<u128>,
     /// Requests sent, and time spent waiting before trying again.
     attempts:usize,waited:Duration,
@@ -588,7 +600,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
             break (reply.say.clone(),picked);
         }
-        let mut first_in_reply=true;
+        let (mut first_in_reply,mut complete)=(true,false);
         let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
         for (step,target) in reply.acts.iter().zip(targets){
             if inbox::waiting(){break;}
@@ -623,6 +635,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let what=match (step.verb,target.sort,step.text.clone()){
                 (Verb::Replace,Sort::Field,Some(text))=>Do::Swap(step.old.clone().unwrap_or_default(),text),
                 (Verb::On,Sort::Item,_)=>Do::Turn(true),
+                (Verb::Press,Sort::Item,_) if target.on.is_some()&&!said.iter().any(|text|wants_open(text))=>Do::Turn(true),
                 (Verb::Press,Sort::Link|Sort::Menu|Sort::Item,_)=>Do::Press,
                 (Verb::Set,Sort::Field,Some(text))=>Do::Set(text),
                 (Verb::Append,Sort::Field,Some(text)) if !text.is_empty()=>Do::Append(text),
@@ -641,6 +654,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             if let Do::Swap(old,new)=&what{
                 if let Err(error)=swapped(live.value.as_deref().unwrap_or_default(),old,new){note=Some(format!("Could not {shown}: {error}."));repairs+=1;break;}
             }
+            if what==Do::Press&&said.len()==1&&unclear.is_empty()&&repeats(&said[0],&live,&performed)
+                &&reading(&said[0],&standing(&performed),&[],&screen,&surface.place())==Some(Reading::Full){complete=true;break;}
             if what==Do::Press&&live.open==Some(true){note=Some(format!("{:?} is already open. Choose one of its items.",live.name));repairs+=1;break;}
             if effect(&[],&screen,&live,&what)==Effect::Seen&&!matches!(what,Do::Press|Do::Append(_)|Do::Swap(..)){history.push(format!("{shown}: already so"));performed.push((live,what));continue;}
             if refused.contains(&shown){note=Some(format!("The user declined to {shown}. Do not propose it again."));repairs+=1;break;}
@@ -738,7 +753,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             // Later steps of this reply were chosen for the earlier screen.
             if moved{break;}
         }
-        if reply.done&&note.is_none()&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
+        if (complete||reply.done&&note.is_none())&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
         // Every word is accounted for by changes already seen, so asking the
         // planner whether anything is left would only cost time. A press may
         // have opened something, so it always gets another look.
@@ -1089,6 +1104,18 @@ mod tests{
         menu.open=Some(false);
         assert_eq!(ask("make it easier to read",&menu,Do::Press,false),Permit::Go);
         assert!(matches!(ask("change only the Note",&menu,Do::Press,false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn entries_are_opened_only_when_asked(){
+        for words in ["delete branch 03","select branch 03","choose branch 03 in Reports","rename branch 03 to north"]{assert!(!wants_open(words),"{words}");}
+        for words in ["open branch 03","go into Reports","show me Reports","double click branch 03"]{assert!(wants_open(words),"{words}");}
+        let (reports,one)=(element(Sort::Item,"Reports",""),element(Sort::Button,"One",""));
+        let pressed=[(reports.clone(),Do::Press),(one.clone(),Do::Press)];
+        assert!(repeats("open the Reports folder",&reports,&pressed));
+        assert!(!repeats("open the Reports folder",&reports,&[]));
+        // Twice in the words may well mean twice.
+        assert!(!repeats("press One, Plus, One",&one,&pressed));
     }
 
     #[test]
