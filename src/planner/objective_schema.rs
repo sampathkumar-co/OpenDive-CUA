@@ -8,6 +8,7 @@ pub(super) enum Proposal{
     DiscoveryContract,
     Native{semantic_only:bool,has_verified:bool},
     NativeRead,
+    Live,
     ReadReview,
     Coverage,
     NativeDestination,
@@ -73,7 +74,7 @@ fn semantic_plan(surface:Proposal)->Value{
 
 impl Proposal{
     pub(super) fn is_direct(&self)->bool{
-        matches!(self,Self::Browser{..}|Self::Native{..})
+        matches!(self,Self::Browser{..}|Self::Native{..}|Self::Live)
     }
 
     pub(super) fn response_format(self)->Value{
@@ -81,6 +82,8 @@ impl Proposal{
         let (name,schema)=match self{
             Self::Browser{..}=>return format("browser_objective",semantic_plan(self)),
             Self::Native{..}=>return format("native_objective",semantic_plan(self)),
+            Self::Live=>return format("live_step",object(&[("acts",array(object(&[("n",number()),("do",kinds(&["set","append","on","off","choose","press"]))],&[("text",text())]))),("done",flag())],
+                &[("say",text()),("open",text()),("from",array(number()))])),
             Self::Research=>("research_excerpts",choices(vec![
                 variant("research",&[("per_page",array(array(number())))],&[("answer",text())]),abstain(),
             ])),

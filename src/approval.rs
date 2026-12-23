@@ -88,6 +88,14 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
     let _waiting=cancel.reviewing();
     let prompt=Prompt::emit(prompt,None)?;
+    if let Some(id)=prompt.machine_id{
+        // An answer to a review that was withdrawn may still arrive.
+        while let Some(line)=inbox::answer(cancel){
+            let line=line?;
+            if serde_json::from_slice::<serde_json::Value>(&line).is_ok_and(|reply|reply["id"].as_u64().is_some_and(|given|given<id)){continue;}
+            return prompt.answer(&line);
+        }
+    }
     prompt.answer(&read_frame(128,cancel)?)
 }
 
@@ -96,6 +104,87 @@ pub(crate) fn consent_image(prompt:&str,image:&crate::visual_model::Image,cancel
     let _waiting=cancel.reviewing();
     let prompt=Prompt::emit(prompt,Some(image))?;
     prompt.answer(&read_frame(128,cancel)?)
+}
+
+/// Input of a Live session. The operator may answer a review, correct the task or
+/// say stop at any moment, so one reader sorts every line as it arrives.
+pub(crate) mod inbox{
+    use super::*;
+    use std::{collections::VecDeque,sync::{atomic::{AtomicBool,Ordering},Condvar,Mutex,OnceLock}};
+    #[derive(Default)]
+    struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool}
+    static QUEUES:OnceLock<(Mutex<Queues>,Condvar)>=OnceLock::new();
+    static SPOKEN:AtomicBool=AtomicBool::new(false);
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Spoken{say:String}
+
+    pub(crate) fn open(cancel:&Cancel)->Result<()>{
+        ensure!(QUEUES.set(Default::default()).is_ok(),"Live input is already open");
+        let cancel=cancel.clone();
+        std::thread::Builder::new().name("live-input".into()).spawn(move||{
+            let mut input=io::BufReader::new(io::stdin());
+            loop{
+                let mut line=Vec::new();
+                let read=input.by_ref().take(16385).read_until(b'\n',&mut line);
+                let Some((queues,signal))=QUEUES.get() else{return;};
+                let Ok(mut queues)=queues.lock() else{return;};
+                if !matches!(read,Ok(1..=16384))||line.last()!=Some(&b'\n'){
+                    // Nobody is left to watch, so nothing may continue.
+                    queues.closed=true;
+                    signal.notify_all();
+                    cancel.stop();
+                    return;
+                }
+                match serde_json::from_slice::<Spoken>(&line){
+                    Ok(Spoken{say}) if !say.trim().is_empty()&&say.len()<=4096&&!say.chars().any(char::is_control)=>{
+                        queues.said.push_back((say,Instant::now()));
+                        SPOKEN.store(true,Ordering::Release);
+                    }
+                    Ok(_)=>{}
+                    Err(_)=>queues.answers.push_back(line),
+                }
+                signal.notify_all();
+            }
+        })?;
+        Ok(())
+    }
+    /// Whether the user said something that has not been considered yet.
+    pub(crate) fn waiting()->bool{SPOKEN.load(Ordering::Acquire)}
+    fn pop(queues:&mut Queues)->Option<(String,Instant)>{
+        let found=queues.said.pop_front();
+        SPOKEN.store(!queues.said.is_empty(),Ordering::Release);
+        found
+    }
+    pub(crate) fn take()->Option<(String,Instant)>{QUEUES.get().and_then(|(queues,_)|queues.lock().ok().and_then(|mut queues|pop(&mut queues)))}
+    /// The next instruction, or none once the session has been idle too long.
+    pub(crate) fn wait(cancel:&Cancel,limit:Duration)->Result<Option<(String,Instant)>>{
+        let (queues,signal)=QUEUES.get().ok_or_else(||anyhow::anyhow!("Live input is not open"))?;
+        let started=Instant::now();
+        let mut held=queues.lock().map_err(|_|anyhow::anyhow!("Live input failed"))?;
+        loop{
+            cancel.check()?;
+            if let Some(found)=pop(&mut held){return Ok(Some(found));}
+            if held.closed||started.elapsed()>=limit{return Ok(None);}
+            held=signal.wait_timeout(held,POLL).map_err(|_|anyhow::anyhow!("Live input failed"))?.0;
+        }
+    }
+    /// The answer to a review. New words from the user withdraw the review.
+    pub(super) fn answer(cancel:&Cancel)->Option<Result<Vec<u8>>>{
+        let (queues,signal)=QUEUES.get()?;
+        let started=Instant::now();
+        Some((||{
+            let mut held=queues.lock().map_err(|_|anyhow::anyhow!("Live input failed"))?;
+            loop{
+                cancel.check()?;
+                if let Some(line)=held.answers.pop_front(){return Ok(line);}
+                ensure!(held.said.is_empty(),"the review was withdrawn because the user said something new");
+                ensure!(!held.closed,"approval input unavailable");
+                ensure!(started.elapsed()<DEADLINE,"nobody answered the review in time, so nothing more was done; start the task again to continue");
+                held=signal.wait_timeout(held,POLL).map_err(|_|anyhow::anyhow!("Live input failed"))?.0;
+            }
+        })())
+    }
 }
 
 #[cfg(target_os="linux")]

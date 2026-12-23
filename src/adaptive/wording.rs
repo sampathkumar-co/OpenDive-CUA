@@ -187,6 +187,16 @@ pub(super) fn conditional(text:&str)->bool{
     })
 }
 
+/// Whether these words forbid this act or ask for its opposite. Conditions and
+/// missing words are left to the caller.
+pub(super) fn forbids(clause:&str,act:&Act<'_>)->Option<String>{
+    // Values the act does not state are not a prohibition.
+    match account(clause,&[Act{value:None,..*act}],&[],&[]){
+        Reading::Refused(reason) if reason.contains("not to change")||reason.contains("opposite state")=>Some(reason),
+        _=>None,
+    }
+}
+
 /// Whether the clause adds to what is there. In a field that already has text
 /// this could mean replacing or extending it.
 pub(super) fn adds(clause:&str,label:&str)->bool{

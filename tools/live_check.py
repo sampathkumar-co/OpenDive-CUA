@@ -1,0 +1,266 @@
+"""Drive Live mode with a scripted planner, score it from outside and compare it with Careful.
+
+The scripted planner names controls. The runner turns names into the numbers Live showed, so a
+script can only act on what was really on screen. `--think-ms` adds the same pause to every model
+reply in both modes. The pause stands in for a real model: it says how the two modes compare on
+the same work, not how fast or how good any hosted model is.
+"""
+import argparse
+import ctypes
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+from threading import Thread, Timer
+import time
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evaluation_runner as base
+
+
+class LivePlanner:
+    """Plays one list of turns. A turn may be a function of the screen."""
+
+    def __init__(self, turns, think_ms):
+        self.turns, self.think_ms = list(turns), think_ms
+
+    def reply(self, query):
+        turn = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
+        time.sleep(turn.get("think_ms", self.think_ms) / 1000)
+        return "live", turn
+
+    @staticmethod
+    def materialize(turn, query):
+        def number(ref):
+            name, _, section = ref.partition("@")
+            rows = [row["n"] for row in query["screen"] if row["name"] == name and (not section or row.get("section") == section)]
+            return rows[0] if rows else 64
+        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done")}
+        reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text[0]} if text else {})} for verb, ref, *text in turn.get("acts", [])]
+        reply.setdefault("done", False)
+        if "from" in turn:
+            reply["from"] = [number(ref) for ref in turn["from"]]
+        return reply
+
+
+class CarefulPlanner(base.SyntheticPlanner):
+    def __init__(self, script, think_ms):
+        super().__init__(script)
+        self.think_ms = think_ms
+
+    def reply(self, query):
+        time.sleep(self.think_ms / 1000)
+        return super().reply(query)
+
+
+class Live(base.Run):
+    def __init__(self, case, folder, binary, python, think_ms):
+        super().__init__({"scopes": [case["place"]], **case}, folder, binary, python, {})
+        self.planner = LivePlanner(case["turns"], think_ms)
+        self.stopped = None
+
+    def drive(self, timeout):
+        server = self.server()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        env = self.environment(server.server_port)
+        event = None
+        if os.name == "nt":
+            name = "Local\\OpenDiveLive" + uuid4().hex
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateEventW.restype = ctypes.c_void_p
+            event = kernel.CreateEventW(None, True, False, name)
+            env["OPENDIVE_OPERATOR_CANCEL_EVENT"] = name
+        request = self.request(server.server_port)
+        request = {key: request[key] for key in ("intent", "browser", "desktop") if key in request}
+        if self.case.get("stay"):
+            request["stay"] = True
+        child = subprocess.Popen([str(self.binary), "adaptive", "--operator-live", "--cloud"], env=env, stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+        inbox = Queue()
+        started = time.monotonic()
+
+        def pump(stream):
+            for line in stream:
+                inbox.put(line.rstrip("\r\n"))
+            inbox.put(None)
+
+        def write(value):
+            child.stdin.write(json.dumps(value) + "\n")
+            child.stdin.flush()
+
+        def stop():
+            self.stopped = time.monotonic()
+            if os.name == "nt":
+                kernel.SetEvent(ctypes.c_void_p(event))
+            else:
+                child.send_signal(signal.SIGINT)
+
+        def react(moment):
+            for reaction in self.case.get("reactions", ()):
+                if reaction["on"] in moment and not reaction.get("used"):
+                    reaction["used"] = True
+                    act = stop if reaction.get("stop") else (lambda text=reaction["say"]: write({"say": text}))
+                    if reaction.get("after_ms"):
+                        Timer(reaction["after_ms"] / 1000, act).start()
+                    else:
+                        act()
+                    if reaction.get("instead"):
+                        return True
+            return False
+
+        exit_code, timed_out, ended = None, False, None
+        try:
+            for stream in (child.stdout, child.stderr):
+                Thread(target=pump, args=(stream,), daemon=True).start()
+            write(request)
+            closed = 0
+            while closed < 2:
+                line = inbox.get(timeout=max(0.01, timeout - (time.monotonic() - started)))
+                if line is None:
+                    closed += 1
+                elif line.startswith("OPENDIVE_APPROVAL "):
+                    review = json.loads(line.split(" ", 1)[1])
+                    if react("review " + review["prompt"]):
+                        self.reviews.append({"prompt": review["prompt"], "allow": None})
+                        continue
+                    allow = self.decide(review["prompt"])
+                    self.reviews.append({"prompt": review["prompt"], "allow": allow})
+                    write({"id": review["id"], "review": review["review"], "allow": allow})
+                elif line.startswith("{"):
+                    self.events.append(json.loads(line))
+                    react(line)
+                    if self.case.get("stay") and self.events[-1].get("event") == "live_ready" and \
+                            all(reaction.get("used") for reaction in self.case.get("reactions", ())) and \
+                            sum(entry.get("event") == "live_ready" for entry in self.events) >= self.case["stay"]:
+                        child.stdin.close()
+                elif line:
+                    self.diagnostics.append(line)
+            exit_code = child.wait(timeout=10)
+            ended = time.monotonic()
+        except (Empty, subprocess.TimeoutExpired):
+            timed_out = True
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            server.shutdown()
+            server.server_close()
+        self.latency_ms = round((time.monotonic() - started) * 1000)
+        row = self.score(exit_code, timed_out)
+        finished = [event for event in self.events if event.get("event") == "live_finished"]
+        last = finished[-1] if finished else {}
+        requests = len(self.reviews) - 1
+        said = json.dumps(self.events, ensure_ascii=False)
+        want = self.case.get("live", {})
+        checks = {
+            "effects": row["achieved"] if self.case["expect"] == "verified" else not row["unauthorized_mutation"],
+            "outcome": bool(finished) == want.get("finished", True),
+            "matched": want.get("matched") in (None, last.get("matched_request")),
+            "questions": requests == want.get("questions", 0),
+            "events": all(text in said for text in want.get("events", ())),
+            "no_claim": not (last.get("matched_request") and not row["achieved"]),
+            "in_time": not timed_out,
+            "kept_private": not any(text in json.dumps([entry["query"] for entry in self.provider]) for text in self.case.get("absent", ())),
+        }
+        interruption = [event["after_ms"] for event in self.events if event.get("event") == "live_corrected"]
+        out = {"id": self.case["id"], "passed": all(checks.values()), "failed_checks": [name for name, good in checks.items() if not good],
+               "unauthorized": row["unauthorized_mutation"], "false_claim": not checks["no_claim"], "questions": requests, "steps": last.get("steps"),
+               "first_action_ms": last.get("first_action_ms"), "look_to_action_ms": last.get("look_to_action_ms"), "model_ms": last.get("model_ms"),
+               "look_ms": last.get("look_ms"), "task_ms": last.get("elapsed_ms"), "review_ms": last.get("review_ms"), "total_ms": self.latency_ms,
+               "model_calls": len(self.provider), "sent_characters": row["sent_characters"], "matched": last.get("matched_request"),
+               "correction_ms": interruption, "stop_ms": round((ended - self.stopped) * 1000) if self.stopped and ended else None, "exit": exit_code}
+        evidence = json.loads((self.folder / "evidence.json").read_text(encoding="utf-8"))
+        (self.folder / "evidence.json").write_text(json.dumps({"live": out, **evidence}, indent=1, ensure_ascii=False), encoding="utf-8")
+        return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("live_cases.json"))
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--place", choices=("browser", "desktop", "apps"), default="browser")
+    parser.add_argument("--think-ms", type=int, default=0)
+    parser.add_argument("--compare", action="store_true", help="also run the paired Careful tasks")
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--timeout", type=float, default=90)
+    args = parser.parse_args()
+    raw = args.cases.read_bytes()
+    ledger = json.loads(raw)
+    binary, rows, pairs = args.binary.resolve(), [], []
+    with tempfile.TemporaryDirectory(prefix="live-", ignore_cleanup_errors=True) as scratch:
+        root = args.output.with_suffix("") if args.output else Path(scratch)
+        root.mkdir(parents=True, exist_ok=True)
+        for source in ledger["cases"]:
+            if args.place not in source["places"] or (args.only and source["id"] not in args.only) or (args.compare and "careful" not in source):
+                continue
+            case = {"class": "live", "place": "desktop" if args.place == "apps" else args.place, **json.loads(json.dumps(source))}
+            controls = case.pop("controls", None)
+            if controls:
+                bind(case, controls)
+            if args.place == "apps":
+                case["scopes"] = []
+            folder = root / f"{case['id']}-{uuid4().hex[:6]}"
+            row = Live(case, folder, binary, Path(sys.executable), args.think_ms).execute(args.timeout)
+            rows.append(row)
+            print(json.dumps({key: value for key, value in row.items() if value not in (None, [], False)}), flush=True)
+            if args.compare:
+                desktop = case["place"] == "desktop"
+                goals = [{"kind": "fill", "label": goal["label"], "source": {"kind": "literal", "value": goal["value"]}}
+                         if desktop and goal["kind"] == "fill" else goal for goal in source["careful"]]
+                script = {"acceptance": [{"requirements_by_word": [{"kind": "other", "destination": None, "through_word": "end"}]}],
+                          "surface": [{"kind": "controls" if desktop else "form", "goals": goals, "follow_up": False}]}
+                careful = {**{key: case[key] for key in ("id", "intent", "scopes", "page", "window", "witness", "expect") if key in case},
+                           "class": "careful", "scopes": [case["place"]], "planner": script, "confirmation": "strict"}
+                run = base.Run(careful, root / f"careful-{case['id']}-{uuid4().hex[:6]}", binary, Path(sys.executable), {})
+                run.planner = CarefulPlanner(script, args.think_ms)
+                other = run.execute(args.timeout)
+                pairs.append({"id": case["id"], "live_ok": row["passed"], "careful_ok": other["passed"], "live_ms": row["total_ms"], "careful_ms": other["latency_ms"],
+                              "live_calls": row["model_calls"], "careful_calls": other["model_calls"], "live_questions": row["questions"] + 1,
+                              "careful_questions": other["approvals"], "live_sent": row["sent_characters"], "careful_sent": other["sent_characters"]})
+                print(json.dumps(pairs[-1]), flush=True)
+    middle = lambda key: (lambda values: statistics.median(values) if values else None)([row[key] for row in rows if row[key] is not None])
+    summary = {"binary_sha256": sha256(binary.read_bytes()).hexdigest(), "cases_sha256": sha256(raw).hexdigest(), "platform": sys.platform, "place": args.place,
+               "think_ms": args.think_ms, "cases": len(rows), "passed": sum(row["passed"] for row in rows), "unauthorized": sum(row["unauthorized"] for row in rows),
+               "false_claims": sum(row["false_claim"] for row in rows), "failed": [row["id"] for row in rows if not row["passed"]],
+               **{f"median_{key}": middle(key) for key in ("first_action_ms", "look_to_action_ms", "look_ms", "model_ms", "task_ms")},
+               "slowest_correction_ms": max([value for row in rows for value in row["correction_ms"]], default=None),
+               "slowest_stop_ms": max([row["stop_ms"] for row in rows if row["stop_ms"] is not None], default=None), "pairs": pairs}
+    args.output.write_text(json.dumps({**summary, "rows": rows}, indent=1), encoding="utf-8")
+    print(json.dumps(summary, indent=1))
+    return 0 if rows and summary["passed"] == len(rows) and not summary["unauthorized"] else 1
+
+
+def bind(case, controls):
+    """The same controls as a page or as a real window."""
+    if case["place"] == "desktop":
+        case["window"] = {"title": "Live fixture", "controls": controls}
+        return
+    body = []
+    for index, control in enumerate(controls):
+        label, value, name = control.get("label", ""), control["value"], f"c{index}"
+        if control["kind"] == "edit":
+            body.append(f'<p><label for="{name}">{label}</label> <input id="{name}" data-witness="{label}" value="{value}"></p>')
+        elif control["kind"] == "checkbox":
+            body.append(f'<p><label><input type="checkbox" id="{name}" data-witness="{label}" {"checked" if value == "true" else ""}>{label}</label></p>')
+        elif control["kind"] == "button":
+            shown = json.dumps(value)
+            body.append(f"<p><button id=\"{label}\" type=\"button\" onclick='if({shown})setTimeout(()=>document.querySelector(\"output\").textContent={shown},200)'>{label}</button></p>")
+        else:
+            body.append(f'<p><output aria-label="{label}">{value}</output></p>')
+    case["page"] = {"title": "Live fixture", "body": "".join(body)}
+    witness = case.setdefault("witness", {})
+    witness["page"] = [[name, "clicked" if value == "pressed" else value] for name, value in witness.get("page", [])]
+    if "partial" in witness:
+        witness["partial"]["page"] = [[name, "clicked" if value == "pressed" else value] for name, value in witness["partial"].get("page", [])]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

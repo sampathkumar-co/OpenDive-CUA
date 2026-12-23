@@ -11,6 +11,13 @@ pub(super) fn limiter()->Result<u8>{
     limiter_with_default(3)
 }
 
+/// Model calls one Live instruction may use.
+pub(super) fn live_limit()->Result<u8>{
+    let raw=std::env::var("OPENDIVE_LIVE_CALL_LIMIT").unwrap_or_else(|_|"30".into());
+    let count:u8=raw.parse().context("invalid Live call limit")?;
+    ensure!((1..=100).contains(&count),"the Live call limit must be between 1 and 100");
+    Ok(count)
+}
 pub(super) fn limiter_with_default(default:u8)->Result<u8>{
     match std::env::var("OPENDIVE_OBJECTIVE_CALL_LIMIT"){
         Ok(value)=>{

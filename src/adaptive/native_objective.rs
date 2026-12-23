@@ -677,7 +677,7 @@ fn run_bound(workspace:&Path,cache:&Path,request:&RoutedRequest,bound:Option<(&W
         let context=[application.as_str(),window.name.as_str(),"window","app","application","document"];
         let intent=request.intent.as_str();
         let page_texts=|page:&mut super::Page<'_>|->Result<Vec<BrowserControl>>{
-            Ok(serde_json::from_value((page.dispatch)(&BrowserAction::InspectControls{terms:vec![]})?["controls"].clone())?)
+            Ok(serde_json::from_value((page.dispatch)(&BrowserAction::InspectControls{terms:vec![],values:false})?["controls"].clone())?)
         };
         let mut labels=Vec::new();
         if let Some(scope)=&request.browser{
@@ -1292,7 +1292,7 @@ pub(super) fn launch(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
         ensure!(names.len()==1,"planner did not identify one suitable application");
         names.pop().unwrap()
     };
-    let activated=activate_application(&app_name,task,cancel)?;
+    let activated=activate_application(&app_name,&|prompt|task.approve(prompt),cancel)?;
     let (window,epoch)=(&activated.window,activated.epoch);
     let request=RoutedRequest{intent:launch.intent,learn:launch.learn,use_skills:true,filesystem:None,browser:None,desktop_source:None,
         desktop:Some(activated_offer(&app_name,window)),stages:None,graph:None};
@@ -1314,11 +1314,11 @@ pub(super) struct ActivatedApplication{
 }
 
 #[cfg(windows)]
-pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSession<'_>,cancel:&Cancel)->Result<ActivatedApplication>{
+pub(super) fn activate_application(app_name:&str,approve:&dyn Fn(&str)->Result<()>,cancel:&Cancel)->Result<ActivatedApplication>{
     crate::app_identity::query_valid(app_name)?;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     let mut worker=worker::PersistentDesktop::start(policy,cancel)?;
-    task.approve(&format!("Discover installed Windows applications matching this approved name? {}",
+    approve(&format!("Discover installed Windows applications matching this approved name? {}",
         crate::approval::display_json(&app_name)?))?;
     let observed=worker.action(&Action::DesktopAppCatalog{query:app_name.to_owned()},policy,cancel)?;
     ensure!(observed["verified"]==true&&observed["truncated"]==false,"incomplete installed application catalogue");
@@ -1328,7 +1328,7 @@ pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSess
     ensure!(matches.next().is_none(),"installed application name is ambiguous");
     let (window,epoch,launched)=if let Some(scoped)=app.scoped_system_app(){
         let action=Action::DesktopLaunchScoped{app:scoped};
-        task.approve(&format!("Launch this exact supervised Windows system application? {}",
+        approve(&format!("Launch this exact supervised Windows system application? {}",
             crate::approval::display_json(&json!({"identity":app,"action":action}))?))?;
         let launched=worker.action(&action,policy,cancel)?;
         ensure!(launched["verified"]==true&&launched["adapter"]=="scoped_system_launch"&&
@@ -1339,7 +1339,7 @@ pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSess
     }else{
         app.packaged_id().context("application has no approved activation adapter")?;
         let action=Action::DesktopAppActivate{app,allow_existing:true};
-        task.approve(&format!("Activate this exact Windows application? Windows may reuse an existing instance. {}",
+        approve(&format!("Activate this exact Windows application? Windows may reuse an existing instance. {}",
             crate::approval::display_json(&action)?))?;
         let launched=worker.action(&action,policy,cancel)?;
         ensure!(launched["verified"]==true&&launched["input_dispatched"]==false,"application readiness is unverified");
@@ -1350,6 +1350,140 @@ pub(super) fn activate_application(app_name:&str,task:&goal_agent::ObjectiveSess
     println!("{}",json!({"event":"native_objective_application_ready","name":app_name,"verified":true,
         "application_pid":window.pid,"ready_us":launched["ready_us"]}));
     Ok(ActivatedApplication{window,epoch,_launcher:worker})
+}
+
+/// The windows of one application, for Live. It follows a changed title and any
+/// new window of the same process, and nothing else.
+#[cfg(windows)]
+pub(super) struct WindowSurface{
+    cancel:Cancel,worker:Option<worker::PersistentDesktop>,
+    place:Option<(Window,u64)>,known:BTreeSet<u64>,hosted:Option<HostedScope>,
+    controls:Vec<Control>,_launched:Vec<ActivatedApplication>,
+}
+#[cfg(windows)]
+impl WindowSurface{
+    const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
+    pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,cancel:&Cancel)->Result<Self>{
+        let mut surface=Self{cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,controls:vec![],_launched:vec![]};
+        if let Some(selected)=selected{
+            let windows=surface.windows()?;
+            let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
+            let window=matching.next().context("the selected window is no longer open")?.clone();
+            ensure!(matching.next().is_none(),"the selected window is ambiguous");
+            surface.enter(window,&windows)?;
+        }
+        Ok(surface)
+    }
+    fn run(&mut self,action:&Action)->Result<Value>{
+        if self.worker.is_none(){self.worker=Some(worker::PersistentDesktop::start_live(Self::POLICY,&self.cancel)?);}
+        let result=self.worker.as_mut().context("desktop worker missing")?.action(action,Self::POLICY,&self.cancel);
+        // A failed worker is never reused, so a request cannot be replayed.
+        if result.is_err(){self.worker=None;}
+        result
+    }
+    fn windows(&mut self)->Result<Vec<Window>>{
+        let observed=self.run(&Action::DesktopInspect)?;
+        let snapshot:Snapshot=serde_json::from_value(json!({"windows":observed["windows"],"truncated":observed["truncated"]}))?;
+        ensure!(!snapshot.truncated,"too many open windows to identify the application");
+        Ok(snapshot.windows)
+    }
+    fn identify(&mut self,window:&Window)->Result<(u64,Option<HostedScope>)>{
+        let identity=self.run(&Action::DesktopWindowIdentity{window:window.clone()})?;
+        ensure!(identity["verified"]==true&&identity["window"]==json!(window),"window identity changed");
+        let epoch=identity["root_process_created"].as_u64().filter(|created|*created>0).context("missing window identity")?;
+        Ok((epoch,serde_json::from_value(identity["hosted"].clone())?))
+    }
+    fn enter(&mut self,window:Window,windows:&[Window])->Result<()>{
+        let (epoch,hosted)=self.identify(&window)?;
+        self.known=windows.iter().map(|w|w.handle).filter(|handle|*handle!=window.handle).collect();
+        (self.place,self.hosted)=(Some((window,epoch)),hosted);
+        Ok(())
+    }
+    fn look(&mut self)->Result<()>{
+        let Some((window,epoch))=self.place.clone() else{self.controls.clear();return Ok(());};
+        let windows=self.windows()?;
+        // Windows are listed front to back, so a dialog comes before its owner.
+        let front=windows.iter().find(|w|w.pid==window.pid&&!self.known.contains(&w.handle)&&(w.handle==window.handle||!w.name.is_empty()))
+            .context("the application window was closed")?.clone();
+        if front!=window{
+            let (created,hosted)=self.identify(&front)?;
+            ensure!(created==epoch,"the application was replaced by another process");
+            (self.place,self.hosted)=(Some((front.clone(),epoch)),hosted);
+        }
+        let hosted=self.hosted.clone();
+        self.controls=inventory(&mut |action|self.run(action),&front,epoch,hosted.as_ref(),true)?;
+        Ok(())
+    }
+}
+#[cfg(windows)]
+impl live::Surface for WindowSurface{
+    fn place(&self)->String{self.place.as_ref().map_or_else(||"no application is open yet".into(),|(window,_)|format!("window {:?}",window.name))}
+    fn can_open(&self)->bool{true}
+    fn open(&mut self,name:&str,ask:&dyn Fn(&str)->Result<()>)->Result<()>{
+        let app=activate_application(name,ask,&self.cancel)?;
+        let windows=self.windows()?;
+        let window=windows.iter().find(|w|w.handle==app.window.handle&&w.pid==app.window.pid&&w.class==app.window.class)
+            .context("the opened window is no longer there")?.clone();
+        self.enter(window,&windows)?;
+        ensure!(self.place.as_ref().is_some_and(|(_,epoch)|*epoch==app.epoch),"the opened application changed");
+        self._launched.push(app);
+        Ok(())
+    }
+    fn observe(&mut self)->Result<Vec<live::Element>>{
+        // A title or dialog can change between two of the reads.
+        let mut tries=0;
+        while let Err(error)=self.look(){
+            self.cancel.check()?;
+            tries+=1;
+            if tries>=4{return Err(error);}
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        let mut elements=vec![];
+        let mut seen=std::collections::BTreeMap::new();
+        for at in 0..self.controls.len(){
+            let (label,capability)=(self.controls[at].offer.label.clone(),self.controls[at].offer.capability);
+            if capability==Capability::Read&&self.controls.iter().any(|other|other.offer.capability==Capability::Edit&&other.offer.label==label){continue;}
+            let value=match &self.controls[at].target{
+                Target::Uia(_)|Target::DocumentValue(_)=>self.controls[at].value.clone(),
+                Target::Document(target)=>{
+                    let read=self.run(&Action::DesktopNativeDocumentRead{target:target.clone()})?;
+                    ensure!(read["verified"]==true&&read["truncated"]==false,"the document is too long to work on here");
+                    let text=read["text"].as_str().context("missing document text")?.to_owned();
+                    self.controls[at].value=Some(text.clone());
+                    Some(text)
+                }
+            };
+            let (role,id)=match &self.controls[at].target{Target::Uia(target)|Target::DocumentValue(target)=>(target.role,target.automation_id.clone()),Target::Document(_)=>(0,String::new())};
+            let handle=self.place.as_ref().map_or(0,|(window,_)|window.handle);
+            let base=format!("{handle}|{role}|{id}|{label}");
+            let nth=seen.entry(base.clone()).or_insert(0usize);*nth+=1;
+            let sort=match capability{Capability::Edit=>live::Sort::Field,Capability::Toggle|Capability::Select=>live::Sort::Switch,Capability::Press=>live::Sort::Button,Capability::Read=>live::Sort::Text};
+            let on=(sort==live::Sort::Switch).then(||value.as_deref()==Some("1"));
+            elements.push(live::Element{key:format!("{base}|{nth}"),at,sort,name:label,group:String::new(),
+                value:value.filter(|_|matches!(sort,live::Sort::Field|live::Sort::Text)),on,options:vec![]});
+        }
+        Ok(elements)
+    }
+    fn act(&mut self,element:&live::Element,what:&live::Do)->Result<()>{
+        let control=self.controls.get(element.at).filter(|control|control.offer.label==element.name).context("stale control")?;
+        let before=control.value.clone().unwrap_or_default();
+        let text=match what{live::Do::Set(text)=>text.clone(),live::Do::Append(text)=>live::joined(&before,text),_=>String::new()};
+        // Windows text boxes break lines only at this pair.
+        let text=if text.contains(['\n','\r']){text.replace("\r\n","\n").replace('\r',"\n").replace('\n',"\r\n")}else{text};
+        let action=match (what,&control.target){
+            (live::Do::Set(_)|live::Do::Append(_),Target::Uia(target)|Target::DocumentValue(target))=>Action::DesktopUiaSetValue{target:target.clone(),expected:before,value:text,expected_after:None},
+            (live::Do::Set(_)|live::Do::Append(_),Target::Document(target))=>Action::DesktopNativeDocumentReplace{target:target.clone(),expected:before,value:text,allow_format_loss:false},
+            (live::Do::Turn(on),Target::Uia(target)) if control.offer.capability==Capability::Toggle=>{
+                ensure!(matches!(before.as_str(),"0"|"1"),"this switch is in a mixed state");
+                Action::DesktopUiaToggle{target:target.clone(),expected:before=="1",value:*on}
+            }
+            (live::Do::Turn(true),Target::Uia(target))=>Action::DesktopUiaSelect{target:target.clone()},
+            (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone()},
+            _=>anyhow::bail!("this control cannot do that"),
+        };
+        self.run(&action)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

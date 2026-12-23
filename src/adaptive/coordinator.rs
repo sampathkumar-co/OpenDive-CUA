@@ -408,6 +408,9 @@ impl<'a> Coordinator<'a>{
             self.progress(Progress::EffectIndependentlyVerified);
         }
     }
+    /// A dispatched change whose effect never showed. It stays unverified for the
+    /// final result, and a later look decides what happens next.
+    pub(super) fn accept_unclear(&self){self.in_flight.set(false);}
     pub(super) fn unsupported(&self){self.reason.set(Some("unsupported_capability"));}
     pub(super) fn checkpointed(&self){self.reason.set(Some("checkpoint_saved"));}
     fn result<'b>(&self,successful_exit:bool,requirements:&'b [Requirement],reads:&'b [Value])->ResultEvent<'b>{

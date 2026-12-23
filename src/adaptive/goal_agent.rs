@@ -209,30 +209,33 @@ const TOTAL_LIMIT:Duration=Duration::from_secs(3600);
 pub(super) struct ObjectiveSession<'a>{
     cancel:&'a Cancel,
     started:Instant,
+    /// Review time already spent on earlier instructions of the same session.
+    reviewed:Duration,
     _deadline:std::sync::mpsc::Sender<()>,
 }
 
-fn overdue(started:Instant,cancel:&Cancel)->bool{
+fn overdue(started:Instant,reviewed:Duration,cancel:&Cancel)->bool{
     let elapsed=started.elapsed();
-    elapsed>=TOTAL_LIMIT||elapsed.saturating_sub(cancel.review_time())>=ACTIVE_LIMIT
+    elapsed>=TOTAL_LIMIT||elapsed.saturating_sub(cancel.review_time().saturating_sub(reviewed))>=ACTIVE_LIMIT
 }
 
 impl<'a> ObjectiveSession<'a>{
     pub(super) fn start(cancel:&'a Cancel)->Result<Self>{
         let started=Instant::now();
+        let reviewed=cancel.review_time();
         let (live,ended)=std::sync::mpsc::channel::<()>();
         let stop=cancel.clone();
         std::thread::Builder::new().name("objective-deadline".into()).spawn(move||{
             while ended.recv_timeout(Duration::from_millis(500))==Err(std::sync::mpsc::RecvTimeoutError::Timeout){
-                if overdue(started,&stop){stop.stop();return;}
+                if overdue(started,reviewed,&stop){stop.stop();return;}
             }
         })?;
-        Ok(Self{cancel,started,_deadline:live})
+        Ok(Self{cancel,started,reviewed,_deadline:live})
     }
     pub(super) fn cancel(&self)->&'a Cancel{self.cancel}
     fn check(&self)->Result<()>{
         self.cancel.check()?;
-        ensure!(!overdue(self.started,self.cancel),"objective time limit exceeded; verified results are kept, so start the task again to continue");
+        ensure!(!overdue(self.started,self.reviewed,self.cancel),"objective time limit exceeded; verified results are kept, so start the task again to continue");
         Ok(())
     }
     pub(super) fn approve(&self,prompt:&str)->Result<()>{
@@ -240,7 +243,7 @@ impl<'a> ObjectiveSession<'a>{
         ensure!(consent(prompt,self.cancel)?,"objective approval declined");
         self.check()
     }
-    pub(super) fn approval_us(&self)->u128{self.cancel.review_time().as_micros()}
+    pub(super) fn approval_us(&self)->u128{self.cancel.review_time().saturating_sub(self.reviewed).as_micros()}
 }
 
 pub(crate) fn validate_output_name(path:&str)->Result<()>{
@@ -1061,7 +1064,7 @@ pub(super) fn research(workspace:&Path,cache:&Path,raw:&[u8],cancel:&Cancel,
             let expected=compact(&verified);
             let mut reread=||verify_research_selection(observe,&query.research,&citations,answer.as_deref())
                 .map(|fresh|compact(&fresh));
-            let activated=application.as_ref().map(|name|native_objective::activate_application(name,&task,cancel)).transpose()?;
+            let activated=application.as_ref().map(|name|native_objective::activate_application(name,&|prompt|task.approve(prompt),cancel)).transpose()?;
             let destination=match (&request.desktop,&activated){
                 (Some(destination),None)=>destination.clone(),
                 (None,Some(activated))=>native_objective::activated_offer(application.as_deref().unwrap(),&activated.window),
@@ -1212,7 +1215,7 @@ struct CheckedField{goal:FieldGoal,value:Option<String>,slot:usize,reviewed_sele
 /// One observation. Text without a name is kept here and never sent to a planner.
 struct View{query:BrowserQuery,controls:Vec<BrowserControl>,sign_in:bool}
 
-fn inventory_terms(intent:&str)->Vec<String>{
+pub(super) fn inventory_terms(intent:&str)->Vec<String>{
     let mut terms=Vec::new();
     for word in intent.split(|c:char|!c.is_alphanumeric()){
         if !word.is_empty()&&word.chars().count()<=64&&!terms.iter().any(|known:&String|known.eq_ignore_ascii_case(word)){terms.push(word.to_owned());}
@@ -1270,7 +1273,7 @@ pub(super) fn run(workspace:&Path,request:RoutedRequest,cancel:&Cancel,objective
         open_page(&browser,page,&|prompt|objective.review(Permission::Observe,prompt))?;
         let location=&mut page.location;
         let dispatch:&mut dyn FnMut(&BrowserAction)->Result<Value>=&mut *page.dispatch;
-        let inspect=BrowserAction::InspectControls{terms:terms.clone()};
+        let inspect=BrowserAction::InspectControls{terms:terms.clone(),values:false};
         let view=|value:&Value|->Result<View>{
             let controls:Vec<BrowserControl>=serde_json::from_value(value["controls"].clone())?;
             let sign_in=value["sign_in"]==true;
@@ -1711,14 +1714,14 @@ mod tests{
         let ago=|seconds|Instant::now().checked_sub(Duration::from_secs(seconds));
         // A machine that booted moments ago cannot represent these instants.
         let (Some(recent),Some(long),Some(ancient))=(ago(149),ago(151),ago(3601)) else{return;};
-        assert!(!overdue(recent,&cancel)&&overdue(long,&cancel));
+        assert!(!overdue(recent,Duration::ZERO,&cancel)&&overdue(long,Duration::ZERO,&cancel));
         {
             let _waiting=cancel.reviewing();
             std::thread::sleep(Duration::from_millis(1100));
         }
         assert!(cancel.review_time()>=Duration::from_secs(1));
         // 149 seconds plus this review is past the limit in wall time only.
-        assert!(recent.elapsed()>ACTIVE_LIMIT&&!overdue(recent,&cancel)&&overdue(ancient,&cancel));
+        assert!(recent.elapsed()>ACTIVE_LIMIT&&!overdue(recent,Duration::ZERO,&cancel)&&overdue(ancient,Duration::ZERO,&cancel));
     }
 
     #[test]
@@ -1818,7 +1821,7 @@ mod tests{
     fn goal_uses_new_selector_only_for_a_unique_compatible_label(){
         let goal=FieldGoal::Select{label:"Priority".into(),value:"High".into()};
         let control=BrowserControl{selector:"dom_id:new".into(),kind:ControlKind::Select,label:"Priority".into(),
-            text:String::new(),options:vec!["H".into()],checked:None,option_labels:vec!["High".into()],group:"Billing".into(),twins:None,more_options:None,format:String::new()};
+            text:String::new(),options:vec!["H".into()],checked:None,option_labels:vec!["High".into()],group:"Billing".into(),twins:None,more_options:None,value:None,format:String::new()};
         let intent="Set Priority to High";
         assert_eq!(goal.resolve(std::slice::from_ref(&control),intent).unwrap().selector,"dom_id:new");
         assert_eq!(goal.act(std::slice::from_ref(&control),intent).unwrap().value,Some("High"));

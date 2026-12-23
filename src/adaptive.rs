@@ -11,6 +11,7 @@ mod planning;
 mod plan_memory;
 mod wording;
 mod journal;
+pub(crate) mod live;
 pub(crate) mod read_review;
 pub(crate) mod workflow;
 pub(crate) use plan_memory::{remove as remove_objective_plan,stored as stored_objective_plans};
@@ -213,6 +214,7 @@ struct BrowserControl{
     /// How many controls of this kind share the name, on the whole page.
     #[serde(default,skip_serializing_if="Option::is_none")] twins:Option<u8>,
     #[serde(default,skip_serializing_if="Option::is_none")] more_options:Option<usize>,
+    #[serde(default,skip_serializing_if="Option::is_none")] value:Option<String>,
     /// The input type, where a page accepts only one written form.
     #[serde(default,skip_serializing_if="String::is_empty")] format:String,
 }
@@ -463,7 +465,7 @@ fn run_browser_continuation(
             "browser inspection denied");
         for part in &parts{
             cancel.check()?;
-            let observed=(page.dispatch)(&BrowserAction::InspectControls{terms:vec![]})?;
+            let observed=(page.dispatch)(&BrowserAction::InspectControls{terms:vec![],values:false})?;
             let query=BrowserQuery{intent:(*part).into(),origin:origin.into(),controls:serde_json::from_value(observed["controls"].clone())?};
             let mut source_to_verify=None;
             let actions=if let Some((label,path))=file_fill(part){
@@ -1511,7 +1513,7 @@ fn observe_check(workspace:&Path,r:&RoutedRequest,route:Route,check:&StageCheck,
             use crate::browser::Action as B;
             let dispatch=page.context("the condition's page is unavailable")?;
             let expected=check.expected.clone().context("missing condition text")?;
-            let controls:Vec<BrowserControl>=serde_json::from_value(dispatch(&B::InspectControls{terms:vec![]})?["controls"].clone())?;
+            let controls:Vec<BrowserControl>=serde_json::from_value(dispatch(&B::InspectControls{terms:vec![],values:false})?["controls"].clone())?;
             let mut matches=controls.iter().filter(|control|same_label(&control.label,&check.target));
             let control=matches.next().context("condition label is absent from the selected page")?;
             ensure!(matches.next().is_none(),"condition label is ambiguous on the selected page");
@@ -1587,7 +1589,7 @@ fn read_graph_browser(
     };
     check_document(dispatch)?;
     let q=BrowserQuery{intent:"Read approved browser text literally".into(),origin:browser.origin.clone(),
-        controls:serde_json::from_value(dispatch(&B::InspectControls{terms:vec![]})?["controls"].clone())?};
+        controls:serde_json::from_value(dispatch(&B::InspectControls{terms:vec![],values:false})?["controls"].clone())?};
     let expected=q.controls.iter().find(|control|control.selector==selector)
         .context("graph browser read selector is not live")?.text.clone();
     let read=B::Read{id:selector.into(),expected:expected.clone()};
@@ -1620,7 +1622,7 @@ fn fill_graph_text(workspace:&Path,r:&RoutedRequest,path:&str,value:&str,identit
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:false,cloud:false,cache:false};
     let read=Action::Read{path:path.into()};
     ensure!(consent("Inspect live controls in the selected browser document?",cancel)?,"graph browser inspection denied");
-    let observation=dispatch(&B::InspectControls{terms:vec![]})?;
+    let observation=dispatch(&B::InspectControls{terms:vec![],values:false})?;
     let q=BrowserQuery{intent:"Transfer approved local text literally".into(),origin,
         controls:serde_json::from_value(observation["controls"].clone())?};
     let fill=B::Fill{id:selector.into(),value:value.into()};
@@ -2070,6 +2072,14 @@ pub fn cli()->Result<()>{
         crate::engine::install_cli_signal_handler(&cancel)?;
         let raw=crate::approval::read_frame(16384,&cancel).context("invalid operator task frame")?;
         return operator_objective_cli(Path::new(&a[1]),Path::new(&a[2]),&raw,a.len()==4,&cancel);
+    }
+    if a.first().is_some_and(|x|x=="--operator-live"){
+        ensure!(a.len()==2&&a[1]=="--cloud","usage: adaptive --operator-live --cloud");
+        ensure!(std::env::var("OPENDIVE_OPERATOR_PROTOCOL").as_deref()==Ok("2"),"Live requires the session-bound Workbench protocol");
+        let cancel=Cancel::default();
+        crate::engine::install_cli_signal_handler(&cancel)?;
+        let raw=crate::approval::read_frame(16384,&cancel).context("invalid Live request frame")?;
+        return live::cli(&raw,&cancel);
     }
     if a.first().is_some_and(|x|x=="--visual-locate"){
         #[cfg(windows)]

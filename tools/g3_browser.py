@@ -132,6 +132,8 @@ INVENTORY=r"""terms => {
     if(!kind)continue;
     const where=group(e);
     const row={at:at.join('/'),selector,kind,label:label.slice(0,256),text,options,checked};
+    if(kind==='edit')row.value=String(editable?e.innerText:e.value??e.innerText??'').slice(0,2000);
+    if(kind==='select')row.value=e.value;
     if(labels.length)row.option_labels=labels;
     if(where)row.group=where;
     if(['date','time','number','month','week','datetime-local'].includes(type)&&kind==='edit')row.format=type;
@@ -725,7 +727,7 @@ class Browser:
         """Same-site documents, and documents written into the page itself."""
         return self.allowed_url(frame.url) or frame.url in ("about:srcdoc","about:blank") and (
             frame.parent_frame is None or self.allowed_url(frame.parent_frame.url) or self.allowed_frame(frame.parent_frame))
-    def inventory(self,terms):
+    def inventory(self,terms,values=False):
         """Every frame's controls and text, most relevant first when trimmed."""
         rows=[];sign_in=False;omitted=0;seen=0;names={}
         fold=lambda row:(row["kind"],re.sub(r"(\s*(\*|:|\(required\)|\(optional\)))+$","",row["label"].lower()))
@@ -740,6 +742,8 @@ class Browser:
             for name,count in counted.items():names[name]=names.get(name,0)+count
             for score,_,row in found["controls"]:
                 place=row.pop("at")
+                # What a field holds leaves this process only when it was asked for.
+                if not values:row.pop("value",None)
                 # An ID is unique only within its own document.
                 if prefix:row["selector"]="path:"+prefix+place
                 rows.append((score,len(rows),row))
@@ -1072,12 +1076,12 @@ class Browser:
                  "spa_transition":{"type","id","verify_id","before","expected","url"},
                  "click_transition":{"type","id","verify_id","before","expected"}}
         if kind=="inspect_controls" and "terms" in a:
-            schemas[kind]={"type","terms"}
+            schemas[kind]={"type","terms"}|({"values"} if a.get("values") is True else set())
             if not isinstance(a["terms"],list) or len(a["terms"])>64 or not all(isinstance(t,str) and 0<len(t)<=64 for t in a["terms"]):
                 raise ValueError("invalid inventory terms")
         if kind not in schemas or set(a)!=schemas[kind]:raise ValueError("unsupported action or fields")
         for k,v in a.items():
-            if k=="terms":continue
+            if k in ("terms","values"):continue
             if k=="ids" and kind in ("inspect_selectors","inspect_route"):
                 if not isinstance(v,list) or not 1<=len(v)<=3 or not all(isinstance(s,str) for s in v) or len(set(v))!=len(v):
                     raise ValueError("invalid selector inspection")
@@ -1125,7 +1129,7 @@ class Browser:
         proxy_start=self.proxy.counts() if self.proxy else None
         details={}
         if kind=="inspect_controls":
-            details=self.inventory(a.get("terms",[]))
+            details=self.inventory(a.get("terms",[]),a.get("values") is True)
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
         elif kind=="press":
             start,dispatch_end,details=self.press(a);dispatch=dispatch_end-start

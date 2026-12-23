@@ -1,0 +1,632 @@
+//! Live mode: look, choose one to three actions, do them, look again.
+//!
+//! Careful mode plans a whole request before it changes anything. Live mode is
+//! for a person who is watching and can interrupt. Both use the same brokers,
+//! target checks, cancellation, budgets and word accounting. What differs is
+//! when the next step is chosen and what is asked: ordinary edits are covered by
+//! one review of the session, and a press that may have consequences never is.
+use super::*;
+use super::wording::{self,Act,Kind,Reading};
+use super::planning::{recovery_delay,wait_for_planning_retry};
+use crate::approval::inbox;
+use crate::browser::Action as BrowserAction;
+use std::time::Duration;
+
+const MAX_ACTS:usize=3;
+/// Longest text of one control shown to the planner.
+const SHOWN:usize=1500;
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub(crate) enum Sort{Text,Field,Choice,Switch,Button}
+
+/// One thing on screen. `key` identifies the control between observations and
+/// `at` is its place in the surface's latest observation. Neither is sent.
+#[derive(Clone,Debug)]
+pub(super) struct Element{
+    pub(super) key:String,pub(super) at:usize,pub(super) sort:Sort,pub(super) name:String,pub(super) group:String,
+    pub(super) value:Option<String>,pub(super) on:Option<bool>,pub(super) options:Vec<String>,
+}
+
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(super) enum Do{Set(String),Append(String),Turn(bool),Choose(String),Press}
+
+/// Somewhere Live can look and act: a page, or the windows of one application.
+pub(super) trait Surface{
+    fn place(&self)->String;
+    /// A public site, where typing and pressing reach somebody else.
+    fn public(&self)->bool{false}
+    fn observe(&mut self)->Result<Vec<Element>>;
+    /// Do one thing to an element of the latest observation. An error means the
+    /// outcome is unknown, never that nothing happened.
+    fn act(&mut self,element:&Element,what:&Do)->Result<()>;
+    /// Open an installed application by its exact name and continue there.
+    fn open(&mut self,_name:&str,_ask:&dyn Fn(&str)->Result<()>)->Result<()>{anyhow::bail!("opening applications is unavailable here")}
+    fn can_open(&self)->bool{false}
+}
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shown{
+    n:usize,sort:Sort,name:String,
+    #[serde(default,skip_serializing_if="String::is_empty")] section:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] value:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] on:Option<bool>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] options:Vec<String>,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiveQuery{
+    /// What the user said, oldest first. Later words correct earlier ones.
+    said:Vec<String>,
+    place:String,
+    screen:Vec<Shown>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] done:Vec<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] note:Option<String>,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")] can_open_apps:bool,
+}
+impl LiveQuery{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!((1..=16).contains(&self.said.len())&&self.said.iter().all(|text|!text.trim().is_empty()&&text.len()<=4096)
+            &&self.screen.len()<=64&&serde_json::to_vec(self)?.len()<=49152,"live request exceeds its budget");
+        Ok(())
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+enum Verb{Set,Append,On,Off,Choose,Press}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Step{
+    n:usize,#[serde(rename="do")] verb:Verb,
+    #[serde(default)] text:Option<String>,
+}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiveReply{
+    #[serde(default)] acts:Vec<Step>,
+    /// Exact name of an installed application to open first.
+    #[serde(default)] open:Option<String>,
+    #[serde(default)] done:bool,
+    /// One short sentence for the user. Never evidence.
+    #[serde(default)] say:Option<String>,
+    /// Numbers of the elements that answer a question.
+    #[serde(default)] from:Vec<usize>,
+}
+impl LiveReply{
+    pub(crate) fn validate(&self)->Result<()>{
+        ensure!(self.acts.len()<=MAX_ACTS&&self.from.len()<=8,"a live reply may hold three actions");
+        ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len())),"live reply text exceeds its budget");
+        ensure!(self.acts.iter().all(|step|step.text.as_ref().is_none_or(|text|text.len()<=8192&&!text.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t')))),"invalid live text");
+        ensure!(!self.acts.is_empty()||self.done||self.open.is_some(),"the reply neither acts nor finishes");
+        Ok(())
+    }
+}
+
+/// The same control in two looks. A position alone may now hold something else.
+fn same(left:&Element,right:&Element)->bool{left.key==right.key&&left.sort==right.sort&&left.name==right.name}
+
+/// Whether one step may run now.
+#[derive(Debug,PartialEq,Eq)]
+enum Permit{Go,Ask(String),No(String)}
+
+/// Buttons whose press leaves the screen, spends, removes or commits something.
+const WEIGHTY:&[&str]=&["don","send","delete","remove","erase","discard","pay","payment","buy","purchase","order","checkout","publish","post","submit","confirm",
+    "transfer","uninstall","install","reset","sign","login","logout","log","unsubscribe","subscribe","accept","agree","approve","share","upload","book","reserve",
+    "register","apply","donate","withdraw","cancel","terminate","shut","shutdown","restart","format","clear","empty","trash","archive","reply","forward","invite",
+    "overwrite","replace","exit","quit","run","execute","call","merge","deploy"];
+/// Presses that only move around or show more.
+const MOVING:&[&str]=&["next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
+    "settings","options","help","format","insert","tools","window","zoom","up","down","first","last","page","refresh","new","close"];
+
+fn words_of(name:&str)->Vec<String>{
+    name.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()
+}
+
+/// `earlier` holds what this session was already allowed to press.
+fn permit(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool,earlier:&BTreeSet<String>,condition_met:bool)->Permit{
+    let intent=said.join(". ");
+    let name=element.name.as_str();
+    let named=!name.is_empty()&&wording::names(&intent,name);
+    let act=match what{
+        Do::Set(text)|Do::Append(text)=>Act{kind:Kind::Put,label:name,value:Some(text)},
+        Do::Choose(option)=>Act{kind:Kind::Put,label:name,value:Some(option)},
+        Do::Turn(on)=>Act{kind:Kind::State(*on),label:name,value:None},
+        Do::Press=>Act{kind:Kind::Press,label:name,value:None},
+    };
+    // Later words may correct earlier ones, so each is read by itself and the
+    // latest one that names the control decides.
+    if let Some(latest)=said.iter().rev().find(|text|named&&wording::names(text,name)){
+        if let Some(reason)=wording::forbids(latest,&act){return Permit::No(reason);}
+    }
+    if !condition_met&&wording::conditional(&intent){
+        return Permit::Ask("your request depends on a condition, so please confirm that it is met".into());
+    }
+    match what{
+        Do::Press=>{
+            let parts=words_of(name);
+            if parts.is_empty(){return Permit::Ask("this button has no readable name".into());}
+            if parts.iter().any(|word|WEIGHTY.contains(&word.as_str())){return Permit::Ask("this may send, spend, submit or remove something".into());}
+            if named||earlier.contains(&element.key)||parts.iter().all(|word|MOVING.contains(&word.as_str())){Permit::Go}
+            else{Permit::Ask("you did not mention this button".into())}
+        }
+        Do::Set(text)=>{
+            let current=element.value.as_deref().unwrap_or_default().trim();
+            if truncated{return Permit::Ask("this replaces a long text that was only partly read".into());}
+            if !current.is_empty()&&!named&&!text.contains(current){return Permit::Ask("this replaces text you did not mention".into());}
+            if named&&!current.is_empty()&&wording::adds(&intent,name)&&!text.contains(current){return Permit::Ask("you asked to add, and this replaces what is there".into());}
+            if text.is_empty()&&!words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove")){return Permit::Ask("this empties the field".into());}
+            // On a public site a field can be read by its owner as it is typed.
+            if public&&!wording::states(&intent,text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
+            Permit::Go
+        }
+        Do::Append(text)=>if public&&!wording::states(&intent,text){Permit::Ask("this text is not in your words, and the site can read it".into())}else{Permit::Go},
+        Do::Choose(_)|Do::Turn(_)=>Permit::Go,
+    }
+}
+
+fn describe(element:&Element,what:&Do)->String{
+    let name=if element.name.is_empty(){"an unnamed control"}else{&element.name};
+    match what{
+        Do::Set(text)=>format!("put {text:?} in {name:?}"),
+        Do::Append(text)=>format!("add {text:?} to {name:?}"),
+        Do::Choose(text)=>format!("choose {text:?} in {name:?}"),
+        Do::Turn(on)=>format!("turn {name:?} {}",if *on{"on"}else{"off"}),
+        Do::Press=>format!("press {name:?}"),
+    }
+}
+
+/// What the screen shows, to tell whether a press did anything.
+fn picture(screen:&[Element])->Vec<(&str,&str,Option<&str>,Option<bool>)>{
+    screen.iter().map(|element|(element.key.as_str(),element.name.as_str(),element.value.as_deref(),element.on)).collect()
+}
+
+/// The effect of a step, read from a later observation.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Effect{Seen,NotYet}
+fn effect(before:&[Element],after:&[Element],element:&Element,what:&Do)->Effect{
+    let now=after.iter().find(|other|same(other,element)).or_else(||{
+        let mut same=after.iter().filter(|other|other.sort==element.sort&&other.name==element.name&&other.group==element.group);
+        same.next().filter(|_|same.next().is_none())
+    });
+    let seen=match what{
+        Do::Set(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|same_text(value,text))),
+        Do::Append(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|same_text(value,&joined(element.value.as_deref().unwrap_or_default(),text)))),
+        Do::Turn(on)=>now.is_some_and(|now|now.on==Some(*on)),
+        Do::Choose(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|value.eq_ignore_ascii_case(text))),
+        Do::Press=>picture(before)!=picture(after),
+    };
+    if seen{Effect::Seen}else{Effect::NotYet}
+}
+fn same_text(left:&str,right:&str)->bool{left.replace("\r\n","\n").replace('\r',"\n").trim_end_matches('\n')==right.replace("\r\n","\n").replace('\r',"\n").trim_end_matches('\n')}
+pub(super) fn joined(current:&str,more:&str)->String{
+    [current,more].concat()
+}
+
+struct Clock{instruction:Instant,first_action:Option<u128>,to_action:Vec<u128>,model:Vec<u128>,observe:Vec<u128>}
+fn median(values:&[u128])->Option<u128>{
+    let mut sorted=values.to_vec();sorted.sort_unstable();
+    sorted.get(sorted.len()/2).copied()
+}
+
+#[derive(Default)]
+struct Session{allowed:BTreeSet<String>,planner:Option<worker::LivePlanner>}
+
+/// Look repeatedly until a step's effect shows, then until the screen is quiet.
+fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,cancel:&Cancel,clock:&mut Clock)->Result<(Vec<Element>,Effect)>{
+    let started=Instant::now();
+    let limit=Duration::from_millis(if matches!(what,Do::Press){1500}else{700});
+    loop{
+        cancel.check()?;
+        let looked=Instant::now();
+        let mut screen=surface.observe()?;
+        clock.observe.push(looked.elapsed().as_micros());
+        if effect(before,&screen,element,what)==Effect::Seen{
+            // A press often changes the screen in more than one step.
+            while matches!(what,Do::Press)&&started.elapsed()<limit{
+                std::thread::sleep(Duration::from_millis(40));
+                let next=surface.observe()?;
+                let quiet=picture(&next)==picture(&screen);
+                screen=next;
+                if quiet{break;}
+            }
+            return Ok((screen,Effect::Seen));
+        }
+        if started.elapsed()>=limit||inbox::waiting(){return Ok((screen,Effect::NotYet));}
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Carry out one spoken or typed instruction, and any corrections made on the way.
+fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
+    let task=objective.session();
+    let mut said=vec![first];
+    let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![]};
+    let (mut history,mut note):(Vec<String>,Option<String>)=(vec![],None);
+    let mut performed:Vec<(Element,Do)>=vec![];
+    let mut unclear:Vec<String>=vec![];
+    let (mut condition_met,mut repairs,mut asked)=(false,0u8,0usize);
+    let mut refused=BTreeSet::new();
+    let mut screen=surface.observe()?;
+    objective.observe();
+    let (answer,answers)=loop{
+        cancel.check()?;
+        if let Some((text,at))=inbox::take(){
+            println!("{}",json!({"event":"live_corrected","after_ms":at.elapsed().as_millis()}));
+            said.push(text);
+            ensure!(said.len()<=16,"too many corrections to one instruction; start a new one");
+            (note,repairs,condition_met)=(None,0,false);
+            refused.clear();
+            screen=surface.observe()?;
+        }
+        let observed=Instant::now();
+        let intent=said.join(". ");
+        let picked=pick(&screen,&intent);
+        let mut cut=BTreeSet::new();
+        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),done:history.iter().rev().take(10).rev().cloned().collect(),note:note.take(),
+            screen:picked.iter().enumerate().map(|(index,&at)|{
+                let element=&screen[at];
+                let value=element.value.clone().map(|mut value|{
+                    if value.chars().count()>SHOWN{value=value.chars().take(SHOWN).collect::<String>()+"…";cut.insert(at);}
+                    value
+                });
+                Shown{n:index+1,sort:element.sort,name:element.name.clone(),section:element.group.clone(),value,on:element.on,options:element.options.iter().take(24).cloned().collect()}
+            }).collect()};
+        query.validate()?;
+        let asked_model=Instant::now();
+        let mut faults=0;
+        let reply=loop{
+            if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
+            let outcome=session.planner.as_mut().context("live planner missing")?.next(&query,cancel,&||inbox::waiting());
+            match outcome{
+                Ok(Some(reply))=>break Some(reply),
+                // The user spoke. What the planner would have said no longer matters.
+                Ok(None)=>{session.planner=None;break None;}
+                Err(error)=>{
+                    session.planner=None;
+                    if let Some(delay)=recovery_delay(&error).filter(|_|faults<2){faults+=1;wait_for_planning_retry(cancel,delay)?;continue;}
+                    let invalid=error.is::<crate::planner::InvalidPlanningReply>()||error.is::<worker::LiveReplyRejected>();
+                    repairs+=1;
+                    if !invalid||repairs>2{return Err(error);}
+                    break Some(LiveReply{say:None,..Default::default()});
+                }
+            }
+        };
+        let Some(reply)=reply else{continue;};
+        clock.model.push(asked_model.elapsed().as_micros());
+        if let Some(text)=&reply.say{println!("{}",json!({"event":"live_said","text":text}));}
+        if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
+            note=Some("Your last reply was not usable. Return exactly one JSON object with acts or done.".into());
+            continue;
+        }
+        if let Some(name)=&reply.open{
+            ensure!(surface.can_open(),"opening applications is unavailable here");
+            let opening=Act{kind:Kind::Press,label:name,value:None};
+            if let Some(reason)=said.iter().rev().find(|text|wording::names(text,name)).and_then(|text|wording::forbids(text,&opening)){
+                repairs+=1;ensure!(repairs<=3,"{name} may not be opened: {reason}");
+                note=Some(format!("Refused to open {name}: {reason}."));continue;
+            }
+            let covered=wording::names(&intent,name)&&(condition_met||!wording::conditional(&intent));
+            let ask=|prompt:&str|if covered{Ok(())}else{task.approve(prompt)};
+            match surface.open(name,&ask){
+                Ok(())=>history.push(format!("opened {name}")),
+                Err(error)=>{cancel.check()?;repairs+=1;ensure!(repairs<=3,"{name} could not be opened: {error}");note=Some(format!("Could not open {name}: {error}"));}
+            }
+            clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
+            screen=surface.observe()?;
+            continue;
+        }
+        if reply.done&&reply.acts.is_empty(){
+            let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
+            break (reply.say.clone(),picked);
+        }
+        let mut first_in_reply=true;
+        let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
+        for (step,target) in reply.acts.iter().zip(targets){
+            if inbox::waiting(){break;}
+            let Some(target)=target else{note=Some(format!("There is no element {}.",step.n));repairs+=1;break;};
+            let what=match (step.verb,target.sort,step.text.clone()){
+                (Verb::Set,Sort::Field,Some(text))=>Do::Set(text),
+                (Verb::Append,Sort::Field,Some(text)) if !text.is_empty()=>Do::Append(text),
+                (Verb::Choose,Sort::Choice,Some(text))=>Do::Choose(text),
+                (Verb::On,Sort::Switch,_)=>Do::Turn(true),(Verb::Off,Sort::Switch,_)=>Do::Turn(false),
+                (Verb::Press,Sort::Button,_)=>Do::Press,
+                _=>{note=Some(format!("Element {} cannot do that.",step.n));repairs+=1;break;}
+            };
+            let shown=describe(&target,&what);
+            // Find the same control in the latest look. Never act on a leftover.
+            let Some(live)=screen.iter().find(|element|same(element,&target)).cloned() else{
+                note=Some(format!("The control for \"{shown}\" is no longer there."));break;
+            };
+            if effect(&[],&screen,&live,&what)==Effect::Seen&&!matches!(what,Do::Press|Do::Append(_)){history.push(format!("{shown}: already so"));performed.push((live,what));continue;}
+            if refused.contains(&shown){note=Some(format!("The user declined to {shown}. Do not propose it again."));repairs+=1;break;}
+            let again=matches!(what,Do::Press)&&unclear.contains(&shown);
+            let permission=if again{Permit::Ask("this was already pressed once with no visible result".into())}
+                else{permit(&said,&live,&what,surface.public(),cut.contains(&live.at),&session.allowed,condition_met)};
+            match permission{
+                Permit::Go=>{}
+                Permit::No(reason)=>{
+                    println!("{}",json!({"event":"live_step_refused","step":shown,"reason":reason}));
+                    note=Some(format!("Refused to {shown}: {reason}."));repairs+=1;
+                    break;
+                }
+                Permit::Ask(reason)=>{
+                    asked+=1;
+                    let prompt=format!("Live wants to {shown}. Allow it? Reason for asking: {reason}. {}",crate::approval::display_json(&json!({"where":surface.place(),"section":live.group,"now":live.value}))?);
+                    match task.approve(&prompt){
+                        Ok(())=>{condition_met=true;if matches!(what,Do::Press)&&!words_of(&live.name).iter().any(|word|WEIGHTY.contains(&word.as_str())){session.allowed.insert(live.key.clone());}}
+                        Err(_) if cancel.check().is_ok()=>{
+                            if inbox::waiting(){break;}
+                            refused.insert(shown.clone());
+                            note=Some(format!("The user declined to {shown}. Do not propose it again."));
+                            break;
+                        }
+                        Err(error)=>return Err(error),
+                    }
+                    // Time passed. Make sure the same control is still there, unchanged.
+                    screen=surface.observe()?;
+                }
+            }
+            let Some(live)=screen.iter().find(|element|same(element,&live)&&element.value==live.value&&element.on==live.on).cloned() else{
+                note=Some(format!("The control for \"{shown}\" changed before it was used."));break;
+            };
+            let slot=objective.require(Criterion::ObservedOutcome);
+            objective.dispatch_mutation()?;
+            if first_in_reply{clock.to_action.push(observed.elapsed().as_micros());first_in_reply=false;}
+            clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
+            let acting=Instant::now();
+            let result=surface.act(&live,&what);
+            cancel.check()?;
+            let (after,seen)=watch(surface,&screen,&live,&what,cancel,&mut clock)?;
+            println!("{}",json!({"event":"live_step","step":shown,"seen":seen==Effect::Seen,"act_ms":acting.elapsed().as_millis(),
+                "problem":result.as_ref().err().map(|error|error.to_string())}));
+            let moved=after.len()!=screen.len()||after.iter().zip(&screen).any(|(new,old)|new.key!=old.key);
+            screen=after;
+            objective.observe();
+            if seen==Effect::Seen{
+                objective.verify_mutation();
+                objective.verify(slot);
+                history.push(shown);
+                performed.push((live,what));
+            }else{
+                // Never assumed done or undone. The next look decides.
+                objective.accept_unclear();
+                ensure!(unclear.iter().filter(|known|**known==shown).count()<2,"{shown} keeps having no visible result");
+                note=Some(format!("After trying to {shown}, nothing visible changed. Look before deciding what to do."));
+                history.push(format!("{shown}: no visible result"));
+                unclear.push(shown);
+                break;
+            }
+            // Later steps of this reply were chosen for the earlier screen.
+            if moved{break;}
+        }
+        if reply.done&&note.is_none()&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
+        ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
+    };
+    // Every change that should still stand is read once more.
+    let last=surface.observe()?;
+    let mut standing:Vec<(Element,Do)>=vec![];
+    for (element,what) in &performed{
+        if matches!(what,Do::Press){standing.push((element.clone(),what.clone()));continue;}
+        standing.retain(|(other,done)|other.key!=element.key||matches!(done,Do::Press));
+        standing.push((element.clone(),what.clone()));
+    }
+    let pressed=performed.iter().any(|(_,what)|*what==Do::Press);
+    let lost:Vec<String>=standing.iter().filter(|(element,what)|!matches!(what,Do::Press|Do::Append(_))
+        &&(!pressed||last.iter().any(|other|same(other,element)))&&effect(&[],&last,element,what)==Effect::NotYet)
+        .map(|(element,what)|describe(element,what)).collect();
+    let live:Vec<&str>=last.iter().filter(|element|element.sort!=Sort::Text).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
+    let mut acts:Vec<Act<'_>>=standing.iter().map(|(element,what)|{
+        let label=element.name.as_str();
+        match what{
+            Do::Set(text)|Do::Append(text)|Do::Choose(text)=>Act{kind:Kind::Put,label,value:Some(text)},
+            Do::Turn(on)=>Act{kind:Kind::State(*on),label,value:None},
+            Do::Press=>Act{kind:Kind::Press,label,value:None},
+        }
+    }).collect();
+    for element in &answers{
+        objective.read(json!({"label":element.name,"text":element.value}));
+        acts.push(Act{kind:Kind::Read,label:&element.name,value:None});
+    }
+    let place=surface.place();
+    // Only a plain request without corrections can be matched word for word.
+    let reading=if said.len()==1&&!acts.is_empty(){Some(wording::account(&said[0],&acts,&live,&[place.as_str(),"window","page","app","document"]))}else{None};
+    let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full);
+    if matched{objective.accept_original();}
+    let unexplained=match reading{Some(Reading::Open(parts))=>parts,Some(Reading::Missing(name))=>vec![name],_=>vec![]};
+    println!("{}",json!({"event":"live_finished","say":answer,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
+        "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
+        "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
+        "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),
+        "review_ms":task.approval_us()/1000,"elapsed_ms":clock.instruction.elapsed().as_millis()}));
+    Ok(())
+}
+
+/// At most 64 elements: what the words mention first, then what can be used.
+fn pick(screen:&[Element],intent:&str)->Vec<usize>{
+    let words:BTreeSet<String>=words_of(intent).into_iter().filter(|word|word.len()>2).collect();
+    let mut order:Vec<usize>=(0..screen.len()).filter(|&at|screen[at].sort!=Sort::Text||screen[at].value.as_ref().is_some_and(|value|!value.trim().is_empty())).collect();
+    if order.len()>64{
+        order.sort_by_key(|&at|{
+            let element=&screen[at];
+            (!words_of(&element.name).iter().any(|word|words.contains(word)),element.sort==Sort::Text)
+        });
+        order.truncate(64);
+        order.sort_unstable();
+    }
+    // Long pages of text must not push the request past its budget.
+    let mut room=24_000usize;
+    order.retain(|&at|{
+        let element=&screen[at];
+        let size=element.name.len()+element.value.as_ref().map_or(0,|value|value.len().min(SHOWN*4))+element.options.iter().map(String::len).sum::<usize>()+48;
+        let fits=size<=room;
+        if fits{room-=size;}
+        fits
+    });
+    order
+}
+
+pub(super) struct PageSurface<'p,'d>{label:String,public:bool,terms:Vec<String>,page:&'p mut Page<'d>,controls:Vec<BrowserControl>}
+impl Surface for PageSurface<'_,'_>{
+    fn place(&self)->String{self.label.clone()}
+    fn public(&self)->bool{self.public}
+    fn observe(&mut self)->Result<Vec<Element>>{
+        let value=(self.page.dispatch)(&BrowserAction::InspectControls{terms:self.terms.clone(),values:true})?;
+        self.controls=serde_json::from_value(value["controls"].clone())?;
+        Ok(self.controls.iter().enumerate().map(|(at,control)|{
+            let sort=match control.kind{ControlKind::Edit=>Sort::Field,ControlKind::Select=>Sort::Choice,ControlKind::Checkbox=>Sort::Switch,ControlKind::Button=>Sort::Button,ControlKind::Text=>Sort::Text};
+            let shown=|option:&str|control.option_text(option).unwrap_or(option).to_owned();
+            Element{key:control.selector.clone(),at,sort,name:control.label.clone(),group:control.group.clone(),
+                value:match sort{Sort::Text=>Some(control.text.clone()),Sort::Field=>control.value.clone(),Sort::Choice=>control.value.as_deref().map(shown),_=>None},
+                on:control.checked,options:control.options.iter().map(|option|shown(option)).collect()}
+        }).collect())
+    }
+    fn act(&mut self,element:&Element,what:&Do)->Result<()>{
+        let control=self.controls.get(element.at).filter(|control|control.selector==element.key).context("stale page control")?;
+        let id=control.selector.clone();
+        let action=match what{
+            Do::Set(text)=>BrowserAction::Fill{id,value:super::typed_value(&control.format,text)?},
+            Do::Append(text)=>BrowserAction::Fill{id,value:joined(element.value.as_deref().unwrap_or_default(),text)},
+            Do::Choose(text)=>BrowserAction::Select{id,value:control.option_value(text).context("that option is not offered")?.to_owned()},
+            Do::Turn(true)=>BrowserAction::Check{id},Do::Turn(false)=>BrowserAction::Uncheck{id},
+            Do::Press=>BrowserAction::Press{id},
+        };
+        let reply=(self.page.dispatch)(&action)?;
+        if let (Do::Press,Some(url),Some(title))=(what,reply["url"].as_str(),reply["title"].as_str()){self.page.location=Some((url.to_owned(),title.to_owned()));}
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LiveRequest{
+    #[serde(default)] intent:Option<String>,
+    #[serde(default)] browser:Option<BrowserOffer>,
+    #[serde(default)] desktop:Option<DesktopOffer>,
+    /// Keep listening for further instructions after each one.
+    #[serde(default)] stay:bool,
+}
+
+/// One review opens the session. It names the place, what may happen without
+/// asking and where the screen text goes.
+fn authorize(task:&goal_agent::ObjectiveSession<'_>,scope:&Value,public:bool)->Result<()>{
+    let changes=if public{"type words you said, choose options and use ordinary buttons on this site"}else{"type, choose options and use ordinary buttons there"};
+    task.approve(&format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
+It asks before anything that may send, spend, submit, remove or sign in, and before buttons you did not mention. Password fields are never read. Say or press stop at any time. {}",
+        crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?))
+}
+
+fn serve(surface:&mut dyn Surface,scope:&Value,request:&LiveRequest,cancel:&Cancel)->Result<()>{
+    let mut session=Session::default();
+    let mut next=request.intent.clone().map(|intent|(intent,Instant::now()));
+    let mut opened=false;
+    loop{
+        let (intent,heard)=match next.take(){Some(found)=>found,None=>match inbox::wait(cancel,Duration::from_secs(1800))?{Some(found)=>found,None=>return Ok(())}};
+        let budget=cancel.clone().with_planning_limit(super::planning::live_limit()?)?;
+        let objective=Coordinator::new(intent.clone(),vec!["live"],&budget)?;
+        let result=(||{
+            if !opened{authorize(objective.session(),scope,surface.public())?;opened=true;}
+            // Opening time is the reader's, not the agent's.
+            let heard=if objective.session().approval_us()>0{Instant::now()}else{heard};
+            pursue(surface,&mut session,intent,heard,&budget,&objective)
+        })();
+        let result=objective.finish(result);
+        cancel.check()?;
+        if !request.stay{return result;}
+        if let Err(error)=result{println!("{}",json!({"event":"live_stopped","reason":error.root_cause().to_string()}));ensure!(opened,"Live was not started");}
+        println!("{}",json!({"event":"live_ready"}));
+    }
+}
+
+pub(super) fn cli(raw:&[u8],cancel:&Cancel)->Result<()>{
+    let request:LiveRequest=serde_json::from_slice(raw)?;
+    ensure!(cfg!(feature="model"),"model feature not enabled");
+    ensure!(request.browser.is_none()||request.desktop.is_none(),"Live works in one place at a time");
+    ensure!(request.intent.is_some()||request.stay,"Live needs an instruction or an open session");
+    inbox::open(cancel)?;
+    if let Some(browser)=request.browser.clone(){
+        crate::browser::validate_objective_origin(&browser.origin)?;
+        let public=crate::browser::public_site(&browser.origin);
+        return goal_agent::with_page(&browser.python,&browser.origin,cancel,None,&mut |page|{
+            let mut terms=request.intent.as_deref().map(goal_agent::inventory_terms).unwrap_or_default();
+            terms.truncate(64);
+            // The session review covers opening this exact page.
+            let navigate=BrowserAction::Navigate{url:browser.url.clone(),expected_title:browser.expected_title.clone()};
+            let mut surface=LazyPage{open:Some(navigate),inner:PageSurface{label:browser.label.clone(),public,terms,page,controls:vec![]}};
+            serve(&mut surface,&json!({"page":browser.url,"public_site":public}),&request,cancel)
+        });
+    }
+    #[cfg(windows)]
+    {
+        let mut surface=super::native_objective::WindowSurface::new(request.desktop.as_ref().map(|offer|offer.window.clone()),cancel)?;
+        let scope=match &request.desktop{Some(offer)=>json!({"window":offer.window}),None=>json!({"applications":"those you name; others are asked for"})};
+        serve(&mut surface,&scope,&request,cancel)
+    }
+    #[cfg(not(windows))]
+    anyhow::bail!("Live for applications requires Windows; select a page")
+}
+
+/// A page is loaded only after the session was approved.
+struct LazyPage<'p,'d>{open:Option<BrowserAction>,inner:PageSurface<'p,'d>}
+impl Surface for LazyPage<'_,'_>{
+    fn place(&self)->String{self.inner.place()}
+    fn public(&self)->bool{self.inner.public()}
+    fn observe(&mut self)->Result<Vec<Element>>{
+        if let Some(open)=self.open.take(){(self.inner.page.dispatch)(&open)?;}
+        self.inner.observe()
+    }
+    fn act(&mut self,element:&Element,what:&Do)->Result<()>{self.inner.act(element,what)}
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn element(sort:Sort,name:&str,value:&str)->Element{
+        Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![]}
+    }
+    fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{permit(&[said.to_owned()],element,&what,public,false,&BTreeSet::new(),false)}
+
+    #[test]
+    fn ordinary_steps_go_and_weighty_ones_ask(){
+        let note=element(Sort::Field,"Note","");
+        assert_eq!(ask("put milk in Note",&note,Do::Set("milk".into()),false),Permit::Go);
+        assert_eq!(ask("write a thank you message",&note,Do::Set("Thank you!".into()),false),Permit::Go);
+        assert!(matches!(ask("write a thank you message",&note,Do::Set("Thank you!".into()),true),Permit::Ask(_)));
+        for name in ["Send","Place order","Delete all","Submit form","","Sign in"]{
+            assert!(matches!(ask(&format!("press {name}"),&element(Sort::Button,name,""),Do::Press,false),Permit::Ask(_)),"{name}");
+        }
+        assert_eq!(ask("press Calculate",&element(Sort::Button,"Calculate",""),Do::Press,false),Permit::Go);
+        assert_eq!(ask("find the total",&element(Sort::Button,"Next page",""),Do::Press,false),Permit::Go);
+        assert!(matches!(ask("find the total",&element(Sort::Button,"Calculate",""),Do::Press,false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn the_latest_words_protect_and_redirect(){
+        let hold=element(Sort::Switch,"Hold","");
+        assert!(matches!(ask("do not touch Hold",&hold,Do::Turn(true),false),Permit::No(_)));
+        assert!(matches!(ask("turn Hold off",&hold,Do::Turn(true),false),Permit::No(_)));
+        let said=["turn Hold off".to_owned(),"no, turn Hold on".to_owned()];
+        assert_eq!(permit(&said,&hold,&Do::Turn(true),false,false,&BTreeSet::new(),false),Permit::Go);
+        assert!(matches!(ask("if Status is Ready, turn Hold on",&hold,Do::Turn(true),false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn existing_text_is_not_replaced_silently(){
+        let note=element(Sort::Field,"Note","keep this");
+        assert!(matches!(ask("write hello",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("write hello",&note,Do::Set("keep this\nhello".into()),false),Permit::Go);
+        assert!(matches!(ask("add hello to Note",&note,Do::Set("hello".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("change Note to hello",&note,Do::Set("hello".into()),false),Permit::Go);
+        assert!(matches!(permit(&["change Note to hello".into()],&note,&Do::Set("hello".into()),false,true,&BTreeSet::new(),false),Permit::Ask(_)));
+    }
+
+    #[test]
+    fn effects_are_read_from_the_screen(){
+        let before=[element(Sort::Field,"Note","a"),element(Sort::Text,"State","Idle")];
+        let after=[element(Sort::Field,"Note","a\r\nb"),element(Sort::Text,"State","Idle")];
+        assert_eq!(effect(&before,&after,&before[0],&Do::Append("\nb".into())),Effect::Seen);
+        assert_eq!(effect(&before,&after,&before[0],&Do::Set("b".into())),Effect::NotYet);
+        assert_eq!(effect(&before,&before,&before[1],&Do::Press),Effect::NotYet);
+        assert_eq!(effect(&before,&after,&before[1],&Do::Press),Effect::Seen);
+    }
+}

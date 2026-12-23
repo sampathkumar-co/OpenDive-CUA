@@ -46,7 +46,9 @@ pub(crate) enum Action{
     InspectSelectors{ids:Vec<String>},
     InspectRoute{ids:Vec<String>,capability:RouteCapability},
     /// Controls and text, most relevant to these instruction words first.
-    InspectControls{#[serde(default,skip_serializing_if="Vec::is_empty")] terms:Vec<String>},
+    InspectControls{#[serde(default,skip_serializing_if="Vec::is_empty")] terms:Vec<String>,
+        /// Include what fields hold. Only Live asks, after its session review.
+        #[serde(default,skip_serializing_if="std::ops::Not::not")] values:bool},
     /// Press one button or link. The reply says what visibly changed.
     Press{id:String},
     /// Wait for short timers and requests the page already started.
@@ -187,7 +189,7 @@ impl Plan{
                 Action::ClickTransition{id:s,verify_id,before,expected}=>{ensure!(id(s)&&id(verify_id)&&before!=expected&&before.len()<=4096&&expected.len()<=4096,"transition field budget or unchanged state");},
                 Action::ScrollIntoView{id:s}|Action::Check{id:s}|Action::Uncheck{id:s}|Action::CheckKey{id:s}|Action::UncheckKey{id:s}=>{ensure!(id(s),"invalid control ID");},
                 Action::Settle=>{},
-                Action::InspectControls{terms}=>ensure!(terms.len()<=64&&terms.iter().all(|term|!term.is_empty()&&term.chars().count()<=64),"invalid inventory terms"),
+                Action::InspectControls{terms,..}=>ensure!(terms.len()<=64&&terms.iter().all(|term|!term.is_empty()&&term.chars().count()<=64),"invalid inventory terms"),
                 Action::Press{id:s}=>ensure!(id(s),"invalid control ID"),
                 Action::InspectRoute{ids,capability}=>{
                     ensure!(ids.len()==capability.count()&&ids.iter().all(|s|id(s))&&ids.iter().collect::<std::collections::BTreeSet<_>>().len()==ids.len(),"invalid route capability inspection");
@@ -391,7 +393,7 @@ where F:FnMut(Value)->Result<Vec<Action>>,G:FnMut(&Action)->Result<()>{
 
     validate_origin(origin)?;
     ensure!(matches!(navigation,Action::Navigate{..}),"explicit navigation required");
-    let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{terms:vec![]}]};
+    let plan=Plan{version:1,steps:vec![navigation,Action::InspectControls{terms:vec![],values:false}]};
     plan.validate(origin)?;
     let mut done=run_inner(python,origin,"local_http",&[plan],None,Some(ObservedCallbacks{propose:Some(&mut propose),before_dispatch:&mut before_dispatch}),
         None,cancel,false,false,false,false,false,None)?;

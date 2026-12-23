@@ -208,7 +208,10 @@ fn invoke(request:&Request,cancel:&Cancel,deadline:Duration)->Result<Value>{
     #[cfg(not(windows))] command.arg("--internal-action-worker");
     configure_request_env(&mut command,request);
     let bytes=supervise(command,&serde_json::to_vec(request)?,cancel,deadline)?;
-    match serde_json::from_slice::<Reply>(&bytes)?{
+    accept_reply(serde_json::from_slice(&bytes)?)
+}
+fn accept_reply(reply:Reply)->Result<Value>{
+    match reply{
         Reply::Value{value}=>Ok(value),
         Reply::Error{message}=>bail!("{message}"),
         Reply::ProviderUnavailable{http_code}=>Err(crate::perception_provider::Unavailable(http_code).into()),
@@ -228,20 +231,24 @@ pub fn visual_model(profile:&crate::perception_provider::Profile,fallback:bool,q
     cancel.charge_inference(crate::planner::budget::Surface::Vision)?;
     invoke(&Request::VisualModel{profile:profile.clone(),fallback,query:query.into(),image},cancel,crate::perception_provider::worker_timeout(profile))
 }
+fn note_planning_failure(error:&anyhow::Error,cancel:&Cancel){
+    if let Some(invalid)=error.downcast_ref::<crate::planner::InvalidPlanningReply>(){
+        if invalid.usage["budget_violation"]==true{cancel.block_inference();}
+        println!("{}",invalid.usage);
+    }
+    if let Some(status)=error.downcast_ref::<crate::planner::PlanningHttp>(){
+        println!("{}",serde_json::json!({"event":"planning_provider_response",
+            "http_status":status.code,"retry_after_secs":status.retry_after_secs.filter(|secs|*secs!=u64::MAX)}));
+    }
+}
+fn planning_outcome(reply:Reply,cancel:&Cancel)->Result<Value>{
+    accept_reply(reply).inspect_err(|error|note_planning_failure(error,cancel))
+}
 fn planning_reply<T:serde::de::DeserializeOwned>(request:&Request,cancel:&Cancel)->Result<T>{
     let escalated=matches!(request,Request::BrowserObjectiveCloud{profile:Some(_),..}
         |Request::ResearchSupport{profile:Some(_),..}|Request::NativeObjectiveCloud{profile:Some(_),..});
     cancel.charge_planning(escalated)?;
-    let response=invoke(request,cancel,Duration::from_secs(35)).inspect_err(|error|{
-        if let Some(invalid)=error.downcast_ref::<crate::planner::InvalidPlanningReply>(){
-            if invalid.usage["budget_violation"]==true{cancel.block_inference();}
-            println!("{}",invalid.usage);
-        }
-        if let Some(status)=error.downcast_ref::<crate::planner::PlanningHttp>(){
-            println!("{}",serde_json::json!({"event":"planning_provider_response",
-                "http_status":status.code,"retry_after_secs":status.retry_after_secs.filter(|secs|*secs!=u64::MAX)}));
-        }
-    })?;
+    let response=invoke(request,cancel,Duration::from_secs(35)).inspect_err(|error|note_planning_failure(error,cancel))?;
     let (proposal,metrics):(T,Value)=serde_json::from_value(response)?;
     println!("{metrics}");
     Ok(proposal)
@@ -384,23 +391,24 @@ pub fn windows_launcher_entry()->Result<()>{
     }
     Ok(())
 }
+fn failed_reply(e:&anyhow::Error)->Reply{
+    if let Some(status)=e.downcast_ref::<crate::perception_provider::Unavailable>(){
+        Reply::ProviderUnavailable{http_code:status.0}
+    }else if let Some(status)=e.downcast_ref::<crate::planner::PlanningHttp>(){
+        Reply::PlanningHttp{code:status.code,retry_after_secs:status.retry_after_secs,quota:status.quota}
+    }else if e.is::<crate::planner::PlanningTransport>(){
+        Reply::PlanningTransport{}
+    }else if let Some(invalid)=e.downcast_ref::<crate::planner::InvalidPlanningReply>(){
+        Reply::InvalidPlanningReply{message:invalid.message.clone(),usage:invalid.usage.clone()}
+    }else{Reply::Error{message:format!("{e:#}")}}
+}
 pub fn entry()->Result<()>{
     let mut b=Vec::new();
     std::io::stdin().take((MAX_REQUEST+1) as u64).read_to_end(&mut b)?;
     ensure!(b.len()<=MAX_REQUEST,"worker request exceeds limit");
     let reply=match serde_json::from_slice::<Request>(&b).map_err(anyhow::Error::from).and_then(perform){
         Ok(value)=>Reply::Value{value},
-        Err(e)=>{
-            if let Some(status)=e.downcast_ref::<crate::perception_provider::Unavailable>(){
-                Reply::ProviderUnavailable{http_code:status.0}
-            }else if let Some(status)=e.downcast_ref::<crate::planner::PlanningHttp>(){
-                Reply::PlanningHttp{code:status.code,retry_after_secs:status.retry_after_secs,quota:status.quota}
-            }else if e.is::<crate::planner::PlanningTransport>(){
-                Reply::PlanningTransport{}
-            }else if let Some(invalid)=e.downcast_ref::<crate::planner::InvalidPlanningReply>(){
-                Reply::InvalidPlanningReply{message:invalid.message.clone(),usage:invalid.usage.clone()}
-            }else{Reply::Error{message:format!("{e:#}")}}
-        },
+        Err(e)=>failed_reply(&e),
     };
     let b=serde_json::to_vec(&reply)?;
     ensure!(b.len()<=MAX_REPLY,"worker response exceeds limit");
@@ -534,8 +542,81 @@ mod linux_io_tests{
 // A dedicated typed desktop worker, with verified mutations on Windows.
 // No filesystem, cloud or general command requests can enter this endpoint. Broker remains the consent
 // boundary; this is not a separate OS identity or an arbitrary code sandbox.
+/// One planner process for a whole Live instruction. It holds the model
+/// credential and the open connection, and has no other access.
+#[cfg(any(target_os="linux",windows))]
+pub(crate) struct LivePlanner(PersistentDesktop);
+#[derive(Debug)]
+pub(crate) struct LiveReplyRejected(anyhow::Error);
+impl std::fmt::Display for LiveReplyRejected{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"live reply rejected: {}",self.0)}}
+impl std::error::Error for LiveReplyRejected{}
+#[cfg(any(target_os="linux",windows))]
+impl LivePlanner{
+    pub(crate) fn start(cancel:&Cancel)->Result<Self>{
+        let mut command=Command::new(std::env::current_exe()?);
+        command.arg("--internal-live-planner").env_remove(crate::planner::escalation::KEY).env_remove("OPENDIVE_OPERATOR_SESSION");
+        if let Ok(model)=std::env::var("OPENDIVE_LIVE_MODEL"){command.env("OPENDIVE_MODEL",model);}
+        if let Ok(effort)=std::env::var("OPENDIVE_LIVE_EFFORT"){command.env("OPENDIVE_REASONING_EFFORT",effort);}
+        #[cfg(target_os="linux")] own_process_group(&mut command);
+        Ok(Self(PersistentDesktop::open_pipe(command,cancel)?))
+    }
+    /// The next step, or none if the user spoke first.
+    pub(crate) fn next(&mut self,query:&crate::adaptive::live::LiveQuery,cancel:&Cancel,interrupted:&dyn Fn()->bool)->Result<Option<crate::adaptive::live::LiveReply>>{
+        cancel.charge_planning(false)?;
+        println!("{}",serde_json::json!({"event":"model_call_attempt","phase":"live_step"}));
+        let mut frame=serde_json::to_vec(query)?;frame.push(b'\n');
+        ensure!(frame.len()<=MAX_REQUEST,"live request too large");
+        self.0.requests.try_send(frame).map_err(|_|anyhow::anyhow!("live planner unavailable"))?;
+        let started=Instant::now();
+        let bytes=loop{
+            cancel.check()?;
+            if interrupted(){return Ok(None);}
+            ensure!(started.elapsed()<Duration::from_secs(35),"live planner deadline exceeded");
+            match self.0.replies.recv_timeout(POLL){
+                Ok(reply)=>break reply?,
+                Err(mpsc::RecvTimeoutError::Timeout)=>{},
+                Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("live planner disconnected"),
+            }
+        };
+        let (reply,metrics):(crate::adaptive::live::LiveReply,Value)=serde_json::from_value(planning_outcome(serde_json::from_slice::<Reply>(&bytes)?,cancel)?)?;
+        println!("{metrics}");
+        reply.validate().map_err(LiveReplyRejected)?;
+        Ok(Some(reply))
+    }
+}
+#[cfg(any(target_os="linux",windows))]
+pub fn live_planner_entry()->Result<()>{
+    use std::io::{BufRead,BufReader};
+    let input=std::io::stdin();let mut reader=BufReader::new(input.lock());
+    let mut out=std::io::stdout().lock();
+    loop{
+        let mut line=Vec::new();
+        if reader.by_ref().take((MAX_REQUEST+1) as u64).read_until(b'\n',&mut line)?==0{return Ok(());}
+        ensure!(line.len()<=MAX_REQUEST&&line.last()==Some(&b'\n'),"invalid live request frame");
+        let reply=match serde_json::from_slice(&line).map_err(anyhow::Error::from).and_then(|query|crate::planner::live_step(&query)).and_then(|pair|Ok(serde_json::to_value(pair)?)){
+            Ok(value)=>Reply::Value{value},
+            Err(error)=>failed_reply(&error),
+        };
+        let mut data=serde_json::to_vec(&reply)?;data.push(b'\n');
+        out.write_all(&data)?;out.flush()?;
+    }
+}
+#[cfg(target_os="linux")]
+fn own_process_group(command:&mut Command){
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+    let parent=std::process::id() as libc::pid_t;
+    // Async-signal-safe calls only between fork and exec.
+    unsafe{command.pre_exec(move||{
+        if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
+        if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
+        Ok(())
+    });}
+}
+const LIVE_DESKTOP_STEPS:u32=20_000;
 #[cfg(any(target_os="linux",windows))]
 pub struct PersistentDesktop {
+    limit:u32,
     running:Running,
     requests:mpsc::SyncSender<Vec<u8>>,
     replies:mpsc::Receiver<Result<Vec<u8>>>,
@@ -544,25 +625,22 @@ pub struct PersistentDesktop {
 }
 #[cfg(any(target_os="linux",windows))]
 impl PersistentDesktop {
-    pub fn start(policy:Policy,cancel:&Cancel)->Result<Self>{
-        #[cfg(target_os="linux")]
-        use std::os::unix::process::CommandExt;
+    pub fn start(policy:Policy,cancel:&Cancel)->Result<Self>{Self::start_with(policy,cancel,false)}
+    /// Live looks again after every step, so its worker serves more requests.
+    #[cfg_attr(not(windows),allow(dead_code))]
+    pub(crate) fn start_live(policy:Policy,cancel:&Cancel)->Result<Self>{Self::start_with(policy,cancel,true)}
+    fn start_with(policy:Policy,cancel:&Cancel,live:bool)->Result<Self>{
         policy.validate()?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"persistent desktop permission missing");
         cancel.check()?;
         let mut cmd=Command::new(std::env::current_exe()?);
         cmd.arg("--internal-desktop-worker");
+        if live{cmd.arg("--live");}
         crate::perception_provider::redact_credentials(&mut cmd);
-        #[cfg(target_os="linux")] {
-        cmd.process_group(0);
-        let parent=std::process::id() as libc::pid_t;
-        unsafe{cmd.pre_exec(move||{
-            if libc::prctl(libc::PR_SET_PDEATHSIG,libc::SIGKILL,0,0,0)!=0{return Err(std::io::Error::last_os_error());}
-            if libc::getppid()!=parent{return Err(std::io::Error::from_raw_os_error(libc::ECHILD));}
-            Ok(())
-        });}
-        }
-        Self::open_pipe(cmd,cancel)
+        #[cfg(target_os="linux")] own_process_group(&mut cmd);
+        let mut started=Self::open_pipe(cmd,cancel)?;
+        if live{started.limit=LIVE_DESKTOP_STEPS;}
+        Ok(started)
     }
     fn open_pipe(cmd:Command,cancel:&Cancel)->Result<Self>{
         use std::io::{BufRead,BufReader};
@@ -590,7 +668,7 @@ impl PersistentDesktop {
                 if rtx.send(result).is_err()||bad{break;}
             }
         })?;
-        Ok(Self{running,requests:tx,replies:rrx,count:0,failed:false})
+        Ok(Self{running,requests:tx,replies:rrx,count:0,limit:crate::engine::MAX_STEPS as u32,failed:false})
     }
     pub fn action(&mut self,a:&Action,policy:Policy,cancel:&Cancel)->Result<Value>{
         ensure!(!self.failed,"persistent desktop worker is poisoned; no replay");
@@ -607,7 +685,7 @@ impl PersistentDesktop {
         policy.preflight(&Plan{version:1,steps:vec![a.clone()]})?;
         ensure!(policy.mode==Mode::TrustedWorkspace&&policy.desktop,"desktop permission missing");
         ensure!(a.persistent_desktop(),"unsupported persistent action");
-        ensure!(self.count<crate::engine::MAX_STEPS as u32,"desktop session limit reached");
+        ensure!(self.count<self.limit,"desktop session limit reached");
         cancel.check()?;
         let mut b=serde_json::to_vec(a)?;b.push(b'\n');
         ensure!(b.len()<=MAX_REQUEST,"desktop request too large");
@@ -645,7 +723,8 @@ pub fn desktop_entry()->Result<()>{
     #[cfg(windows)]
     let mut desktop=NativeDesktop;
     let policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
-    for sequence in 1..=crate::engine::MAX_STEPS{
+    let limit=if std::env::args_os().nth(2).is_some_and(|arg|arg=="--live"){LIVE_DESKTOP_STEPS as usize}else{crate::engine::MAX_STEPS};
+    for sequence in 1..=limit{
         let mut b=Vec::new();
         let n=reader.by_ref().take((MAX_REQUEST+1) as u64).read_until(b'\n',&mut b)?;
         if n==0{return Ok(());}

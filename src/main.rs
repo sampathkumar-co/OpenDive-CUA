@@ -28,6 +28,8 @@ fn main()->Result<()>{
     }
     #[cfg(any(target_os="linux",windows))]
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-desktop-worker")){return opendive::worker::desktop_entry();}
+    #[cfg(any(target_os="linux",windows))]
+    if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--internal-live-planner")){return opendive::worker::live_planner_entry();}
     #[cfg(windows)]
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("desktop-session")){return opendive::desktop_session::cli();}
     if env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("vision-providers")){
