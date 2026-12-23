@@ -140,10 +140,52 @@ fn value_mentions(clause:&str,list:&[Word<'_>],value:&str)->Vec<Range<usize>>{
 }
 
 /// Whether the clause names this control or file.
-pub(super) fn names(clause:&str,label:&str)->bool{!label_mentions(&words(clause),label).is_empty()}
+pub(super) fn names(clause:&str,label:&str)->bool{!label_mentions(&words(clause),label).is_empty()||heard_as(clause,label)}
 
 /// Whether the clause states this value as a complete value.
-pub(super) fn states(clause:&str,value:&str)->bool{!value_mentions(clause,&words(clause),value).is_empty()}
+pub(super) fn states(clause:&str,value:&str)->bool{!value_mentions(clause,&words(clause),value).is_empty()||heard_as(clause,value)}
+
+/// Spoken Telugu writes English words as they sound: "నోట్లో" is "in Note". The consonants
+/// are compared, because vowels are written in many ways.
+fn heard_as(clause:&str,text:&str)->bool{
+    let telugu=|word:&str|word.chars().any(|c|('\u{c00}'..='\u{c7f}').contains(&c));
+    if !telugu(clause)||telugu(text){return false;}
+    let wanted:Vec<&str>=text.split(|c:char|!c.is_alphanumeric()&&c!='\'').filter(|word|!word.is_empty()).collect();
+    if wanted.is_empty()||wanted.len()>8{return false;}
+    let said:Vec<&str>=clause.split(|c:char|c.is_whitespace()||matches!(c,','|'.'|'!'|'?'|'"'|'\'')).filter(|word|!word.is_empty()).collect();
+    let fits=|said:&str,wanted:&str|{
+        if !telugu(said){return said.eq_ignore_ascii_case(wanted);}
+        let sound=latin_sound(wanted);
+        // Case endings are written onto the word.
+        std::iter::once(said).chain(["లోని","లోకి","లో","కి","కు","ని","ను","తో","అని"].iter().filter_map(|end|said.strip_suffix(end))).any(|word|{
+            // Two consonants alone say little, unless the word ends without a vowel, as borrowed ones do.
+            (sound.len()>=3||sound.len()==2&&word.trim_end_matches('\u{200c}').ends_with('\u{c4d}'))&&telugu_sound(word)==sound
+        })
+    };
+    said.windows(wanted.len()).any(|part|part.iter().zip(&wanted).all(|(said,wanted)|fits(said,wanted)))
+}
+fn telugu_sound(word:&str)->String{
+    let mut sound=String::new();
+    for c in word.chars(){
+        let next=match c{'క'|'ఖ'=>'k','గ'|'ఘ'|'జ'|'ఝ'=>'g','చ'|'ఛ'=>'c','ట'|'ఠ'|'త'|'థ'=>'t','డ'|'ఢ'|'ద'|'ధ'=>'d','ణ'|'న'|'మ'|'ం'|'ఙ'|'ఞ'=>'n','ప'|'ఫ'=>'p','బ'|'భ'=>'b',
+            'ర'|'ఱ'=>'r','ల'|'ళ'=>'l','వ'=>'v','శ'|'ష'|'స'=>'s',c if c.is_ascii_digit()=>c,_=>continue};
+        if !sound.ends_with(next)||next.is_ascii_digit(){sound.push(next);}
+    }
+    sound
+}
+fn latin_sound(word:&str)->String{
+    let mut text=word.to_lowercase();
+    for (from,to) in [("chr","kr"),("tion","sn"),("sion","sn"),("tch","1"),("ch","1"),("sh","s"),("ph","p"),("th","t"),("ck","k"),("wr","r"),("kn","n"),("x","ks")]{text=text.replace(from,to);}
+    let digits=word.chars().any(|c|c.is_ascii_digit());
+    let letters:Vec<char>=text.chars().collect();
+    let mut sound=String::new();
+    for (at,&c) in letters.iter().enumerate(){
+        let next=match c{'1' if !digits=>'c','c' if matches!(letters.get(at+1),Some('e'|'i'|'y'))=>'s','c'|'k'|'q'=>'k','g'|'j'=>'g','t'=>'t','d'=>'d','n'|'m'=>'n','p'|'f'=>'p','b'=>'b','r'=>'r','l'=>'l','v'|'w'=>'v','s'|'z'=>'s',
+            c if c.is_ascii_digit()=>c,_=>continue};
+        if !sound.ends_with(next)||next.is_ascii_digit(){sound.push(next);}
+    }
+    sound
+}
 
 fn without_quotations(text:&str)->String{
     let mut out=String::with_capacity(text.len());
@@ -175,6 +217,9 @@ fn question(list:&[Word<'_>])->bool{
 /// order. Quoted values cannot. Used before a route is chosen.
 pub(super) fn conditional(text:&str)->bool{
     let text=without_quotations(text);
+    // Telugu puts "if" and "do not" at the end of a word or phrase, so the parts are looked for.
+    if ["ఉంటే","అయితే","లేకపోతే","వద్దు","ఒద్దు","చెయ్యకు","చేయకు","ముట్టుకోకు","తప్ప","మాత్రమే"].iter().any(|part|text.contains(part))
+        ||words(&text).iter().any(|word|matches!(word.plain.as_str(),"unte"|"vunte"|"aite"|"aithe"|"ayithe"|"lekapote"|"lekapothe"|"vaddu"|"vaddhu"|"voddu"|"oddu"|"cheyyaku"|"cheyaku"|"cheyyakunda"|"muttukoku"|"tappa"|"thappa"|"matrame"|"mathrame")){return true;}
     let list=words(&text);
     list.iter().enumerate().any(|(index,word)|match word.plain.as_str(){
         "when" if asks_when(&list,index)=>false,
@@ -460,6 +505,15 @@ mod tests{
     fn act(kind:Kind,label:&str)->Act<'_>{Act{kind,label,value:None}}
     const LIVE:[&str;5]=["Parcel note","Gate code","Hold shipment","Urgent","Name"];
     fn page(clause:&str,acts:&[Act<'_>])->Reading{account(clause,acts,&LIVE,&["Dispatch desk"])}
+
+    #[test]
+    fn telugu_script_names_english_controls(){
+        for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Note"),("నోట్ప్యాడ్ ఓపెన్ చేసి నా షాపింగ్ లిస్ట్ రాయి.","Notepad"),("కాలిక్యులేటర్ ఓపెన్ చెయ్","Calculator"),("ఎక్సెల్లో పెట్టు","Excel"),
+            ("క్రోమ్ ఓపెన్ చెయ్యి","Chrome"),("సేవ్ నొక్కు","Save"),("డాక్యుమెంట్ని సేవ్ చెయ్","Document"),("సెట్టింగ్స్ చూపించు","Settings")]{assert!(names(said,name),"{said} / {name}");}
+        assert!(states("కాదు, నోట్లో బ్రెడ్ అని పెట్టు","bread"));
+        for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Name"),("నోట్లో మిల్క్ అని టైప్ చెయ్.","Delete"),("నాతో మాట్లాడు","Note"),("నీటి గురించి రాయి","Note"),("put milk in Note","Nut")]{assert!(!names(said,name),"{said} / {name}");}
+        assert!(conditional("నోట్ ఖాళీగా ఉంటే మిల్క్ అని రాయి")&&!conditional("నోట్లో మిల్క్ అని టైప్ చెయ్."));
+    }
 
     #[test]
     fn ordinary_wording_is_fully_explained(){

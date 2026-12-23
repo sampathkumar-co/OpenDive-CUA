@@ -20,6 +20,7 @@ FILES = {
     "voice_audio.py": "tools/voice_audio.py",
     "voice_live.py": "tools/voice_live.py",
     "voice_text.py": "tools/voice_text.py",
+    "voice_socket.py": "tools/voice_socket.py",
     "live_real.py": "tools/live_real.py",
     "live_check.py": "tools/live_check.py",
     "evaluation_runner.py": "tools/evaluation_runner.py",
@@ -61,7 +62,7 @@ def package(exe, output, revision, *, source=ROOT):
         "Use a trusted 64-bit Python environment with Tk and Playwright installed.\n"
         "Chromium must already be installed for that environment.\n"
         "Run: python operator_app.py opendive.exe\n"
-        "Gemini voice: install websockets==15.0.1 into your Python environment. Dependencies are not auto-installed.\n"
+        "Gemini voice needs nothing else installed.\n"
         "No permission, network access, microphone, or visual action is enabled by installation.\n"
     ).encode()
     manifest = {"build_revision_reported_by_caller": revision,

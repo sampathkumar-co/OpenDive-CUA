@@ -124,7 +124,8 @@ class LiveBar:
     def __init__(self, app):
         self.app, self.pressed = app, queue.Queue()
         self.keys = None
-        self.asked = self.asked_at = None
+        self.talk_text = "Talk"
+        self.asked = self.own = None
         self.state, self.detail = "Off", ""
         self.window = window = tk.Toplevel(app.root, bg=BG, highlightthickness=1, highlightbackground="#3a4150")
         window.withdraw()
@@ -192,6 +193,7 @@ class LiveBar:
             self.keys = HotKeys(self.pressed.put)
             for does, button, text in (("talk", self.talk, "Talk"), ("stop", self.stop, "Stop")):
                 button.configure(text=f"{text}  {self.keys.taken[does]}" if does in self.keys.taken else text)
+            self.talk_text = self.talk["text"]
 
     def hide(self):
         self.window.withdraw()
@@ -214,25 +216,34 @@ class LiveBar:
 
     def ask(self, request):
         """Show the one open question, or none."""
+        self.own = None
         if request is None:
             if self.asked is not None:
                 self.asked = None
                 self.question.pack_forget()
                 self.fit()
             return
-        self.asked = request["id"]
         question, why = plain_question(request["prompt"])
         starting = request["prompt"].startswith(START)
+        self.put(request["id"], question, why, "Allow this time" if starting else "Yes", starting and request.get("lasting"))
+
+    def ask_own(self, question, why, then):
+        """A question of OpenDive itself, about the microphone. It never replaces one from the engine."""
+        if self.app.pending is None:
+            self.put(-1, question, why, "Allow", False)
+            self.own = then
+
+    def put(self, number, question, why, yes, lasting):
+        self.asked = number
         self.asks.configure(text=question)
         self.why.configure(text=why)
-        self.yes.configure(text="Allow this time" if starting else "Yes")
-        self.no.configure(text="No")
+        self.yes.configure(text=yes)
         self.always.pack_forget()
-        if starting and request.get("lasting"):
+        if lasting:
             self.always.pack(side="left", padx=(0, 6), after=self.yes)
         for part in (self.yes, self.always, self.no):
             part.configure(state="disabled")
-        self.window.after(SETTLE_MS, lambda number=request["id"]: self.settle(number))
+        self.window.after(SETTLE_MS, lambda: self.settle(number))
         self.question.pack(fill="x")
         self.fit()
         self.show()
@@ -247,7 +258,19 @@ class LiveBar:
         self.window.update_idletasks()
         self.window.geometry("")
 
+    def voice(self, state):
+        """What the microphone is doing, on the Talk button."""
+        text = {"Listening": "● Listening", "Hearing": "● Hearing you", "Processing": "● One moment", "Speaking": "● Speaking", "Connecting": "Connecting", "Ready": "● On"}.get(state)
+        self.talk.configure(text=text or self.talk_text, fg=BLUE if text else FG)
+
     def answer(self, allow, always=False):
+        if self.own and self.asked == -1:
+            then, self.own, self.asked = self.own, None, None
+            self.question.pack_forget()
+            self.fit()
+            if allow:
+                then()
+            return
         if self.asked is not None and self.app.pending and self.app.pending["id"] == self.asked:
             self.app.reply(allow, always)
 

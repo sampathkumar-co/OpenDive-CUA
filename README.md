@@ -10,7 +10,7 @@ Use a trusted 64-bit Python environment with Tk. Extract the portable package an
 python operator_app.py opendive.exe
 ```
 
-Browser workflows also need the Playwright and Chromium installations associated with that Python. Gemini Live voice needs `websockets==15.0.1`. The packages use the runtime you select and do not install those dependencies automatically. On the first run, choose a dedicated test workspace. Try a read-only task such as “Check if notes.txt exists” and review what the broker asks to access.
+Browser workflows also need the Playwright and Chromium installations associated with that Python. Gemini Live voice needs nothing else. The packages use the runtime you select and do not install the browser dependencies automatically. On the first run, choose a dedicated test workspace. Try a read-only task such as “Check if notes.txt exists” and review what the broker asks to access.
 
 ## Models and permissions
 

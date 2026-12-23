@@ -4,7 +4,7 @@
 
 - Windows x64 and a trusted 64-bit Python installation with Tk and a sibling `pythonw.exe`.
 - For browser workflows, Playwright `1.66.0` and its Chromium browser in that Python environment.
-- For Gemini Live voice, `websockets==15.0.1` and your own Gemini credential. See the provider's billing and data-use terms before connecting.
+- For Gemini Live voice, your own Gemini credential. A Google key saved for planning is used when no voice key is saved. See the provider's billing and data-use terms before connecting.
 - For source builds, Rust, MSVC Build Tools and one compatible Windows SDK. The full Visual Studio IDE is unnecessary.
 
 Before running an unsigned package, compare the ZIP, installer and executable SHA-256 hashes with the release checksums. A digest verifies the bytes you have. Authenticode requires a separate publisher signature.

@@ -139,6 +139,23 @@ def main():
                 until("the stop shortcut ends it while it asks", lambda: app.process is None and bar.asked is None)
                 assert set(bar.keys.taken) == {"talk", "stop"} and bar.keys.taken["stop"] in bar.stop["text"], bar.keys.taken
                 rows.append("both shortcuts are registered")
+
+                # What was heard answers a question only if it was said after the question was there.
+                app.run_live("What is shown here?")
+                until("it asks once more", asks)
+                app.heard("yes", app.asked_at - 1)
+                assert app.pending, "an older yes must not answer"
+                app.heard("Always allow this app", time.monotonic())
+                root.update()
+                assert not app.allowed.read(), "only a click may allow an app for good"
+                until("words that are not an answer leave the starting question open", asks)
+                spoken = []
+                app.voice.announce = spoken.append
+                app.heard("అవును", time.monotonic())
+                until("a spoken yes allows it this time", lambda: app.status.get().startswith("Live is on"))
+                assert not app.allowed.read() and spoken, spoken
+                app.heard("cancel", time.monotonic())
+                until("a spoken cancel ends the work", lambda: app.process is None)
             finally:
                 if app.process:
                     app.cancel(True)

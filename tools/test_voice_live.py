@@ -10,7 +10,8 @@ from unittest.mock import Mock
 
 from operator_voice import Controls, Conversation
 from voice_audio import Activity, FRAME_BYTES, WaveFormat, WaveHeader
-from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, stop_requested, usage_fields
+from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, spoken_answer, stop_requested, usage_fields
+from voice_socket import ConnectionClosed, InvalidStatus, connect
 from voice_text import ChatConfig, answer
 
 
@@ -39,7 +40,10 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(msg["mimeType"], "audio/pcm;rate=16000")
         self.assertEqual(base64.b64decode(msg["data"]), bytes(640))
         self.assertIn("activityEnd", frames[3]["realtimeInput"])
-        self.assertIsNone(connector.call_args.kwargs["proxy"])
+        address, headers = connector.call_args.args
+        self.assertTrue(address.startswith("wss://generativelanguage.googleapis.com/"))
+        self.assertNotIn("local-test-key", address)
+        self.assertEqual(headers, {"x-goog-api-key": "local-test-key-1234567890"})
 
     def test_transcribe_setup_does_not_request_audio(self):
         cfg = Config(ASR)
@@ -112,6 +116,115 @@ class VoiceTests(unittest.TestCase):
         worker.incoming({"serverContent": {"inputTranscription": {"text": "stop", "finished": True}}})
         self.assertEqual(events.call_args.args[0], "stop")
         self.assertTrue(worker.controls.closed.is_set())
+
+    def test_answers_are_whole_phrases_in_two_languages(self):
+        for text in ("Yes.", "yes, do it", "Sare", "అవును.", "సరే", "Go ahead!", "OK cheyyi"):
+            self.assertIs(spoken_answer(text), True, text)
+        for text in ("No.", "Don’t", "vaddu", "వద్దు.", "cancel that", "No, don't do it"):
+            self.assertIs(spoken_answer(text), False, text)
+        for text in ("yes and delete the rest", "no, put blue 9 in Note", "always allow", "okay google", "", "note lo milk ani pettu"):
+            self.assertIsNone(spoken_answer(text), text)
+        for text in ("Stop!", "aapu", "ఆపండి.", "stop cheyyi"):
+            self.assertTrue(stop_requested(text), text)
+
+    def test_a_broken_connection_repeats_nothing(self):
+        """A dropped sentence is asked for again. One that was already carried out is not."""
+        for heard in (False, True):
+            events, client = Mock(), Mock(active=False, handle="x")
+            worker = Conversation(client, Controls(), events, automatic=True)
+            worker.controls.direct.set()
+            worker.waiting = True
+            if heard:
+                worker.incoming({"serverContent": {"inputTranscription": {"text": "Press Send", "finished": True}}})
+            worker.lost()
+            client.connect.assert_called_once_with(resume=False)
+            client.audio.assert_not_called()
+            # The new connection reports the old sentence once more.
+            worker.incoming({"serverContent": {"inputTranscription": {"text": "Press Send", "finished": True}, "turnComplete": True}})
+            kinds = [call.args[0] for call in events.call_args_list]
+            self.assertEqual(kinds.count("spoken"), int(heard))
+            self.assertEqual(kinds.count("lost"), int(not heard))
+        worker.resume_attempts = 3
+        with self.assertRaises(VoiceError):
+            worker.lost()
+
+    def test_a_server_that_leaves_waits_for_the_turn(self):
+        events, client = Mock(), Mock(active=False, handle="x")
+        worker = Conversation(client, Controls(), events, automatic=True)
+        worker.controls.direct.set()
+        worker.waiting = True
+        worker.incoming({"goAway": {"timeLeft": "10s"}})
+        client.connect.assert_not_called()
+        worker.incoming({"serverContent": {"inputTranscription": {"text": "Put milk in Note", "finished": True}}})
+        self.assertEqual(events.call_args.args[1][0], "Put milk in Note")
+        self.assertTrue(worker.leaving)
+
+    def test_silence_ends_the_connection(self):
+        events, client, devices = Mock(), Mock(active=False, handle=None), Mock()
+        client.read.return_value = None
+        client.config.transcribe = False
+        devices.return_value.read.return_value = []
+        devices.return_value.queued_bytes = 0
+        worker = Conversation(client, Controls(), events, automatic=True, devices=devices, limit=20, quiet=.2)
+        worker.controls.direct.set()
+        worker.run()
+        self.assertIn("quiet", [call.args[0] for call in events.call_args_list])
+        self.assertTrue(worker.controls.closed.is_set())
+        client.audio.assert_not_called()
+
+    def test_the_connection_itself(self):
+        import hashlib
+        import socket
+        import struct
+        big = b"b" * 70000
+        frame = lambda kind, body, last=True: bytes([(0x80 if last else 0) | kind]) + (bytes([len(body)]) if len(body) < 126 else b"\x7e" + struct.pack(">H", len(body))
+                                                                                       if len(body) < 65536 else b"\x7f" + struct.pack(">Q", len(body))) + body
+        got = []
+
+        def serve(listener, status, sends):
+            stream, _ = listener.accept()
+            with stream:
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    head += stream.recv(4096)
+                key = next(line.split(": ")[1] for line in head.decode().split("\r\n") if line.startswith("Sec-WebSocket-Key"))
+                proof = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+                stream.sendall(f"HTTP/1.1 {status} x\r\nSec-WebSocket-Accept: {proof if status == 101 else ''}\r\n\r\n".encode())
+                for part in sends:
+                    stream.sendall(part)
+                stream.settimeout(2)
+                try:
+                    while more := stream.recv(65536):
+                        got.append(more)
+                except OSError:
+                    pass
+
+        def opened(status, sends, **more):
+            listener = socket.create_server(("127.0.0.1", 0))
+            self.addCleanup(listener.close)
+            threading.Thread(target=serve, args=(listener, status, sends), daemon=True).start()
+            return connect(f"ws://127.0.0.1:{listener.getsockname()[1]}/x", {"k": "v"}, **more)
+
+        made = opened(101, [frame(1, b"one"), frame(1, b"tw", False), frame(9, b"ping"), frame(0, b"o"), frame(2, big), frame(8, b"")])
+        self.assertEqual([made.recv(2), made.recv(2), made.recv(2)], [b"one", b"two", big])
+        with self.assertRaises(ConnectionClosed):
+            made.recv(2)
+        with self.assertRaises(ConnectionClosed):
+            made.send("x")
+        with self.assertRaises(InvalidStatus) as refused:
+            opened(403, [])
+        self.assertEqual(refused.exception.status, 403)
+        half = frame(1, b"slow")
+        made = opened(101, [half[:3]])
+        with self.assertRaises(TimeoutError):
+            made.recv(.1)
+        made.send("hello")
+        with self.assertRaises(ConnectionClosed):
+            opened(101, [frame(1, big)], max_size=1000).recv(2)
+        with self.assertRaises(ValueError):
+            connect("ws://example.com/", {})
+        with self.assertRaises(ValueError):
+            connect("wss://example.com/", {"k": "a\r\nb: c"})
 
     def test_words_only_draft_when_live_is_off(self):
         events = Mock()

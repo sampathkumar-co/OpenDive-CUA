@@ -102,13 +102,15 @@ def main():
             until("strict Live session closes", lambda: app.process is None)
             app.approvals.set("Only when it matters")
 
-            with patch("operator_voice.messagebox.askyesno", side_effect=[True, False]) as ask, \
-                    patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-01"}):
+            with patch("operator_voice.messagebox.askyesno") as ask, patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-voice-key-test-01"}):
                 app.voice.controls = None
                 app.voice.worker_done.clear()
                 app.voice.env_key.set(True)
                 app.voice.start()
-                assert ask.call_count == 2 and app.voice.controls is None
+                assert not ask.called and app.voice.controls is None and app.bar.asked == -1
+                until("the question about the microphone can be answered", lambda: str(app.bar.no["state"]) == "normal")
+                app.bar.no.invoke()
+                assert app.voice.controls is None and not app.preferences.get("voice_with_live")
             rows.append("voice needs its own consent before it may start Live tasks")
         finally:
             if app.process:

@@ -8214,6 +8214,214 @@
     "title": "Notes",
     "body": "<button id=\"add\" onclick=\"setTimeout(()=>d.show(),150)\">New note</button><dialog id=\"d\"><label for=\"text\">Text</label><input id=\"text\"><button id=\"keep\" onclick=\"o.textContent=document.getElementById('text').value;d.close()\">Keep</button></dialog><output id=\"o\"></output>"
    }
+  },
+  {
+   "id": "telugu-named-field-forms",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": "Ravi"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "telugu-other-field-asks-forms",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "operator": {
+    "deny": [
+     "Name"
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": "Ravi"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "telugu-named-field-wpf",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "milk"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": "Ravi"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "telugu-other-field-asks-wpf",
+   "intent": "నోట్లో మిల్క్ అని టైప్ చెయ్.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "milk"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "operator": {
+    "deny": [
+     "Name"
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": "Ravi"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
   }
  ]
 }

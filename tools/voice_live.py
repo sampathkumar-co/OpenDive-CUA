@@ -6,6 +6,8 @@ import re
 import time
 import unicodedata
 
+from voice_socket import InvalidStatus, connect
+
 
 MODELS = ("gemini-4-live", "gemini-3.8-live", "gemini-transcribe-live-1", "gemini-live-1",
           "gemini-3.1-flash-live-preview")
@@ -15,8 +17,15 @@ ENDPOINT = ("wss://generativelanguage.googleapis.com/ws/"
 INPUT_RATE = 16000
 OUTPUT_RATE = 24000
 MAX_SESSION_SECONDS = 300
-STOP_WORDS = frozenset(("stop", "stop now", "stop opendive", "cancel task", "cancel opendive",
-                        "ఆపు", "ఆపండి", "ఆపేయి", "స్టాప్"))
+# Only the whole of what was said counts, so "do not stop" stops nothing.
+STOP_WORDS = frozenset(("stop", "stop now", "stop it", "stop that", "stop please", "please stop", "stop opendive", "cancel task", "cancel opendive",
+                        "stop cheyyi", "stop chey", "stop cheyandi", "aapu", "aapandi", "aapeyi", "aapey", "aagu", "aagandi", "aagipo",
+                        "ఆపు", "ఆపండి", "ఆపేయి", "ఆపెయ్", "ఆగు", "ఆగండి", "ఆగిపో", "స్టాప్", "స్టాప్ చెయ్యి", "స్టాప్ చేయి", "స్టాప్ చేయండి"))
+YES_WORDS = frozenset(("yes", "yes please", "yeah", "yep", "yes do it", "do it", "go ahead", "yes go ahead", "allow", "allow it", "allow this time", "ok", "okay", "sure",
+                       "avunu", "avnu", "sare", "sarey", "cheyyi", "cheyi", "cheyandi", "ok cheyyi", "yes cheyyi", "sare cheyyi",
+                       "అవును", "సరే", "చెయ్యి", "చేయి", "చేయండి", "సరే చెయ్యి", "ఓకే", "ఎస్", "ఓకే చెయ్యి"))
+NO_WORDS = frozenset(("no", "nope", "no thanks", "no thank you", "don't", "do not", "don't do it", "no don't", "no don't do it", "cancel", "cancel it", "cancel that", "leave it",
+                      "vaddu", "vaddhu", "oddu", "voddu", "kaadu", "kadu", "no vaddu", "cheyyaku", "cheyaku", "వద్దు", "ఒద్దు", "కాదు", "చెయ్యకు", "చేయకు", "నో", "నో వద్దు"))
 
 
 class VoiceError(RuntimeError):
@@ -82,8 +91,18 @@ def clean_text(value, bound=2048):
     return "".join(c for c in value if c in "\t\n" or unicodedata.category(c) not in {"Cc", "Cf", "Cs"})[:bound]
 
 
+def whole_phrase(value):
+    return " ".join(re.sub(r"[.,!?।]+", " ", value.replace("’", "'").casefold()).split())
+
+
 def stop_requested(value):
-    return " ".join(value.casefold().split()).rstrip(".!?") in STOP_WORDS
+    return whole_phrase(value) in STOP_WORDS
+
+
+def spoken_answer(value):
+    """Yes, no, or neither. Anything longer is a new instruction."""
+    phrase = whole_phrase(value)
+    return True if phrase in YES_WORDS else False if phrase in NO_WORDS else None
 
 
 def usage_fields(usage):
@@ -116,13 +135,9 @@ class GeminiLive:
         self.active=False
 
     def connect(self, *, resume=False):
-        from websockets.sync.client import connect
-        from websockets.exceptions import InvalidStatus
         self.close()
         try:
-            # No proxy, no redirected credential and no transport debug log.
-            self.socket=(self.connector or connect)(ENDPOINT, additional_headers={"x-goog-api-key":self.key},
-                proxy=None,compression=None,open_timeout=8,close_timeout=.35,max_size=1<<20,max_queue=8)
+            self.socket=(self.connector or connect)(ENDPOINT, {"x-goog-api-key":self.key}, open_timeout=8, max_size=1<<20)
             self.send(self.config.setup(self.handle if resume else None,self.system))
             deadline=time.monotonic()+8
             while time.monotonic()<deadline:
@@ -131,7 +146,7 @@ class GeminiLive:
                     return
         except InvalidStatus as error:
             self.close()
-            raise VoiceError(f"Gemini Live handshake HTTP {error.response.status_code}") from None
+            raise VoiceError(f"Gemini Live handshake HTTP {error.status}") from None
         except VoiceError:
             self.close()
             raise

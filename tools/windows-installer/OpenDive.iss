@@ -36,6 +36,7 @@ Source: "{#StageDir}\live_bar.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\operator_voice.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\voice_audio.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\voice_live.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\voice_socket.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\voice_text.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\operator_console.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion

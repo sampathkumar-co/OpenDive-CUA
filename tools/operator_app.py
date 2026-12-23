@@ -20,9 +20,10 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import uuid
 from urllib.parse import urlsplit
 
-from live_bar import START, AllowedApps, LiveBar
+from live_bar import START, AllowedApps, LiveBar, plain_question
 from operator_console import Console
 from operator_voice import VOICE_KEY, VoicePanel
+from voice_live import spoken_answer, whole_phrase
 
 BG, PANEL, FIELD = "#111318", "#1a1d24", "#22262f"
 FG, MUTED, BLUE = "#f1f3f7", "#a9b2c1", "#91a9ff"
@@ -202,6 +203,8 @@ class Workbench:
         self.vault = Vault()
         self.allowed = AllowedApps(self.data,self.vault)
         self.closed_question = 0
+        self.asked_at = 0
+        self.preferences = load(self.data / "preferences.json", {})
         self.process = self.stop_event = self.pending = None
         self.waiting_for_focus = False
         self.events = queue.Queue(maxsize=1024)
@@ -844,6 +847,28 @@ class Workbench:
             self.bar.tell("Thinking" if instruction else "Working","" if instruction else "getting ready")
             self.bar.show()
 
+    def remember(self,name,value):
+        self.preferences[name]=value
+        try:
+            save(self.data/"preferences.json",self.preferences)
+        except OSError as error:
+            self.status.set(str(error))
+
+    def heard(self,phrase,started):
+        """Finished words from the microphone: an answer, a stop, or what to do."""
+        answer=spoken_answer(phrase)
+        if answer is None:
+            self.run_live(phrase,started)
+        elif self.live_session and self.pending and not self.paused:
+            # Words that began before the question was there cannot answer it.
+            if started is not None and started>self.asked_at:
+                self.line("You",phrase[:80])
+                self.reply(answer)
+            elif not answer:
+                self.reply(False)
+        elif whole_phrase(phrase).startswith("cancel"):
+            self.cancel(True)
+
     def toggle_talk(self):
         self.voice.toggle()
 
@@ -1312,9 +1337,14 @@ class Workbench:
             self.line("Live","Changed course")
         elif name=="live_stopped":
             self.line("Live",f'Could not finish: {data["reason"]}'[:300])
+            self.finished_text=f'Could not finish: {data["reason"]}'
+            self.voice.announce("That could not be finished.")
         elif name=="live_finished":
             left=data["not_kept"]+data["unclear"]
             self.finished_text=" ".join(str(data.get("say") or "").split())
+            # Only what was checked is called done.
+            self.voice.announce("Done." if data["matched_request"] and not data.get("answered") else self.finished_text if data.get("answered")
+                                else "I did what I could. Please check it." if data["steps"] else self.finished_text or "Nothing was changed.")
             self.line("Live",f'{data["steps"]} steps in {data["elapsed_ms"]/1000:.1f}s'
                       +("" if data["changes_checked"] else " · Please check: "+"; ".join(left)[:160]))
             if data.get("estimated_cost_usd") is not None:
@@ -1450,6 +1480,10 @@ class Workbench:
                     self.cancel(True)
                     continue
                 self.pending=data
+                self.asked_at=time.monotonic()
+                if self.live_session:
+                    question,why=plain_question(data["prompt"])
+                    self.voice.announce(question)
                 self.tabs.select(0)
                 self.status.set("Paused at consent" if self.paused else "Review required")
                 self.buttons()

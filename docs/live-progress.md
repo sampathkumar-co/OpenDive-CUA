@@ -13,6 +13,12 @@ installer and report. The owner is away, so what needs their click, voice or tas
 - **1.1 Fewer questions: done.** 349 unit tests, 105 of 105 scripted window cases, 10 checks of per-app access and
   14 of the bar. Real model, practice tasks: calculator sum with no question, Notepad menu, Explorer delete (asked,
   declined), Settings (only read): 4 of 4. Not tested: the bar in a session with the owner.
+- **1.2 Voice and 1.3 bar: built, not yet tried by the owner.** Talk (button or shortcut) opens Gemini 4 Live; finished words start,
+  correct, stop or answer. Yes counts only if it began after the question was shown, and never means "always". A broken connection asks
+  to say it again and sends nothing twice. It ends after 90 s of silence. Results and questions are spoken by Windows on this computer.
+  Nothing needs installing. 24 voice tests, 18 bar checks, 109 of 109 window cases. Real Gemini 4 Live with computer-made speech
+  (`tools/voice_try.py`): 12 of 12 sentences understood, 6 English and 6 Telugu-English, about 1.8 s after the last word.
+  Telugu speech arrives in Telugu letters, so English names are matched by sound.
 - Known: in WPF programs, a switch turned through Windows accessibility changes state but may not run a click handler.
 
 ## 2026-12-23: step 4 finished, step 5a (more kinds of controls)

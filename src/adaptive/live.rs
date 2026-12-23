@@ -278,7 +278,7 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         }
     }
     if !condition_met&&wording::conditional(&intent){
-        return Permit::Ask("your request depends on a condition, so please confirm that it is met".into());
+        return Permit::Ask("part of your request limits or conditions what may be done, so please confirm".into());
     }
     let spoken=words_of(&intent);
     let narrowed=spoken.windows(2).any(|pair|matches!((pair[0].as_str(),pair[1].as_str()),("anything"|"nothing"|"any"|"no","else"|"other")))
@@ -459,6 +459,7 @@ fn excerpt(value:&str,most:usize,sought:Option<&str>)->Option<(String,usize)>{
 /// Pressing an entry opens it. Unless the user asked for that, it is only selected.
 fn wants_open(words:&str)->bool{
     words_of(words).iter().any(|word|matches!(word.as_str(),"open"|"opens"|"launch"|"start"|"run"|"play"|"view"|"show"|"read"|"see"|"enter"|"go"|"into"|"inside"|"visit"|"look"|"double"|"press"|"click"|"tap"|"follow"|"load"|"switch"|"edit"|"use"))
+        ||["ఓపెన్","తెరు","తెరవ","చూపించ","చదువు"].iter().any(|part|words.contains(part))
 }
 /// The same press again, although each word of the request is already accounted
 /// for and names this control once. Doing it again would only repeat it.
@@ -921,7 +922,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         else if !performed.is_empty(){format!("Steps seen on screen: {}. The full request was not verified.",performed.iter().map(|(element,what)|describe(element,what)).collect::<Vec<_>>().join("; "))}
         else{"Nothing was changed.".to_owned()};
     let model_note=model_note.filter(|note|!matched&&!note.trim().is_empty());
-    println!("{}",json!({"event":"live_finished","say":summary,"model_note":model_note,"matched_request":matched,"changes_checked":lost.is_empty()&&unclear.is_empty(),
+    println!("{}",json!({"event":"live_finished","say":summary,"model_note":model_note,"matched_request":matched,"answered":!answered.is_empty(),"changes_checked":lost.is_empty()&&unclear.is_empty(),
         "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
         "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
         "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),"model_attempts":clock.attempts,"retry_wait_ms":clock.waited.as_millis(),
