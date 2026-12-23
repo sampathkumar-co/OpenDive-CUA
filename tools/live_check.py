@@ -99,6 +99,8 @@ class LivePlanner:
             usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
             return (usable or rows or [64])[0]
         reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep")}
+        if reply.get("open") == "$back":
+            reply["open"] = query["other_windows"][0]
         # Something that was read off the screen, not known beforehand.
         if "keep_value" in turn:
             reply["keep"] = next(str(row.get("value")) for row in query["screen"] if row["name"] == turn["keep_value"])

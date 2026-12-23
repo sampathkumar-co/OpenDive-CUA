@@ -518,6 +518,7 @@ mod tests{
             ("క్రోమ్ ఓపెన్ చెయ్యి","Chrome"),("సేవ్ నొక్కు","Save"),("డాక్యుమెంట్ని సేవ్ చెయ్","Document"),("సెట్టింగ్స్ చూపించు","Settings")]{assert!(names(said,name),"{said} / {name}");}
         assert!(states("కాదు, నోట్లో బ్రెడ్ అని పెట్టు","bread"));
         for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Name"),("నోట్లో మిల్క్ అని టైప్ చెయ్.","Delete"),("నాతో మాట్లాడు","Note"),("నీటి గురించి రాయి","Note"),("put milk in Note","Nut")]{assert!(!names(said,name),"{said} / {name}");}
+        assert!(sounds_like("మిల్క్","milk")&&sounds_like("milk","మిల్క్")&&!sounds_like("milk","మిల్క్ బ్రెడ్")&&!sounds_like("milk","silk"));
         assert!(conditional("నోట్ ఖాళీగా ఉంటే మిల్క్ అని రాయి")&&!conditional("నోట్లో మిల్క్ అని టైప్ చెయ్."));
     }
 

@@ -51,6 +51,8 @@ pub(super) enum Turn{Down,Up}
 /// Somewhere Live can look and act: a page, or the windows of one application.
 pub(super) trait Surface{
     fn place(&self)->String;
+    /// The window in use, by handle and title, where there can be several.
+    fn title(&self)->Option<(u64,String)>{None}
     /// A public site, where typing and pressing reach somebody else.
     fn public(&self)->bool{false}
     /// What the user is talking about, in case not everything fits.
@@ -107,6 +109,8 @@ pub(crate) struct LiveQuery{
     #[serde(default,skip_serializing_if="Vec::is_empty")] before:Vec<Before>,
     /// What the planner chose to remember from screens it saw earlier.
     #[serde(default,skip_serializing_if="Vec::is_empty")] kept:Vec<String>,
+    /// Titles of the other windows used in this session, oldest first.
+    #[serde(default,skip_serializing_if="Vec::is_empty")] other_windows:Vec<String>,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,11 +124,13 @@ impl LiveQuery{
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="snake_case")]
-enum Verb{Set,Append,Replace,On,Off,Choose,Press,Find,Enter}
+enum Verb{Set,Append,Replace,On,Off,Choose,Press,Find,Enter,
+    /// Some planners list opening an application among the steps.
+    Open}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step{
-    n:usize,#[serde(rename="do")] verb:Verb,
+    #[serde(default)] n:usize,#[serde(rename="do")] verb:Verb,
     #[serde(default)] text:Option<String>,
     /// The text that `replace` puts something else in place of.
     #[serde(default)] old:Option<String>,
@@ -141,9 +147,39 @@ pub(crate) struct LiveReply{
     /// Numbers of the elements that answer a question.
     #[serde(default)] from:Vec<usize>,
     /// Something on this screen that is needed after it is gone.
-    #[serde(default)] keep:Option<String>,
+    #[serde(default,deserialize_with="as_text")] keep:Option<String>,
+}
+/// Notes for later can arrive as a list or a table. They are kept as they are written.
+fn as_text<'de,D:serde::Deserializer<'de>>(from:D)->std::result::Result<Option<String>,D::Error>{
+    fn plain(value:Value)->Option<String>{
+        match value{
+            Value::Null=>None,
+            Value::String(text)=>Some(text),
+            Value::Array(parts)=>Some(parts.into_iter().filter_map(plain).collect::<Vec<_>>().join("\n")),
+            Value::Object(parts)=>Some(parts.into_iter().filter_map(|(name,value)|plain(value).map(|value|format!("{name}: {value}"))).collect::<Vec<_>>().join("\n")),
+            other=>Some(other.to_string()),
+        }
+    }
+    Ok(plain(Value::deserialize(from)?).filter(|text|!text.trim().is_empty()))
 }
 impl LiveReply{
+    /// Read what a planner wrote. Small differences in form are accepted, as every step is
+    /// checked by itself later. A step with something unknown in it is not.
+    pub(crate) fn read(mut value:Value)->Result<Self>{
+        if let Some(reply)=value.as_object_mut(){
+            if let Some(kept)=reply.remove("kept"){reply.entry("keep").or_insert(kept);}
+            reply.retain(|name,_|matches!(name.as_str(),"acts"|"open"|"done"|"say"|"from"|"keep"|"look"));
+            for name in ["open","say"]{if reply.get(name).is_some_and(|text|text.as_str().is_some_and(|text|text.trim().is_empty())){reply.remove(name);}}
+            if reply.get("acts").is_some_and(Value::is_null){reply.remove("acts");}
+            for step in reply.get_mut("acts").and_then(Value::as_array_mut).into_iter().flatten(){
+                if let Some(name)=step.as_object().filter(|step|step.keys().all(|name|matches!(name.as_str(),"open"|"n"))).and_then(|step|step.get("open")).filter(|name|name.is_string()).cloned(){*step=json!({"do":"open","text":name});continue;}
+                // {"open":"Name"} for {"do":"open","text":"Name"}, and {"press":3} for {"n":3,"do":"press"}.
+                let Some((verb,what))=step.as_object().filter(|step|step.len()==1).and_then(|step|step.iter().next()).map(|(verb,what)|(verb.clone(),what.clone())) else{continue;};
+                if matches!(verb.as_str(),"press"|"on"|"off"|"enter")&&what.is_u64(){*step=json!({"n":what,"do":verb});}
+            }
+        }
+        Ok(serde_json::from_value(value)?)
+    }
     pub(crate) fn validate(&self)->Result<()>{
         ensure!(self.acts.len()<=MOST_PROPOSED&&self.from.len()<=8,"a live reply holds too many actions");
         ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len()))&&self.keep.as_ref().is_none_or(|text|text.len()<=2000),"live reply text exceeds its budget");
@@ -154,6 +190,14 @@ impl LiveReply{
     /// Keep only the first actions. The rest wait for a new look, so the reply
     /// cannot also be the last one.
     fn next_steps(mut self,named_field:impl Fn(usize)->bool)->Self{
+        if let Some(at)=self.acts.iter().position(|step|step.verb==Verb::Open){
+            match self.acts[at].text.clone().filter(|name|(1..=160).contains(&name.len())){
+                // It is asked about and checked like any other application to open. What
+                // comes after it needs a look at that application first.
+                Some(name)=>{self.done=false;self.acts.truncate(at);if at==0{self.open=Some(name);}}
+                None=>self.acts[at].verb=Verb::Press,
+            }
+        }
         let typing=self.acts.iter().take(MAX_FIELDS).all(|step|matches!(step.verb,Verb::Set|Verb::Append)&&named_field(step.n));
         let most=if typing{MAX_FIELDS}else{MAX_ACTS};
         if self.acts.len()>most{self.acts.truncate(most);self.done=false;}
@@ -436,11 +480,28 @@ fn meaning(step:&Step,target:&Element,said:&[String])->Option<Do>{
         (Verb::Set,Sort::Field,Some(text))=>Do::Set(text),
         (Verb::Append,Sort::Field,Some(text)) if !text.is_empty()=>Do::Append(text),
         (Verb::Choose,Sort::Choice,Some(text))=>Do::Choose(text),
-        (Verb::On,Sort::Switch,_)=>Do::Turn(true),(Verb::Off,Sort::Switch,_)=>Do::Turn(false),
+        (Verb::On,Sort::Switch,_)=>Do::Turn(true),
+        // Pressing something that is off can only mean one thing. Off is never guessed.
+        (Verb::Press,Sort::Switch,_) if target.on==Some(false)=>Do::Turn(true),
+        (Verb::Off,Sort::Switch,_)=>Do::Turn(false),
         (Verb::Press,Sort::Button,_)=>Do::Press,
         (Verb::Enter,Sort::Field,_)=>Do::Enter,
         _=>return None,
     })
+}
+
+/// What can be done with an element, for a planner that asked for something else.
+fn usable(element:&Element)->&'static str{
+    match (element.sort,element.on){
+        (Sort::Text,_)=>"It only shows text, which you can already read. To use it elsewhere, copy it into keep",
+        (Sort::Field,_)=>"It takes set, append, replace, find and enter",
+        (Sort::Switch,Some(true))=>"It is already on or selected. It only takes off",
+        (Sort::Switch,_)=>"It takes on and off",
+        (Sort::Item,_)=>"It takes on to select it and press to open it",
+        (Sort::Choice,_)=>"It takes choose with one of its options, or press to read them",
+        (Sort::Area,_)=>"It only takes find",
+        _=>"It only takes press",
+    }
 }
 
 fn describe(element:&Element,what:&Do)->String{
@@ -554,6 +615,8 @@ fn median(values:&[u128])->Option<u128>{
 struct Session{allowed:BTreeSet<String>,
     /// Programs that may be read and used in this session.
     entered:BTreeSet<String>,
+    /// Windows used in this session, all of them allowed, oldest first.
+    windows:Vec<(u64,String)>,
     /// What Live last put in each field.
     written:std::collections::BTreeMap<String,String>,
     /// The last instructions and what was done for each, newest last.
@@ -774,7 +837,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     // What was asked for and already so. It counts as done, but there is nothing to undo.
     let mut settled:Vec<(Element,Do)>=vec![];
     let mut unclear:Vec<String>=vec![];
-    let mut opened=false;
+    let (mut opened,mut respelled,mut looked_again)=(false,false,false);
+    let (mut unusable,mut misread):(Option<String>,_)=(None,0);
     let (mut condition_met,mut repairs,mut asked,mut idles)=(false,0u8,0usize,0u8);
     let mut refused=BTreeSet::new();
     // What was looked for inside a long text, by control.
@@ -806,6 +870,11 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             Err(error) if cancel.check().is_ok()&&error.is::<NotAllowed>()=>{asked+=1;break (Some(error.to_string()),vec![]);}
             Err(error)=>return Err(error),
         }
+        let here=surface.title();
+        if let Some((handle,title))=&here{
+            match session.windows.iter_mut().find(|(known,_)|known==handle){Some(known)=>known.1=title.clone(),None=>session.windows.push((*handle,title.clone()))}
+            if session.windows.len()>6{session.windows.remove(0);}
+        }
         let observed=Instant::now();
         let meant:Vec<String>=match &earlier{Some(words)=>said.iter().enumerate().map(|(index,text)|if index==0{format!("{words}. {text}")}else{text.clone()}).collect(),None=>said.clone()};
         let intent=meant.join(". ");
@@ -813,6 +882,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let mut cut=BTreeSet::new();
         let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
             before:before.clone(),kept:kept.clone(),
+            other_windows:session.windows.iter().filter(|(handle,_)|here.as_ref().is_some_and(|(here,_)|here!=handle)).map(|(_,title)|title.clone()).collect(),
             screen:picked.iter().enumerate().map(|(index,&at)|{
                 let element=&screen[at];
                 let mut hidden=None;
@@ -849,8 +919,9 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     session.planner=None;
                     if let Some(delay)=recovery_delay(&error).filter(|_|faults<2){faults+=1;let paused=Instant::now();wait_for_planning_retry(cancel,delay)?;clock.waited+=paused.elapsed();continue;}
                     let invalid=error.is::<crate::planner::InvalidPlanningReply>()||error.is::<worker::LiveReplyRejected>();
-                    repairs+=1;
-                    if !invalid||repairs>2{return Err(error);}
+                    misread+=1;
+                    if !invalid||misread>3{return Err(error);}
+                    unusable=Some(error.to_string());
                     break Some(LiveReply{say:None,..Default::default()});
                 }
             }
@@ -858,7 +929,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let Some(reply)=reply else{continue;};
         let reply=reply.next_steps(|n|n.checked_sub(1).and_then(|index|picked.get(index)).is_some_and(|&at|screen[at].sort==Sort::Field&&wording::names(&intent,&screen[at].name)));
         if reply.acts.is_empty()&&reply.open.is_none()&&!reply.done{
-            note=Some("Your last reply was not usable. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false.".into());
+            let why=unusable.take().map(|why|format!(" ({})",why.chars().take(200).collect::<String>())).unwrap_or_default();
+            note=Some(format!("Your last reply was not usable{why}. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false."));
             continue;
         }
         if let Some(text)=reply.keep.as_ref().filter(|text|!text.trim().is_empty()&&!kept.contains(text)){
@@ -891,9 +963,28 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             }
             clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
             screen=surface.observe()?;
+            // Some programs describe their content only after they were asked once.
+            if !session.windows.iter().any(|(handle,_)|surface.title().is_some_and(|(here,_)|here==*handle)){
+                let first=screen.len();
+                for _ in 0..4{
+                    std::thread::sleep(Duration::from_millis(250));
+                    cancel.check()?;
+                    let before=screen.len();
+                    screen=surface.observe()?;
+                    if screen.len()>first&&screen.len()==before{break;}
+                }
+            }
             continue;
         }
         if reply.done&&reply.acts.is_empty(){
+            // More may have appeared while the planner was thinking. It gets one more look.
+            if !looked_again&&performed.is_empty()&&settled.is_empty(){
+                looked_again=true;
+                let now=surface.observe()?;
+                let more=now.len()>screen.len();
+                screen=now;
+                if more{note=Some("More has appeared on the screen since your last reply. Look again.".into());continue;}
+            }
             let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
             break (reply.say.clone(),picked);
         }
@@ -932,7 +1023,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     break;
                 }
             }
-            let Some(what)=meaning(step,&target,&meant) else{note=Some(format!("Element {} cannot do that.",step.n));repairs+=1;break;};
+            let Some(what)=meaning(step,&target,&meant) else{note=Some(format!("Element {} cannot do that. {}.",step.n,usable(&target)));repairs+=1;break;};
             let shown=describe(&target,&what);
             // Find the same control in the latest look. Never act on a leftover.
             let Some(live)=screen.iter().find(|element|same(element,&target)).cloned() else{
@@ -951,8 +1042,12 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 if !performed.iter().any(|(done,was)|done.key==live.key&&*was==what){settled.push((live,what));}
                 continue;
             }
-            // The same words in other letters are already there.
-            if let (Do::Set(text),Some(now))=(&what,&live.value){if session.written.get(&live.key).is_some_and(|written|same_text(written,now))&&wording::sounds_like(text,now){history.push(format!("{shown}: already so"));continue;}}
+            if let Do::Set(text)|Do::Append(text)|Do::Swap(_,text)=&what{if wording::spoken_script(text)&&wording::spoken_script(&said.join(" ")){
+                // The same words are already there in English letters.
+                if live.value.as_deref().is_some_and(|now|!wording::spoken_script(now)&&wording::sounds_like(text,now)){history.push(format!("{shown}: already so"));continue;}
+                // Speech writes English words in Telugu letters. Asked once; Telugu text stays possible.
+                if !respelled{respelled=true;(idle,idles)=(false,0);note=Some(format!("Not done yet: {text:?} is in Telugu letters because it was spoken. If these are English words or names, write them in English letters. If the user wants Telugu text, propose the same again."));break;}
+            }}
             // No is an answer. The task ends there instead of looking for a way around it.
             // Only what the user named themself may still follow.
             let named=wording::names(&intent,&live.name)||matches!(&what,Do::Choose(option) if wording::names(&intent,option));
@@ -1487,10 +1582,39 @@ mod tests{
     #[test]
     fn the_request_and_the_reply_share_no_field_name(){
         // One name with two meanings made a model answer with the wrong one.
-        let query=LiveQuery{before:vec![],kept:vec![],said:vec!["put milk in Note".into()],place:"Form".into(),screen:vec![],finished_steps:vec!["put \"Ravi\" in \"Name\"".into()],note:Some("x".into()),can_open_apps:true};
+        let query=LiveQuery{other_windows:vec![],before:vec![],kept:vec![],said:vec!["put milk in Note".into()],place:"Form".into(),screen:vec![],finished_steps:vec!["put \"Ravi\" in \"Name\"".into()],note:Some("x".into()),can_open_apps:true};
         let sent=serde_json::to_value(&query).unwrap();
         let answered=serde_json::to_value(LiveReply::default()).unwrap();
         assert!(answered.as_object().unwrap().keys().all(|name|sent.get(name).is_none()));
+    }
+
+    #[test]
+    fn opening_may_stand_among_the_steps(){
+        let reply=|value:Value|serde_json::from_value::<LiveReply>(value).unwrap().next_steps(|_|false);
+        let first=reply(json!({"acts":[{"do":"open","text":"Second"},{"n":2,"do":"press"}],"done":true}));
+        assert!(first.open.as_deref()==Some("Second")&&first.acts.is_empty()&&!first.done);
+        let later=reply(json!({"acts":[{"n":2,"do":"press"},{"n":0,"do":"open","text":"Second"}],"done":true}));
+        assert!(later.open.is_none()&&later.acts.len()==1&&!later.done);
+        assert_eq!(reply(json!({"acts":[{"n":3,"do":"open"}]})).acts[0].verb,Verb::Press);
+    }
+
+    #[test]
+    fn small_differences_in_form_are_read(){
+        let reply=LiveReply::read(json!({"acts":[{"open":"Second"}],"kept":"92","thought":"x","say":""})).unwrap();
+        assert!(reply.acts[0].verb==Verb::Open&&reply.keep.as_deref()==Some("92")&&reply.say.is_none());
+        assert!(LiveReply::read(json!({"acts":[{"n":0,"open":"Second"}]})).unwrap().acts[0].text.as_deref()==Some("Second"));
+        assert_eq!(LiveReply::read(json!({"acts":[{"press":3}]})).unwrap().acts[0].n,3);
+        // What a step means is never guessed.
+        for step in [json!({"n":3,"do":"press","unless":"it is on"}),json!({"n":3}),json!({"set":3}),json!({"n":3,"do":"delete"})]{assert!(LiveReply::read(json!({"acts":[step]})).is_err());}
+    }
+
+    #[test]
+    fn notes_for_later_may_have_any_shape(){
+        let kept=|keep:Value|serde_json::from_value::<LiveReply>(json!({"acts":[],"open":"Notepad","keep":keep})).unwrap().keep;
+        assert_eq!(kept(json!("92")).as_deref(),Some("92"));
+        assert_eq!(kept(json!(["92",7])).as_deref(),Some("92\n7"));
+        assert_eq!(kept(json!({"total":"92"})).as_deref(),Some("total: 92"));
+        assert!(kept(json!(null)).is_none()&&kept(json!([])).is_none());
     }
 
     #[test]

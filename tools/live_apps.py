@@ -173,7 +173,7 @@ def cases(folder):
         {"id": "two-apps-sum", "app": notepad(blank), "beside": [calculator], "intent": "Work out 23 times 4 in Calculator and write the answer in the document",
          "second": "Use Calculator for 23 times 4, then type the result into my note", "judge": lambda run: text(run).strip() == "92"},
         *({"id": f"two-apps-{name}", "app": notepad(blank), "beside": [place], "intent": "Copy the order number from OpenDive test page into the document",
-           "second": "Look at OpenDive test page and put its order number in my note", "judge": lambda run: text(run).strip().endswith("TX-5813")}
+           "second": "Look at OpenDive test page and put its order number in my note", "judge": lambda run: text(run).strip().lower() in ("tx-5813", "order number: tx-5813")}
           for name, place in (("edge", edge), ("chrome", chrome)) if place),
         {"id": "explorer-open", "app": explorer, "intent": "Open the Reports folder", "second": "Go into Reports", "judge": lambda run: run.title.startswith("Reports")},
         {"id": "explorer-below", "app": explorer, "intent": "Select branch-47",
@@ -240,6 +240,9 @@ def main():
                 break
             time.sleep(4)
     finally:
+        # Browsers that this test started keep a profile in its own folder.
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ('*user-data-dir=' + $env:MINE + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, env={**os.environ, "MINE": str(scratch)})
         # Only the folder this test made.
         shutil.rmtree(scratch, ignore_errors=True)
     if not args.look:

@@ -69,7 +69,8 @@ that was pressed, and leaves alone what was changed since.
 
 **More than one application.** Name them. Live turns to a window that is open, or opens the program from
 the Start menu, and each program is allowed once. If several windows of a program are open, say part of
-the title. Values it needs elsewhere are carried along in the session and sent to the same model.
+the title. The window it works in is brought to the front; your keyboard stays where you are typing.
+Values it needs elsewhere are carried along in the session and sent to the same model.
 
 | Setting | Variable |
 |---|---|

@@ -18,6 +18,7 @@ pub enum Action {
     DesktopClassicAppCatalog { query:String },
     DesktopWindowIdentity { window:crate::semantic::Window },
     /// An ordinary program from the Start menu, opened the way a click there does.
+    DesktopWindowRaise { window:crate::semantic::Window,process_created:u64 },
     DesktopAppOpen { app:crate::app_identity::AppIdentity },
     DesktopAppActivate { app:crate::app_identity::AppIdentity, allow_existing:bool },
     DesktopWindowGraph,
@@ -151,7 +152,7 @@ impl Action {
             |Self::DesktopUiaGridCell{..}
             |Self::DesktopHostedDiscover{..}
             |Self::DesktopHostedObserve{..}=>ActionClass::WindowsDesktopObservation,
-            Self::DesktopAppActivate{..}|Self::DesktopAppOpen{..}
+            Self::DesktopAppActivate{..}|Self::DesktopAppOpen{..}|Self::DesktopWindowRaise{..}
             |Self::DesktopEditSelection{..}
             |Self::DesktopSetText{..}
             |Self::DesktopLegacySelect{..}
@@ -227,6 +228,7 @@ impl Plan {
                 Action::DesktopAppCatalog{query}|Action::DesktopClassicAppCatalog{query}=>crate::app_identity::query_valid(query)?,
                 Action::DesktopWindowIdentity{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopLaunchRegistered{app,sha256}=>app.validate_launch(sha256)?,
+                Action::DesktopWindowRaise{window,..}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,
                 Action::DesktopAppOpen{app}=>app.validate()?,
                 Action::DesktopAppActivate{app,allow_existing}=>{app.packaged_id()?;ensure!(*allow_existing,"explicit reuse acknowledgement required");},
                 Action::DesktopNativeDocumentControls{window}=>crate::semantic::Snapshot{windows:vec![window.clone()],truncated:false}.validate()?,

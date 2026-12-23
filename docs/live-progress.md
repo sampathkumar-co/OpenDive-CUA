@@ -25,6 +25,12 @@ installer and report. The owner is away, so what needs their click, voice or tas
 - **1.8 Easy start** and the picture finder of **1.6** were written by two helper agents in their own worktrees
   (`agent/easy-start`, `agent/picture`) and are merged one at a time after review.
 - Real model with Telugu-English speech text: 2 of 4 right at first (English words typed in Telugu letters, one switch missed).
+  After the first fix 3 of 4. The last one is now asked back once before Telugu letters are typed.
+- Real model, tasks over two programs (`live_apps.py`, Calculator, Edge and Chrome with an empty profile, Notepad): first score
+  **0 of 3**, then after fixes 0, 1 and 2 of 3 (in the last run Edge wrote the number twice; the check had missed it at first).
+  Causes, all general: browsers describe nothing while covered, so the window in use is now shown in front without taking the
+  keyboard; an open Store application was started a second time; the planner did not know which windows it had used; small
+  differences in the form of a reply ended the task.
 - Known: in WPF programs, a switch turned through Windows accessibility changes state but may not run a click handler.
 
 ## 2026-12-23: step 4 finished, step 5a (more kinds of controls)
