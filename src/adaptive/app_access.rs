@@ -9,26 +9,42 @@ pub(super) struct App{
     pub name:String,pub title:String,
     /// The title speaks of money, passwords or security.
     pub delicate:bool,
+    /// The kind of its window.
+    class:String,
 }
 
 /// Programs that run other programs or commands, so that allowing one allows anything.
-const COMMANDS:&[&str]=&["cmd","powershell","powershell_ise","pwsh","windowsterminal","wt","conhost","openconsole","wsl","wslhost","bash","sh","mintty","git-bash","putty","kitty","mobaxterm",
-    "alacritty","wezterm-gui","hyper","tabby","python","pythonw","py","java","javaw","node","wscript","cscript","mshta","rundll32","mstsc","vmconnect"];
+const COMMANDS:&[&str]=&["cmd","powershell","powershell_ise","pwsh","windowsterminal","wt","conhost","openconsole","wsl","wslhost","ssh","sftp","ftp","telnet","bash","sh","mintty","git-bash","putty","kitty","mobaxterm",
+    "alacritty","wezterm-gui","hyper","tabby","python","pythonw","py","java","javaw","node","deno","bun","perl","ruby","php","autohotkey","autohotkey64","autohotkey32","autoit3","code","devenv","idea64","pycharm64","wscript","cscript","mshta","rundll32","mstsc","vmconnect","anydesk","teamviewer","rustdesk","vncviewer"];
 /// Programs that keep passwords.
-const SECRETS:&[&str]=&["keepass","keepassxc","1password","bitwarden","lastpass","dashlane","nordpass","roboform","enpass","protonpass","keeper","keeperpasswordmanager","authenticator","authy","passwordsafe","pwsafe","buttercup","padloc","kleopatra","veracrypt"];
+const SECRETS:&[&str]=&["keepass","keepassxc","1password","bitwarden","lastpass","dashlane","nordpass","roboform","enpass","protonpass","keeper","keeperpasswordmanager","authenticator","authy","passwordsafe","pwsafe","buttercup","padloc","kleopatra","veracrypt","winauth","gopass","safeincloud"];
 /// Programs that set up or protect the computer.
-const SYSTEM:&[&str]=&["systemsettings","control","mmc","regedit","regedt32","msconfig","taskmgr","useraccountcontrolsettings","securityhealthui","securityhealthhost","sechealthui","consent","credentialuibroker","procexp","procexp64","gpedit","secpol"];
-const DELICATE:&[&str]=&["bank","banking","netbanking","ebanking","password","passwords","passkey","passkeys","passcode","credential","credentials","wallet","paypal","payment","payments","checkout","upi","brokerage","trading","demat","keychain","vault","firewall","antivirus","defender"];
+const SYSTEM:&[&str]=&["systemsettings","control","mmc","regedit","regedt32","msconfig","taskmgr","useraccountcontrolsettings","securityhealthui","securityhealthhost","sechealthui","consent","credentialuibroker","procexp","procexp64","gpedit","secpol","msiexec","setup","installer","netplwiz","optionalfeatures","rstrui","diskpart","diskmgmt","eventvwr","services","sysdm"];
+const DELICATE:&[&str]=&["bank","banking","netbanking","ebanking","password","passwords","passkey","passkeys","passcode","credential","credentials","wallet","paypal","payment","payments","pay","checkout","upi","yono","phonepe","paytm","gpay","bhim","zerodha","groww","upstox","onlinesbi","netbank","sparkasse","revolut","venmo","cashapp","zelle","coinbase","binance","banks","wallets","passwort","passwörter","contraseña","contraseñas","bankieren","banque","banco","banca","बैंक","బ్యాంక్","బ్యాంకు","పాస్వర్డ్","brokerage","trading","demat","keychain","vault","firewall","antivirus","defender"];
 
-fn words(text:&str)->Vec<String>{text.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()}
+/// Letters of other alphabets that look like Latin ones, so that "Bаnk" is still a bank.
+fn latin(text:&str)->String{
+    let mixed=text.chars().any(|c|c.is_ascii_alphabetic());
+    text.chars().filter(|c|!matches!(c,'\u{200b}'..='\u{200d}'|'\u{ad}'|'\u{2060}'|'\u{feff}')||!mixed&&matches!(c,'\u{200c}'|'\u{200d}')).map(|c|if !mixed{c}else{match c{
+        'а'|'А'|'α'|'Α'=>'a','е'|'Е'|'ε'|'Ε'=>'e','о'|'О'|'ο'|'Ο'=>'o','р'|'Р'|'ρ'|'Ρ'=>'p','с'|'С'=>'c','у'|'У'|'Υ'=>'y','х'|'Х'|'Χ'=>'x','і'|'І'|'ι'|'Ι'=>'i','к'|'К'|'κ'|'Κ'=>'k','В'|'Β'=>'b','Н'|'Η'=>'h','М'|'Μ'=>'m','Т'|'Τ'=>'t','Ν'=>'n',
+        'Ａ'..='Ｚ'|'ａ'..='ｚ'=>char::from_u32(c as u32-0xfee0).unwrap_or(c),_=>c}}).collect()
+}
+/// Combining signs belong to their word in Indian scripts.
+fn words(text:&str)->Vec<String>{latin(text).split(|c:char|!c.is_alphanumeric()&&!matches!(c,'\u{900}'..='\u{dff}')).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()}
 /// "SBI YONO", "HDFC Bank" and "mybank" all speak of a bank.
-fn delicate(text:&str)->bool{words(text).iter().any(|word|DELICATE.contains(&word.as_str())||word.ends_with("bank")||word.ends_with("banking")||word.ends_with("wallet"))}
+fn delicate(text:&str)->bool{words(text).iter().any(|word|DELICATE.contains(&word.as_str())||word.ends_with("bank")||word.ends_with("banking")||word.ends_with("wallet"))||{let text=words(text).join(" ");["credit card","debit card","card number","sign in to your account","control panel"].iter().any(|known|text.contains(known))}}
 
 impl App{
-    pub(super) fn new(package:Option<&str>,path:&str,title:&str)->Self{
+    pub(super) fn new(package:Option<&str>,path:&str,title:&str,class:&str)->Self{
         let file=path.rsplit(['\\','/']).next().unwrap_or(path);
         let stem=file.rsplit_once('.').map_or(file,|(stem,_)|stem);
-        Self{id:package.map_or_else(||format!("file:{}",path.to_lowercase()),|id|format!("package:{id}")),name:stem.to_owned(),title:title.to_owned(),delicate:delicate(title)}
+        Self{id:package.map_or_else(||format!("file:{}",path.to_lowercase()),|id|format!("package:{id}")),name:stem.to_owned(),title:title.to_owned(),delicate:delicate(title),class:class.to_owned()}
+    }
+    /// Whether it sets up the computer itself. A change there always asks.
+    pub(super) fn system(&self)->bool{
+        let name=self.name.to_lowercase();
+        SYSTEM.contains(&name.as_str())||name=="rundll32"||self.id.starts_with("package:")&&words(&self.id).iter().any(|word|word=="sechealthui")
+            ||name=="explorer"&&words(&self.title).join(" ").contains("control panel")
     }
     /// Whether "always" may be offered at all.
     pub(super) fn lasting(&self)->bool{
@@ -37,14 +53,16 @@ impl App{
         let kept=words(&self.id);
         !self.delicate&&!delicate(&self.id)&&!delicate(&name)
             &&![COMMANDS,SECRETS,SYSTEM].iter().any(|list|list.contains(&plain.as_str())||list.iter().any(|known|known.len()>4&&kept.iter().any(|word|word==known)))
-            &&!plain.starts_with("python")
+            // A command window stays one under any other file name. A short path hides the real name.
+            &&!matches!(self.class.as_str(),"ConsoleWindowClass"|"PseudoConsoleWindow"|"CASCADIA_HOSTING_WINDOW_CLASS")&&!self.id.contains('~')
+            &&!plain.starts_with("python")&&!plain.starts_with("autohotkey")
     }
 }
 
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn app(package:Option<&str>,path:&str,title:&str)->App{App::new(package,path,title)}
+    fn app(package:Option<&str>,path:&str,title:&str)->App{App::new(package,path,title,"")}
 
     #[test]
     fn some_programs_are_never_allowed_for_good(){
@@ -60,6 +78,15 @@ mod tests{
         }
     }
 
+    #[test]
+    fn banks_command_windows_and_settings_are_known_in_other_words(){
+        for title in ["SBI YONO","PhonePe","Google Pay","B\u{430}nk of India","Your wallets","Pay by credit card","స్టేట్ బ్యాంక్","Passwort-Manager"]{assert!(!app(None,r"c:\x\viewer.exe",title).lasting(),"{title}");}
+        for title in ["Payroll notes","Banknote collection","Riverbed","Пояснение"]{assert!(app(None,r"c:\x\viewer.exe",title).lasting(),"{title}");}
+        assert!(!App::new(None,r"c:\x\tool.exe","x","ConsoleWindowClass").lasting());
+        assert!(!app(None,r"c:\x\keepas~1.exe","Database").lasting());
+        for (path,title) in [(r"c:\windows\explorer.exe","Control Panel\\System and Security"),(r"c:\windows\system32\regedt32.exe","x"),(r"c:\windows\system32\mmc.exe","x")]{let app=app(None,path,title);assert!(app.system()&&!app.lasting(),"{path}");}
+        assert!(!app(None,r"c:\windows\explorer.exe","Reports").system());
+    }
     #[test]
     fn programs_with_one_file_name_stay_apart(){
         assert_ne!(app(None,r"c:\a\notes.exe","").id,app(None,r"c:\b\notes.exe","").id);

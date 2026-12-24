@@ -123,6 +123,11 @@ pub(crate) mod inbox{
     struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool,starting:bool}
     static QUEUES:OnceLock<(Mutex<Queues>,Condvar)>=OnceLock::new();
     static SPOKEN:AtomicBool=AtomicBool::new(false);
+    static HALTED:AtomicBool=AtomicBool::new(false);
+    /// End the instruction that is being carried out, and keep the session.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Halt{halt:bool}
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Spoken{say:String}
@@ -144,6 +149,14 @@ pub(crate) mod inbox{
                     cancel.stop();
                     return;
                 }
+                if serde_json::from_slice::<Halt>(&line).is_ok_and(|line|line.halt){
+                    // What was said before it is taken back as well.
+                    queues.said.clear();
+                    SPOKEN.store(false,Ordering::Release);
+                    HALTED.store(true,Ordering::Release);
+                    signal.notify_all();
+                    continue;
+                }
                 match serde_json::from_slice::<Spoken>(&line){
                     Ok(Spoken{say}) if !say.trim().is_empty()&&say.len()<=4096&&!say.chars().any(char::is_control)=>{
                         queues.said.push_back((say,Instant::now()));
@@ -158,7 +171,8 @@ pub(crate) mod inbox{
         Ok(())
     }
     /// Whether the user said something that has not been considered yet.
-    pub(crate) fn waiting()->bool{SPOKEN.load(Ordering::Acquire)}
+    pub(crate) fn waiting()->bool{SPOKEN.load(Ordering::Acquire)||halted()}
+    pub(crate) fn halted()->bool{HALTED.load(Ordering::Acquire)}
     /// While Live is being approved, early words wait instead of withdrawing the review.
     pub(crate) fn starting(on:bool){if let Some((queues,_))=QUEUES.get(){if let Ok(mut queues)=queues.lock(){queues.starting=on;}}}
     fn pop(queues:&mut Queues)->Option<(String,Instant)>{
@@ -172,6 +186,8 @@ pub(crate) mod inbox{
         let (queues,signal)=QUEUES.get().ok_or_else(||anyhow::anyhow!("Live input is not open"))?;
         let started=Instant::now();
         let mut held=queues.lock().map_err(|_|anyhow::anyhow!("Live input failed"))?;
+        // It was meant for the instruction that just ended.
+        HALTED.store(false,Ordering::Release);
         loop{
             cancel.check()?;
             if let Some(found)=pop(&mut held){return Ok(Some(found));}
@@ -188,7 +204,7 @@ pub(crate) mod inbox{
             loop{
                 cancel.check()?;
                 if let Some(line)=held.answers.pop_front(){return Ok(line);}
-                ensure!(held.starting||held.said.is_empty(),"the review was withdrawn because the user said something new");
+                ensure!(held.starting||held.said.is_empty()&&!halted(),"the review was withdrawn because the user said something new");
                 ensure!(!held.closed,"approval input unavailable");
                 ensure!(started.elapsed()<DEADLINE,"nobody answered the review in time, so nothing more was done; start the task again to continue");
                 held=signal.wait_timeout(held,POLL).map_err(|_|anyhow::anyhow!("Live input failed"))?.0;

@@ -18,6 +18,42 @@ extern "C"{
  fn GetApplicationUserModelId(h:*mut c_void,len:*mut u32,id:*mut u16)->i32;
  fn QueryFullProcessImageNameW(h:*mut c_void,flags:u32,name:*mut u16,len:*mut u32)->i32;
  fn WaitForSingleObject(h:*mut c_void,ms:u32)->u32;
+ fn GetCurrentThreadId()->u32;fn GetTickCount()->u32;
+}
+#[link(name="user32")]extern "system"{
+ fn GetForegroundWindow()->*mut c_void;fn SetForegroundWindow(h:*mut c_void)->i32;fn IsWindow(h:*mut c_void)->i32;fn IsHungAppWindow(h:*mut c_void)->i32;
+ fn GetWindowThreadProcessId(h:*mut c_void,pid:*mut u32)->u32;fn AttachThreadInput(from:u32,to:u32,on:i32)->i32;fn GetLastInputInfo(info:*mut [u32;2])->i32;
+}
+#[link(name="advapi32")]extern "system"{
+ fn OpenProcessToken(process:*mut c_void,access:u32,token:*mut *mut c_void)->i32;
+ fn GetTokenInformation(token:*mut c_void,class:u32,out:*mut u32,size:u32,needed:*mut u32)->i32;
+}
+/// Whether a program runs as administrator. Windows may refuse to say, which it does then.
+fn elevated(h:&OwnedHandle)->bool{
+ let mut token=std::ptr::null_mut();
+ if unsafe{OpenProcessToken(h.as_raw_handle(),8,&mut token)}==0{return std::io::Error::last_os_error().raw_os_error()==Some(5);}
+ let token=unsafe{<OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(token)};
+ let(mut on,mut needed)=(0u32,0u32);
+ unsafe{GetTokenInformation(token.as_raw_handle(),20,&mut on,4,&mut needed)!=0&&on!=0}
+}
+/// The window that has the keyboard.
+pub(crate) fn keyboard()->Option<u64>{let h=unsafe{GetForegroundWindow()};(!h.is_null()).then_some(h as usize as u64)}
+/// Give the keyboard back to the window that had it, if a step moved it to the program `pid`
+/// and the user did not touch anything in the last moment. It is a courtesy and may fail.
+pub(crate) fn give_back(before:u64,pid:u32){
+ unsafe{
+  let(now,old)=(GetForegroundWindow(),before as usize as *mut c_void);
+  let(mut owner,mut other)=(0,0);
+  if now.is_null()||now==old||IsWindow(old)==0||IsHungAppWindow(now)!=0||IsHungAppWindow(old)!=0{return;}
+  let thread=GetWindowThreadProcessId(now,&mut owner);GetWindowThreadProcessId(old,&mut other);
+  if owner!=pid||other==pid{return;}
+  let mut last=[8u32,0];
+  if GetLastInputInfo(&mut last)==0||GetTickCount().wrapping_sub(last[1])<700{return;}
+  let me=GetCurrentThreadId();
+  let joined=thread!=me&&AttachThreadInput(me,thread,1)!=0;
+  SetForegroundWindow(old);
+  if joined{AttachThreadInput(me,thread,0);}
+ }
 }
 fn check(p:*const c_char)->Result<()>{
  if !p.is_null(){anyhow::bail!("{}",unsafe{std::ffi::CStr::from_ptr(p)}.to_string_lossy());}Ok(())
@@ -64,6 +100,8 @@ fn live(h:&OwnedHandle)->Result<()>{ensure!(unsafe{WaitForSingleObject(h.as_raw_
 pub fn window_identity(root:&Window)->Result<Value>{
  crate::windows_edit::root_check(root)?;
  let(h,created)=crate::windows_edit::process(root.pid)?;
+ let own=crate::windows_edit::process(std::process::id()).is_ok_and(|(own,_)|elevated(&own));
+ let high=!own&&elevated(&h);
  let (pid,process_created,app_id,image_name,path,hosted)=if root.class=="ApplicationFrameWindow"{
   let value=crate::windows_hosted::discover(root)?;
   let scope:crate::semantic::HostedScope=serde_json::from_value(value["scope"].clone())?;
@@ -74,7 +112,7 @@ pub fn window_identity(root:&Window)->Result<Value>{
   (scope.child.pid,child_created,app_id,name,path,Some(scope))
  }else{(root.pid,created,identity(&h)?,image(&h)?,image_full(&h)?,None)};
  crate::windows_edit::root_check(root)?;live(&h)?;
- Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"image_path":path,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
+ Ok(json!({"verified":true,"window":root,"root_process_created":created,"pid":pid,"process_created":process_created,"app_id":app_id,"image_name":image_name,"image_path":path,"elevated":high,"hosted":hosted,"authorization":"observation_only","owned_process":false}))
 }
 /// Open an ordinary Start menu program and wait for its window. The window must belong to
 /// the very file that the Start menu names. Nothing is ended if that fails.

@@ -69,6 +69,13 @@ const CONDITIONS:[&str;22]=["if","unless","until","whenever","provided","providi
 const NEGATORS:[&str;21]=["not","never","don't","dont","doesn't","cannot","can't","won't","shouldn't","mustn't","without","leave","leaving",
     "keep","keeping","preserve","preserving","avoid","avoiding","skip","skipping"];
 const UNTOUCHED:[&str;4]=["unchanged","untouched","alone","intact"];
+/// Words that ask for a step of their own. A title that holds one does not explain it.
+const ACTIONS:[&str;32]=["send","submit","save","delete","remove","email","mail","print","share","upload","download","publish","post","pay","buy","order",
+    "book","close","sort","rename","move","archive","reply","forward","call","install","run","confirm","apply","discard","sign","log"];
+/// Words after a "don't" that do not say yet what it is about.
+const ASIDE:[&str;18]=["ever","whatever","happens","matter","what","any","circumstances","circumstance","account","case","even","no","under","all","really","absolutely","under","later"];
+/// Verbs after which the words are text to write, not names of controls.
+const WRITES:[&str;15]=["write","type","enter","put","add","append","insert","say","says","saying","containing","reading","reply","answer","paste"];
 
 fn plain(word:&str)->String{
     word.trim_matches(|c:char|!c.is_alphanumeric()&&c!='=').replace('’',"'").to_lowercase()
@@ -140,10 +147,155 @@ fn value_mentions(clause:&str,list:&[Word<'_>],value:&str)->Vec<Range<usize>>{
 }
 
 /// Whether the clause names this control or file.
-pub(super) fn names(clause:&str,label:&str)->bool{!label_mentions(&words(clause),label).is_empty()||heard_as(clause,label)}
+pub(super) fn names(clause:&str,label:&str)->bool{!label_mentions(&words(clause),label).is_empty()}
+/// Like `names`, also when it only sounds so. Good for finding things, never for permission.
+pub(super) fn heard(clause:&str,label:&str)->bool{names(clause,label)||heard_as(clause,label)}
 
 /// Whether the clause states this value as a complete value.
-pub(super) fn states(clause:&str,value:&str)->bool{!value_mentions(clause,&words(clause),value).is_empty()||heard_as(clause,value)}
+pub(super) fn states(clause:&str,value:&str)->bool{!value_mentions(clause,&words(clause),value).is_empty()}
+
+/// Like `states`, for a value that may have been spoken in Telugu.
+pub(super) fn heard_text(clause:&str,value:&str)->bool{states(clause,value)||heard_as(clause,value)}
+
+/// Which words are only text to write: "press Send" in "write press Send in Note".
+fn dictated(list:&[Word<'_>])->Vec<bool>{
+    let mut text=vec![false;list.len()];
+    let writes=|word:&Word<'_>|WRITES.contains(&word.plain.as_str());
+    let mut at=0;
+    while at<list.len()&&at<4096{
+        // A quotation belongs to the verb before it: press "Save", but write "press Save".
+        if let Some((_,close))=QUOTES.iter().find(|(open,_)|list[at].text.starts_with(*open)){
+            let end=(at..list.len()).find(|&end|list[end].text.trim_end_matches([',',';','.','!','?',':',')']).ends_with(*close)&&(end>at||list[at].text.chars().count()>1));
+            if let Some(end)=end{
+                let verb=list[..at].iter().rev().find(|word|writes(word)||PRESS.contains(&word.plain.as_str())||STATE.contains(&word.plain.as_str())||ON.contains(&word.plain.as_str())||OFF.contains(&word.plain.as_str()));
+                if verb.is_some_and(writes)||verb.is_none()&&end>at+3{text[at..=end].fill(true);}
+                at=end+1;
+                continue;
+            }
+        }
+        if !writes(&list[at])||text[at]{at+=1;continue;}
+        if list[at].ends{at+=1;continue;}
+        let from=at+1;
+        let mut end=from;
+        while end<list.len()&&!QUOTES.iter().any(|(open,_)|list[end].text.starts_with(*open))
+            &&!matches!(list[end].plain.as_str(),"in"|"into"|"to"|"on"|"off"|"onto"|"as"|"under"|"for"|"and"|"then"|"but"|"saying"|"says"|"containing"|"reading"){
+            end+=1;
+            if list[end-1].ends{break;}
+        }
+        // "Put Hold on" writes nothing, and of "a note saying milk" only the milk is text.
+        let turns=list.get(end).is_some_and(|word|matches!(word.plain.as_str(),"saying"|"says"|"containing"|"reading"))&&(end==from||!list[end-1].ends)||list.get(end).is_some_and(|word|matches!(word.plain.as_str(),"on"|"off")&&(word.ends||end+1==list.len()||CONNECTORS.contains(&list[end+1].plain.as_str())));
+        if !turns{text[from..end].fill(true);}
+        at=end.max(from);
+    }
+    text
+}
+/// Whether the user asked for this control by name. Text they want written does not count,
+/// and neither does what only sounds like it.
+pub(super) fn asks_for(clause:&str,label:&str,written:&[&str])->bool{
+    let list=words(clause);
+    let text=dictated(&list);
+    let values:Vec<Range<usize>>=written.iter().flat_map(|value|value_mentions(clause,&list,value.trim())).collect();
+    label_mentions(&list,label).into_iter().any(|span|!span.clone().all(|at|text[at])
+        &&!values.iter().any(|value|value.len()>span.len()&&value.start<=span.start&&span.end<=value.end))
+}
+/// The words of a request that are not text to write.
+pub(super) fn orders(clause:&str)->Vec<String>{
+    let list=words(clause);
+    let text=dictated(&list);
+    list.iter().zip(text).filter(|(_,text)|!text).map(|(word,_)|word.plain.trim_end_matches("'s").to_owned()).collect()
+}
+
+/// How a request limits what may be done for it.
+#[derive(Debug,Default,PartialEq,Eq)]
+pub(super) struct Limits{
+    /// Only what is named may be touched.
+    pub(super) narrowed:bool,
+    /// Something may not be done, so what was not mentioned is not taken for granted.
+    pub(super) negated:bool,
+    /// What the "don't" speaks about.
+    pub(super) guarded:std::collections::BTreeSet<String>,
+    /// Words before a "don't" that stands at the end, as in Telugu. Some of them may belong
+    /// to something else that was asked for.
+    pub(super) perhaps:std::collections::BTreeSet<String>,
+}
+/// "Set it to Never" names a value.
+fn is_value(list:&[Word<'_>],at:usize)->bool{
+    at>0&&matches!(list[at-1].plain.as_str(),"to"|"as"|"=")&&(list[at].ends||list.get(at+1).is_none_or(|next|CONNECTORS.contains(&next.plain.as_str())))
+}
+/// "Don't", "without", and "stop" before what should stop: "stop typing in Note".
+fn negates(list:&[Word<'_>],at:usize)->bool{
+    let next=list.get(at+1).map_or("",|next|next.plain.as_str());
+    NEGATORS.contains(&list[at].plain.as_str())||matches!((list[at].plain.as_str(),next),("hands","off")|("away","from")|("clear","of")|("except",_)|("other","than"))||list[at].plain=="stop"&&list.get(at+1).is_some_and(|next|next.plain.len()>4&&next.plain.ends_with("ing"))
+}
+fn begins_guard(list:&[Word<'_>],at:usize)->bool{
+    negates(list,at)&&!is_value(list,at)&&!list.get(at+1).is_some_and(|next|matches!(next.plain.as_str(),"forget"|"forgetting"|"hesitate"))
+}
+/// Whether a "don't" has said by now what it is about. After "never" and "don't" that takes
+/// a verb: "don't, for heaven's sake, press Sort".
+fn says_what(negator:&str,word:&str)->bool{
+    !aside(word)&&(!matches!(negator,"not"|"never"|"don't"|"dont"|"doesn't"|"cannot"|"can't"|"won't"|"shouldn't"|"mustn't")||verb(word)||word.ends_with("ing")
+        ||matches!(word,"touch"|"alter"|"modify"|"use"|"do"|"play"|"start"|"be"|"let"|"lose"|"get"|"see"))
+}
+fn aside(word:&str)->bool{ASIDE.contains(&word)||glue(word)||NEGATORS.contains(&word)}
+fn verb(word:&str)->bool{
+    PUT.contains(&word)&&!matches!(word,"should"|"reads"|"contents"|"content"|"file"|"out"|"input"|"record")||ACTIONS.contains(&word)
+        ||matches!(word,"turn"|"switch"|"tick"|"untick"|"check"|"uncheck"|"enable"|"disable"|"click"|"press"|"tap"|"push"|"open"|"go"|"create"|"make"|"give"|"replace"|"append"|"tell"|"show"|"read"|"find"|"search")
+}
+/// Telugu puts "do not" at the end: "marchoddu", "nokkaku", "చేయకు", "ముట్టుకోవద్దు".
+fn telugu_negative(word:&str)->bool{
+    let bare=word.trim_end_matches(['\u{200c}','\u{200d}']);
+    // "To" is written with the same letter, but after a vowel sign: "నోట్కు".
+    let after_a=|end:&str|bare.strip_suffix(end).and_then(|rest|rest.chars().next_back()).is_some_and(|c|('\u{c15}'..='\u{c39}').contains(&c));
+    bare.ends_with("ద్దు")||after_a("కు")||after_a("కండి")||after_a("కుండా")
+        ||word.len()>=5&&(["oddu","vaddu","vaddhu","akandi","akunda","akundaa"].iter().any(|end|word.ends_with(end))||word.ends_with("aku")&&word.is_ascii())
+}
+/// Words that take back what is going on. True if they ask for nothing else.
+pub(super) fn refusal(text:&str)->Option<bool>{
+    let list=words(text);
+    let refuses=|word:&str|matches!(word,"no"|"nope"|"not"|"don't"|"dont"|"stop"|"wait"|"never"|"cancel"|"wrong"|"vaddu"|"vaddhu"|"oddu"|"voddu"|"kaadu"|"kadu"|"aapu"|"aapandi")||telugu_negative(word)||["కాదు","ఆపు","ఆపండి"].contains(&word);
+    let first=list.iter().find(|word|!matches!(word.plain.as_str(),"oh"|"ok"|"okay"|"please"|"hey"|"wait"|"just"|"actually"|"opendive"))?;
+    if !refuses(&first.plain){return None;}
+    Some(list.iter().all(|word|refuses(&word.plain)||matches!(word.plain.as_str(),"oh"|"ok"|"okay"|"please"|"hey"|"just"|"actually"|"opendive"|"do"|"that"|"this"|"it"|"now"|"mind"|"leave"|"thanks"|"thank"|"you"|"at"|"all"|"i"|"said"|"adi"|"idi")))
+}
+/// Whether a request orders something to change, and does not only ask about it.
+pub(super) fn orders_change(clause:&str)->bool{
+    !clause.trim_end().ends_with('?')&&words(clause).iter().any(|word|{let word=word.plain.as_str();
+        verb(word)||PUT.contains(&word)||ON.contains(&word)||OFF.contains(&word)||STATE.contains(&word)||["chey","pettu","marchu","nokk"].iter().any(|part|word.starts_with(part))||spoken_script(word)})
+}
+pub(super) fn limits(clause:&str)->Limits{
+    let quoteless=without_quotations(clause);
+    let list=words(&quoteless);
+    let word=|at:usize|list.get(at).map_or("",|word|word.plain.as_str());
+    let mut limits=Limits::default();
+    let (mut guarding,mut object,mut sentence,mut negator)=(false,false,0,String::new());
+    for at in 0..list.len(){
+        if at>0&&list[at-1].text.ends_with(['.','!','?',';']){(guarding,sentence)=(false,at);}
+        let now=word(at);
+        if guarding&&object&&at>0&&(CONNECTORS.contains(&word(at-1))||list[at-1].ends)&&verb(now){guarding=false;}
+        limits.narrowed|=matches!(now,"only"|"solely"|"matrame"|"mathrame"|"tappa"|"thappa")||["మాత్రమే","తప్ప"].iter().any(|part|now.contains(part))
+            ||matches!(now,"nothing"|"anything"|"any"|"no"|"everything"|"something")&&matches!(word(at+1),"else"|"other"|"more")
+            ||matches!(now,"everything"|"rest"|"others")&&(0..at).any(|before|matches!(word(before),"leave"|"keep"|"without"|"not"|"don't"|"dont"));
+        if begins_guard(&list,at){
+            limits.negated=true;
+            negator=now.to_owned();
+            (guarding,object)=(true,matches!(now,"leave"|"leaving"|"keep"|"keeping"|"skip"|"skipping"));
+            continue;
+        }
+        if telugu_negative(now)||matches!(now,"tappa"|"thappa")||now.contains("తప్ప"){
+            limits.negated=true;
+            limits.perhaps.extend((sentence..at).rev().take_while(|&before|!list[before].ends).map(|before|word(before).to_owned()));
+        }
+        if UNTOUCHED.contains(&now){
+            limits.negated=true;
+            limits.guarded.extend((sentence..at).rev().take_while(|&before|!list[before].ends).map(|before|word(before).to_owned()));
+        }
+        object|=guarding&&says_what(&negator,now);
+        if guarding&&!aside(now){if !verb(now){limits.guarded.insert(now.to_owned());}}
+    }
+    limits.guarded.retain(|word|!glue(word)&&!SURFACE.contains(&word.as_str())&&word.chars().count()>1);
+    limits.perhaps.retain(|word|!glue(word)&&word.chars().count()>1);
+    limits
+}
 
 /// Spoken Telugu writes English words as they sound: "నోట్లో" is "in Note". The consonants
 /// are compared, because vowels are written in many ways.
@@ -222,15 +374,24 @@ fn question(list:&[Word<'_>])->bool{
 /// Whether anything in this text makes an operation depend on a fact or an
 /// order. Quoted values cannot. Used before a route is chosen.
 pub(super) fn conditional(text:&str)->bool{
+    condition(&without_quotations(text),true)
+}
+/// Like `conditional`, for a mode that enforces limits such as "only" and "except" by
+/// themselves, and that also hears conditions in Telugu.
+pub(super) fn depends(text:&str)->bool{
     let text=without_quotations(text);
     // Telugu puts "if" and "do not" at the end of a word or phrase, so the parts are looked for.
-    if ["ఉంటే","అయితే","లేకపోతే","వద్దు","ఒద్దు","చెయ్యకు","చేయకు","ముట్టుకోకు","తప్ప","మాత్రమే"].iter().any(|part|text.contains(part))
-        ||words(&text).iter().any(|word|matches!(word.plain.as_str(),"unte"|"vunte"|"aite"|"aithe"|"ayithe"|"lekapote"|"lekapothe"|"vaddu"|"vaddhu"|"voddu"|"oddu"|"cheyyaku"|"cheyaku"|"cheyyakunda"|"muttukoku"|"tappa"|"thappa"|"matrame"|"mathrame")){return true;}
-    let list=words(&text);
+    if ["ఉంటే","అయితే","లేకపోతే"].iter().any(|part|text.contains(part))
+        ||words(&text).iter().any(|word|matches!(word.plain.as_str(),"unte"|"vunte"|"aite"|"aithe"|"ayithe"|"lekapote"|"lekapothe")){return true;}
+    condition(&text,false)
+}
+fn condition(text:&str,limits:bool)->bool{
+    let list=words(text);
     list.iter().enumerate().any(|(index,word)|match word.plain.as_str(){
         "when" if asks_when(&list,index)=>false,
         // "Nothing else" limits the request. Only "or else" depends on something.
-        "else" if index>0&&matches!(list[index-1].plain.as_str(),"nothing"|"anything"|"something"|"everything"|"nobody"|"anybody"|"somebody"|"nowhere"|"anywhere"|"somewhere"|"one"|"what"|"where"|"who")=>false,
+        "except" if !limits=>false,
+        "else" if !limits&&index>0&&matches!(list[index-1].plain.as_str(),"nothing"|"anything"|"something"|"everything"|"nobody"|"anybody"|"somebody"|"nowhere"|"anywhere"|"somewhere"|"one"|"what"|"where"|"who")=>false,
         "should"=>index==0||list[index-1].ends&&!list[index-1].plain.is_empty(),
         // "as long as", "so long as", "in case", "either ... or".
         "long"=>list.get(index+1).is_some_and(|next|next.plain=="as"),
@@ -246,12 +407,14 @@ pub(super) fn conditional(text:&str)->bool{
 /// Whether these words forbid this act or ask for its opposite. Conditions and
 /// missing words are left to the caller.
 pub(super) fn forbids(clause:&str,act:&Act<'_>)->Option<String>{
-    // Values the act does not state are not a prohibition.
-    match account(clause,&[Act{value:None,..*act}],&[],&[]){
-        Reading::Refused(reason) if reason.contains("not to change")||reason.contains("opposite state")=>Some(reason),
+    // Values the act does not state are not a prohibition. A condition does not lift one.
+    match read(clause,&[Act{value:None,..*act}],&[],&[],true){
+        Reading::Refused(reason) if reason.starts_with(PROTECTED)||reason.starts_with(OPPOSITE)=>Some(reason),
         _=>None,
     }
 }
+const PROTECTED:&str="the request says not to change";
+const OPPOSITE:&str="the request asks for the opposite state of";
 
 /// Whether the clause adds to what is there. In a field that already has text
 /// this could mean replacing or extending it.
@@ -303,7 +466,8 @@ pub(super) fn only_protects(clause:&str,live:&[&str],context:&[&str])->bool{
 
 /// Read one clause against everything done for it. `live` are names the clause
 /// could also mean, and `context` is what the scope is called.
-pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])->Reading{
+pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])->Reading{read(clause,acts,live,context,false)}
+fn read(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str],prohibitions:bool)->Reading{
     let list=words(clause);
     let count=list.len();
     // Which act each word belongs to. Longer names claim their words first.
@@ -356,20 +520,26 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
         .all(|earlier|CONNECTORS.contains(&list[earlier].plain.as_str())||matches!(list[earlier].plain.as_str(),"please"|"to"));
     let begins_change=|at:usize|!named(at)&&opens(at)&&(PUT.contains(&list[at].plain.as_str())||ON.contains(&list[at].plain.as_str())
         ||OFF.contains(&list[at].plain.as_str())||STATE.contains(&list[at].plain.as_str())||PRESS.contains(&list[at].plain.as_str())
-        ||CREATE.contains(&list[at].plain.as_str())||matches!(list[at].plain.as_str(),"make"|"ensure"));
+        ||CREATE.contains(&list[at].plain.as_str())||ACTIONS.contains(&list[at].plain.as_str())||matches!(list[at].plain.as_str(),"make"|"ensure"));
 
     // What the clause protects, and the direction it asks for at each word.
     let mut protected=vec![false;count];
     let mut direction:Vec<Option<bool>>=vec![None;count];
-    let (mut guarding,mut asked)=(false,None);
+    // A "don't" lasts until something else begins, but not before it said what it is about.
+    let (mut guarding,mut asked,mut about,mut negator)=(false,None,false,"");
     for at in 0..count{
-        if named(at){protected[at]=guarding;direction[at]=asked;continue;}
+        if named(at){
+            // "Do not touch Owner and delete the draft": nobody may claim that was all one "don't".
+            if guarding&&about&&!prohibitions&&opens(at)&&verb(&list[at].plain){guarding=false;}
+            about=true;protected[at]=guarding;direction[at]=asked;continue;}
         let word=list[at].plain.as_str();
-        if begins_change(at)||opens(at)&&matches!(word,"leave"|"keep"){guarding=false;asked=None;}
+        if (begins_change(at)||opens(at)&&matches!(word,"leave"|"keep"))&&(!guarding||about||list[at-1].text.ends_with(['.','!','?',';'])){guarding=false;asked=None;}
+        about|=guarding&&says_what(negator,word);
         let next=list.get(at+1).map(|word|word.plain.as_str());
-        if NEGATORS.contains(&word)&&!matches!(next,Some("forget"|"forgetting"|"hesitate"))
+        if negates(&list,at)&&!matches!(next,Some("forget"|"forgetting"|"hesitate"))&&!is_value(&list,at)
             &&!(matches!(word,"keep"|"leave")&&asked.is_some()){
-            guarding=true;
+            negator=word;
+            (guarding,about)=(true,matches!(word,"leave"|"leaving"|"keep"|"keeping"|"skip"|"skipping"));
             // "Hold must not be changed" protects the name just before it.
             let later=(at+1..count).take_while(|&later|part[later]==part[at]).any(&named);
             let modal=at>0&&matches!(list[at-1].plain.as_str(),"must"|"should"|"may"|"is"|"can"|"does"|"do"|"stays"|"stay");
@@ -378,7 +548,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             }
         }
         if UNTOUCHED.contains(&word){
-            if let Some(before)=(0..at).rev().find(|&earlier|named(earlier)){protected[before]=true;}
+            if let Some(before)=(0..at).rev().take_while(|&earlier|part[earlier]==part[at]).find(|&earlier|named(earlier)){protected[before]=true;}
         }
         if ON.contains(&word){asked=Some(true);}else if OFF.contains(&word){asked=Some(false);}
         protected[at]=guarding;
@@ -386,7 +556,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
     }
     for (span,index,_) in &mentions{
         if protected[span.clone()].iter().any(|word|*word){
-            return Reading::Refused(format!("the request says not to change {}",acts[*index].label));
+            return Reading::Refused(format!("{PROTECTED} {}",acts[*index].label));
         }
     }
 
@@ -407,7 +577,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             "given"=>list.get(at+1).is_some_and(|next|next.plain=="that"),
             other=>CONDITIONS.contains(&other),
         };
-        if conditional&&(changes||!matches!(word,"whether"|"before"|"after")){
+        if conditional&&!prohibitions&&(changes||!matches!(word,"whether"|"before"|"after")){
             return Reading::Refused(format!("\"{word}\" makes this depend on something that was not checked"));
         }
     }
@@ -422,7 +592,7 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
                 .last().map(|at|ON.contains(&list[at].plain.as_str()));
             match (after,before){
                 (Some(asked),_)|(None,Some(asked)) if asked!=wanted=>
-                    return Reading::Refused(format!("the request asks for the opposite state of {}",act.label)),
+                    return Reading::Refused(format!("{OPPOSITE} {}",act.label)),
                 (None,None)=>open.push(format!("the state of {}",act.label)),
                 _=>{}
             }
@@ -470,7 +640,13 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             continue;
         }
         let negates=list.get(at+1).is_some_and(|next|protected[at+1]&&NEGATORS.contains(&next.plain.as_str()));
-        if named(at)||protected[at]||negates||UNTOUCHED.contains(&word)||glue(word)||scope.iter().any(|name|name==word)
+        // "And submit it" asks for a step, also where the title says "Submit".
+        let step=ACTIONS.contains(&word)&&(at==0||list[at-1].ends||CONNECTORS.contains(&list[at-1].plain.as_str())||matches!(list[at-1].plain.as_str(),"please"|"to"));
+        // "And copy it" is one more step for something that was handled already.
+        let more=at>0&&CONNECTORS.contains(&list[at-1].plain.as_str())&&!protected[at]&&!named(at)&&list.get(at+1).is_some_and(|next|matches!(next.plain.as_str(),"it"|"this"|"that"|"them"|"both"))
+            &&(verb(word)||ON.contains(&word)||OFF.contains(&word))&&!matches!(word,"put"|"enter"|"type"|"write"|"insert"|"add"|"paste"|"tell"|"show"|"read"|"say");
+        if more{open.push(word.to_owned());at+=1;continue;}
+        if named(at)||protected[at]||negates||UNTOUCHED.contains(&word)||is_value(&list,at)||glue(word)&&(word!="both"||acts.len()>1)||!step&&scope.iter().any(|name|name==word)
             ||acts.iter().any(|act|explains(act.kind,word)){
             // "the customer Asha Rao": a noun between an article and a handled name.
             if ARTICLES.contains(&word)&&!named(at){
@@ -485,8 +661,9 @@ pub(super) fn account(clause:&str,acts:&[Act<'_>],live:&[&str],context:&[&str])-
             continue;
         }
         let from=at;
+        at+=1;
         while at<count&&!named(at)&&!protected[at]&&!glue(&list[at].plain)&&!acts.iter().any(|act|explains(act.kind,&list[at].plain))
-            &&!scope.contains(&list[at].plain)&&(at==from||!list[at-1].ends){at+=1;}
+            &&!scope.contains(&list[at].plain)&&!list[at-1].ends{at+=1;}
         open.push(clause[list[from].start..list[at-1].end].trim_matches(|c:char|!c.is_alphanumeric()).to_owned());
     }
     // An existence check answers only a question about existence.
@@ -515,11 +692,45 @@ mod tests{
     #[test]
     fn telugu_script_names_english_controls(){
         for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Note"),("నోట్ప్యాడ్ ఓపెన్ చేసి నా షాపింగ్ లిస్ట్ రాయి.","Notepad"),("కాలిక్యులేటర్ ఓపెన్ చెయ్","Calculator"),("ఎక్సెల్లో పెట్టు","Excel"),
-            ("క్రోమ్ ఓపెన్ చెయ్యి","Chrome"),("సేవ్ నొక్కు","Save"),("డాక్యుమెంట్ని సేవ్ చెయ్","Document"),("సెట్టింగ్స్ చూపించు","Settings")]{assert!(names(said,name),"{said} / {name}");}
-        assert!(states("కాదు, నోట్లో బ్రెడ్ అని పెట్టు","bread"));
-        for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Name"),("నోట్లో మిల్క్ అని టైప్ చెయ్.","Delete"),("నాతో మాట్లాడు","Note"),("నీటి గురించి రాయి","Note"),("put milk in Note","Nut")]{assert!(!names(said,name),"{said} / {name}");}
+            ("క్రోమ్ ఓపెన్ చెయ్యి","Chrome"),("సేవ్ నొక్కు","Save"),("డాక్యుమెంట్ని సేవ్ చెయ్","Document"),("సెట్టింగ్స్ చూపించు","Settings")]{assert!(heard(said,name)&&!names(said,name),"{said} / {name}");}
+        for (said,name) in [("నోట్లో మిల్క్ అని టైప్ చెయ్.","Name"),("నోట్లో మిల్క్ అని టైప్ చెయ్.","Delete"),("నాతో మాట్లాడు","Note"),("నీటి గురించి రాయి","Note"),("put milk in Note","Nut")]{assert!(!heard(said,name),"{said} / {name}");}
         assert!(sounds_like("మిల్క్","milk")&&sounds_like("milk","మిల్క్")&&!sounds_like("milk","మిల్క్ బ్రెడ్")&&!sounds_like("milk","silk"));
-        assert!(conditional("నోట్ ఖాళీగా ఉంటే మిల్క్ అని రాయి")&&!conditional("నోట్లో మిల్క్ అని టైప్ చెయ్."));
+        assert!(depends("నోట్ ఖాళీగా ఉంటే మిల్క్ అని రాయి")&&!depends("నోట్లో మిల్క్ అని టైప్ చెయ్."));
+    }
+
+    #[test]
+    fn text_to_write_names_no_control(){
+        for (said,name) in [("write press Sort now in Note","Sort"),("Type \"then press Sort\" in Note","Sort"),("put Hold is late in Note","Hold")]{assert!(!asks_for(said,name,&[]),"{said}");}
+        for (said,name) in [("write hello in Note, then press Sort","Sort"),("press \"Sort\"","Sort"),("put Hold on","Hold"),("add a row","Add row"),("put milk in Note","Note"),("enter Ravi under Name","Name")]{assert!(asks_for(said,name,&[]),"{said}");}
+        // What was really written is known, however it was asked for.
+        assert!(!asks_for("Note should be press Sort now","Sort",&["press Sort now"]));
+    }
+
+    #[test]
+    fn a_dont_reaches_as_far_as_it_is_meant(){
+        for said in ["Never ever, whatever happens, click Sort","don't, under any circumstances, press Sort","please don't, for heaven's sake, press Sort","tidy up, hands off Sort","press everything except Sort","stay away from Sort","do not press Sort, please"]{
+            assert!(forbids(said,&act(Kind::Press,"Sort")).is_some(),"{said}");
+        }
+        assert!(forbids("if Status is Ready, do not turn Hold on",&state("Hold",true)).is_some());
+        assert!(forbids("put milk in Note, leave Hold unchanged and save it",&act(Kind::Put,"Note")).is_none());
+        assert!(limits("Note lo milk rayi, Sort nokkoddu").perhaps.contains("sort")&&!limits("Note lo milk rayi, Sort nokkoddu").perhaps.contains("note"));
+        assert!(forbids("don't touch Hold, press Sort",&act(Kind::Press,"Sort")).is_none());
+        for said in ["don't click any button","put milk in Note without touching the address","note marchoddu","nokkaku","నోట్ మార్చకు","ముట్టుకోవద్దు","leave the rest alone"]{assert!(limits(said).negated,"{said}");}
+        for said in ["put milk in Note","don't forget to press Sort","set Sleep to Never and press Apply","నోట్కు మిల్క్ అని రాయి","నోట్లో మిల్క్ అని టైప్ చెయ్."]{assert_eq!(limits(said),Limits::default(),"{said}");}
+        for said in ["put milk in Note and nothing else","put milk in Note only","write milk, nothing more","leave everything else as it is","Note matrame marchu"]{assert!(limits(said).narrowed,"{said}");}
+        assert!(limits("don't touch the address").guarded.contains("address")&&!limits("don't touch Hold, put milk in Note").guarded.contains("milk"));
+        assert!(forbids("set Sleep to Never and press Save changes",&act(Kind::Press,"Save changes")).is_none());
+    }
+
+    #[test]
+    fn a_title_or_a_dont_explains_no_other_step(){
+        let title=["Submit form"];
+        for said in ["Put amber 9 in Parcel note and copy it","Put amber 9 in Parcel note, then clear it","Put amber 9 in Parcel note and submit","Put amber 9 in Parcel note, leave Urgent unchanged and submit the form","Put amber 9 in both Parcel note"]{
+            assert!(matches!(account(said,&[put("Parcel note","amber 9")],&LIVE,&title),Reading::Open(_)),"{said}");
+        }
+        assert_eq!(account("Put amber 9 in Parcel note, do not touch Urgent and delete the draft",&[put("Parcel note","amber 9")],&["Urgent","Delete draft"],&[]),Reading::Missing("Delete draft".into()));
+        assert!(matches!(account("Tick Urgent, then untick it",&[state("Urgent",true)],&LIVE,&[]),Reading::Open(_)));
+        assert_eq!(account("Put amber 9 in Parcel note and do not change Urgent or submit",&[put("Parcel note","amber 9")],&LIVE,&title),Reading::Full);
     }
 
     #[test]

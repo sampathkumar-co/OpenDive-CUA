@@ -27,9 +27,10 @@ unsafe extern "system" fn collect(hwnd:Hwnd,param:isize)->i32{
     if thread==0||pid==0{ctx.unstable=true;return 1;}
     let mut title=[0u16;513];
     let mut class=[0u16;257];
-    let title_len=GetWindowTextW(hwnd,title.as_mut_ptr(),title.len() as i32);
+    // Only the start of a very long title counts. It does not stop work in other windows.
+    let title_len=GetWindowTextW(hwnd,title.as_mut_ptr(),title.len() as i32).min(511);
     let class_len=GetClassNameW(hwnd,class.as_mut_ptr(),class.len() as i32);
-    if title_len<0||class_len<=0||title_len as usize>=title.len()-1||class_len as usize>=class.len()-1{
+    if title_len<0||class_len<=0||class_len as usize>=class.len()-1{
         ctx.unstable=true;return 1;
     }
     let mut after=0;

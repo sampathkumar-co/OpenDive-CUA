@@ -1362,6 +1362,10 @@ pub(super) struct WindowSurface{
     cancel:Cancel,worker:Option<worker::PersistentDesktop>,
     place:Option<(Window,u64)>,known:BTreeSet<u64>,hosted:Option<HostedScope>,
     spots:Vec<Spot>,system:bool,
+    /// Controls of the window that have no name, so that nobody can ask for them.
+    nameless:usize,
+    /// The window that had the keyboard before Live began, to give it back.
+    keyboard:Option<u64>,
     /// The program behind the window, and the one that Live itself is run from.
     app:Option<super::app_access::App>,operator:Option<u32>,
     /// Choices of drop-downs that were opened, by control.
@@ -1384,7 +1388,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1414,17 +1418,31 @@ impl WindowSurface{
         ensure!(identity["verified"]==true&&identity["window"]==json!(window),"window identity changed");
         let epoch=identity["root_process_created"].as_u64().filter(|created|*created>0).context("missing window identity")?;
         // Programs that set up the computer itself. A change there always asks.
-        self.system=identity["image_name"].as_str().is_some_and(|name|["systemsettings.exe","control.exe","mmc.exe","regedit.exe","rundll32.exe","msconfig.exe","taskmgr.exe","useraccountcontrolsettings.exe"]
-            .iter().any(|known|name.eq_ignore_ascii_case(known)));
-        self.app=Some(super::app_access::App::new(identity["app_id"].as_str(),identity["image_path"].as_str().context("missing program path")?,&window.name));
+        let app=super::app_access::App::new(identity["app_id"].as_str(),identity["image_path"].as_str().context("missing program path")?,&window.name,&window.class);
+        self.system=app.system();
+        self.app=Some(app);
+        // Windows shows nothing of such a program to others, and takes no steps from them.
+        ensure!(identity["elevated"]!=true,"{:?} runs as administrator, and Windows does not let OpenDive use it",window.name);
         Ok((epoch,serde_json::from_value(identity["hosted"].clone())?))
     }
     fn enter(&mut self,window:Window,windows:&[Window])->Result<()>{
-        let (epoch,hosted)=self.identify(&window)?;
+        // A minimised Store program has nothing in its frame until it is shown.
+        let framed=window.class=="ApplicationFrameWindow";
+        if framed{
+            let created=crate::windows_edit::process(window.pid)?.1;
+            let _=self.run(&Action::DesktopWindowRaise{window:window.clone(),process_created:created});
+        }
+        let started=std::time::Instant::now();
+        let (epoch,hosted)=loop{
+            match self.identify(&window){
+                Err(_) if framed&&started.elapsed()<std::time::Duration::from_millis(2500)=>{self.cancel.check()?;std::thread::sleep(std::time::Duration::from_millis(100));}
+                found=>break found?,
+            }
+        };
         self.known=windows.iter().map(|w|w.handle).filter(|handle|*handle!=window.handle).collect();
         self.note(&window,epoch,None);
         // What is covered may not be described. If this fails, the look itself decides.
-        let _=self.run(&Action::DesktopWindowRaise{window:window.clone(),process_created:epoch});
+        if !framed{let _=self.run(&Action::DesktopWindowRaise{window:window.clone(),process_created:epoch});}
         self.cancel.check()?;
         (self.place,self.hosted)=(Some((window,epoch)),hosted);
         Ok(())
@@ -1432,7 +1450,8 @@ impl WindowSurface{
     /// Remember a window, and what it is called.
     fn note(&mut self,window:&Window,epoch:u64,name:Option<&str>){
         let mut names=self.visited.iter().position(|(known,created,_)|known.handle==window.handle&&known.pid==window.pid&&*created==epoch).map(|at|self.visited.remove(at).2).unwrap_or_default();
-        for name in [Some(window.name.as_str()),self.app.as_ref().map(|app|app.name.as_str()),name].into_iter().flatten(){if !names.iter().any(|known|known==name){names.push(name.to_owned());}}
+        // The title is chosen by whatever is open there, so it does not count as a name.
+        for name in [self.app.as_ref().map(|app|app.name.as_str()),name].into_iter().flatten(){if !names.iter().any(|known|known==name){names.push(name.to_owned());}}
         self.visited.push((window.clone(),epoch,names));
         if self.visited.len()>16{self.visited.remove(0);}
     }
@@ -1441,6 +1460,15 @@ impl WindowSurface{
         let here=self.place.as_ref().map(|(window,_)|window.handle);
         self.visited.iter().rev().filter(|(window,_,names)|Some(window.handle)!=here&&names.iter().any(|known|known.eq_ignore_ascii_case(name)||known.len()>name.len()&&wording::names(known,name)))
             .map(|(window,epoch,_)|(window.clone(),*epoch)).collect()
+    }
+    /// The same by title. That is chosen by whatever is open there, so an installed program of this name comes first.
+    fn recall_title(&mut self,name:&str)->Result<Vec<(Window,u64)>>{
+        let here=self.place.as_ref().map(|(window,_)|window.handle);
+        let found:Vec<_>=self.visited.iter().rev().filter(|(window,_,_)|Some(window.handle)!=here&&wording::names(&window.name,name)).map(|(window,epoch,_)|(window.clone(),*epoch)).collect();
+        if found.is_empty()||crate::app_identity::query_valid(name).is_err(){return Ok(found);}
+        let observed=self.run(&Action::DesktopAppCatalog{query:name.to_owned()})?;
+        let apps:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
+        Ok(if observed["truncated"]!=true&&!apps.iter().any(|app|app.name.eq_ignore_ascii_case(name)||wording::names(&app.name,name)&&app.name.split_whitespace().count()<=name.split_whitespace().count()+1){found}else{vec![]})
     }
     /// Continue in a window that is open already. False if it is gone.
     fn turn_to(&mut self,wanted:&Window,epoch:Option<u64>)->Result<bool>{
@@ -1454,7 +1482,7 @@ impl WindowSurface{
     fn meant(&self,name:&str,found:Vec<Window>)->Result<Window>{
         if let [only]=found.as_slice(){return Ok(only.clone());}
         // What every one of them is called tells none of them apart.
-        let said:Vec<&Window>=found.iter().filter(|window|window.name.split(" - ").next().is_some_and(|title|!title.eq_ignore_ascii_case(name)&&wording::names(&self.said,title.trim_end_matches(['*',' '])))).collect();
+        let said:Vec<&Window>=found.iter().filter(|window|window.name.split(" - ").next().is_some_and(|title|!title.eq_ignore_ascii_case(name)&&wording::heard(&self.said,title.trim_end_matches(['*',' '])))).collect();
         if let [only]=said.as_slice(){return Ok((*only).clone());}
         Err(live::Several(name.to_owned()).into())
     }
@@ -1462,8 +1490,26 @@ impl WindowSurface{
         let Some((window,epoch))=self.place.clone() else{self.spots.clear();return Ok(());};
         let windows=self.windows()?;
         // Windows are listed front to back, so a dialog comes before its owner.
-        let front=windows.iter().find(|w|w.pid==window.pid&&!self.known.contains(&w.handle)&&(w.handle==window.handle||!w.name.is_empty()))
-            .context("the application window was closed")?.clone();
+        let mut front=None;
+        for one in &windows{
+            if one.handle==window.handle{front=Some(one.clone());break;}
+            // A hint that pops up is no window to work in.
+            if one.pid!=window.pid||self.known.contains(&one.handle)||one.name.is_empty()||one.class.to_lowercase().contains("tooltip"){continue;}
+            // All Store programs share the process of their frames.
+            if one.class=="ApplicationFrameWindow"{
+                let used=self.app.as_ref().map(|app|app.id.clone());
+                let other=self.run(&Action::DesktopWindowIdentity{window:one.clone()}).ok()
+                    .and_then(|identity|Some(super::app_access::App::new(identity["app_id"].as_str(),identity["image_path"].as_str()?,"","").id));
+                if other.is_none()||other!=used{self.known.insert(one.handle);continue;}
+            }
+            front=Some(one.clone());break;
+        }
+        let Some(front)=front else{
+            // That can be the result of a step. Nothing is in use then.
+            (self.place,self.hosted,self.app)=(None,None,None);
+            self.spots.clear();
+            return Err(live::Closed.into());
+        };
         if front!=window{
             let (created,hosted)=self.identify(&front)?;
             ensure!(created==epoch,"the application was replaced by another process");
@@ -1474,7 +1520,7 @@ impl WindowSurface{
         for Pictured{handle,words,outcome,..} in &self.pictured{
             if *handle!=front.handle||self.spots.iter().any(|spot|spot.element.sort!=live::Sort::Text&&spot.element.name.eq_ignore_ascii_case(words)){continue;}
             self.spots.push(Spot{element:live::Element{key:format!("{handle}|picture|{words}"),at:self.spots.len(),sort:live::Sort::Button,name:words.clone(),group:String::new(),value:outcome.clone(),
-                on:None,options:vec![],open:None,partial:false,twin:false},target:Target::Picture,press:Default::default()});
+                on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,home:String::new()},target:Target::Picture,press:Default::default()});
         }
         Ok(())
     }
@@ -1495,6 +1541,7 @@ impl WindowSurface{
             outer
         };
         let worded=|text:&str|text.chars().any(char::is_alphabetic)&&valid_label(text);
+        self.nameless=0;
         let labelled:BTreeSet<&str>=rows.iter().filter(|(target,_)|target.role!=50020).map(|(target,_)|target.name.as_str()).collect();
         let framed=rows.iter().any(|(target,_)|target.role==50000&&target.name=="Minimize");
         let fields=rows.iter().filter(|(target,_)|matches!(target.role,50004|50030)).count();
@@ -1506,7 +1553,8 @@ impl WindowSurface{
             // not a field: writing there would rename the thing itself.
             if matches!(target.role,50004|50020){if let Some(entry)=outer.iter().find(|other|matches!(other.role,50007|50024|50029)&&!other.name.is_empty()){
                 let text=row["text"].as_str().unwrap_or_default();
-                if text==entry.name||row["writable"]!=true{
+                // Unless its name is being typed right now.
+                if row["focused"]!=true&&(text==entry.name||row["writable"]!=true){
                     let entry=entry.tree_path.clone();
                     if text.is_empty()||rows.iter().any(|(other,_)|other.tree_path==entry&&other.name.contains(text)){continue;}
                     if let Some(spot)=spots.iter_mut().find(|spot:&&mut Spot|matches!(&spot.target,Target::Uia(target) if target.tree_path==entry)){
@@ -1518,9 +1566,11 @@ impl WindowSurface{
             }}
             let yes=|name:&str|row[name]==true;
             let mut open=row["open"].as_bool();
-            let mut name=target.name.trim().to_owned();
+            // A command may show its shortcut behind a tab.
+            let mut name=target.name.split('\t').next().unwrap_or_default().split(|c:char|c.is_control()).collect::<Vec<_>>().join(" ").trim().to_owned();
             let mut value=row["text"].as_str().map(str::to_owned);
             let (mut on,mut press)=(None,Press::Invoke);
+            let mut technical=false;
             // The arrow and the open list belong to their drop-down, which reads them itself.
             if !matches!(target.role,50004|50020)&&outer.iter().any(|other|other.role==50003){continue;}
             let sort=match target.role{
@@ -1530,20 +1580,22 @@ impl WindowSurface{
                 50002 if row["toggle"].is_boolean()=>{open=None;on=row["toggle"].as_bool();Sort::Switch}
                 50013|50019 if row["selected"].is_boolean()=>{open=None;on=row["selected"].as_bool();Sort::Switch}
                 50007|50024|50029 if row["selected"].is_boolean()||yes("invoke")=>{
-                    (open,on)=(None,row["selected"].as_bool());
-                    if !yes("invoke"){press=Press::Select;}
+                    on=row["selected"].as_bool();
+                    if yes("invoke"){open=None;}else if let Some(open)=open{press=if open{Press::Close}else{Press::Open};}else{press=Press::Select;}
                     Sort::Item
                 }
                 50000 if row["toggle"].is_boolean()&&!yes("invoke")=>{open=None;on=row["toggle"].as_bool();press=Press::Toggle;Sort::Switch}
                 50000 if open.is_some()&&!yes("invoke")=>{press=Press::Open;Sort::Button}
                 50000|50031 if yes("invoke")=>{open=None;Sort::Button}
                 50011 if open.is_some()=>{press=Press::Open;Sort::Menu}
+                // A command with a check mark is a switch.
+                50011 if row["toggle"].is_boolean()=>{on=row["toggle"].as_bool();press=if yes("invoke"){Press::Invoke}else{Press::Toggle};Sort::Switch}
                 50011 if yes("invoke")=>Sort::Menu,
                 50005 if yes("invoke")=>{open=None;Sort::Link}
                 50020=>{
                     // Text inside a control repeats its name, and a caption repeats its field's.
-                    if name.is_empty()||!worded(&target.automation_id)&&(labelled.contains(target.name.as_str())||outer.iter().any(|other|other.name==target.name)){continue;}
-                    name=if worded(&target.automation_id){target.automation_id.clone()}else{String::new()};
+                    if name.is_empty()||outer.iter().any(|other|other.name==target.name)||!worded(&target.automation_id)&&labelled.contains(target.name.as_str()){continue;}
+                    name=if worded(&target.automation_id){technical=true;target.automation_id.clone()}else{String::new()};
                     Sort::Text
                 }
                 _ if row["scroll"].is_number()=>Sort::Area,
@@ -1557,15 +1609,15 @@ impl WindowSurface{
                 if name.is_empty(){name=group.clone();}
                 let at=row["scroll"].as_f64().unwrap_or(-1.0);
                 value=Some(if at<0.0{"more".into()}else{format!("{at:.1}% down")});
-            }else if name.is_empty()&&matches!(target.role,50004|50030){name=if fields==1{"Document text".into()}else if worded(&target.automation_id){target.automation_id.clone()}else{String::new()};}
-            if !name.is_empty()&&!valid_label(&name)||name.is_empty()&&!matches!(sort,Sort::Text|Sort::Area|Sort::Field){continue;}
+            }else if name.is_empty()&&matches!(target.role,50004|50030){name=if let Some(list)=outer.first().filter(|other|other.role==50003&&worded(&other.name)){list.name.clone()}else if row["focused"]==true&&outer.first().is_some_and(|other|matches!(other.role,50007|50008|50023|50024|50028|50029)){"Name being typed".into()}else if fields==1{"Document text".into()}else if worded(&target.automation_id){technical=true;target.automation_id.clone()}else{String::new()};}
+            if name.is_empty()&&!matches!(sort,Sort::Text|Sort::Area|Sort::Field){self.nameless+=1;continue;}
             let base=format!("{}|{}|{}|{group}|{name}",root.handle,target.role,target.automation_id);
             let count=nth.entry(base.clone()).or_insert(0usize);*count+=1;
             let key=format!("{base}|{count}");
             let options=self.choices.get(&key).cloned().unwrap_or_default();
             if yes("unread"){unread.push(spots.len());}
             let target=target.clone();
-            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin")},target:Target::Uia(target),press});
+            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin"),technical,private:false,home:String::new()},target:Target::Uia(target),press});
         }
         // Text beyond the length of one observation is read by itself.
         for at in unread{
@@ -1590,7 +1642,7 @@ impl WindowSurface{
         ensure!(read["verified"]==true,"unverified document text");
         let sort=if target.read_only{live::Sort::Text}else{live::Sort::Field};
         spots.push(Spot{element:live::Element{key:format!("{}|document|{}",window.handle,target.handle),at:spots.len(),sort,name:"Document text".into(),group:String::new(),
-            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false},
+            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false,technical:false,private:false,home:String::new()},
             target:Target::Document(target.clone()),press:Default::default()});
         Ok(())
     }
@@ -1616,9 +1668,10 @@ impl WindowSurface{
 #[cfg(windows)]
 impl live::Surface for WindowSurface{
     fn place(&self)->String{self.place.as_ref().map_or_else(||"no application is open yet".into(),|(window,_)|format!("window {:?}",window.name))}
+    fn hidden(&self)->usize{self.nameless}
     fn title(&self)->Option<(u64,String)>{self.place.as_ref().map(|(window,_)|(window.handle,window.name.clone()))}
     fn can_open(&self)->bool{true}
-    fn focus(&mut self,said:&str){self.said=said.to_owned();}
+    fn focus(&mut self,said:&str){self.said=said.to_owned();self.keyboard=self.keyboard.or_else(crate::windows_apps::keyboard);}
     fn can_spot(&self)->bool{self.place.is_some()&&self.hosted.is_none()}
     fn spot_words(&mut self,words:&str,ask:&dyn Fn(&str)->Result<()>)->Result<Result<()>>{
         use super::picture;
@@ -1668,7 +1721,7 @@ impl live::Surface for WindowSurface{
             None=>"it was found only by how it looks".into(),
         })
     }
-    fn knows(&self,name:&str)->bool{!self.recall(name).is_empty()}
+    fn knows(&mut self,name:&str)->bool{!self.recall(name).is_empty()||self.recall_title(name).is_ok_and(|found|!found.is_empty())}
     fn revisit(&mut self,element:&live::Element)->Result<bool>{
         let handle=element.key.split('|').next().and_then(|handle|handle.parse::<u64>().ok());
         let here=|place:&Option<(Window,u64)>,hosted:&Option<HostedScope>|place.as_ref().is_some_and(|(window,_)|Some(window.handle)==handle)||hosted.as_ref().is_some_and(|scope|Some(scope.child.handle)==handle);
@@ -1682,6 +1735,7 @@ impl live::Surface for WindowSurface{
     }
     fn open(&mut self,name:&str,ask:&dyn Fn(&str)->Result<()>)->Result<()>{
         for (window,epoch) in self.recall(name){if self.turn_to(&window,Some(epoch))?{return Ok(());}}
+        for (window,epoch) in self.recall_title(name)?{if self.turn_to(&window,Some(epoch))?{return Ok(());}}
         crate::app_identity::query_valid(name)?;
         ask(&format!("Look for this application among the open windows and in the Start menu? {}",crate::approval::display_json(&name)?))?;
         let observed=self.run(&Action::DesktopAppCatalog{query:name.to_owned()})?;
@@ -1698,16 +1752,22 @@ impl live::Surface for WindowSurface{
             let here=self.place.as_ref().map(|(window,_)|window.handle);
             let mut found=vec![];
             let operator=self.operator;
-            for window in windows.iter().filter(|w|!w.name.is_empty()&&Some(w.handle)!=here&&operator!=Some(w.pid)){
+            for window in windows.iter().filter(|w|!w.name.is_empty()&&w.class!="Windows.UI.Core.CoreWindow"&&Some(w.handle)!=here&&operator!=Some(w.pid)){
                 let fits=match (&program,chosen){
                     (Some(path),_)=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["image_path"].as_str()==Some(path.as_str())),
                     (None,Some(at))=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["app_id"].as_str()==Some(apps[at].app_id.as_str())),
                     // Not an application: part of the title of an open window.
                     (None,None)=>wording::names(&window.name,name),
-                };
+                }||window.class=="ApplicationFrameWindow"&&chosen.is_some_and(|at|apps[at].name==window.name)&&self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_err();
                 if fits{found.push(window.clone());}
             }
-            if !found.is_empty(){let window=self.meant(name,found)?;ensure!(self.turn_to(&window,None)?,"that window was closed");self.called(name);return Ok(());}
+            if !found.is_empty(){
+                let window=self.meant(name,found)?;
+                ensure!(self.turn_to(&window,None)?,"that window was closed");
+                // A minimised Store program was known only by its title until now.
+                ensure!(window.class!="ApplicationFrameWindow"||chosen.is_none_or(|at|self.app.as_ref().is_some_and(|app|app.id==format!("package:{}",apps[at].app_id))),"this window belongs to another program");
+                self.called(name);return Ok(());
+            }
         }
         if let (Some(at),Some(_))=(chosen,&program){
             let action=Action::DesktopAppOpen{app:apps[at].clone()};
@@ -1753,6 +1813,8 @@ impl live::Surface for WindowSurface{
                 Some(found)=>found,
                 None=>super::picture::find(&mut |action|self.run(action),&super::picture::read_here,&scope,&element.name)?,
             };
+            // Finding it takes a while. What was said meanwhile comes first.
+            ensure!(!crate::approval::inbox::waiting(),"you said something before it was pressed");
             let found=super::picture::press(&mut |action|self.run(action),&scope,found)?;
             let mut seen=super::picture::Difference::None;
             for _ in 0..8{
@@ -1775,14 +1837,14 @@ impl live::Surface for WindowSurface{
         let text=if text.contains(['\n','\r']){text.replace("\r\n","\n").replace('\r',"\n").replace('\n',"\r\n")}else{text};
         let short=|text:&str|text.encode_utf16().count()<=2048&&!text.contains(['\n','\r']);
         let action=match (what,&spot.target){
-            (live::Do::Set(_)|live::Do::Append(_)|live::Do::Swap(..),Target::Uia(target)|Target::DocumentValue(target))=>if target.role==50004&&short(&before)&&short(&text){
+            (live::Do::Set(_)|live::Do::Append(_)|live::Do::Swap(..),Target::Uia(target)|Target::DocumentValue(target))=>if target.role==50004&&target.native_handle.is_none()&&short(&before)&&short(&text){
                 Action::DesktopUiaSetValue{target:target.clone(),expected:before,value:text,expected_after:None}
             }else{Action::DesktopUiaWriteText{target:target.clone(),expected:before,value:text}},
             (live::Do::Set(_)|live::Do::Append(_)|live::Do::Swap(..),Target::Document(target))=>Action::DesktopNativeDocumentReplace{target:target.clone(),expected:before,value:text,allow_format_loss:false},
             (live::Do::Turn(on),Target::Uia(target)) if target.role==50002=>Action::DesktopUiaToggle{target:target.clone(),expected:element.on==Some(true),value:*on},
             (live::Do::Turn(true),Target::Uia(target)) if matches!(target.role,50013|50019)=>Action::DesktopUiaSelect{target:target.clone()},
             (live::Do::Turn(true),Target::Uia(target)) if element.sort==live::Sort::Item=>Action::DesktopUiaPress{target:target.clone(),how:crate::semantic::UiaPress::Select},
-            (live::Do::Turn(_),Target::Uia(target)) if spot.press==crate::semantic::UiaPress::Toggle=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
+            (live::Do::Turn(_),Target::Uia(target)) if spot.press==crate::semantic::UiaPress::Toggle||target.role==50011=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
             (live::Do::Choose(choice),Target::Uia(target))=>Action::DesktopUiaChoose{target:target.clone(),value:Some(choice.clone())},
             (live::Do::Enter,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:crate::semantic::UiaPress::Enter},
             (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
@@ -1807,12 +1869,31 @@ impl live::Surface for WindowSurface{
     fn tidy(&mut self){
         // The outermost menu closes everything it opened.
         let open=|spot:&&Spot|spot.element.open==Some(true)&&spot.element.sort==live::Sort::Menu;
+        // After a stop this still has a moment of its own.
+        let stopped=self.cancel.check().is_err().then(||{self.worker=None;std::mem::take(&mut self.cancel)});
+        if stopped.is_some()||self.spots.iter().any(|spot|open(&spot))||self.place.as_ref().is_some_and(|(window,_)|popup(window)){self.close_menus();}
+        if let Some(stopped)=stopped{self.cancel=stopped;self.worker=None;}
+        // The keyboard goes back to the program the user was in.
+        if let (Some(before),Some((window,_)))=(self.keyboard.take(),&self.place){crate::windows_apps::give_back(before,window.pid);}
+    }
+    fn system(&self)->bool{self.system}
+    fn app(&self)->Option<super::app_access::App>{self.app.clone()}
+}
+#[cfg(windows)]
+fn popup(window:&Window)->bool{let class=window.class.to_lowercase();class.contains("popup")||class.contains("flyout")||class=="#32768"}
+#[cfg(windows)]
+impl WindowSurface{
+    fn close_menus(&mut self){
+        let open=|spot:&&Spot|spot.element.open==Some(true)&&spot.element.sort==live::Sort::Menu;
+        // The command that opened a menu may be in the window under it.
+        if let Some((window,_))=self.place.clone().filter(|(window,_)|popup(window)){
+            let under=self.visited.iter().rev().find(|(other,_,_)|other.pid==window.pid&&other.handle!=window.handle).map(|(other,epoch,_)|(other.clone(),*epoch));
+            if let Some(under)=under{self.known.insert(window.handle);self.place=Some(under);}
+        }
         if self.look().is_err(){return;}
         let first=self.spots.iter().filter(open).filter_map(|spot|match &spot.target{Target::Uia(target)=>Some(target.clone()),_=>None}).min_by_key(|target|target.tree_path.as_ref().map_or(0,Vec::len));
         if let Some(target)=first{let _=self.run(&Action::DesktopUiaPress{target,how:crate::semantic::UiaPress::Close});}
     }
-    fn system(&self)->bool{self.system}
-    fn app(&self)->Option<super::app_access::App>{self.app.clone()}
 }
 
 #[cfg(test)]

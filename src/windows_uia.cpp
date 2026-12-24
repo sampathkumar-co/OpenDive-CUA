@@ -550,6 +550,8 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 start=Clock::now();
                 need(SendMessageTimeoutW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(v.p),flags,500,&accepted)
                      && accepted,"native edit failed or timed out");
+                // The application is to know that there is something to save.
+                DWORD_PTR marked=0;(void)SendMessageTimeoutW(edit,EM_SETMODIFY,TRUE,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&marked);
             }else{
                 start=Clock::now();hr(p->SetValue(v.p),"set value failed");
             }
@@ -1849,7 +1851,7 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
             UIA_NamePropertyId,UIA_AutomationIdPropertyId,UIA_NativeWindowHandlePropertyId,UIA_IsInvokePatternAvailablePropertyId,
             UIA_IsTogglePatternAvailablePropertyId,UIA_ToggleToggleStatePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId,
             UIA_IsSelectionItemPatternAvailablePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_IsScrollPatternAvailablePropertyId,
-            UIA_ScrollVerticallyScrollablePropertyId,UIA_ScrollVerticalScrollPercentPropertyId,UIA_IsTextPatternAvailablePropertyId})hr(cache->AddProperty(id),"cache property");
+            UIA_ScrollVerticallyScrollablePropertyId,UIA_ScrollVerticalScrollPercentPropertyId,UIA_IsTextPatternAvailablePropertyId,UIA_HasKeyboardFocusPropertyId,UIA_LegacyIAccessibleStatePropertyId})hr(cache->AddProperty(id),"cache property");
         ComPtr<IUIAutomationElement> top,root;hr(u->ElementFromHandle(window,top.GetAddressOf()),"survey root");
         hr(top->BuildUpdatedCache(cache.Get(),root.GetAddressOf()),"survey snapshot");need(bool(root),"empty survey");
         struct Spot{ComPtr<IUIAutomationElement> e;std::vector<uint32_t> path;};
@@ -1896,6 +1898,7 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
             if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){++*omitted;continue;}
             if(number(e,UIA_NativeWindowHandlePropertyId,0)!=0)n.hwnd=physical_handle(window,pid,e);
             if(number(e,UIA_IsInvokePatternAvailablePropertyId,0)==1)n.flags|=16;
+            if(number(e,UIA_HasKeyboardFocusPropertyId,0)==1)n.capabilities|=16;
             if(area){n.capabilities|=4;n.scroll_v=number(e,UIA_ScrollVerticalScrollPercentPropertyId,-1);}
             if(number(e,UIA_IsExpandCollapsePatternAvailablePropertyId,0)==1){
                 const auto state=int(number(e,UIA_ExpandCollapseExpandCollapseStatePropertyId,ExpandCollapseState_LeafNode));
@@ -1910,6 +1913,8 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
                 bool open=false;if(!(n.capabilities&8)&&mapped_combo_state(e,pid,open)){n.capabilities|=8;n.expand_state=open?1:0;}
             }else if(role==50020){std::memcpy(n.value,n.name,sizeof(n.name));n.flags|=8;}
             else if(number(e,UIA_IsSelectionItemPatternAvailablePropertyId,0)==1&&role!=50000){n.flags|=32;n.value[0]=number(e,UIA_SelectionItemIsSelectedPropertyId,0)==1?'1':'0';}
+            // Classic menus tell of a check mark only this way, and nothing while there is none.
+            else if(role==50011&&(int(number(e,UIA_LegacyIAccessibleStatePropertyId,0))&STATE_SYSTEM_CHECKED)){n.flags|=4;n.value[0]='1';}
             else if(number(e,UIA_IsTogglePatternAvailablePropertyId,0)==1){
                 const auto state=int(number(e,UIA_ToggleToggleStatePropertyId,ToggleState_Indeterminate));
                 if(state!=ToggleState_Indeterminate){n.flags|=4;n.value[0]=state==ToggleState_On?'1':'0';}
@@ -2038,11 +2043,12 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
         auto lines=[](const uint16_t* p,size_t n){std::vector<uint16_t> r;for(size_t i=0;i<n;++i){if(p[i]==13){r.push_back(10);if(i+1<n&&p[i+1]==10)++i;}else r.push_back(p[i]);}return r;};
         Bstr text;text.p=SysAllocStringLen(reinterpret_cast<const wchar_t*>(value),value_n);need(text.p!=nullptr,"allocate text");
         phase="write";
-        // Setting the text of a classic box with several lines tells the application
-        // nothing, so it would not know that there is something to save. Replace the
+        // Setting the text of a classic box does not mark it as changed, so the
+        // application would close it without asking to save. Replace the
         // text the way typing does. That also keeps Undo.
         UIA_HWND h=nullptr;wchar_t cls[64]{};DWORD_PTR done=0;(void)t.e->get_CurrentNativeWindowHandle(&h);auto box=reinterpret_cast<HWND>(h);
-        if(box&&child_hwnd(root,pid,box)&&RealGetWindowClassW(box,cls,64)&&_wcsicmp(cls,L"Edit")==0&&(GetWindowLongPtrW(box,GWL_STYLE)&ES_MULTILINE)){
+        if(box&&child_hwnd(root,pid,box)&&RealGetWindowClassW(box,cls,64)&&(_wcsicmp(cls,L"Edit")==0||_wcsnicmp(cls,L"RichEdit",8)==0)){
+            need(!(GetWindowLongPtrW(box,GWL_STYLE)&(ES_READONLY|ES_PASSWORD)),"this field is protected");
             auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
             need(ask(EM_SETSEL,0,-1)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(text.p)),"the field did not take the text; outcome uncertain");
         }else hr(v->SetValue(text.p),"the field refused the text");

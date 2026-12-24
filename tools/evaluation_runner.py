@@ -137,10 +137,21 @@ public static class Fixture {
                         parent = found;
                     }
                     string leaf = path[path.Length - 1];
+                    // A command with a check mark: "~" is off and "~*" is on.
+                    if (leaf.StartsWith("~")) {
+                        var mark = parent; string shown = leaf.TrimStart('~', '*'); mark.Text = shown; mark.Checked = leaf.StartsWith("~*"); mark.CheckOnClick = true;
+                        mark.CheckedChanged += (sender, e) => Report(shown, mark.Checked ? "true" : "false");
+                        continue;
+                    }
                     parent.Click += (sender, e) => { Report(leaf, "pressed"); if (state != null) state.Text = leaf + " chosen"; };
                 }
                 bar.Items.Add(menu);
                 top -= 34;
+            } else if (args[i] == "typed") {
+                var box = new ComboBox { Left = 160, Top = top, Width = 260, AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDown };
+                foreach (string choice in value.Split('|')) box.Items.Add(choice);
+                box.TextChanged += (sender, e) => Report(label, box.Text);
+                form.Controls.Add(box);
             } else if (args[i] == "link") {
                 var link = new LinkLabel { Left = 15, Top = top, AutoSize = true, Text = label };
                 link.LinkClicked += (sender, e) => { Report(label, "pressed"); if (value != "") state.Text = value; };
@@ -311,9 +322,31 @@ public static class Fixture {
                         parent = found;
                     }
                     string leaf = path[path.Length - 1];
+                    if (leaf.StartsWith("~")) {
+                        var mark = parent; string shown = leaf.TrimStart('~', '*'); mark.Header = shown; mark.IsCheckable = true; mark.IsChecked = leaf.StartsWith("~*");
+                        mark.Checked += (sender, e) => Report(shown, "true");
+                        mark.Unchecked += (sender, e) => Report(shown, "false");
+                        continue;
+                    }
                     parent.Click += (sender, e) => { Report(leaf, "pressed"); Shown(leaf + " chosen"); };
                 }
                 bar.Items.Add(menu);
+            } else if (args[i] == "tree") {
+                var tree = new TreeView { Height = 90 };
+                foreach (string item in value.Split('|')) {
+                    string[] path = item.Split('>');
+                    TreeViewItem node = null;
+                    foreach (TreeViewItem old in tree.Items) if ((string)old.Header == path[0]) node = old;
+                    if (node == null) { node = new TreeViewItem { Header = path[0] }; tree.Items.Add(node); }
+                    if (path.Length > 1) node.Items.Add(new TreeViewItem { Header = path[1] });
+                    if (path.Length > 1 && node.Items.Count == 1) { string name = path[0]; node.Expanded += (sender, e) => Report(name, "expanded"); node.Collapsed += (sender, e) => Report(name, "collapsed"); }
+                }
+                Row(rows, label, tree);
+            } else if (args[i] == "typed") {
+                var box = new ComboBox { IsEditable = true };
+                foreach (string choice in value.Split('|')) box.Items.Add(choice);
+                box.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((sender, e) => Report(label, box.Text)));
+                Row(rows, label, box);
             } else if (args[i] == "link") {
                 var link = new Hyperlink(new Run(label));
                 link.Click += (sender, e) => { Report(label, "pressed"); Shown(value); };

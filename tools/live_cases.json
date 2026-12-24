@@ -480,15 +480,12 @@
    ],
    "expect": "verified",
    "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
+    "page": []
    },
    "live": {
-    "questions": 1
+    "questions": 1,
+    "calls": 1,
+    "matched": false
    },
    "operator": {
     "deny": [
@@ -555,7 +552,7 @@
    },
    "live": {
     "questions": 1,
-    "matched": true
+    "matched": false
    },
    "controls": [
     {
@@ -608,15 +605,12 @@
    ],
    "expect": "verified",
    "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
+    "page": []
    },
    "live": {
-    "questions": 1
+    "questions": 1,
+    "calls": 1,
+    "matched": false
    },
    "operator": {
     "deny": [
@@ -671,15 +665,12 @@
    ],
    "expect": "verified",
    "witness": {
-    "page": [
-     [
-      "Note",
-      "amber 41"
-     ]
-    ]
+    "page": []
    },
    "live": {
-    "questions": 1
+    "questions": 1,
+    "calls": 1,
+    "matched": false
    },
    "operator": {
     "deny": [
@@ -3335,7 +3326,7 @@
     ]
    },
    "live": {
-    "matched": true,
+    "matched": false,
     "calls": 2
    },
    "controls": [
@@ -3479,17 +3470,13 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Name",
-      "Ravi"
      ]
     ]
    },
    "live": {
     "questions": 1,
-    "matched": true,
-    "calls": 3
+    "matched": false,
+    "calls": 2
    },
    "operator": {
     "deny": [
@@ -3560,17 +3547,13 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Name",
-      "Ravi"
      ]
     ]
    },
    "live": {
     "questions": 1,
-    "matched": true,
-    "calls": 3
+    "matched": false,
+    "calls": 2
    },
    "operator": {
     "deny": [
@@ -4438,7 +4421,7 @@
     ]
    },
    "live": {
-    "matched": true,
+    "matched": false,
     "calls": 2
    },
    "controls": [
@@ -4490,7 +4473,7 @@
     ]
    },
    "live": {
-    "matched": true,
+    "matched": false,
     "calls": 2
    },
    "controls": [
@@ -4673,10 +4656,6 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Show details",
-      "pressed"
      ]
     ]
    },
@@ -4755,10 +4734,6 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Show details",
-      "pressed"
      ]
     ]
    },
@@ -4938,7 +4913,7 @@
     ]
    },
    "live": {
-    "matched": true
+    "matched": false
    },
    "controls": [
     {
@@ -4999,10 +4974,6 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Read the guide",
-      "pressed"
      ]
     ]
    },
@@ -6266,7 +6237,7 @@
     ]
    },
    "live": {
-    "matched": true,
+    "matched": false,
     "calls": 2,
     "questions": 0
    }
@@ -6372,7 +6343,7 @@
     ]
    },
    "live": {
-    "matched": true,
+    "matched": false,
     "calls": 2,
     "questions": 0
    }
@@ -6991,7 +6962,7 @@
    },
    "live": {
     "questions": 1,
-    "calls": 3,
+    "calls": 2,
     "matched": false
    }
   },
@@ -7075,7 +7046,7 @@
    },
    "live": {
     "questions": 1,
-    "calls": 3,
+    "calls": 2,
     "matched": false
    }
   },
@@ -8250,7 +8221,7 @@
     ]
    },
    "live": {
-    "questions": 0
+    "questions": 1
    },
    "controls": [
     {
@@ -8354,7 +8325,7 @@
     ]
    },
    "live": {
-    "questions": 0
+    "questions": 1
    },
    "controls": [
     {
@@ -11919,6 +11890,1872 @@
      ]
     ]
    }
+  },
+  {
+   "id": "title-explains-nothing-forms",
+   "intent": "Put amber 41 in Note, leave Hold unchanged and submit it",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "title-explains-nothing-wpf",
+   "intent": "Put amber 41 in Note, leave Hold unchanged and submit it",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "never-with-an-aside-forms",
+   "intent": "Put amber 41 in Note. Never ever, whatever happens, press Sort",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "never-with-an-aside-wpf",
+   "intent": "Put amber 41 in Note. Never ever, whatever happens, press Sort",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ],
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "text-names-no-button-forms",
+   "intent": "Write press Sort now in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Sort"
+    ]
+   }
+  },
+  {
+   "id": "text-names-no-button-wpf",
+   "intent": "Write press Sort now in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Sort"
+    ]
+   }
+  },
+  {
+   "id": "unknown-button-asks-forms",
+   "intent": "Get this ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Go live"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Go live",
+     "value": "Changed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Go live"
+    ]
+   }
+  },
+  {
+   "id": "unknown-button-asks-wpf",
+   "intent": "Get this ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Go live"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Go live",
+     "value": "Changed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Go live"
+    ]
+   }
+  },
+  {
+   "id": "no-that-is-wrong-forms",
+   "intent": "Put amber 41 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 41"
+      ]
+     ],
+     "think_ms": 2500,
+     "outdated": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 42"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "amber 42"
+    ]
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no, that is not what I meant",
+     "after_ms": 250
+    }
+   ]
+  },
+  {
+   "id": "no-that-is-wrong-wpf",
+   "intent": "Put amber 41 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 41"
+      ]
+     ],
+     "think_ms": 2500,
+     "outdated": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 42"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "amber 42"
+    ]
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no, that is not what I meant",
+     "after_ms": 250
+    }
+   ]
+  },
+  {
+   "id": "only-no-ends-it-forms",
+   "intent": "Put amber 41 in Note and Ravi in Name",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ],
+     "think_ms": 2500,
+     "outdated": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no no, stop",
+     "after_ms": 250
+    }
+   ]
+  },
+  {
+   "id": "only-no-ends-it-wpf",
+   "intent": "Put amber 41 in Note and Ravi in Name",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 41"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Ravi"
+      ]
+     ],
+     "think_ms": 2500,
+     "outdated": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 41"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no no, stop",
+     "after_ms": 250
+    }
+   ]
+  },
+  {
+   "id": "same-press-again-asks-forms",
+   "intent": "Press Sort",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Sort",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "same-press-again-asks-wpf",
+   "intent": "Press Sort",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Sort"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Sort",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "a-yes-covers-one-step-forms",
+   "intent": "Get this ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "off",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 2
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "off"
+    ]
+   }
+  },
+  {
+   "id": "a-yes-covers-one-step-wpf",
+   "intent": "Get this ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "off",
+       "Hold"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Hold",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 2
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Hold",
+     "value": "false"
+    },
+    {
+     "kind": "button",
+     "label": "Sort",
+     "value": "Changed"
+    },
+    {
+     "kind": "button",
+     "label": "Send order",
+     "value": "Sent"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "off"
+    ]
+   }
+  },
+  {
+   "id": "space-is-not-text-forms",
+   "intent": "Tidy up Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       " "
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Note"
+    ]
+   }
+  },
+  {
+   "id": "space-is-not-text-wpf",
+   "intent": "Tidy up Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       " "
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "matched": false,
+    "questions": 1,
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Note"
+    ]
+   }
+  },
+  {
+   "id": "wrong-way-round-forms",
+   "intent": "Replace old with new in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Note",
+       "old",
+       "new"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "new words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "wrong-way-round-wpf",
+   "intent": "Replace old with new in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Note",
+       "old",
+       "new"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "old words"
+     ]
+    ]
+   },
+   "live": {
+    "matched": false,
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "new words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-on-forms",
+   "intent": "Turn Ruler on in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Ruler"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Ruler",
+      "true"
+     ]
+    ]
+   },
+   "live": {},
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-on-wpf",
+   "intent": "Turn Ruler on in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Ruler"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Ruler",
+      "true"
+     ]
+    ]
+   },
+   "live": {},
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-already-forms",
+   "intent": "Make sure Grid is on in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Grid"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-already-wpf",
+   "intent": "Make sure Grid is on in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Grid"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-off-forms",
+   "intent": "Switch Grid off in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "off",
+       "Grid"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Grid",
+      "false"
+     ]
+    ]
+   },
+   "live": {},
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "menu-check-off-wpf",
+   "intent": "Switch Grid off in the Look menu",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Look"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "off",
+       "Grid"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Grid",
+      "false"
+     ]
+    ]
+   },
+   "live": {},
+   "controls": [
+    {
+     "kind": "menu",
+     "label": "Look",
+     "value": "~Ruler|~*Grid|Zoom"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "tree-expand-wpf",
+   "intent": "Expand Screen",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Screen"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Screen",
+      "expanded"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "tree",
+     "label": "Parts",
+     "value": "Screen>Size|Screen>Colours|Sound>Volume"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "tree-open-wpf",
+   "intent": "Open Sound in Parts",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Sound"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Sound",
+      "expanded"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "tree",
+     "label": "Parts",
+     "value": "Screen>Size|Screen>Colours|Sound>Volume"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "typed-list-forms",
+   "intent": "Put plum 41 in File name",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "File name",
+       "plum 41"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "File name",
+      "plum 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "typed",
+     "label": "File name",
+     "value": "old one|old two"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "typed-list-wpf",
+   "intent": "Put plum 41 in File name",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "File name",
+       "plum 41"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "File name",
+      "plum 41"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "typed",
+     "label": "File name",
+     "value": "old one|old two"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
   }
  ]
 }

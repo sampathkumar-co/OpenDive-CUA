@@ -126,7 +126,7 @@ pub fn set_text(target:&EditTarget,expected:&str,value:&str)->Result<Value>{
     let mut wide:Vec<u16>=value.encode_utf16().collect();wide.push(0);
     root_check(&target.root)?;ensure!(identify(&target.root,h,created)?==*target,"stale edit selector");
     ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"target exited");
-    let start=Instant::now();ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"set text failed");let dispatch=start.elapsed().as_micros();
+    let start=Instant::now();ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"set text failed");let _=send(h,0x00b9,1,0);let dispatch=start.elapsed().as_micros();
     root_check(&target.root)?;ensure!(identify(&target.root,h,created)?==*target,"target changed after dispatch; outcome uncertain");
     ensure!(text(h).map_err(|e|anyhow::anyhow!("edit post-dispatch readback: {e}"))?==value,"independent native readback mismatch");
     Ok(json!({"verified":true,"adapter":"win32_classic_edit","dispatch_us":dispatch,"value":value}))
@@ -201,6 +201,8 @@ pub fn replace_document(t:&crate::semantic::NativeDocumentTarget,expected:&str,v
     ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document process exited");
     let start=Instant::now();
     ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"native document replacement failed; outcome uncertain");
+    // Otherwise the program would close without asking to save.
+    let _=send(h,0x00b9,1,0);
     let done=Instant::now();
     let after=read_document(t).map_err(|e|anyhow::anyhow!("document replacement postcondition unavailable; outcome uncertain: {e}"))?;
     ensure!(after["truncated"]==false&&after["text"].as_str()==Some(value),"document replacement postcondition mismatch; outcome uncertain");

@@ -39,6 +39,12 @@ pub(super) struct Element{
     pub(super) partial:bool,
     /// An equal neighbour exists that the surface cannot tell apart from this.
     pub(super) twin:bool,
+    /// The name is only what programmers call it, so a caption may say more.
+    pub(super) technical:bool,
+    /// Its content is kept on this computer. Decided once, for every use of it.
+    pub(super) private:bool,
+    /// The place where it was used.
+    pub(super) home:String,
 }
 
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -57,6 +63,8 @@ pub(super) trait Surface{
     fn public(&self)->bool{false}
     /// What the user is talking about, in case not everything fits.
     fn focus(&mut self,_said:&str){}
+    /// How many controls here have no name.
+    fn hidden(&self)->usize{0}
     fn observe(&mut self)->Result<Vec<Element>>;
     /// Do one thing to an element of the latest observation. An error means the
     /// outcome is unknown, never that nothing happened.
@@ -82,7 +90,7 @@ pub(super) trait Surface{
     fn doubtful(&self,_element:&Element)->Option<String>{None}
     fn can_spot(&self)->bool{false}
     /// Whether this session already worked in a window that goes by this name.
-    fn knows(&self,_name:&str)->bool{false}
+    fn knows(&mut self,_name:&str)->bool{false}
     /// Go back to the window that holds this control. False if it is gone.
     fn revisit(&mut self,_element:&Element)->Result<bool>{Ok(true)}
 }
@@ -215,27 +223,60 @@ impl LiveReply{
     }
 }
 
+/// Look at the place as it is now. A window that was closed shows nothing more.
+fn look(surface:&mut dyn Surface)->Result<Vec<Element>>{
+    let mut screen=match surface.observe(){Err(error) if error.is::<Closed>()=>vec![],other=>other?};
+    mark_private(&mut screen);
+    Ok(screen)
+}
+
 /// The name of a box suggests that its content is a secret.
 fn secret(name:&str)->bool{
-    let words=parts_of(name);
+    let words:Vec<String>=parts_of(name).into_iter().map(|word|if word.chars().any(char::is_alphabetic){word.trim_matches(|c:char|c.is_ascii_digit()).to_owned()}else{word}).collect();
     let pair=|first:&[&str],second:&[&str]|words.windows(2).any(|two|first.contains(&two[0].as_str())&&second.contains(&two[1].as_str()));
-    words.iter().any(|word|matches!(word.as_str(),"password"|"passwords"|"passcode"|"passphrase"|"passwort"|"kennwort"|"contraseña"|"senha"|"pwd"|"pin"|"mpin"|"upin"|"tpin"|"pincode"|"otp"|"totp"|"cvv"|"cvv2"|"cvc"|"cvc2"|"csc"|"secret"|"secrets"|"apikey"|"token"|"key"|"keys"|"credential"|"credentials"|"mnemonic"))
-        ||pair(&["security","verification","recovery","backup","access","auth","authentication","authenticator","confirmation","login","one","seed","secret","sms"],&["code","codes","phrase","words","time","answer","number"])
-        ||pair(&["mot"],&["de"])&&words.iter().any(|word|word=="passe")
+    let has=|wanted:&[&str]|words.iter().any(|word|wanted.contains(&word.as_str()));
+    has(&["pwd","pin","mpin","upin","tpin","otp","totp","cvv","cvc","csc","secret","secrets","apikey","credential","credentials","mnemonic","contraseña","contrasena","senha","clave","hasło","wachtwoord","heslo","parola","пароль","密码","密碼","パスワード"])
+        ||words.iter().any(|word|["passw","passc","passk","passphr","kennw","authtoken","accesstoken","secretkey","privatekey","accesskey"].iter().any(|stem|word.starts_with(stem)))
+        ||words.len()==1&&matches!(words[0].as_str(),"pass"|"pw"|"key"|"token"|"seed")
+        ||pair(&["security","verification","recovery","backup","access","auth","authentication","authenticator","confirmation","login","otp","seed","secret","sms","private","api","license","licence","product","encryption","signing","master","bearer","session","refresh","personal"],
+            &["code","codes","phrase","words","key","keys","token","tokens","answer"])
+        ||pair(&["memorable"],&["word","answer","information"])||pair(&["digit"],&["code"])||pair(&["one"],&["time"])&&has(&["code","codes","passcode"])||pair(&["mot"],&["de"])&&has(&["passe"])
         ||["పాస్వర్డ్","పిన్","ఓటీపీ","ఓటిపి"].iter().any(|word|name.replace('\u{200c}',"").contains(word))
 }
-/// Whether the content of this one is kept on this computer. A box without a name goes
-/// by the short text right before it.
-fn private(screen:&[Element],element:&Element)->bool{
-    if !matches!(element.sort,Sort::Field|Sort::Text|Sort::Choice){return false;}
-    if secret(&element.name){return true;}
-    // What a caption itself says is no secret. What stands after it is.
-    let plain=element.name.is_empty()||element.name=="Document text";
-    plain&&element.value.as_deref().is_some_and(|value|!secret(value))&&screen.iter().take(element.at).rev().find(|other|other.sort!=Sort::Area)
-        .is_some_and(|before|before.sort==Sort::Text&&[Some(before.name.as_str()),before.value.as_deref()].into_iter().flatten().any(|text|text.chars().count()<=40&&secret(text)))
+/// Decide whose content is kept on this computer. A box without a name of its own goes by
+/// the caption before it, and so do the boxes that follow it: a code may be split over several.
+fn mark_private(screen:&mut [Element]){
+    // In an address, a PIN code is where somebody lives.
+    let postal=screen.iter().any(|element|parts_of(&element.name).iter().any(|word|matches!(word.as_str(),"city"|"district"|"postal"|"street"|"village"|"town")));
+    let hides=|text:&str|secret(text)&&!(postal&&matches!(parts_of(text).join(" ").as_str(),"pin code"|"pincode"|"area pin code"|"postal pin code"));
+    let mut caption=false;
+    let mut shown=0usize;
+    for element in screen.iter_mut().filter(|element|element.sort!=Sort::Area){
+        // A row of a table may show the secret next to its name.
+        let holds=matches!(element.sort,Sort::Field|Sort::Text|Sort::Choice)||element.sort==Sort::Item&&element.value.is_some();
+        let plain=element.sort!=Sort::Item&&(element.name.is_empty()||element.name=="Document text"||element.technical);
+        // What can be written in is never a caption, whatever it says.
+        let says=(element.sort==Sort::Text).then(||[Some(element.name.as_str()),element.value.as_deref()].into_iter().flatten().any(|text|text.chars().count()<=160&&hides(text))).unwrap_or(false);
+        element.private=holds&&(hides(&element.name)&&!(element.sort==Sort::Text&&element.value.as_deref().is_some_and(|value|value==element.name))
+            ||plain&&caption&&!says);
+        if says&&!element.private{
+            // "Your code: 839201" says it all in one.
+            if element.value.as_deref().unwrap_or_default().split(|c:char|!c.is_alphanumeric()&&c!='-').any(|word|word.chars().filter(char::is_ascii_digit).count()>=4){element.private=true;}
+            (caption,shown)=(true,0);
+            continue;
+        }
+        // Other text after the secret, or a box with a name, starts something new.
+        if element.sort==Sort::Text{
+            shown+=1;
+            let spoken=element.value.as_deref().unwrap_or_default().split_whitespace().count()>2;
+            if spoken&&shown>1||!plain{caption=false;}
+            if spoken&&!element.private{caption=false;}
+        // Two captions may stand before two boxes, and Windows then gives the first box the wrong one.
+        }else if !plain&&holds&&!element.private{caption=false;}
+    }
 }
 /// What a question may show of a control.
-fn shown_value(screen:&[Element],element:&Element)->Option<String>{if private(screen,element){element.value.as_ref().map(|_|"(private)".to_owned())}else{element.value.clone()}}
+fn shown_value(element:&Element)->Option<String>{if element.private{element.value.as_ref().map(|_|"(private)".to_owned())}else{element.value.clone()}}
 
 /// The same control in two looks. A position alone may now hold something else.
 fn same(left:&Element,right:&Element)->bool{left.key==right.key&&left.sort==right.sort&&left.name==right.name}
@@ -258,6 +299,13 @@ const WEIGHTY:&[&str]=&["don","send","delete","remove","erase","discard","pay","
 const SAID:&[&str]=&["close","exit","quit","print","download"];
 /// Answers to a question that a program asks. What it asks about decides.
 const AGREEING:&[&str]=&["yes","ok","okay","continue","proceed","y"];
+const KEEPING:&[&str]=&["save","keep","done","as","changes"];
+const COUNTING:&[&str]=&["zero","one","two","three","four","five","six","seven","eight","nine","plus","minus","times","by","multiply","divide","equals","backspace","decimal","separator","point","double"];
+/// Buttons and commands that only start something, count, or change how things look here.
+const HARMLESS:&[&str]=&["calculate","compute","bold","italic","underline","align","left","right","center","centre","select","all","word","wrap","font","size","style","theme","dark","light","mode",
+    "layout","heading","bullet","bullets","options","settings","preferences","properties","tools","actions","new","insert","format","filter","copy","cut","paste","multiply","divide","divided","add","plus","minus","subtract","times","by","equals","percent",
+    "decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
+    "the","of","in","to","and","a","window","panel","sidebar","toolbar","bar","column","columns","row","rows","list","table","grid","sheet","document","text","pane","navigation"];
 /// Presses that only move around or show more.
 const MOVING:&[&str]=&["next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
     "help","zoom","up","down","first","last","page","refresh"];
@@ -274,19 +322,28 @@ fn parts_of(name:&str)->Vec<String>{
     words_of(&spaced)
 }
 fn weighty(name:&str)->bool{parts_of(name).iter().any(|word|WEIGHTY.contains(&word.as_str()))}
-/// An entry with this name or these details starts a program when it is opened.
+/// The same name without characters that nobody sees.
+fn visible(name:&str)->String{
+    name.chars().filter(|c|!matches!(c,'\u{ad}'|'\u{34f}'|'\u{61c}'|'\u{115f}'|'\u{1160}'|'\u{17b4}'|'\u{17b5}'|'\u{180b}'..='\u{180e}'|'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{3164}'|'\u{fe00}'..='\u{fe0f}'|'\u{feff}'|'\u{ffa0}')).collect()
+}
+/// An entry with this name or these details may start a program when it is opened. A kind
+/// of file that is not known to be a document counts as one.
 fn starts_program(element:&Element)->bool{
+    let document=|end:&str|["txt","md","log","csv","tsv","json","xml","yaml","yml","ini","rtf","pdf","doc","docx","odt","xls","xlsx","ods","ppt","pptx","odp","png","jpg","jpeg","gif","bmp","webp","svg","heic","tif","tiff","ico","mp3","wav","m4a","flac","ogg","mp4","mkv","mov","avi","webm","zip","7z","rar","epub","ics","vcf","eml","msg","htm","html","srt","tex"].iter().any(|known|end.eq_ignore_ascii_case(known));
+    let unknown=|text:&str|text.trim().rsplit_once('.').is_some_and(|(name,end)|!name.is_empty()&&(1..=12).contains(&end.len())&&end.chars().all(|c|c.is_ascii_alphanumeric())&&end.chars().any(|c|c.is_ascii_alphabetic())&&!document(end));
+    let kind=|part:&str|part.strip_suffix(" file").is_some_and(|kind|!(document(kind.trim())||matches!(kind.trim(),"text"|"image"|"video"|"audio"|"compressed"|"markdown"|"microsoft excel comma separated values")));
+    if unknown(&element.name)||element.value.as_deref().unwrap_or_default().split(',').any(|part|kind(&part.trim().to_lowercase())||part.to_lowercase().contains("ms-dos")){return true;}
     let ends=|text:&str|text.trim().rsplit_once('.').is_some_and(|(_,end)|["exe","msi","msix","appx","appinstaller","bat","cmd","com","scr","ps1","vbs","vbe","js","jse","wsf","hta","jar","reg","lnk","url","cpl","msc"].iter().any(|known|end.eq_ignore_ascii_case(known)));
     ends(&element.name)||element.value.as_deref().unwrap_or_default().split(',').any(|part|{
         let part=part.trim().to_lowercase();
-        ends(&part)||matches!(part.as_str(),"application"|"shortcut"|"installer")||part.ends_with(" script")||part.ends_with(" script file")||part.ends_with(" batch file")||part.starts_with("windows installer")||part=="registration entries"
+        ends(&part)||matches!(part.as_str(),"application"|"shortcut"|"installer")||part.ends_with(" script")||part.ends_with(" application")||part.ends_with(" shortcut")||part.ends_with(" script file")||part.ends_with(" batch file")||part.starts_with("windows installer")||part=="registration entries"
     })
 }
 /// The place asks something whose answer matters, or asks something that cannot be read.
 fn grave_question(screen:&[Element],place:&str)->bool{
     let texts:Vec<&str>=screen.iter().filter(|element|element.sort==Sort::Text).flat_map(|element|[Some(element.name.as_str()),element.value.as_deref()]).flatten().filter(|text|!text.trim().is_empty()).collect();
     texts.is_empty()||texts.into_iter().chain([place]).any(|text|words_of(text).iter().any(|word|WEIGHTY.contains(&word.as_str())
-        ||matches!(word.as_str(),"deleted"|"removed"|"sent"|"paid"|"lose"|"lost"|"changes"|"charged"|"cost"|"erased"|"replaced"|"overwritten"|"installed"|"published"|"submitted"|"undone"|"undo"|"device"|"license"|"terms"|"exists"|"sending"|"deleting"|"removing"|"installing"|"payments"|"orders")))
+        ||matches!(word.as_str(),"deleted"|"removed"|"sent"|"paid"|"lose"|"lost"|"changes"|"charged"|"cost"|"erased"|"replaced"|"overwritten"|"installed"|"published"|"submitted"|"undone"|"undo"|"device"|"license"|"terms"|"exists"|"sending"|"deleting"|"removing"|"installing"|"payments"|"orders"|"billed"|"bill"|"charge"|"fee"|"card"|"subscription"|"renew"|"renewal"|"upgrade"|"throw"|"thrown"|"goes"|"gone"|"forever")))
 }
 
 fn words_of(name:&str)->Vec<String>{
@@ -297,26 +354,42 @@ fn means_document(intent:&str)->bool{
     words_of(intent).iter().any(|word|matches!(word.as_str(),"document"|"text"|"note"|"file"|"letter"|"page"))
 }
 
+/// The place waits for an answer: anything but reading and moving around may give one.
+fn asks_something(screen:&[Element])->bool{
+    let used=screen.iter().filter(|element|!matches!(element.sort,Sort::Text|Sort::Area)).count();
+    let refuses=screen.iter().any(|element|element.sort==Sort::Button&&parts_of(&element.name).first().is_some_and(|word|matches!(word.as_str(),"no"|"cancel"|"don")));
+    used<=8&&screen.iter().any(|element|element.sort==Sort::Button)&&(refuses||questions(screen).iter().any(|text|text.trim_end().ends_with('?')))
+}
+fn questions(screen:&[Element])->Vec<String>{
+    screen.iter().filter(|element|element.sort==Sort::Text).map(|element|shown_value(element).filter(|text|!text.trim().is_empty()).unwrap_or_else(||element.name.clone())).filter(|text|!text.trim().is_empty()).collect()
+}
+
 /// What a permission depends on besides the step itself.
 struct Setting<'a>{
-    said:&'a [String],public:bool,
+    said:&'a [String],
+    /// Text that was written, or is about to be. It names no control.
+    written:&'a [&'a str],
+    public:bool,
     /// The control's text was shown to the planner only in part.
     truncated:bool,
     /// The only place on screen that takes text.
     only_field:bool,
     /// The control still holds what this session put there.
     own:bool,
-    /// What this session was already allowed to use.
-    earlier:&'a BTreeSet<String>,
-    condition_met:bool,
     /// A program is asking something that matters.
     grave:bool,
+    /// A program is asking something.
+    asks:bool,
     /// There is an equals sign to press, so a lone cross multiplies here.
     sums:bool,
     /// Why more than one thing on screen could be meant.
     unsure:Option<String>,
     system:bool,
+    /// How often this was pressed already for the same request.
+    pressed:usize,
 }
+#[cfg(test)]
+impl<'a> Setting<'a>{fn plain(said:&'a [String])->Self{Self{said,written:&[],public:false,truncated:false,only_field:false,own:false,grave:false,asks:false,sums:false,unsure:None,system:false,pressed:0}}}
 
 /// Why the user may have meant another of these. `names` are all things of the
 /// same kind that could be chosen here, with the chosen one among them.
@@ -332,13 +405,25 @@ fn unsure(said:&[String],names:&[&str],chosen:&str,others:usize)->Option<String>
     (!rivals.is_empty()).then(||format!("{} could be meant as well",rivals.iter().map(|name|format!("{name:?}")).collect::<Vec<_>>().join(", ")))
 }
 
+/// Whether one step may run now. What the user forbade is never asked about, and a
+/// condition is asked about in addition to whatever else has to be asked.
 fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
-    let &Setting{said,public,truncated,only_field,own,earlier,condition_met,grave,sums,ref unsure,system}=setting;
+    let shows=*what==Do::Press&&element.open.is_some();
+    match (decide(setting,element,what),!shows&&wording::depends(&setting.said.join(". "))){
+        (Permit::Go,true)=>Permit::Ask("your request depends on something, so please confirm".into()),
+        (Permit::Ask(reason),true)=>Permit::Ask(format!("{reason}; and your request depends on something")),
+        (permission,_)=>permission,
+    }
+}
+fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
+    let &Setting{said,written,public,truncated,only_field,own,grave,asks,sums,ref unsure,system,pressed}=setting;
     let intent=said.join(". ");
-    let name=element.name.as_str();
+    let clean=visible(&element.name);
+    let name=clean.trim();
+    let field=element.sort==Sort::Field;
     // "Write it in the document" means the one place that takes text.
-    let general=only_field&&element.sort==Sort::Field&&means_document(&intent);
-    let named=!name.is_empty()&&wording::names(&intent,name);
+    let general=only_field&&field&&means_document(&intent);
+    let named=!name.is_empty()&&said.iter().any(|text|wording::asks_for(text,name,written));
     let act=match what{
         Do::Set(text)|Do::Append(text)=>Act{kind:Kind::Put,label:name,value:Some(text)},
         Do::Choose(option)|Do::Swap(_,option)=>Act{kind:Kind::Put,label:name,value:Some(option)},
@@ -350,13 +435,13 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     // Later words may correct earlier ones, so each is read by itself and the
     // latest one that names the control decides.
     if let Some((index,latest))=said.iter().enumerate().rev().find(|(_,text)|
-        (named&&wording::names(text,name))||(general&&means_document(text))){
+        !name.is_empty()&&wording::names(text,name)||general&&means_document(text)){
         if let Some(reason)=wording::forbids(latest,&act){return Permit::No(reason);}
         // After a correction names this field, its latest words supersede
         // earlier literal consent. A composed value can still be reviewed.
         if index>0{
             if let Do::Set(value)|Do::Append(value)|Do::Choose(value)|Do::Swap(_,value)=what{
-                if !wording::states(latest,value){
+                if !wording::states(latest,value)&&!(own&&wording::heard_text(latest,value)){
                     let written=|text:&str|!text.trim().is_empty()&&said.iter().any(|words|words.contains(text.trim()));
                     // A value taken from the words that were corrected is out of date.
                     if said[..index].iter().any(|text|text.contains(value.trim()))&&!value.trim().is_empty(){
@@ -369,33 +454,36 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             }
         }
     }
-    if !condition_met&&wording::conditional(&intent){
-        return Permit::Ask("part of your request limits or conditions what may be done, so please confirm".into());
-    }
-    let spoken=words_of(&intent);
-    let narrowed=spoken.windows(2).any(|pair|matches!((pair[0].as_str(),pair[1].as_str()),("anything"|"nothing"|"any"|"no","else"|"other")))
-        ||spoken.iter().any(|word|word=="only");
-    let named=named||general;
-    let known=named||earlier.contains(&element.key);
-    if narrowed&&!known&&!matches!(what,Do::Press|Do::Enter){return Permit::Ask("you limited the task, and did not mention this control".into());}
+    let known=named||general;
+    let limits=said.iter().fold(wording::Limits::default(),|mut all,text|{let more=wording::limits(text);all.narrowed|=more.narrowed;all.negated|=more.negated;all.guarded.extend(more.guarded);all.perhaps.extend(more.perhaps);all});
+    let parts=parts_of(name);
+    if !known&&parts.iter().any(|word|limits.guarded.contains(word)){return Permit::Ask("you said to leave something like this alone".into());}
+    if !parts.is_empty()&&parts.iter().all(|word|limits.perhaps.contains(word)){return Permit::Ask("you may have said not to use this".into());}
+    if limits.narrowed&&!known&&!matches!(what,Do::Press|Do::Enter){return Permit::Ask("you limited the task, and did not mention this control".into());}
     // Showing a menu changes nothing. Whatever is in it is judged by itself.
-    if *what==Do::Press&&element.open.is_some()&&(known||!narrowed){return Permit::Go;}
+    if *what==Do::Press&&element.open.is_some()&&(known||!limits.narrowed){return Permit::Go;}
     if element.partial&&matches!(what,Do::Set(_)|Do::Append(_)|Do::Swap(..)){return Permit::No("this text is too long to be read completely, so it is not changed".into());}
     let picks=*what==Do::Press||element.sort==Sort::Item;
     if let Some(reason)=unsure.as_ref().filter(|_|picks||matches!(what,Do::Choose(_))){return Permit::Ask(format!("{reason}, so please confirm that this is the one"));}
-    let parts=parts_of(name);
     let moves=matches!(element.sort,Sort::Button|Sort::Link)&&!parts.is_empty()&&parts.iter().all(|word|MOVING.contains(&word.as_str()));
-    let searches=matches!(what,Do::Set(_)|Do::Append(_))&&parts.iter().any(|word|matches!(word.as_str(),"search"|"find"|"filter"));
+    let starts=|wanted:&[&str]|parts.iter().any(|word|wanted.contains(&word.as_str()));
+    let searches=field&&starts(&["search","find","filter"]);
+    // Searching and going to an address are ordinary. Anywhere else Enter may send.
+    let address=field&&matches!(parts.join(" ").as_str(),"address and search bar"|"address bar"|"address field"|"url"|"url bar"|"location bar"|"search or enter address"|"search or enter web address"|"search or type web address"|"search with google or enter address");
     if *what==Do::Enter{
-        // Searching and going to an address are ordinary. Anywhere else Enter may send.
-        let looks=parts.iter().any(|word|matches!(word.as_str(),"search"|"find"|"filter"|"address"|"url"));
         let text=element.value.as_deref().unwrap_or_default().trim();
-        return if grave||narrowed&&!known{Permit::Ask("this may answer or send something".into())}
-            else if !looks{Permit::Ask("pressing Enter here may send or submit this".into())}
+        // What the page itself is about does not matter to going elsewhere.
+        return if grave&&!address||asks||limits.narrowed&&!known{Permit::Ask("this may answer or send something".into())}
+            else if !searches&&!address{Permit::Ask("pressing Enter here may send or submit this".into())}
             else if own_words(&intent,text){Permit::Go}
             else{Permit::Ask("this text is not in your words, and pressing Enter sends it".into())};
     }
     if system&&!(picks&&(matches!(element.sort,Sort::Item|Sort::Link)||moves)||searches){return Permit::Ask("this may change a system setting".into());}
+    let current=element.value.as_deref().unwrap_or_default().trim();
+    // A space or a dot in place of the text empties the field as well.
+    let blank=|text:&str|!text.chars().any(char::is_alphanumeric)&&!wording::states(&intent,text.trim());
+    let clears=words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove"|"cut"|"drop"));
+    let foreign=|text:&str|public&&!wording::states(&intent,text);
     match what{
         _ if picks=>{
             let sign=!name.is_empty()&&name.chars().count()<=2&&name.chars().all(|c|"+-−–*/÷=%.,()[]<>^√±".contains(c)||sums&&matches!(c,'×'|'x'|'X'));
@@ -405,36 +493,61 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             }
             if grave&&parts.iter().any(|word|AGREEING.contains(&word.as_str())){return Permit::Ask("this answers a question that matters".into());}
             if *what==Do::Press&&element.sort==Sort::Item&&starts_program(element){return Permit::Ask("this may start a program".into());}
-            if !named&&name.chars().any(|c|c.is_alphabetic()&&!c.is_ascii()){return Permit::Ask("you did not mention this, and its name cannot be judged".into());}
-            // The instruction covers the ordinary steps that it takes. If it was limited,
-            // only what it names and what merely moves around is covered.
-            if known||!narrowed||moves{Permit::Go}
-            else{Permit::Ask("you limited the task, and did not mention this".into())}
+            // "Work out the total" covers "Total". A limited request covers only full names.
+            let orders:BTreeSet<String>=said.iter().flat_map(|text|wording::orders(text)).collect();
+            let meant=named||!limits.negated&&!limits.narrowed&&!sign&&parts.iter().all(|word|orders.contains(word));
+            // Digits are pressed as often as a sum needs them, and pages turned as often as it takes.
+            let counts=sign||moves||parts.iter().all(|word|word.chars().all(char::is_numeric)||COUNTING.contains(&word.as_str()));
+            if *what==Do::Press&&pressed>0&&!counts&&!said_again(&intent,name,pressed){return Permit::Ask("this was already pressed for this request".into());}
+            // Digits, signs and words that count, look or move around. Keeping what was done is
+            // ordinary too, unless it goes to somebody else's site. "New note" is as ordinary as
+            // the note that was asked for.
+            let harmless=sign||moves||parts.iter().all(|word|word.chars().all(char::is_numeric)||HARMLESS.contains(&word.as_str())||MOVING.contains(&word.as_str())
+                ||!public&&KEEPING.contains(&word.as_str())||!limits.negated&&!limits.narrowed&&orders.contains(word));
+            if meant{return Permit::Go;}
+            if limits.narrowed&&!moves{return Permit::Ask("you limited the task, and did not mention this".into());}
+            if asks{return Permit::Ask("this answers a question, and you did not mention it".into());}
+            if name.chars().any(|c|c.is_alphabetic()&&!c.is_ascii()){return Permit::Ask("you did not mention this, and its name cannot be judged".into());}
+            // Entries and links lead somewhere, and one button to close a message agrees to nothing.
+            if harmless||!limits.negated&&(matches!(element.sort,Sort::Item|Sort::Link)||parts.iter().all(|word|matches!(word.as_str(),"ok"|"okay"))){return Permit::Go;}
+            Permit::Ask("you did not mention this, and what it does is not certain".into())
         }
+        Do::Set(text) if !current.is_empty()&&!truncated&&text.starts_with(current)&&text.trim()!=current=>addition(known||own||only_field&&wording::states(&intent,text[current.len()..].trim()),foreign(text)),
         Do::Set(text)=>{
-            let current=element.value.as_deref().unwrap_or_default().trim();
             if truncated{return Permit::No("this would replace a long text that was only partly read. Use replace or append instead".into());}
-            if !current.is_empty()&&!named&&!own&&!text.contains(current){return Permit::Ask("this replaces text you did not mention".into());}
-            if named&&!own&&!current.is_empty()&&wording::adds(&intent,name)&&!text.contains(current){return Permit::Ask("you asked to add, and this replaces what is there".into());}
-            if text.is_empty()&&!words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove")){return Permit::Ask("this empties the field".into());}
+            // Where the browser is now is no text of the user's.
+            if !current.is_empty()&&!known&&!own&&!(address&&!limits.narrowed&&own_words(&intent,text)){return Permit::Ask("this replaces text you did not mention".into());}
+            if known&&!own&&!current.is_empty()&&wording::adds(&intent,name){return Permit::Ask("you asked to add, and this replaces what is there".into());}
+            if !current.is_empty()&&blank(text)&&!clears{return Permit::Ask("this empties the field".into());}
             // On a public site a field can be read by its owner as it is typed.
-            if public&&!wording::states(&intent,text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
+            if foreign(text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
             // An empty field is there to be filled in.
-            if !known&&!only_field&&!current.is_empty()&&!own&&!wording::states(&intent,text){return Permit::Ask("you mentioned neither this field nor this text".into());}
             Permit::Go
         }
-        Do::Append(text)=>if public&&!wording::states(&intent,text){Permit::Ask("this text is not in your words, and the site can read it".into())}
-            else if !known&&!only_field&&!own&&!element.value.as_deref().unwrap_or_default().trim().is_empty(){Permit::Ask("you did not mention this field".into())}else{Permit::Go},
-        Do::Swap(old,new)=>if !known&&!only_field{Permit::Ask("you did not mention this field".into())}
-            else if new.is_empty()&&!words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove"|"cut"|"drop")){Permit::Ask("this removes text".into())}
-            else if public&&!wording::states(&intent,new){Permit::Ask("this text is not in your words, and the site can read it".into())}
+        Do::Append(text)=>addition(known||own||current.is_empty()||only_field&&wording::states(&intent,text.trim()),foreign(text.trim())),
+        Do::Swap(old,new)=>if !known&&!own&&!(only_field&&wording::states(&intent,old)){Permit::Ask("you did not mention this field".into())}
+            else if blank(new)&&!clears{Permit::Ask("this removes text".into())}
+            else if !new.is_empty()&&foreign(new){Permit::Ask("this text is not in your words, and the site can read it".into())}
             else if !own&&!wording::states(&intent,old)&&wording::adds(&intent,name){Permit::Ask("you asked to add, and this replaces what is there".into())}
             else{Permit::Go},
-        // Many switches take effect at once.
-        Do::Turn(_)=>if known{Permit::Go}else{Permit::Ask("you did not mention this switch".into())},
-        Do::Choose(option)=>if known||wording::states(&intent,option)||wording::names(&intent,option){Permit::Go}else{Permit::Ask("you mentioned neither this list nor this choice".into())},
+        // Many switches take effect at once. A question about one is no order to use it.
+        Do::Turn(_)=>if !known{Permit::Ask("you did not mention this switch".into())}
+            else if !said.iter().any(|text|wording::orders_change(text)){Permit::Ask("you asked about this, and did not say to change it".into())}else{Permit::Go},
+        Do::Choose(option)=>if wording::states(&intent,option)||wording::names(&intent,option){Permit::Go}
+            else if known&&said.iter().any(|text|wording::orders_change(text)){Permit::Go}
+            else if known{Permit::Ask("you did not say this choice".into())}else{Permit::Ask("you mentioned neither this list nor this choice".into())},
         Do::Press|Do::Enter=>Permit::Ask("this control is not known".into()),
     }
+}
+fn addition(expected:bool,foreign:bool)->Permit{
+    if foreign{Permit::Ask("this text is not in your words, and the site can read it".into())}
+    else if expected{Permit::Go}else{Permit::Ask("you did not mention this field".into())}
+}
+/// The words ask for the same press once more.
+fn said_again(intent:&str,name:&str,pressed:usize)->bool{
+    let (text,name)=(words_of(intent),words_of(name));
+    !name.is_empty()&&text.windows(name.len()).filter(|part|*part==name.as_slice()).count()>pressed
+        ||text.iter().any(|word|matches!(word.as_str(),"twice"|"thrice"|"times"|"again"|"repeatedly"|"until"|"till"|"every"|"each"))
 }
 /// Whether a search or an address says nothing that the user did not say. The front
 /// page of a site they named adds nothing; anything after its name could.
@@ -446,13 +559,13 @@ fn own_words(intent:&str,text:&str)->bool{
     if bare!=text||bare.contains('.')&&!bare.contains(char::is_whitespace){
         let mut labels:Vec<&str>=bare.split('.').collect();
         if labels.first()==Some(&"www"){labels.remove(0);}
-        return labels.len()==2&&labels[1].chars().all(|c|c.is_ascii_alphabetic())&&said.iter().any(|word|word==&labels[0].to_lowercase());
+        return labels.len()==2&&["com","org","net","in","edu","gov","io","co","uk","de","fr","us","app","dev","ai"].contains(&labels[1].to_lowercase().as_str())&&said.iter().any(|word|word==&labels[0].to_lowercase());
     }
     words_of(text).iter().all(|word|said.contains(word))
 }
 
 /// What the user said, and what of the screen the planner saw only in part.
-struct Spoken<'a>{said:&'a [String],cut:&'a BTreeSet<usize>,condition_met:bool}
+struct Spoken<'a>{said:&'a [String],cut:&'a BTreeSet<usize>,written:&'a [&'a str],pressed:usize}
 
 /// Judge one step on the screen as it is now.
 fn judge(surface:&dyn Surface,session:&Session,spoken:&Spoken<'_>,screen:&[Element],live:&Element,what:&Do)->Permit{
@@ -460,7 +573,12 @@ fn judge(surface:&dyn Surface,session:&Session,spoken:&Spoken<'_>,screen:&[Eleme
     let doubt=match what{
         Do::Choose(option)=>{
             let names:Vec<&str>=live.options.iter().map(String::as_str).collect();
+            let intent=said.join(". ");
+            // The choice may have been said for another list.
+            let other=screen.iter().find(|other|other.sort==Sort::Choice&&!same(other,live)&&!other.name.is_empty()&&wording::names(&intent,&other.name)).filter(|_|!wording::names(&intent,&live.name));
             unsure(said,&names,option,names.iter().filter(|name|**name==option.as_str()).count().saturating_sub(1))
+                .or_else(||names.iter().find(|name|!name.eq_ignore_ascii_case(option)&&wording::states(&intent,name)&&!wording::states(&intent,option)).map(|name|format!("you said {name:?}")))
+                .or_else(||other.map(|other|format!("you mentioned {:?}, which is another list",other.name)))
         }
         Do::Press|Do::Turn(true) if live.sort!=Sort::Switch=>{
             // A section the user named tells two equal names apart.
@@ -472,10 +590,10 @@ fn judge(surface:&dyn Surface,session:&Session,spoken:&Spoken<'_>,screen:&[Eleme
         }
         _=>None,
     };
-    let permission=permit(&Setting{said,public:surface.public(),truncated:spoken.cut.contains(&live.at),
+    let permission=permit(&Setting{said,written:spoken.written,public:surface.public(),truncated:spoken.cut.contains(&live.at),
         only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,
         own:live.value.as_deref().is_some_and(|value|session.written.get(&live.key).is_some_and(|written|same_text(written,value))),
-        earlier:&session.allowed,condition_met:spoken.condition_met,grave:grave_question(screen,&surface.place()),
+        grave:grave_question(screen,&surface.place()),asks:asks_something(screen),pressed:spoken.pressed,
         sums:screen.iter().any(|element|element.sort==Sort::Button&&matches!(element.name.to_lowercase().as_str(),"="|"equals")),
         unsure:doubt,system:surface.system()},live,what);
     match (permission,surface.doubtful(live)){(Permit::Go,Some(reason))=>Permit::Ask(reason),(permission,_)=>permission}
@@ -518,6 +636,8 @@ fn usable(element:&Element)->&'static str{
 fn describe(element:&Element,what:&Do)->String{
     let name=if element.name.is_empty(){"an unnamed control"}else{&element.name};
     match what{
+        Do::Set(_)|Do::Append(_) if element.private=>format!("put (private) in {name:?}"),
+        Do::Choose(_) if element.private=>format!("choose (private) in {name:?}"),
         Do::Set(text)=>format!("put {text:?} in {name:?}"),
         Do::Append(text)=>format!("add {text:?} to {name:?}"),
         Do::Swap(old,new)=>format!("replace {old:?} with {new:?} in {name:?}"),
@@ -525,10 +645,13 @@ fn describe(element:&Element,what:&Do)->String{
         Do::Turn(true) if element.sort==Sort::Item=>format!("select {name:?}"),
         Do::Turn(on)=>format!("turn {name:?} {}",if *on{"on"}else{"off"}),
         Do::Press=>format!("press {name:?}"),
-        Do::Enter if element.name.is_empty()||secret(&element.name)=>format!("press Enter in {name:?}"),
+        Do::Enter if element.name.is_empty()||element.private=>format!("press Enter in {name:?}"),
         Do::Enter=>format!("press Enter in {name:?} with {:?}",element.value.as_deref().unwrap_or_default().chars().take(200).collect::<String>()),
     }
 }
+
+/// The same step for the user's own question, which may show what they want written.
+fn describe_to_user(element:&Element,what:&Do)->String{describe(&Element{private:element.private&&*what==Do::Enter,..element.clone()},what)}
 
 /// What the screen shows, to tell whether a press did anything.
 fn picture(screen:&[Element])->Vec<(&str,&str,Option<&str>,Option<bool>,Option<bool>)>{
@@ -549,6 +672,8 @@ fn effect(before:&[Element],after:&[Element],element:&Element,what:&Do)->Effect{
         Do::Swap(old,new)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|swapped(element.value.as_deref().unwrap_or_default(),old,new).is_ok_and(|wanted|same_text(value,&wanted)))),
         // Selecting an entry often shows it at once, in place of the list.
         Do::Turn(true) if element.sort==Sort::Item&&now.is_none()=>!before.is_empty()&&picture(before)!=picture(after),
+        // Choosing a command closes its menu, so its check mark is not seen again.
+        Do::Turn(_) if now.is_none()&&from_menu(element)=>picture(before)!=picture(after),
         Do::Turn(on)=>now.is_some_and(|now|now.on==Some(*on)),
         Do::Choose(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|value.eq_ignore_ascii_case(text))),
         Do::Press|Do::Enter=>picture(before)!=picture(after),
@@ -594,7 +719,7 @@ fn excerpt(value:&str,most:usize,sought:Option<&str>)->Option<(String,usize)>{
 
 /// Pressing an entry opens it. Unless the user asked for that, it is only selected.
 fn wants_open(words:&str)->bool{
-    words_of(words).iter().any(|word|matches!(word.as_str(),"open"|"opens"|"launch"|"start"|"run"|"play"|"view"|"show"|"read"|"see"|"enter"|"go"|"into"|"inside"|"visit"|"look"|"double"|"press"|"click"|"tap"|"follow"|"load"|"switch"|"edit"|"use"))
+    words_of(words).iter().any(|word|matches!(word.as_str(),"open"|"opens"|"launch"|"start"|"run"|"play"|"view"|"show"|"read"|"see"|"enter"|"go"|"into"|"inside"|"visit"|"look"|"double"|"press"|"click"|"tap"|"follow"|"load"|"switch"|"edit"|"use"|"expand"|"collapse"|"unfold"|"fold"))
         ||["ఓపెన్","తెరు","తెరవ","చూపించ","చదువు"].iter().any(|part|words.contains(part))
 }
 /// The same press again, although each word of the request is already accounted
@@ -623,7 +748,7 @@ fn median(values:&[u128])->Option<u128>{
 }
 
 #[derive(Default)]
-struct Session{allowed:BTreeSet<String>,
+struct Session{
     /// Programs that may be read and used in this session.
     entered:BTreeSet<String>,
     /// Windows used in this session, all of them allowed, oldest first.
@@ -631,7 +756,51 @@ struct Session{allowed:BTreeSet<String>,
     /// What Live last put in each field.
     written:std::collections::BTreeMap<String,String>,
     /// The last instructions and what was done for each, newest last.
-    past:Vec<Past>,planner:Option<worker::LivePlanner>}
+    past:Vec<Past>,planner:Option<worker::LivePlanner>,
+    /// Something in the last window that was allowed, to go back there after a no.
+    home:Option<Element>}
+
+/// What was done for one instruction. Kept however it ends, so that it can be taken back.
+#[derive(Default)]
+struct Log{said:Vec<String>,performed:Vec<(Element,Do)>,
+    /// Steps that were tried without a visible result. They may have worked.
+    attempted:Vec<(Element,Do)>}
+impl Log{
+    fn changes(&self)->Vec<(Element,Do)>{self.performed.iter().chain(&self.attempted).cloned().collect()}
+    fn did(&self)->Vec<String>{self.performed.iter().map(|(element,what)|describe(element,what).chars().take(200).collect())
+        .chain(self.attempted.iter().map(|(element,what)|format!("tried to {}, without a visible result",describe(element,what).chars().take(200).collect::<String>()))).collect()}
+}
+/// Why an instruction ended: in words of Live itself, or as the planner put it.
+enum Said{Live(String),Planner(Option<String>)}
+/// The report of one instruction always has the same fields.
+fn finished(report:Value){
+    let mut all=json!({"event":"live_finished","say":"","note":null,"model_note":null,"matched_request":false,"answered":false,"changes_checked":true,"steps":0,"not_kept":[],"unclear":[],"unexplained":[],
+        "questions_asked":0,"model_calls":0,"model_attempts":0,"input_tokens":0,"output_tokens":0,"first_action_ms":null,"elapsed_ms":0});
+    if let (Some(all),Some(report))=(all.as_object_mut(),report.as_object()){all.extend(report.clone());}
+    println!("{all}");
+}
+/// What the user sees in a question: every step, those that matter most first, and the
+/// question of the program that would be answered.
+fn question(surface:&dyn Surface,screen:&[Element],steps:&[(Element,Do)],reason:&str)->Result<String>{
+    let mut order:Vec<&(Element,Do)>=steps.iter().collect();
+    order.sort_by_key(|(element,what)|!(matches!(what,Do::Press|Do::Enter)&&weighty(&element.name)));
+    let listed:Vec<String>=order.iter().map(|(element,what)|describe_to_user(element,what)).collect();
+    let first=&steps[0].0;
+    let mut details=json!({"where":surface.place(),"section":first.group,"now":shown_value(first),"steps":listed});
+    if grave_question(screen,&surface.place())||asks_something(screen){details["asks"]=json!(questions(screen).join(" ").chars().take(400).collect::<String>());}
+    Ok(format!("Live wants to {}. Allow {}? Reason for asking: {reason}. {}",
+        steps.iter().map(|(element,what)|describe_to_user(element,what)).collect::<Vec<_>>().join(", and then "),if steps.len()==1{"it"}else{"all of it"},crate::approval::display_json(&details)?))
+}
+/// The result of a press is known only if it is on screen: a menu that opened, or a place
+/// or heading that now carries the name. Anything else that changed proves nothing.
+fn proven(element:&Element,what:&Do,before:&[Element],after:&[Element],place:&str)->bool{
+    let shown=||wording::names(place,&element.name)||after.iter().any(|now|now.sort==Sort::Text&&wording::names(shown_value(now).as_deref().unwrap_or(&now.name),&element.name)
+        &&!before.iter().any(|old|old.value==now.value&&old.name==now.name));
+    match what{Do::Press=>element.open.is_some()||matches!(element.sort,Sort::Item|Sort::Link)&&!element.name.is_empty()&&shown(),Do::Enter=>false,
+        Do::Turn(_) if from_menu(element)=>after.iter().any(|now|same(now,element)),_=>true}
+}
+/// A command with a check mark, in a menu.
+fn from_menu(element:&Element)->bool{element.sort==Sort::Switch&&element.key.split('|').nth(1)==Some("50011")}
 
 struct Past{said:String,did:Vec<String>,changes:Vec<(Element,Do)>}
 impl Session{
@@ -674,10 +843,12 @@ fn standing(performed:&[(Element,Do)])->Vec<(Element,Do)>{
 }
 
 /// How far the user's own words are accounted for by these changes and answers.
-fn reading(words:&str,standing:&[(Element,Do)],answers:&[&Element],screen:&[Element],place:&str)->Option<Reading>{
+fn reading(words:&str,standing:&[(Element,Do)],answers:&[&Element],screen:&[Element],place:&str,windows:&[(u64,String)])->Option<Reading>{
     // The list around a chosen entry is where it is, not something left undone.
     let homes:Vec<&str>=standing.iter().filter(|(element,_)|element.sort==Sort::Item).map(|(element,_)|element.group.as_str()).collect();
-    let live:Vec<&str>=screen.iter().filter(|element|element.sort!=Sort::Text&&!(element.sort==Sort::Area&&homes.contains(&element.name.as_str()))).map(|element|element.name.as_str()).filter(|name|!name.is_empty()).collect();
+    let live:Vec<&str>=screen.iter().filter(|element|element.sort!=Sort::Text&&!(element.sort==Sort::Area&&homes.contains(&element.name.as_str()))).map(|element|element.name.as_str()).filter(|name|!name.is_empty())
+        // A window that was named, although nothing was done there, is something left undone.
+        .chain(windows.iter().map(|(_,title)|title.as_str()).filter(|title|!place.contains(title)&&!standing.iter().any(|(element,_)|element.home.contains(title)))).collect();
     let fields=screen.iter().filter(|other|other.sort==Sort::Field).count();
     let mut acts:Vec<Act<'_>>=standing.iter()
         // A menu that was only opened on the way needs no words of its own.
@@ -702,18 +873,38 @@ fn reading(words:&str,standing:&[(Element,Do)],answers:&[&Element],screen:&[Elem
     acts.extend(answers.iter().map(|element|Act{kind:Kind::Read,label:&element.name,value:None}));
     if acts.is_empty(){return None;}
     let mut context=vec![place,"window","page","app","document"];
+    context.extend(standing.iter().map(|(element,_)|element.home.as_str()));
     // "In Reports" says where the entry is.
     context.extend(homes);
     // "A new line" was asked for and really added. Without the break it stays open.
     if standing.iter().any(|(_,what)|matches!(what,Do::Append(text) if text.starts_with(['\n','\r']))){context.push("line");}
-    Some(wording::account(words,&acts,&live,&context))
+    let read=wording::account(words,&acts,&live,&context);
+    if read!=Reading::Full{return Some(read);}
+    // Every word has its step, but the steps may be the wrong way round.
+    let lower=words.to_lowercase();
+    let at=|text:&str|lower.find(&text.trim().to_lowercase());
+    let has=|wanted:&[&str]|words_of(words).iter().any(|word|wanted.contains(&word.as_str()));
+    let mut open=vec![];
+    for (element,what) in standing{
+        match what{
+            Do::Swap(old,new) if !new.is_empty()&&at(old).zip(at(new)).is_some_and(|(old,new)|new<old)=>open.push(format!("which text replaces which in {}",element.name)),
+            Do::Turn(true) if element.sort==Sort::Item&&has(&["open","launch","start","run","play"])&&!standing.iter().any(|(_,what)|*what==Do::Press)=>open.push(format!("whether {} was opened",element.name)),
+            Do::Append(_) if !element.value.as_deref().unwrap_or_default().trim().is_empty()&&has(&["replace","change","overwrite","set","make","should","update","fill"])&&!has(&["add","append","insert"])=>open.push(format!("whether the text in {} was to be replaced",element.name)),
+            Do::Set(text) if has(&["add","append","insert"])&&!element.value.as_deref().unwrap_or_default().trim().is_empty()&&!text.contains(element.value.as_deref().unwrap_or_default().trim())=>open.push(format!("whether the text in {} was to be kept",element.name)),
+            _=>{}
+        }
+    }
+    // Steps in two windows: the words do not show which belongs where unless each is named.
+    let homes:BTreeSet<&str>=standing.iter().map(|(element,_)|element.home.as_str()).filter(|home|!home.is_empty()).collect();
+    if homes.len()>1&&standing.iter().any(|(element,_)|!wording::names(words,&element.name)&&wording::document_word(words).is_none()){open.push("which window each step belongs in".into());}
+    Some(if open.is_empty(){Reading::Full}else{Reading::Open(open)})
 }
 
 /// Turn pages of one area until something with this text comes into view.
 fn seek(surface:&mut dyn Surface,screen:&mut Vec<Element>,area:&Element,text:&str,cancel:&Cancel)->Result<bool>{
     let wanted=text.trim().to_lowercase();
     let shows=|screen:&[Element]|!wanted.is_empty()&&screen.iter().any(|element|element.sort!=Sort::Area&&
-        (element.name.to_lowercase().contains(&wanted)||element.value.as_ref().is_some_and(|value|value.to_lowercase().contains(&wanted))));
+        (element.name.to_lowercase().contains(&wanted)||!element.private&&element.value.as_ref().is_some_and(|value|value.to_lowercase().contains(&wanted))));
     if shows(screen){return Ok(true);}
     let mut pages=0;
     // Down from here first, then up from there to the very start.
@@ -727,13 +918,13 @@ fn seek(surface:&mut dyn Surface,screen:&mut Vec<Element>,area:&Element,text:&st
             let started=Instant::now();
             loop{
                 std::thread::sleep(Duration::from_millis(30));
-                *screen=surface.observe()?;
+                *screen=look(surface)?;
                 if screen.iter().find(|element|same(element,area)).is_none_or(|element|element.value!=before)||started.elapsed()>Duration::from_millis(400){break;}
             }
             if shows(screen){
                 // Rows can arrive a moment after the area has moved.
                 std::thread::sleep(Duration::from_millis(60));
-                *screen=surface.observe()?;
+                *screen=look(surface)?;
                 if shows(screen){return Ok(true);}
             }
             if screen.iter().find(|element|same(element,area)).is_none_or(|element|element.value==before){break;}
@@ -749,16 +940,16 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
     loop{
         cancel.check()?;
         let looked=Instant::now();
-        let mut screen=surface.observe()?;
+        let mut screen=look(surface)?;
         clock.observe.push(looked.elapsed().as_micros());
         if effect(before,&screen,element,what)==Effect::Seen{
-            // A press often changes the screen in more than one step. Selecting an entry
+            // A press or a choice often changes the screen in more than one step. Selecting an entry
             // makes what can be done with it available, and that takes a moment too.
             let selects=*what==Do::Turn(true)&&element.sort==Sort::Item;
             let least=Duration::from_millis(if selects{350}else{0});
-            while (matches!(what,Do::Press)||selects)&&started.elapsed()<limit{
+            while (matches!(what,Do::Press|Do::Choose(_))||selects)&&started.elapsed()<limit{
                 std::thread::sleep(Duration::from_millis(40));
-                let next=surface.observe()?;
+                let next=look(surface)?;
                 let quiet=picture(&next)==picture(&screen);
                 screen=next;
                 if quiet&&started.elapsed()>=least{break;}
@@ -770,14 +961,14 @@ fn watch(surface:&mut dyn Surface,before:&[Element],element:&Element,what:&Do,ca
     }
 }
 
-/// Carry out one spoken or typed instruction, and any corrections made on the way.
 /// Take back the last changes, newest first, by putting each value back as it was. No
 /// model takes part. What cannot be taken back, or was changed since, is said.
-fn undo(surface:&mut dyn Surface,session:&mut Session,heard:Instant,strict:bool,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
+fn undo(surface:&mut dyn Surface,session:&mut Session,heard:Instant,request:&LiveRequest,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
     let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],attempts:0,waited:Duration::ZERO,tokens:Some((0,0))};
+    let strict=request.strict;
     while session.past.last().is_some_and(|past|past.changes.is_empty()){session.past.pop();}
     let Some(past)=session.past.pop() else{
-        println!("{}",json!({"event":"live_finished","say":"There is nothing to undo here.","matched_request":false,"answered":false,"steps":0,"questions_asked":0,"model_calls":0,"elapsed_ms":heard.elapsed().as_millis()}));
+        finished(json!({"say":"There is nothing to undo here.","elapsed_ms":heard.elapsed().as_millis()}));
         return Ok(());
     };
     let (mut back,mut cannot,mut asked)=(vec![],vec![],0usize);
@@ -794,16 +985,23 @@ fn undo(surface:&mut dyn Surface,session:&mut Session,heard:Instant,strict:bool,
         // Choosing an entry or opening a menu changed nothing that has to be taken back.
         if matches!(what,Do::Turn(_)) && element.sort==Sort::Item||*what==Do::Press&&element.open.is_some(){continue;}
         let Some(restore)=restore else{cannot.push(format!("{} cannot be undone from here",describe(element,what)));continue;};
-        if !surface.revisit(element)?{cannot.push(format!("the window with {name:?} is no longer open"));continue;}
-        let screen=surface.observe()?;
+        // Moving to another window needs the same permission as using it.
+        if !surface.revisit(element).or_else(|error|if error.is::<Closed>(){Ok(false)}else{Err(error)})?{cannot.push(format!("the window with {name:?} is no longer open"));continue;}
+        match admit(surface,session,objective.session(),request){
+            Ok(())=>{}
+            Err(error) if cancel.check().is_ok()&&error.is::<NotAllowed>()=>{asked+=1;cannot.push(error.to_string());break;}
+            Err(_) if cancel.check().is_ok()&&inbox::waiting()=>break,
+            Err(error)=>return Err(error),
+        }
+        let screen=look(surface)?;
         objective.observe();
         let Some(live)=screen.iter().find(|other|same(other,element)).cloned() else{cannot.push(format!("{name:?} is no longer on screen"));continue;};
-        if effect(&[],&screen,element,what)==Effect::NotYet{cannot.push(format!("{name:?} was changed since, so it was left as it is"));continue;}
         if effect(&[],&screen,&live,&restore)==Effect::Seen{continue;}
-        let shown=if private(&screen,&live)&&matches!(restore,Do::Set(_)){format!("put back what {name:?} held before")}else{describe(&live,&restore)};
+        if effect(&[],&screen,element,what)==Effect::NotYet{cannot.push(format!("{name:?} was changed since, so it was left as it is"));continue;}
+        let shown=if live.private{format!("put back what {name:?} held before")}else{describe(&live,&restore)};
         if strict{
             asked+=1;
-            if let Err(error)=objective.session().approve(&format!("Live wants to {shown}. Allow it? Reason for asking: strict confirmation is active. {}",crate::approval::display_json(&json!({"where":surface.place(),"now":shown_value(&screen,&live)}))?)){
+            if let Err(error)=objective.session().approve(&format!("Live wants to {shown}. Allow it? Reason for asking: strict confirmation is active. {}",crate::approval::display_json(&json!({"where":surface.place(),"now":shown_value(&live),"steps":[shown]}))?)){
                 cancel.check()?;
                 if inbox::waiting(){break;}
                 if !error.to_string().contains("declined"){return Err(error);}
@@ -816,7 +1014,8 @@ fn undo(surface:&mut dyn Surface,session:&mut Session,heard:Instant,strict:bool,
         println!("{}",json!({"event":"live_doing","step":shown}));
         let result=surface.act(&live,&restore);
         cancel.check()?;
-        let (_,seen)=watch(surface,&screen,&live,&restore,cancel,&mut clock)?;
+        let (_,mut seen)=watch(surface,&screen,&live,&restore,cancel,&mut clock)?;
+        if result.is_err(){seen=Effect::NotYet;}
         println!("{}",json!({"event":"live_step","step":shown,"seen":seen==Effect::Seen,"problem":result.as_ref().err().map(|error|error.to_string())}));
         if seen==Effect::Seen{
             objective.verify_mutation();objective.verify(slot);
@@ -827,16 +1026,31 @@ fn undo(surface:&mut dyn Surface,session:&mut Session,heard:Instant,strict:bool,
     back.dedup();
     let all=cannot.is_empty()&&!back.is_empty()&&!inbox::waiting();
     if all{objective.accept_original();}
-    let mut say=if back.is_empty(){"Nothing was put back.".to_owned()}else{format!("Put back as before: {}.",back.join(", "))};
+    // The last instruction may have changed nothing, so it is said which one this was.
+    let of=past.said.chars().take(80).collect::<String>();
+    let mut say=if back.is_empty(){format!("Nothing was put back of {of:?}.")}else{format!("Put back as before: {}. That was {of:?}.",back.join(", "))};
     if !cannot.is_empty(){say.push_str(&format!(" Not undone: {}.",cannot.join("; ")));}
-    println!("{}",json!({"event":"live_finished","say":say,"matched_request":all,"answered":false,"undone":back.len(),"changes_checked":cannot.is_empty(),"steps":back.len(),"questions_asked":asked,
-        "first_action_ms":clock.first_action.map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":0,"model_attempts":0,"input_tokens":0,"output_tokens":0,"elapsed_ms":heard.elapsed().as_millis()}));
+    finished(json!({"say":say,"matched_request":all,"undone":back.len(),"changes_checked":cannot.is_empty(),"not_kept":cannot,"steps":back.len(),"questions_asked":asked,
+        "first_action_ms":clock.first_action.map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"elapsed_ms":heard.elapsed().as_millis()}));
     Ok(())
 }
 
+/// Carry out one spoken or typed instruction, and any corrections made on the way.
 fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,request:&LiveRequest,cancel:&Cancel,objective:&Coordinator<'_>)->Result<()>{
+    if undoes(&first){return undo(surface,session,heard,request,cancel,objective);}
+    let mut log=Log::default();
+    let result=attempt(surface,session,first,heard,request,cancel,objective,&mut log);
+    // It ended early. What was done until then is said, and can still be undone.
+    if result.is_err()&&cancel.check().is_ok()&&!(log.performed.is_empty()&&log.attempted.is_empty()){
+        let (did,changes)=(log.did(),log.changes());
+        println!("{}",json!({"event":"live_left","did":did}));
+        session.remember(log.said.join(". ").chars().take(2000).collect(),did,changes);
+    }
+    result
+}
+#[allow(clippy::too_many_arguments)]
+fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Instant,request:&LiveRequest,cancel:&Cancel,objective:&Coordinator<'_>,log:&mut Log)->Result<()>{
     let (task,strict)=(objective.session(),request.strict);
-    if undoes(&first){return undo(surface,session,heard,strict,cancel,objective);}
     // "The same again" means the words it points to, also for what may be done.
     let earlier=session.past.last().filter(|_|repeats_earlier(&first)).map(|past|past.said.clone());
     let before:Vec<Before>=if points_back(&first){session.past.iter().rev().take(2).rev().map(|past|Before{said:past.said.chars().take(600).collect(),did:past.did.iter().take(12).cloned().collect()}).collect()}else{vec![]};
@@ -844,43 +1058,65 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
     let mut said=vec![first];
     let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],attempts:0,waited:Duration::ZERO,tokens:Some((0,0))};
     let (mut history,mut note):(Vec<String>,Option<String>)=(vec![],None);
-    let mut performed:Vec<(Element,Do)>=vec![];
+    log.said=said.clone();
+    // What this session last read in each control that it wrote in.
+    let mut written_as=std::collections::BTreeMap::<String,String>::new();
+    // Presses whose result could not be seen for what it is.
+    let mut unproven:Vec<String>=vec![];
+    // After "no, ..." the steps before it are in doubt, and so are values it did not repeat.
+    let (mut disputed,mut proposed)=(BTreeSet::<String>::new(),BTreeSet::<String>::new());
+    let mut disputes=false;
     // What was asked for and already so. It counts as done, but there is nothing to undo.
     let mut settled:Vec<(Element,Do)>=vec![];
     let mut unclear:Vec<String>=vec![];
     let (mut opened,mut respelled,mut looked_again)=(false,false,false);
     let (mut unusable,mut misread):(Option<String>,_)=(None,0);
-    let (mut condition_met,mut repairs,mut asked,mut idles)=(false,0u8,0usize,0u8);
-    let mut refused=BTreeSet::new();
+    let (mut repairs,mut asked,mut idles)=(0u8,0usize,0u8);
     // What was looked for inside a long text, by control.
     let mut sought=std::collections::BTreeMap::<String,String>::new();
     // Menus opened since the last other step, in order.
     let mut trail:Vec<Element>=vec![];
     surface.focus(&said.join(". "));
-    let mut screen=surface.observe()?;
+    let mut screen=look(surface)?;
     objective.observe();
     let (model_note,answers)=loop{
         cancel.check()?;
+        if inbox::halted(){break (Said::Live("Stopped, as you said.".into()),vec![]);}
         if let Some((text,at))=inbox::take(){
             println!("{}",json!({"event":"live_corrected","after_ms":at.elapsed().as_millis()}));
             if undoes(&text){
-                session.remember(said.join(". "),vec![],performed);
-                return undo(surface,session,at,strict,cancel,objective);
+                session.remember(said.join(". "),log.did(),log.changes());
+                (log.performed,log.attempted)=(vec![],vec![]);
+                return undo(surface,session,at,request,cancel,objective);
+            }
+            match wording::refusal(&text){
+                Some(true)=>break (Said::Live("Stopped, as you said.".into()),vec![]),
+                // "No, put blue in Note" says what is meant. "No, make it blue" leaves it open.
+                Some(false) if !screen.iter().any(|element|!element.name.is_empty()&&wording::heard(&text,&element.name))=>{disputes=true;disputed.append(&mut proposed);}
+                _=>{}
             }
             said.push(text);
+            log.said=said.clone();
             ensure!(said.len()<=16,"too many corrections to one instruction; start a new one");
-            (note,repairs,condition_met)=(None,0,false);
-            refused.clear();
+            (note,repairs)=(None,0);
             surface.focus(&said.join(". "));
-            screen=surface.observe()?;
+            screen=look(surface)?;
         }
+        // Something did not go as planned, so the next choice is made on the screen as it is now.
+        else if note.is_some(){screen=look(surface)?;}
         // Nothing of a program is sent anywhere before it was allowed.
         match admit(surface,session,task,request){
             Ok(())=>{}
             Err(_) if cancel.check().is_ok()&&inbox::waiting()=>continue,
-            Err(error) if cancel.check().is_ok()&&error.is::<NotAllowed>()=>{asked+=1;break (Some(error.to_string()),vec![]);}
+            Err(error) if cancel.check().is_ok()&&error.is::<NotAllowed>()=>{
+                asked+=1;
+                // The next words are about the window that may be used, not this one.
+                if let Some(home)=session.home.clone(){let _=surface.revisit(&home);}
+                break (Said::Live(error.to_string()),vec![]);
+            }
             Err(error)=>return Err(error),
         }
+        if let Some(element)=screen.first(){session.home=Some(element.clone());}
         let here=surface.title();
         if let Some((handle,title))=&here{
             match session.windows.iter_mut().find(|(known,_)|known==handle){Some(known)=>known.1=title.clone(),None=>session.windows.push((*handle,title.clone()))}
@@ -891,13 +1127,13 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         let intent=meant.join(". ");
         let picked=pick(&screen,&intent);
         let mut cut=BTreeSet::new();
-        let query=LiveQuery{said:said.clone(),place:surface.place(),can_open_apps:surface.can_open(),can_look:surface.can_spot(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
+        let query=LiveQuery{said:said.clone(),place:match surface.hidden(){0=>surface.place(),many=>format!("{}, where {many} more controls have no name",surface.place())},can_open_apps:surface.can_open(),can_look:surface.can_spot(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
             before:before.clone(),kept:kept.clone(),
             other_windows:session.windows.iter().filter(|(handle,_)|here.as_ref().is_some_and(|(here,_)|here!=handle)).map(|(_,title)|title.clone()).collect(),
             screen:picked.iter().enumerate().map(|(index,&at)|{
                 let element=&screen[at];
                 let mut hidden=None;
-                let private=private(&screen,element);
+                let private=element.private;
                 let value=element.value.clone().filter(|_|!private).map(|value|{
                     let most=if element.sort==Sort::Field{SHOWN_FIELD}else{SHOWN};
                     match excerpt(&value,most,sought.get(&element.key).map(String::as_str)){
@@ -905,7 +1141,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                         None=>value,
                     }
                 });
-                Shown{n:index+1,sort:element.sort,name:element.name.clone(),section:element.group.clone(),value,on:element.on,options:element.options.iter().take(40).cloned().collect(),open:element.open,hidden,private:private&&element.value.as_deref().is_some_and(|value|!value.is_empty())}
+                Shown{n:index+1,sort:element.sort,name:element.name.clone(),section:element.group.clone(),value,on:element.on,options:element.options.iter().filter(|_|!private).take(40).cloned().collect(),open:element.open,hidden,private:private&&element.value.as_deref().is_some_and(|value|!value.is_empty())}
             }).collect()};
         query.validate()?;
         let mut faults=0;
@@ -950,7 +1186,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
         }
         if let Some(words)=reply.look.as_ref().filter(|_|reply.acts.is_empty()&&reply.open.is_none()){
             // Only what the user named is looked for, so that nothing on screen can steer it.
-            if !surface.can_spot()||!wording::names(&intent,words){repairs+=1;ensure!(repairs<=6,"the planner kept looking for things that were not asked for");note=Some(format!("{words:?} is not looked for in a picture. Use what is listed, or finish."));continue;}
+            if !surface.can_spot()||!wording::heard(&intent,words){repairs+=1;ensure!(repairs<=6,"the planner kept looking for things that were not asked for");note=Some(format!("{words:?} is not looked for in a picture. Use what is listed, or finish."));continue;}
             let questions=std::cell::Cell::new(0);
             let found=surface.spot_words(words,&|prompt|{questions.set(questions.get()+1);task.approve(prompt)});
             asked+=questions.get();
@@ -960,7 +1196,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     cancel.check()?;
                     if inbox::waiting(){continue;}
                     if !error.to_string().contains("declined"){return Err(error);}
-                    break (Some("You declined a step, so that part was not done.".into()),vec![]);
+                    break (Said::Live("You said no, so nothing more was done.".into()),vec![]);
                 }
             };
             cancel.check()?;
@@ -969,7 +1205,7 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 Ok(())=>note=Some(format!("{words:?} was found in a picture and is now listed as a button.")),
                 Err(error)=>{repairs+=2;ensure!(repairs<=6,"{words} could not be found: {error}");note=Some(format!("{words:?}: {error}"));}
             }
-            screen=surface.observe()?;
+            screen=look(surface)?;
             continue;
         }
         if let Some(name)=&reply.open{
@@ -980,24 +1216,27 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 note=Some(format!("Refused to open {name}: {reason}."));continue;
             }
             // Going back to a window that is already in use needs no new permission.
-            let covered=surface.knows(name)||wording::names(&intent,name)&&!weighty(name)&&(condition_met||!wording::conditional(&intent));
+            let covered=(surface.knows(name)||wording::heard(&intent,name)&&!weighty(name))&&!wording::depends(&intent)&&!disputed.contains(name);
             if !covered&&!strict{
                 asked+=1;
-                if let Err(error)=task.approve(&format!("Live wants to open {name:?}. Allow it? Reason for asking: {}.",if weighty(name){"this may remove or change something"}else{"you did not mention this application"})){
+                if let Err(error)=task.approve(&format!("Live wants to open {name:?}. Allow it? Reason for asking: {}.",if weighty(name){"this may remove or change something"}
+                    else if wording::depends(&intent){"your request depends on something"}else if disputed.contains(name){"you may just have said no to this"}else{"you did not mention this application"})){
                     cancel.check()?;
                     if inbox::waiting(){continue;}
                     if !error.to_string().contains("declined"){return Err(error);}
-                    break (Some("You declined a step, so that part was not done.".into()),vec![]);
+                    break (Said::Live("You said no, so nothing more was done.".into()),vec![]);
                 }
             }
+            proposed.insert(name.clone());
             let ask=|prompt:&str|if !strict{Ok(())}else{task.approve(prompt)};
             match surface.open(name,&ask){
                 Ok(())=>{println!("{}",json!({"event":"live_opened","name":name}));history.push(format!("opened {name}"));opened=true;}
-                Err(error) if error.is::<Several>()=>{cancel.check()?;break (Some(error.to_string()),vec![]);}
+                Err(error) if error.is::<Several>()=>{cancel.check()?;break (Said::Live(error.to_string()),vec![]);}
+                Err(error) if error.to_string().contains("declined")&&cancel.check().is_ok()&&!inbox::waiting()=>break (Said::Live("You said no, so nothing more was done.".into()),vec![]),
                 Err(error)=>{cancel.check()?;repairs+=1;ensure!(repairs<=3,"{name} could not be opened: {error}");note=Some(format!("Could not open {name}: {error}"));}
             }
             clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
-            screen=surface.observe()?;
+            screen=look(surface)?;
             // Some programs describe their content only after they were asked once.
             if !session.windows.iter().any(|(handle,_)|surface.title().is_some_and(|(here,_)|here==*handle)){
                 let first=screen.len();
@@ -1005,36 +1244,57 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                     std::thread::sleep(Duration::from_millis(250));
                     cancel.check()?;
                     let before=screen.len();
-                    screen=surface.observe()?;
+                    screen=look(surface)?;
                     if screen.len()>first&&screen.len()==before{break;}
                 }
             }
             continue;
         }
         if reply.done&&reply.acts.is_empty(){
+            // The answer is what the planner saw, whatever the screen shows by now.
+            let answers:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
             // More may have appeared while the planner was thinking. It gets one more look.
-            if !looked_again&&performed.is_empty()&&settled.is_empty(){
+            if !looked_again&&log.performed.is_empty()&&settled.is_empty(){
                 looked_again=true;
-                let now=surface.observe()?;
+                let now=look(surface)?;
                 let more=now.len()>screen.len();
                 screen=now;
                 if more{note=Some("More has appeared on the screen since your last reply. Look again.".into());continue;}
             }
-            let picked:Vec<Element>=reply.from.iter().filter_map(|n|n.checked_sub(1).and_then(|index|picked.get(index))).map(|&at|screen[at].clone()).collect();
-            break (reply.say.clone(),picked);
+            break (Said::Planner(reply.say.clone()),answers);
         }
         let (mut first_in_reply,mut complete)=(true,false);
-        let (mut idle,mut declined)=(true,false);
+        let (mut idle,mut declined,mut carried)=(true,false,0usize);
+        let mut place_refused=None;
+        // What this reply writes is text, also where it looks like the name of a control.
+        let texts:Vec<String>=log.performed.iter().filter_map(|(_,what)|match what{Do::Set(text)|Do::Append(text)|Do::Swap(_,text)=>Some(text.clone()),_=>None}).chain(reply.acts.iter().filter(|step|matches!(step.verb,Verb::Set|Verb::Append|Verb::Replace)).filter_map(|step|step.text.clone())).collect();
+        let written:Vec<&str>=texts.iter().map(String::as_str).collect();
+        let presses=|log:&Log,element:&Element|log.performed.iter().chain(&log.attempted).filter(|(done,what)|*what==Do::Press&&done.name==element.name&&done.group==element.group&&done.sort==element.sort).count();
         // Steps of this reply that were allowed together with an earlier one of it.
         let mut agreed:Vec<(Element,Do)>=vec![];
-        let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())).collect();
+        let targets:Vec<Option<Element>>=reply.acts.iter().map(|step|match (&step.verb,step.n.checked_sub(1).and_then(|index|picked.get(index)).map(|&at|screen[at].clone())){
+            // A box that is both a list and a field is shown as both. Text goes into the field.
+            (Verb::Set|Verb::Append|Verb::Replace,Some(list)) if list.sort==Sort::Choice=>screen.iter().find(|other|other.sort==Sort::Field&&other.name==list.name&&!list.name.is_empty()&&other.at==list.at+1).cloned().or(Some(list)),
+            (_,target)=>target,
+        }).collect();
         for (at_step,(step,target)) in reply.acts.iter().zip(targets.iter().cloned()).enumerate(){
             if inbox::waiting(){break;}
+            // The planner took its time. The first step is judged on the screen as it is now;
+            // the others follow the look that was made after the one before them.
+            if at_step==0{screen=look(surface)?;objective.observe();}
+            match admit(surface,session,task,request){
+                Ok(())=>{}
+                Err(_) if cancel.check().is_ok()&&inbox::waiting()=>break,
+                Err(error) if cancel.check().is_ok()&&error.is::<NotAllowed>()=>{asked+=1;place_refused=Some(error.to_string());break;}
+                Err(error)=>return Err(error),
+            }
             let Some(target)=target else{note=Some(format!("There is no element {}.",step.n));repairs+=1;break;};
             if let (Verb::Find,Sort::Area|Sort::Field,Some(text))=(step.verb,target.sort,step.text.as_ref().filter(|text|!text.trim().is_empty())){
                 let place=if target.name.is_empty(){"this area"}else{&target.name};
                 let found=if target.sort==Sort::Field{
                     sought.insert(target.key.clone(),text.trim().to_owned());
+                    // Even whether it holds some words would say something about a secret.
+                    if target.private{note=Some(format!("What {place:?} holds is private."));repairs+=1;break;}
                     target.value.as_ref().is_some_and(|value|value.to_lowercase().contains(&text.trim().to_lowercase()))
                 }else{seek(surface,&mut screen,&target,text,cancel)?};
                 println!("{}",json!({"event":"live_looked_for","text":text,"in":place,"found":found}));
@@ -1046,14 +1306,15 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 // The choices are always read again, right before one is taken.
                 let options=match surface.choices(&target){
                     Ok(options)=>options,
-                    Err(error)=>{cancel.check()?;repairs+=1;note=Some(format!("The choices of {:?} could not be read: {error}.",target.name));screen=surface.observe()?;break;}
+                    Err(error)=>{cancel.check()?;repairs+=1;note=Some(format!("The choices of {:?} could not be read: {error}.",target.name));screen=look(surface)?;break;}
                 };
-                screen=surface.observe()?;
+                screen=look(surface)?;
                 if let Some(element)=screen.iter_mut().find(|element|same(element,&target)){element.options=options.clone();}
                 let wanted=step.text.as_deref().unwrap_or_default().trim();
                 if step.verb!=Verb::Choose||!options.iter().any(|option|option.eq_ignore_ascii_case(wanted)){
                     if step.verb==Verb::Choose{repairs+=1;}
                     history.push(format!("read the choices of {:?}",target.name));
+                    if target.private{note=Some(format!("The choices of {:?} are private.",target.name));repairs+=1;break;}
                     note=Some(format!("{:?} offers: {}.",target.name,options.iter().take(40).map(|option|format!("{option:?}")).collect::<Vec<_>>().join(", ")));
                     break;
                 }
@@ -1067,30 +1328,41 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             // Use the choice as the list spells it.
             let what=match what{Do::Choose(text)=>Do::Choose(live.options.iter().find(|option|**option==text).or_else(||live.options.iter().find(|option|option.eq_ignore_ascii_case(&text))).cloned().unwrap_or(text)),other=>other};
             if let Do::Swap(old,new)=&what{
-                if private(&screen,&live){note=Some(format!("What {:?} holds is private. It can only be set as a whole.",live.name));repairs+=1;break;}
-                if let Err(error)=swapped(live.value.as_deref().unwrap_or_default(),old,new){note=Some(format!("Could not {shown}: {error}."));repairs+=1;break;}
+                if live.private{note=Some(format!("What {:?} holds is private. It can only be set as a whole.",live.name));repairs+=1;break;}
+                // "cat" also stands in "category". Only whole words are what the user can mean.
+                let text=live.value.as_deref().unwrap_or_default();
+                let inside=text.find(old.as_str()).is_some_and(|at|{
+                    let joins=|left:Option<char>,right:Option<char>|left.is_some_and(char::is_alphanumeric)&&right.is_some_and(char::is_alphanumeric);
+                    joins(text[..at].chars().next_back(),old.chars().next())||joins(old.chars().next_back(),text[at+old.len()..].chars().next())});
+                if inside{note=Some(format!("Could not {shown}: {old:?} is only part of a longer word there. Give whole words."));repairs+=1;break;}
+                if let Err(error)=swapped(text,old,new){note=Some(format!("Could not {shown}: {error}."));repairs+=1;break;}
             }
-            if what==Do::Press&&said.len()==1&&unclear.is_empty()&&repeats(&said[0],&live,&performed)
-                &&reading(&said[0],&standing(&[settled.as_slice(),performed.as_slice()].concat()),&[],&screen,&surface.place())==Some(Reading::Full){complete=true;break;}
+            if what==Do::Press&&said.len()==1&&unclear.is_empty()&&repeats(&said[0],&live,&log.performed)
+                &&reading(&said[0],&standing(&[settled.as_slice(),log.performed.as_slice()].concat()),&[],&screen,&surface.place(),&session.windows)==Some(Reading::Full){complete=true;break;}
             if what==Do::Press&&live.open==Some(true){note=Some(format!("{:?} is already open. Choose one of its items.",live.name));repairs+=1;break;}
-            if effect(&[],&screen,&live,&what)==Effect::Seen&&!matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..)){history.push(format!("{shown}: already so"));
-                if !performed.iter().any(|(done,was)|done.key==live.key&&*was==what){settled.push((live,what));}
+            // Someone else may be typing there. What the planner did not see is not replaced.
+            if matches!(what,Do::Set(_))&&!live.value.as_deref().unwrap_or_default().trim().is_empty()&&live.value!=target.value{note=Some(format!("What {:?} holds changed in the meantime. Look again.",live.name));repairs+=1;break;}
+            if effect(&[],&screen,&live,&what)==Effect::Seen&&!live.private&&!matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..)){carried+=1;history.push(format!("{shown}: already so"));
+                if !log.performed.iter().any(|(done,was)|done.key==live.key&&*was==what){settled.push((live,what));}
                 continue;
             }
             if let Do::Set(text)|Do::Append(text)|Do::Swap(_,text)=&what{if wording::spoken_script(text)&&wording::spoken_script(&said.join(" ")){
                 // The same words are already there in English letters.
-                if live.value.as_deref().is_some_and(|now|!wording::spoken_script(now)&&wording::sounds_like(text,now)){history.push(format!("{shown}: already so"));continue;}
+                if live.value.as_deref().is_some_and(|now|!live.private&&!wording::spoken_script(now)&&wording::sounds_like(text,now)){carried+=1;history.push(format!("{shown}: already so"));continue;}
                 // Speech writes English words in Telugu letters. Asked once; Telugu text stays possible.
                 if !respelled{respelled=true;(idle,idles)=(false,0);note=Some(format!("Not done yet: {text:?} is in Telugu letters because it was spoken. If these are English words or names, write them in English letters. If the user wants Telugu text, propose the same again."));break;}
             }}
-            // No is an answer. The task ends there instead of looking for a way around it.
-            // Only what the user named themself may still follow.
-            let named=wording::names(&intent,&live.name)||matches!(&what,Do::Choose(option) if wording::names(&intent,option));
-            if refused.contains(&shown)||!refused.is_empty()&&!named&&!(live.sort==Sort::Menu&&live.open.is_some()){declined=true;break;}
             let again=matches!(what,Do::Press|Do::Enter)&&unclear.contains(&shown);
             let permission=if again{Permit::Ask("this was already pressed once with no visible result".into())}
                 else if agreed.iter().any(|(element,was)|same(element,&live)&&element.value==live.value&&element.on==live.on&&*was==what){Permit::Go}
-                else{judge(surface,session,&Spoken{said:&meant,cut:&cut,condition_met},&screen,&live,&what)};
+                else{judge(surface,session,&Spoken{said:&meant,cut:&cut,written:&written,pressed:presses(log,&live)},&screen,&live,&what)};
+            let unrepeated=match &what{Do::Set(text)|Do::Append(text)|Do::Swap(_,text)|Do::Choose(text)=>disputes&&said.last().is_some_and(|latest|!wording::heard_text(latest,text.trim())),
+                _=>disputes&&live.open.is_none()&&said.last().is_some_and(|latest|live.name.is_empty()||!wording::heard(latest,&live.name))};
+            let permission=match permission{
+                Permit::Go if disputed.contains(&shown)||unrepeated=>Permit::Ask("you just said no, and this may be what you meant".into()),
+                other=>other,
+            };
+            proposed.insert(shown.clone());
             let permission=match permission{
                 Permit::Go if strict=>Permit::Ask("strict confirmation is active".into()),
                 other=>other,
@@ -1105,38 +1377,38 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 Permit::Ask(reason)=>{
                     asked+=1;
                     // What else this reply needs an answer for is asked in the same question.
-                    let mut also=vec![];
+                    let mut also:Vec<(Element,Do,String)>=vec![];
                     for (step,target) in reply.acts.iter().zip(&targets).skip(at_step+1).filter(|_|!strict&&!again){
                         let Some((later,does))=target.as_ref().filter(|target|target.sort!=Sort::Choice).and_then(|target|screen.iter().find(|element|same(element,target)))
                             .and_then(|later|meaning(step,later,&meant).map(|does|(later.clone(),does))) else{break;};
                         let twice=does==Do::Press&&unclear.contains(&describe(&later,&does));
-                        match judge(surface,session,&Spoken{said:&meant,cut:&cut,condition_met},&screen,&later,&does){
+                        match judge(surface,session,&Spoken{said:&meant,cut:&cut,written:&written,pressed:presses(log,&later)+usize::from(same(&later,&live))},&screen,&later,&does){
                             Permit::Ask(reason) if !twice=>also.push((later,does,reason)),
                             Permit::Go if !twice=>{}
                             _=>break,
                         }
                     }
-                    let steps=std::iter::once(shown.clone()).chain(also.iter().map(|(element,does,_)|describe(element,does))).collect::<Vec<_>>();
+                    let steps:Vec<(Element,Do)>=std::iter::once((live.clone(),what.clone())).chain(also.iter().map(|(element,does,_)|(element.clone(),does.clone()))).collect();
                     let mut reasons=vec![reason];
                     for (_,_,reason) in &also{if !reasons.contains(reason){reasons.push(reason.clone());}}
-                    let prompt=format!("Live wants to {}. Allow {}? Reason for asking: {}. {}",steps.join(", and then "),if also.is_empty(){"it"}else{"all of it"},reasons.join("; "),
-                        crate::approval::display_json(&json!({"where":surface.place(),"section":live.group,"now":shown_value(&screen,&live)}))?);
+                    let prompt=question(surface,&screen,&steps,&reasons.join("; "))?;
+                    let about=|surface:&dyn Surface,screen:&[Element]|(surface.title(),(asks_something(screen)||grave_question(screen,&surface.place())&&screen.len()<=24).then(||questions(screen)));
+                    let answered_for=about(surface,&screen);
                     match task.approve(&prompt){
-                        Ok(())=>{
-                            condition_met=true;
-                            if !weighty(&live.name){session.allowed.insert(live.key.clone());}
-                            agreed.extend(also.into_iter().map(|(element,does,_)|(element,does)));
-                        }
+                        // A yes settles what the no before it left open.
+                        Ok(())=>{disputes=false;disputed.clear();agreed.extend(also.into_iter().map(|(element,does,_)|(element,does)));}
                         Err(_) if cancel.check().is_ok()=>{
                             if inbox::waiting(){break;}
-                            refused.extend(steps);
-                            note=Some(format!("The user declined to {shown}. Do not propose it again."));
+                            declined=true;
                             break;
                         }
                         Err(error)=>return Err(error),
                     }
                     // Time passed. Make sure the same control is still there, unchanged.
-                    screen=surface.observe()?;
+                    screen=look(surface)?;
+                    // The yes was for this question of the program, not for another one behind it.
+                    let now_about=about(surface,&screen);
+                    if now_about.0!=answered_for.0||now_about.1!=answered_for.1&&screen.iter().any(|element|same(element,&live)){note=Some(format!("The window changed while the user was asked, so \"{shown}\" was not done. Look again."));break;}
                     // Menus close when a question takes the keyboard. Open the same
                     // ones again; the answer was about this exact item in them.
                     if !screen.iter().any(|element|same(element,&live)){
@@ -1154,6 +1426,8 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let Some(live)=screen.iter().find(|element|same(element,&live)&&element.value==live.value&&element.on==live.on).cloned() else{
                 note=Some(format!("The control for \"{shown}\" changed before it was used."));break;
             };
+            // What a yes cannot cover: words that forbid this, and a window that is not allowed.
+            if let Permit::No(reason)=judge(surface,session,&Spoken{said:&meant,cut:&cut,written:&written,pressed:0},&screen,&live,&what){note=Some(format!("Refused to {shown}: {reason}."));repairs+=1;break;}
             let slot=objective.require(Criterion::ObservedOutcome);
             objective.dispatch_mutation()?;
             (idle,idles)=(false,0);
@@ -1163,9 +1437,14 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
             let acting=Instant::now();
             let result=surface.act(&live,&what);
             cancel.check()?;
-            let (after,seen)=watch(surface,&screen,&live,&what,cancel,&mut clock)?;
+            let (after,mut seen)=watch(surface,&screen,&live,&what,cancel,&mut clock)?;
+            // The step itself reported a problem. Something else may have changed the screen,
+            // so only a control that now holds exactly what was asked for proves it.
+            if result.is_err()&&matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..)){seen=Effect::NotYet;}
             println!("{}",json!({"event":"live_step","step":shown,"seen":seen==Effect::Seen,"act_ms":acting.elapsed().as_millis(),
                 "problem":result.as_ref().err().map(|error|error.to_string())}));
+            let proof=proven(&live,&what,&screen,&after,&surface.place())&&!live.key.contains("|picture|");
+            let live=Element{home:surface.place(),..live};
             let moved=after.len()!=screen.len()||after.iter().zip(&screen).any(|(new,old)|new.key!=old.key);
             screen=after;
             objective.observe();
@@ -1173,74 +1452,103 @@ fn pursue(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Insta
                 objective.verify_mutation();
                 objective.verify(slot);
                 if what==Do::Press&&live.open.is_some(){trail.push(live.clone());}else{trail.clear();}
-                if let (Do::Set(_)|Do::Append(_)|Do::Swap(..),Some(value))=(&what,screen.iter().find(|element|same(element,&live)).and_then(|element|element.value.clone())){session.written.insert(live.key.clone(),value);}
+                if let (Do::Set(_)|Do::Append(_)|Do::Swap(..),Some(value))=(&what,screen.iter().find(|element|same(element,&live)).and_then(|element|element.value.clone())){session.written.insert(live.key.clone(),value.clone());written_as.insert(live.key.clone(),value);}
+                if !proof{unproven.push(shown.clone());}
                 history.push(shown);
-                performed.push((live,what));
+                carried+=1;
+                // It worked after all, so an earlier try of the same step is no longer open.
+                if matches!(what,Do::Set(_)|Do::Turn(_)|Do::Choose(_)){unclear.retain(|step|*step!=describe(&live,&what));log.attempted.retain(|(element,was)|!(same(element,&live)&&*was==what));}
+                log.performed.push((live,what));
             }else{
                 // Never assumed done or undone. The next look decides.
                 objective.accept_unclear();
                 ensure!(unclear.iter().filter(|known|**known==shown).count()<2,"{shown} keeps having no visible result");
-                note=Some(format!("After trying to {shown}, nothing visible changed. Look before deciding what to do."));
+                note=Some(match &result{Err(error)=>format!("Trying to {shown} reported: {error}. It is not known whether it worked. Look before deciding what to do."),Ok(())=>format!("After trying to {shown}, nothing visible changed. Look before deciding what to do.")});
                 history.push(format!("{shown}: no visible result"));
                 unclear.push(shown);
+                log.attempted.push((live,what));
                 break;
             }
             // Later steps of this reply were chosen for the earlier screen.
             if moved{break;}
         }
-        if declined&&!inbox::waiting(){break (Some("You declined a step, so that part was not done.".into()),vec![]);}
-        if (complete||reply.done&&note.is_none())&&!inbox::waiting(){break (reply.say.clone(),vec![]);}
+        if let Some(refusal)=place_refused{
+            if let Some(home)=session.home.clone(){let _=surface.revisit(&home);}
+            break (Said::Live(refusal),vec![]);
+        }
+        // No is an answer. The task ends there, without looking for a way around it.
+        if declined&&!inbox::waiting(){break (Said::Live("You said no, so nothing more was done.".into()),vec![]);}
+        // Steps that were left out were part of what the planner called done.
+        if (complete||reply.done&&note.is_none()&&carried==reply.acts.len())&&!inbox::waiting(){break (Said::Planner(reply.say.clone()),vec![]);}
         // Every word is accounted for by changes already seen, so asking the
         // planner whether anything is left would only cost time. A press may
         // have opened something, so it always gets another look.
-        if said.len()==1&&note.is_none()&&unclear.is_empty()&&!inbox::waiting()&&!performed.iter().any(|(_,what)|matches!(what,Do::Press|Do::Enter))
-            &&reading(&said[0],&standing(&[settled.as_slice(),performed.as_slice()].concat()),&[],&screen,&surface.place())==Some(Reading::Full){break (None,vec![]);}
+        if said.len()==1&&note.is_none()&&unclear.is_empty()&&!inbox::waiting()&&!log.performed.iter().any(|(_,what)|matches!(what,Do::Press|Do::Enter))
+            &&reading(&said[0],&standing(&[settled.as_slice(),log.performed.as_slice()].concat()),&[],&screen,&surface.place(),&session.windows)==Some(Reading::Full){break (Said::Planner(None),vec![]);}
         if idle&&note.is_none()&&!inbox::waiting(){
             // Everything proposed is so already. Look again, say so, and do not go in circles.
             idles+=1;
-            if idles>=3{break (None,vec![]);}
-            screen=surface.observe()?;
+            if idles>=3{break (Said::Planner(None),vec![]);}
+            screen=look(surface)?;
             note=Some("What you proposed is already so, and nothing was done. Do what is still left, or return done true.".into());
         }
         ensure!(repairs<=6,"the planner kept proposing steps that cannot be done here");
     };
     // Every change that should still stand is read once more.
-    let last=surface.observe()?;
-    let changes=performed.clone();
+    let last=look(surface)?;
+    let changes=log.changes();
+    let mut performed=log.performed.clone();
     performed.splice(0..0,settled);
     let standing=standing(&performed);
     // A press or another window can take the earlier controls out of sight.
     let pressed=opened||performed.iter().any(|(_,what)|matches!(what,Do::Press|Do::Enter));
-    let lost:Vec<String>=standing.iter().enumerate().filter(|(index,(element,what))|!matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..))
+    let mut lost:Vec<String>=standing.iter().enumerate().filter(|(index,(element,what))|!matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..))
         // A later addition to the same control changed what it holds, as asked.
         &&!standing[index+1..].iter().any(|(later,_)|later.key==element.key)
         // An entry is selected to do something with it. It need not stay so.
         &&element.sort!=Sort::Item&&(!pressed||last.iter().any(|other|same(other,element)))&&effect(&[],&last,element,what)==Effect::NotYet)
         .map(|(_,(element,what))|describe(element,what)).collect();
+    // Added and replaced text must still be there as it was read right after writing it.
+    for (key,text) in &written_as{
+        if let Some((element,what))=standing.iter().rev().find(|(element,what)|element.key==*key&&matches!(what,Do::Append(_)|Do::Swap(..))){
+            if last.iter().any(|now|same(now,element)&&now.value.as_deref().is_some_and(|value|!same_text(value,text))){lost.push(describe(element,what));}
+        }
+    }
     // Pointing at a control that was just changed shows the change. It is not an
     // answer to something the user asked.
     let answered:Vec<&Element>=answers.iter().filter(|element|!standing.iter().any(|(changed,_)|changed.key==element.key)).collect();
-    for element in &answers{objective.read(json!({"label":element.name,"text":shown_value(&last,element)}));}
+    for element in &answers{objective.read(json!({"label":element.name,"text":shown_value(element)}));}
     // Only a plain request without corrections can be matched word for word.
-    let reading=if said.len()==1{reading(&said[0],&standing,&answered,&last,&surface.place())}else{None};
-    let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full);
+    let reading=if said.len()==1{reading(&said[0],&standing,&answered,&last,&surface.place(),&session.windows)}else{None};
+    // That something changed after a press does not show that it did what was asked.
+    let matched=lost.is_empty()&&unclear.is_empty()&&reading==Some(Reading::Full)&&(unproven.is_empty()||!answered.is_empty());
     if matched{objective.accept_original();}
     let unexplained=match reading{Some(Reading::Open(parts))=>parts,Some(Reading::Missing(name))=>vec![name],_=>vec![]};
     // What the screen showed is stated as fact. The model's own words can claim
     // things that never happened, so they travel separately and marked as such.
     let seen:String=answers.iter().map(|element|{
-        let value=shown_value(&last,element).unwrap_or_else(||match element.on{Some(true)=>"on".into(),Some(false)=>"off".into(),None=>String::new()});
-        if element.name.is_empty(){value}else{format!("{}: {value}",element.name)}
+        let value=shown_value(element).unwrap_or_else(||match element.on{Some(true)=>"on".into(),Some(false)=>"off".into(),None=>String::new()});
+        // Of two with one name, the section says which one was read.
+        let twice=screen.iter().any(|other|other.key!=element.key&&other.sort==element.sort&&other.name==element.name);
+        let name=if twice&&!element.group.is_empty(){format!("{} in {}",element.name,element.group)}else{element.name.clone()};
+        if name.is_empty(){value}else{format!("{name}: {value}")}
     }).collect::<Vec<_>>().join("\n");
     let summary=if !answered.is_empty()||!matched&&!seen.is_empty(){seen.clone()}
         else if matched{"The requested outcome was verified.".to_owned()}
+        else if !performed.is_empty()&&unproven.len()==performed.len()&&unclear.is_empty(){
+            // What a press led to is reported, not judged.
+            let news:Vec<String>=questions(&last).into_iter().take(1).chain(surface.title().map(|(_,title)|title)).map(|text|text.chars().take(80).collect()).collect();
+            format!("Done: {}. {}What it led to was not verified.",unproven.join("; "),if last.is_empty(){"The window closed. ".to_owned()}else{news.last().map(|title|format!("The window {title:?} is open. ")).unwrap_or_default()})
+        }
         else if !performed.is_empty(){format!("Steps seen on screen: {}. The full request was not verified.",performed.iter().map(|(element,what)|describe(element,what)).collect::<Vec<_>>().join("; "))}
         else{"Nothing was changed.".to_owned()};
+    let summary=if unclear.is_empty(){summary}else{format!("{summary} Not certain: {}.",unclear.join("; "))};
     let mut did:Vec<String>=performed.iter().map(|(element,what)|describe(element,what).chars().take(200).collect()).collect();
+    did.extend(unclear.iter().map(|step|format!("tried to {step}, without a visible result")));
     if !seen.is_empty(){did.push(format!("answered: {}",seen.chars().take(600).collect::<String>()));}
     session.remember(match &earlier{Some(words)=>format!("{words}. {}",said.join(". ")),None=>said.join(". ")}.chars().take(2000).collect(),did,changes);
-    let model_note=model_note.filter(|note|!matched&&!note.trim().is_empty());
-    println!("{}",json!({"event":"live_finished","say":summary,"model_note":model_note,"matched_request":matched,"answered":!answered.is_empty(),"changes_checked":lost.is_empty()&&unclear.is_empty(),
+    let (note,model_note)=match model_note{Said::Live(note)=>(Some(note),None),Said::Planner(note)=>(None,note.filter(|note|!matched&&!note.trim().is_empty()))};
+    finished(json!({"say":summary,"note":note,"model_note":model_note,"matched_request":matched,"answered":!answered.is_empty(),"changes_checked":lost.is_empty()&&unclear.is_empty(),
         "steps":performed.len(),"not_kept":lost,"unclear":unclear,"unexplained":unexplained,"questions_asked":asked,
         "first_action_ms":clock.first_action.map(|us|us/1000),"look_to_action_ms":median(&clock.to_action).map(|us|us/1000),
         "model_ms":median(&clock.model).map(|us|us/1000),"look_ms":median(&clock.observe).map(|us|us/1000),"model_calls":clock.model.len(),"model_attempts":clock.attempts,"retry_wait_ms":clock.waited.as_millis(),
@@ -1297,7 +1605,7 @@ impl Surface for PageSurface<'_,'_>{
             let shown=|option:&str|control.option_text(option).unwrap_or(option).to_owned();
             Element{key:control.selector.clone(),at,sort,name:control.label.clone(),group:control.group.clone(),
                 value:match sort{Sort::Text=>Some(control.text.clone()),Sort::Field=>control.value.clone(),Sort::Choice=>control.value.as_deref().map(shown),_=>None},
-                on:control.checked,options:control.options.iter().map(|option|shown(option)).collect(),open:None,partial:false,twin:false}
+                on:control.checked,options:control.options.iter().map(|option|shown(option)).collect(),open:None,partial:false,twin:false,technical:false,private:false,home:String::new()}
         }).collect())
     }
     fn act(&mut self,element:&Element,what:&Do)->Result<()>{
@@ -1341,6 +1649,12 @@ pub(super) struct Several(pub String);
 impl std::fmt::Display for Several{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{write!(f,"More than one window of {} is open. Say part of the title of the one you mean.",self.0)}}
 impl std::error::Error for Several{}
 
+/// The window in use was closed.
+#[derive(Debug)]
+pub(super) struct Closed;
+impl std::fmt::Display for Closed{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("the application window was closed")}}
+impl std::error::Error for Closed{}
+
 /// The user said no to a program.
 #[derive(Debug)]
 struct NotAllowed(String);
@@ -1356,7 +1670,7 @@ fn admit(surface:&dyn Surface,session:&mut Session,task:&goal_agent::ObjectiveSe
     if !request.strict&&app.lasting()&&request.allowed.contains(&app.id){
         println!("{}",json!({"event":"live_app_allowed","name":app.name}));
     }else{
-        let text=start_text(&json!({"application":app.name,"window":app.title}),false,request.strict)?;
+        let text=start_text(&json!({"application":app.name,"id":app.id,"window":app.title}),false,request.strict)?;
         let offer=(!request.strict&&app.lasting()).then(||json!({"id":app.id,"name":app.name}));
         if let Err(error)=task.approve_place(&text,offer.as_ref()){
             // Only a plain no is an answer. New words or a stop are not.
@@ -1374,7 +1688,7 @@ fn start_text(scope:&Value,public:bool,strict:bool)->Result<String>{
     let review=if strict{"Each change or application launch requires your exact approval."}
         else{"What you ask for covers the ordinary steps it takes. It still asks before anything that looks like it sends, spends, submits, removes, installs, signs in or closes, before it replaces text and before switches you did not mention."};
     Ok(format!("Start Live here? While it is on, OpenDive looks at the visible controls and text of this place, sends them with your words to the listed destination, and may {changes}. \
-{review} Password boxes are left out, and what stands in a box whose name suggests a password, PIN, code or key is not sent. Other text shown there may be sent, also if it is private. Say or press stop at any time. {}",
+{review} Password boxes are left out, and so is what stands in a box whose name or caption says password, PIN, code or key. Other text shown there may be sent, also if it is private, and on Google's free plan Google may use it to improve its products. Say or press stop at any time. {}",
         crate::approval::display_json(&json!({"scope":scope,"planning_destination":crate::planner::live_destination()?}))?))
 }
 /// The review of the place that was chosen before Live started. Words that come early wait for it.
@@ -1413,8 +1727,9 @@ fn serve(surface:&mut dyn Surface,scope:Option<&Value>,request:&LiveRequest,canc
             pursue(surface,&mut session,intent,heard,request,&budget,&objective)
         })();
         let result=objective.finish(result);
-        cancel.check()?;
+        // Also after a stop: a menu that was opened is closed again, and nothing else is done.
         surface.tidy();
+        cancel.check()?;
         if !request.stay{return result;}
         if let Err(error)=result{println!("{}",json!({"event":"live_stopped","reason":error.root_cause().to_string()}));ensure!(opened,"Live was not started");}
         println!("{}",json!({"event":"live_ready"}));
@@ -1465,11 +1780,11 @@ impl Surface for LazyPage<'_,'_>{
 mod tests{
     use super::*;
     fn element(sort:Sort,name:&str,value:&str)->Element{
-        Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false}
+        Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,home:String::new()}
     }
     fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{judge(&[said.to_owned()],element,&what,public,false)}
     fn judge(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool)->Permit{
-        permit(&Setting{said,public,truncated,only_field:true,own:false,earlier:&BTreeSet::new(),condition_met:false,grave:false,sums:false,unsure:None,system:false},element,what)
+        permit(&Setting{said,public,truncated,only_field:true,own:false,written:&[],grave:false,sums:false,unsure:None,system:false,asks:false,pressed:0},element,what)
     }
 
     #[test]
@@ -1491,28 +1806,103 @@ mod tests{
     }
 
     #[test]
+    fn buttons_nobody_mentioned_are_asked_about(){
+        let press=|said:&str,sort:Sort,name:&str|ask(said,&element(sort,name,""),Do::Press,false);
+        for name in ["Go live","Broadcast","Sync now","Everyone","Finish","Sort","Se\u{200b}nd","P\u{ad}ay"]{for sort in [Sort::Button,Sort::Menu]{assert!(matches!(press("tidy this up",sort,name),Permit::Ask(_)),"{name}");}}
+        for name in ["7","Seven","Plus","Multiply by","Equals","Next","Bold","Word wrap","Calculate"]{assert_eq!(press("tidy this up",Sort::Button,name),Permit::Go,"{name}");}
+        // The user's own words cover it in any order. Text to write does not.
+        for said in ["sort the list","please press Sort"]{assert_eq!(press(said,Sort::Button,"Sort"),Permit::Go,"{said}");}
+        for said in ["write press Sort now in Note","Type \"Sort\" in Note","నోట్లో సార్ట్ అని రాయి"]{assert!(matches!(press(said,Sort::Button,"Sort"),Permit::Ask(_)),"{said}");}
+    }
+
+    #[test]
+    fn going_to_an_address_is_ordinary_on_any_page(){
+        let bar=element(Sort::Field,"Address and search bar","shop.example/orders");
+        let judge=|said:&str,element:&Element,what:Do|{let said=[said.to_owned()];permit(&Setting{grave:true,..Setting::plain(&said)},element,&what)};
+        for said in ["go to wikipedia.org","open wikipedia.org in Chrome"]{
+            assert_eq!(judge(said,&bar,Do::Set("wikipedia.org".into())),Permit::Go,"{said}");
+            assert_eq!(judge(said,&element(Sort::Field,"Address and search bar","wikipedia.org"),Do::Enter),Permit::Go,"{said}");
+            assert!(matches!(judge(said,&bar,Do::Set("wikipedia.org.evil.example".into())),Permit::Ask(_)),"{said}");
+            assert!(matches!(judge(said,&element(Sort::Field,"Remark","old"),Do::Set("wikipedia.org".into())),Permit::Ask(_)),"{said}");
+        }
+    }
+    #[test]
+    fn a_dont_and_a_limit_are_kept(){
+        let press=|said:&str,name:&str|ask(said,&element(Sort::Button,name,""),Do::Press,false);
+        for said in ["Never ever, whatever happens, click Sort","if it is long, do not press Sort"]{assert!(matches!(press(said,"Sort"),Permit::No(_)),"{said}");}
+        for (said,name) in [("put milk in Note and don't click any button","Sort"),("sort it, but leave the address alone","Change address"),("only put milk in Note","Calculate")]{assert!(matches!(press(said,name),Permit::Ask(_)),"{said}");}
+        assert!(matches!(press("Note lo milk rayi, Sort nokkoddu","Sort"),Permit::Ask(_)));
+        let hold=element(Sort::Switch,"Hold","");
+        assert!(matches!(ask("if Status is Ready, turn Hold off",&hold,Do::Turn(true),false),Permit::No(_)));
+        assert!(matches!(ask("what does Hold do?",&hold,Do::Turn(true),false),Permit::Ask(_)));
+        for reason in [ask("if it is ready, press Send",&element(Sort::Button,"Send",""),Do::Press,false)]{assert!(matches!(reason,Permit::Ask(text) if text.contains("send")&&text.contains("depends")));}
+    }
+
+    #[test]
+    fn text_is_not_lost_unnoticed(){
+        let note=element(Sort::Field,"Remarks","keep this");
+        for (said,text) in [("write hello","hello keep this not"),("tell me the time","keep"),("change Remarks"," "),("change Remarks",".")]{assert!(matches!(ask(said,&note,Do::Set(text.into()),false),Permit::Ask(_)),"{said} / {text}");}
+        assert!(matches!(ask("what time is it",&note,Do::Append("late".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("add milk",&note,Do::Append("\nmilk".into()),false),Permit::Go);
+        let level=element(Sort::Choice,"Priority","");
+        assert_eq!(ask("give this the highest Priority",&level,Do::Choose("High".into()),false),Permit::Go);
+        assert!(matches!(ask("which Priority is set?",&level,Do::Choose("High".into()),false),Permit::Ask(_)));
+        assert_eq!(ask("set Priority to High",&level,Do::Choose("High".into()),false),Permit::Go);
+    }
+
+    #[test]
+    fn a_press_is_repeated_only_when_asked(){
+        let press=|said:&str,name:&str,pressed|permit(&Setting{pressed,..Setting::plain(&[said.to_owned()])},&element(Sort::Button,name,""),&Do::Press);
+        assert!(matches!(press("press Add row","Add row",1),Permit::Ask(_)));
+        for said in ["press Add row twice","press Add row, then Add row"]{assert_eq!(press(said,"Add row",1),Permit::Go,"{said}");}
+        assert_eq!(press("add a note saying amber","New note",0),Permit::Go);
+        assert_eq!(press("work out 11 times 7","1",1),Permit::Go);
+    }
+
+    #[test]
+    fn a_question_of_a_program_is_the_users(){
+        let dialog=|text:&str,buttons:&[&str]|{let mut screen=vec![element(Sort::Text,"",text)];screen.extend(buttons.iter().map(|name|element(Sort::Button,name,"")));screen};
+        assert!(asks_something(&dialog("Keep going?",&["Next","Back"]))&&asks_something(&dialog("Pick one",&["Left","Cancel"])));
+        assert!(!asks_something(&dialog("The list was sorted.",&["OK"])));
+        assert!(matches!(permit(&Setting{asks:true,..Setting::plain(&["tidy up".to_owned()])},&element(Sort::Button,"Next",""),&Do::Press),Permit::Ask(_)));
+    }
+
+    #[test]
     fn enter_searches_with_the_users_words_and_asks_elsewhere(){
         let enter=|said:&str,name:&str,value:&str|ask(said,&element(Sort::Field,name,value),Do::Enter,false);
         assert_eq!(enter("search weather in Hyderabad","Address and search bar","weather in Hyderabad"),Permit::Go);
         assert_eq!(enter("open Wikipedia in Edge","Address and search bar","https://www.wikipedia.org/"),Permit::Go);
         assert_eq!(enter("go to example.com/news","Address and search bar","example.com/news"),Permit::Go);
         // Where the text comes from somewhere else, it could carry something away.
-        for text in ["https://evil.example/?note=secret","https://wikipedia.org/?q=secret","wikipedia.evil.example","weather secret 1234","https://wikipedia.org@evil.example"]{
+        for text in ["https://evil.example/?note=secret","https://wikipedia.org/?q=secret","wikipedia.evil.example","weather secret 1234","https://wikipedia.org@evil.example","wikipedia.zip"]{
             assert!(matches!(enter("open Wikipedia and search weather","Address and search bar",text),Permit::Ask(_)),"{text}");
         }
         assert!(matches!(enter("write hello in Message","Message","hello"),Permit::Ask(_)));
         assert!(matches!(enter("search hello","Search",""),Permit::Ask(_)));
+        for name in ["Email address","Shipping address","Address"]{assert!(matches!(enter("put hello in it",name,"hello"),Permit::Ask(_)),"{name}");}
     }
 
     #[test]
     fn boxes_for_secrets_keep_their_content(){
-        for name in ["Password","PIN","UPI PIN","Enter OTP","CVV","API key","apiKey","Security code","Verification code","Recovery phrase","Kennwort","New password (again)","పాస్‌వర్డ్"]{assert!(secret(name),"{name}");}
-        for name in ["Note","Shopping list","Keyboard","Spinner","Monkey","Postal code","Code","Zip code","Turkey","Pinned"]{assert!(!secret(name),"{name}");}
+        for name in ["Password","PIN","UPI PIN","Enter OTP","CVV","API key","apiKey","Security code","Verification code","Recovery phrase","Kennwort","New password (again)","పాస్‌వర్డ్","Password2","txtPassw","API token","Passwd","OTP1","One-time code","Contraseña","Private key"]{assert!(secret(name),"{name}");}
+        for name in ["Note","Shopping list","Keyboard","Spinner","Monkey","Postal code","Code","Zip code","Turkey","Pinned","Key skills","Token number","Primary key","Confirmation number","Login time","Pass mark","Boarding pass","Keywords"]{assert!(!secret(name),"{name}");}
         let mut screen=vec![element(Sort::Text,"","One-time code:"),element(Sort::Field,"","839201"),element(Sort::Field,"","amber")];
-        for (at,element) in screen.iter_mut().enumerate(){element.at=at;}
-        assert!(!private(&screen,&screen[0])&&private(&screen,&screen[1])&&!private(&screen,&screen[2]));
-        assert_eq!(shown_value(&screen,&screen[1]).as_deref(),Some("(private)"));
-        assert!(!describe(&element(Sort::Field,"PIN","4821"),&Do::Enter).contains("4821"));
+        let marked=|screen:&mut Vec<Element>|{for (at,element) in screen.iter_mut().enumerate(){element.at=at;}mark_private(screen);screen.iter().map(|element|element.private).collect::<Vec<_>>()};
+        screen.insert(2,element(Sort::Field,"Note","milk"));
+        assert_eq!(marked(&mut screen),[false,true,false,false]);
+        assert_eq!(shown_value(&screen[1]).as_deref(),Some("(private)"));
+        for what in [Do::Enter,Do::Set("4821".into()),Do::Append("4821".into())]{assert!(!describe(&Element{private:true,..element(Sort::Field,"PIN","4821")},&what).contains("4821"));}
+        // A code split over boxes, a long caption, and a box that itself holds a telling word.
+        let long="Please type in the six digits of the verification code that we have just sent to your phone";
+        assert_eq!(marked(&mut vec![element(Sort::Text,"",long),element(Sort::Field,"","4"),element(Sort::Field,"","8"),element(Sort::Field,"","2")]),[false,true,true,true]);
+        assert_eq!(marked(&mut vec![element(Sort::Text,"","Recovery phrase"),element(Sort::Field,"","apple secret river")]),[false,true]);
+        assert_eq!(marked(&mut vec![element(Sort::Text,"","Your one-time code: 839201")]),[true]);
+        let mut named=element(Sort::Field,"textBox7","4821");
+        named.technical=true;
+        assert_eq!(marked(&mut vec![element(Sort::Text,"","PIN"),named]),[false,true]);
+        // Where somebody lives is no secret.
+        assert_eq!(marked(&mut vec![element(Sort::Field,"City","Hyderabad"),element(Sort::Field,"Pin code","500001")]),[false,false]);
+        assert_eq!(marked(&mut vec![element(Sort::Field,"Name","Ravi"),element(Sort::Field,"Pin code","5001")]),[false,true]);
     }
 
     #[test]
@@ -1525,9 +1915,8 @@ mod tests{
     #[test]
     fn a_grave_question_is_answered_by_the_user(){
         let said=["tidy up the list".to_owned()];
-        let none=BTreeSet::new();
-        let answer=|name:&str,grave|permit(&Setting{said:&said,public:false,truncated:false,only_field:false,own:false,earlier:&none,condition_met:true,grave,sums:false,unsure:None,system:false},&element(Sort::Button,name,""),&Do::Press);
-        for name in ["Yes","OK","Continue"]{assert!(matches!(answer(name,true),Permit::Ask(_)),"{name}");assert_eq!(answer(name,false),Permit::Go,"{name}");}
+        let answer=|name:&str,grave|permit(&Setting{said:&said,public:false,truncated:false,only_field:false,own:false,written:&[],grave,sums:false,unsure:None,system:false,asks:false,pressed:0},&element(Sort::Button,name,""),&Do::Press);
+        for name in ["Yes","OK","Continue"]{assert!(matches!(answer(name,true),Permit::Ask(_)),"{name}");assert_eq!(answer(name,false)==Permit::Go,name=="OK","{name}");}
         let text=|text:&str|vec![element(Sort::Text,"",text),element(Sort::Button,"OK","")];
         for words in ["Are you sure you want to delete 3 items?","Your changes will be lost.","This cannot be undone.","Install the driver?"]{assert!(grave_question(&text(words),"Notes"),"{words}");}
         assert!(!grave_question(&text("The list was sorted by name."),"Notes"));
@@ -1538,23 +1927,22 @@ mod tests{
     #[test]
     fn signs_are_names_where_sums_are_done(){
         let said=["work out 12 times 7".to_owned()];
-        let none=BTreeSet::new();
-        let press=|name:&str,sums|permit(&Setting{said:&said,public:false,truncated:false,only_field:false,own:false,earlier:&none,condition_met:false,grave:false,sums,unsure:None,system:false},&element(Sort::Button,name,""),&Do::Press);
+        let press=|name:&str,sums|permit(&Setting{said:&said,public:false,truncated:false,only_field:false,own:false,written:&[],grave:false,sums,unsure:None,system:false,asks:false,pressed:0},&element(Sort::Button,name,""),&Do::Press);
         for name in ["1","7","=","+","Multiply by","Equals"]{assert_eq!(press(name,false),Permit::Go,"{name}");}
         // The same cross closes things elsewhere.
         assert_eq!(press("×",true),Permit::Go);
         assert!(matches!(press("×",false),Permit::Ask(_)));
         assert!(matches!(press("\u{e74d}",true),Permit::Ask(_)));
-        assert!(!wording::conditional("put milk in Note and change nothing else")&&wording::conditional("put milk in Note or else stop"));
+        assert!(!wording::depends("put milk in Note and change nothing else")&&wording::depends("put milk in Note or else stop"));
     }
 
     #[test]
     fn opening_an_entry_that_is_a_program_asks(){
-        for (name,details) in [("setup.exe",""),("setup","Application, 2 MB"),("Notes","Shortcut"),("go.BAT","")]{
+        for (name,details) in [("setup.exe",""),("setup","Application, 2 MB"),("Notes","Shortcut"),("go.BAT",""),("tool","JavaScript Source File, 1 KB"),("tool.py",""),("data.xyz",""),("news","Internet Shortcut"),("form","HTML Application")]{
             assert!(matches!(ask("open the newest one",&element(Sort::Item,name,details),Do::Press,false),Permit::Ask(_)),"{name}");
             assert_eq!(ask("select the newest one",&element(Sort::Item,name,details),Do::Turn(true),false),Permit::Go,"{name}");
         }
-        assert_eq!(ask("open the newest one",&element(Sort::Item,"report.txt","Text Document, 2 KB"),Do::Press,false),Permit::Go);
+        for (name,details) in [("report.txt","Text Document, 2 KB"),("photo.PNG","PNG File"),("Reports","File folder"),("v1.2 notes","")]{assert_eq!(ask("open the newest one",&element(Sort::Item,name,details),Do::Press,false),Permit::Go,"{name}");}
     }
 
     #[test]
@@ -1566,7 +1954,7 @@ mod tests{
         assert!(matches!(judge(&said,&field,&Do::Set("blue 9".into()),false,false),Permit::Go));
         let composed=element(Sort::Field,"Note","Thank you.");
         let said=["Write a thank you in Note".to_owned(),"No, make the Note friendlier".to_owned()];
-        let revise=|own|permit(&Setting{said:&said,public:false,truncated:false,only_field:true,own,earlier:&BTreeSet::new(),condition_met:false,grave:false,sums:false,unsure:None,system:false},&composed,&Do::Set("Thank you so much!".into()));
+        let revise=|own|permit(&Setting{said:&said,public:false,truncated:false,only_field:true,own,written:&[],grave:false,sums:false,unsure:None,system:false,asks:false,pressed:0},&composed,&Do::Set("Thank you so much!".into()));
         assert_eq!(revise(true),Permit::Go);
         assert!(matches!(revise(false),Permit::Ask(_)));
     }
@@ -1597,9 +1985,9 @@ mod tests{
         assert!(matches!(ask("put milk in Note",&element(Sort::Switch,"Share location",""),Do::Turn(true),false),Permit::Ask(_)));
         assert!(matches!(ask("put milk in Note",&element(Sort::Choice,"Audience",""),Do::Choose("Everyone".into()),false),Permit::Ask(_)));
         assert_eq!(ask("set the priority to High",&element(Sort::Choice,"Level",""),Do::Choose("High".into()),false),Permit::Go);
-        let limited=Setting{said:&["put milk in Note and touch nothing else".to_owned()],public:false,truncated:false,only_field:false,own:false,earlier:&BTreeSet::new(),condition_met:false,grave:false,sums:false,unsure:None,system:false};
+        let limited=Setting{said:&["put milk in Note and touch nothing else".to_owned()],public:false,truncated:false,only_field:false,own:false,written:&[],grave:false,sums:false,unsure:None,system:false,asks:false,pressed:0};
         assert!(matches!(permit(&limited,&element(Sort::Field,"Name",""),&Do::Set("milk".into())),Permit::Ask(_)));
-        let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,own:false,earlier:&BTreeSet::new(),condition_met:false,grave:false,sums:false,unsure:None,system:false};
+        let several=Setting{said:&["what is the total?".to_owned()],public:false,truncated:false,only_field:false,own:false,written:&[],grave:false,sums:false,unsure:None,system:false,asks:false,pressed:0};
         // An empty field is there to be filled in. One that holds something is not.
         assert_eq!(permit(&several,&element(Sort::Field,"Name",""),&Do::Set("x".into())),Permit::Go);
         assert!(matches!(permit(&several,&element(Sort::Field,"Name","Ravi"),&Do::Set("x".into())),Permit::Ask(_)));
@@ -1677,7 +2065,7 @@ mod tests{
         let screen=[name.clone(),note.clone()];
         let first=vec![(name.clone(),Do::Set("Ravi".into()))];
         let both=vec![first[0].clone(),(note.clone(),Do::Set("milk".into()))];
-        let read=|words:&str,done:&[(Element,Do)]|reading(words,&standing(done),&[],&screen,"Form");
+        let read=|words:&str,done:&[(Element,Do)]|reading(words,&standing(done),&[],&screen,"Form",&[]);
         assert_eq!(read("put Ravi in Name and put milk in Note",&both),Some(Reading::Full));
         assert_ne!(read("put Ravi in Name and put milk in Note",&first),Some(Reading::Full));
         assert_ne!(read("put Ravi in Name and put milk in Note, then email it to Asha",&both),Some(Reading::Full));
@@ -1686,11 +2074,11 @@ mod tests{
         // A line break that joins added text is not a word the user must say.
         let document=element(Sort::Field,"Text Editor","bread");
         let added=[(document.clone(),Do::Append("\nmilk".into()))];
-        assert_eq!(reading("add milk to the document",&added,&[],&[document.clone()],"Notepad"),Some(Reading::Full));
+        assert_eq!(reading("add milk to the document",&added,&[],&[document.clone()],"Notepad",&[]),Some(Reading::Full));
         let line="add a new line that says milk to the document";
-        assert_eq!(reading(line,&added,&[],&[document.clone()],"Notepad"),Some(Reading::Full));
+        assert_eq!(reading(line,&added,&[],&[document.clone()],"Notepad",&[]),Some(Reading::Full));
         let same_line=[(document.clone(),Do::Append(" milk".into()))];
-        assert_ne!(reading(line,&same_line,&[],&[document],"Notepad"),Some(Reading::Full));
+        assert_ne!(reading(line,&same_line,&[],&[document],"Notepad",&[]),Some(Reading::Full));
     }
 
     #[test]
@@ -1753,8 +2141,8 @@ mod tests{
         assert!(unsure(&said("set Priority to low"),&names,"Low",0).is_none());
         assert!(unsure(&said("open Report"),&["Report","Report"],"Report",1).is_some());
         let entry=element(Sort::Item,"Report","");
-        let (words,none)=(said("open Report and set Volume to 4"),BTreeSet::new());
-        let setting=|unsure:Option<&str>,system|Setting{said:&words,public:false,truncated:false,only_field:false,own:false,earlier:&none,condition_met:false,grave:false,sums:false,unsure:unsure.map(str::to_owned),system};
+        let words=said("open Report and set Volume to 4");
+        let setting=|unsure:Option<&str>,system|Setting{said:&words,public:false,truncated:false,only_field:false,own:false,written:&[],grave:false,sums:false,unsure:unsure.map(str::to_owned),system,asks:false,pressed:0};
         assert!(matches!(permit(&setting(Some("two"),false),&entry,&Do::Press),Permit::Ask(_)));
         assert_eq!(permit(&setting(None,false),&entry,&Do::Press),Permit::Go);
         // Where the computer is set up, only moving around is free.
@@ -1786,7 +2174,7 @@ mod tests{
         let done=[(document.clone(),Do::Swap("Monday".into(),"Friday".into())),(document.clone(),Do::Append(" Ravi".into()))];
         assert_eq!(standing(&done).len(),2);
         assert_eq!(standing(&[done[0].clone(),(document.clone(),Do::Set("new".into()))]).len(),1);
-        let read=|words:&str,done:&[(Element,Do)]|reading(words,done,&[],&[document.clone()],"Notepad");
+        let read=|words:&str,done:&[(Element,Do)]|reading(words,done,&[],&[document.clone()],"Notepad",&[]);
         assert_eq!(read("change Monday to Friday in the document",&done[..1]),Some(Reading::Full));
         assert_ne!(read("change Tuesday to Friday in the document",&done[..1]),Some(Reading::Full));
         let mut menu=element(Sort::Menu,"Data","");

@@ -18,7 +18,7 @@ fn identify(h:H)->Result<Window>{
     let mut pid=0;ensure!(unsafe{IsWindow(h)!=0&&IsWindowVisible(h)!=0&&GetWindowThreadProcessId(h,&mut pid)!=0}&&pid>0,"host child not visible/live");
     let mut cls=[0u16;257];let mut title=[0u16;513];
     let n=unsafe{GetClassNameW(h,cls.as_mut_ptr(),257)};
-    let m=unsafe{GetWindowTextW(h,title.as_mut_ptr(),513)};
+    let m=unsafe{GetWindowTextW(h,title.as_mut_ptr(),513)}.min(511);
     ensure!(n>0&&n<256&&m>=0&&m<512,"invalid hosted window labels");
     Ok(Window{handle:h as usize as u64,pid,class:String::from_utf16(&cls[..n as usize])?,name:String::from_utf16(&title[..m as usize])?})
 }

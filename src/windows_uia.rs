@@ -126,7 +126,7 @@ pub fn survey(root:&Window,hosted:Option<&HostedScope>)->Result<Value>{
         let target=UiaTarget{tree_path:Some(n.path[..n.path_len as usize].to_vec()),hosted:hosted.cloned(),native_handle:(n.hwnd!=0).then_some(n.hwnd),selection_container_handle:None,
             root:root.clone(),process_created:created,runtime:n.runtime[..n.n as usize].to_vec(),role:n.role,name:text(&n.name)?,automation_id:text(&n.id)?};
         target.validate()?;
-        out.push(json!({"target":target,"text":if n.flags&128!=0||n.flags&14==0||n.flags&4!=0{None}else{Some(text(&n.value)?)},"unread":n.flags&128!=0,"twin":n.capabilities&2!=0,"writable":n.flags&2!=0,"readable":n.flags&10!=0,
+        out.push(json!({"target":target,"text":if n.flags&128!=0||n.flags&14==0||n.flags&4!=0{None}else{Some(text(&n.value)?)},"unread":n.flags&128!=0,"twin":n.capabilities&2!=0,"focused":n.capabilities&16!=0,"writable":n.flags&2!=0,"readable":n.flags&10!=0,
             "toggle":(n.flags&4!=0).then(||n.value[0]==49),"selected":(n.flags&32!=0).then(||n.value[0]==49),"invoke":n.flags&16!=0,
             "open":(n.capabilities&8!=0).then(||n.expand_state!=0.0),"scroll":(n.capabilities&4!=0).then_some(n.scroll_v)}));
     }
