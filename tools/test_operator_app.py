@@ -13,8 +13,10 @@ import uuid
 
 from unittest.mock import patch
 
-from operator_app import Workbench
+import operator_app
+from operator_app import Vault, Workbench
 from operator_voice import Controls, Conversation, VOICE_KEY
+from test_live_bar import Memory
 
 
 def wait(root,predicate):
@@ -56,7 +58,9 @@ def main():
         subprocess.run(["icacls.exe",str(workspace),"/grant",f"*{sid}:(OI)(CI)RX","/T"],check=True,capture_output=True)
         root=tk.Tk()
         root.withdraw()
-        app=Workbench(root,args.binary.resolve(strict=True),data)
+        # The keys of whoever runs this stay out of it.
+        with patch.object(operator_app,"Vault",Memory):
+            app=Workbench(root,args.binary.resolve(strict=True),data)
         app.workspace.set(str(workspace))
         assert app.voice.model.get() == "gemini-4-live"
         assert app.validated_profile()["OPENDIVE_VISION_CALL_LIMIT"] == "2"
@@ -186,14 +190,16 @@ def main():
         assert len(json.loads(history))==4
         rows.append("history persists only result metadata")
 
-        target="OpenDive/Test/"+uuid.uuid4().hex
-        try:
-            app.vault.write(target,"synthetic-test-key")
-            assert app.vault.read(target)=="synthetic-test-key"
-        finally:
-            app.vault.delete(target)
-        assert app.vault.read(target) is None
-        rows.append("Windows Credential Manager round trip and deletion")
+        # Only on a build machine. Nobody else's Credential Manager is written to by a test.
+        if os.environ.get("CI"):
+            vault,target=Vault(),"OpenDive/Test/"+uuid.uuid4().hex
+            try:
+                vault.write(target,"synthetic-test-key")
+                assert vault.read(target)=="synthetic-test-key"
+            finally:
+                vault.delete(target)
+            assert vault.read(target) is None
+            rows.append("Windows Credential Manager round trip and deletion")
 
         app.fields["OPENDIVE_VISION_CALL_LIMIT"].set("0")
         app.fields["OPENDIVE_VISION_CONFIG"].set('{"primary":{"provider":"compatible","model":"fixture","endpoint":"https://example.test/v1/chat/completions"}}')

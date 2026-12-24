@@ -20,15 +20,19 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import uuid
 from urllib.parse import urlsplit
 
-from live_bar import START, AllowedApps, LiveBar, plain_question
+from live_bar import START, AllowedApps, LiveBar, count, plain_name, read_question, read_result, several, short_step
 from operator_console import Console
 from operator_voice import VOICE_KEY, VoicePanel
-from voice_live import spoken_answer, whole_phrase
+from voice_live import plain_words, read_words
 
 BG, PANEL, FIELD = "#111318", "#1a1d24", "#22262f"
 FG, MUTED, BLUE = "#f1f3f7", "#a9b2c1", "#91a9ff"
 BORDER, HOVER, PRESSED = "#363d49", "#2d3440", "#343e51"
 APPROVAL = b"OPENDIVE_APPROVAL "
+# The engine closes menus that it opened before it ends. After this it is ended.
+STOP_MS = 400
+# How long an instruction may take to end after a No, before the whole session is stopped.
+HALT_MS = 3000
 
 def validate_approval_event(event,session,last_id):
     review_id=event.get("id")
@@ -214,14 +218,20 @@ def live_missing(profile, has_key):
     return missing, "Planning gateway"
 
 
-def load(path, default):
+def load(path, default, broken=None):
+    """What is saved, or the default. A file that is there and cannot be used is named in broken."""
     try:
         with path.open("rb") as source:
             raw = source.read(262145)
-        obj = json.loads(raw) if len(raw) <= 262144 else default
-        return obj if isinstance(obj, type(default)) else default
-    except (OSError, ValueError, RecursionError):
+        if len(raw) <= 262144 and isinstance(obj := json.loads(raw), type(default)):
+            return obj
+    except FileNotFoundError:
         return default
+    except (OSError, ValueError, RecursionError):
+        pass
+    if broken is not None:
+        broken.append(path.name)
+    return default
 
 
 def save(path, value):
@@ -243,6 +253,11 @@ class Workbench:
     live_session, live = False, None
     # Set only by a start with --live.
     once, bar_first, live_waiting = None, False, False
+    # working: an instruction is under way. halting: it was told to end. halted: its result is still to come.
+    working, halting, halted = False, None, False
+    started = said_at = asked_at = 0
+    began = None
+    finished_text, attention, trouble = "", False, ""
     def __init__(self, root, binary, data=None):
         self.root, self.binary = root, binary
         self.data = data or Path(os.environ["LOCALAPPDATA"]) / "OpenDive"
@@ -250,14 +265,15 @@ class Workbench:
         self.vault = Vault()
         self.allowed = AllowedApps(self.data,self.vault)
         self.closed_question = 0
-        self.asked_at = 0
-        self.preferences = load(self.data / "preferences.json", {})
+        self.started = time.monotonic()
+        broken = []
+        self.preferences = load(self.data / "preferences.json", {}, broken)
         self.process = self.stop_event = self.pending = None
         self.waiting_for_focus = False
         self.events = queue.Queue(maxsize=1024)
         self.paused = self.stopping = self.closing = False
         self.recipes = {}
-        self.history = load(self.data / "history.json", [])
+        self.history = load(self.data / "history.json", [], broken)
         self.workspace, self.task = tk.StringVar(), tk.StringVar()
         self.target = tk.StringVar(value="Workspace files")
         self.route_offer = None
@@ -275,7 +291,7 @@ class Workbench:
         self.auto_discovery = tk.BooleanVar()
         self.retain, self.diagnostics = tk.BooleanVar(), tk.BooleanVar()
         self.status, self.meter = tk.StringVar(value="Ready"), tk.StringVar(value="No execution yet")
-        previous = load(self.data / "providers.json", {})
+        previous = load(self.data / "providers.json", {}, broken)
         self.fields = {key: tk.StringVar(value=previous.get(key, "2" if key == "OPENDIVE_VISION_CALL_LIMIT" else ""))
                        for key in PROFILES.values()}
         root.title("OpenDive")
@@ -288,6 +304,12 @@ class Workbench:
         self.layout()
         self.render_history()
         self.bar = LiveBar(self)
+        self.live.trace_add("write", self.live_switched)
+        # The program starts without what cannot be read, and says so.
+        self.trouble = " ".join([f"These saved settings could not be read and are not used: {', '.join(broken)}."] * bool(broken)
+                                + [self.allowed.problem] * bool(self.allowed.problem))
+        if self.trouble:
+            self.status.set(self.trouble)
         self.watch_bar()
 
     def layout(self):
@@ -403,6 +425,7 @@ class Workbench:
         row=ttk.Frame(pane)
         row.pack(fill="x")
         self.task_input=ttk.Entry(row,textvariable=self.task)
+        self.task_input.bind("<Key>",self.begin)
         self.task_input.pack(side="left",fill="x",expand=True)
         self.run_button=ttk.Button(row,text="Run task",style="Primary.TButton",command=self.run_task)
         self.run_button.pack(side="left",padx=(8,0))
@@ -474,7 +497,7 @@ class Workbench:
         ttk.Button(row,text="Save key",command=lambda:self.credential(False)).pack(side="left",padx=6)
         ttk.Button(row,text="Remove key",command=lambda:self.credential(True)).pack(side="left")
         for i,(label,flag) in enumerate([
-            ("Permit screenshot uploads, asked each time",self.upload),
+            ("Permit screenshot uploads. Live asks once for each window in a session, Careful before each upload",self.upload),
             ("Save timing and verification summaries",self.retain),
             ("Show runtime diagnostics during this session",self.diagnostics),
         ],base+3):
@@ -494,7 +517,7 @@ class Workbench:
         self.allowed_shown=self.allowed.read()
         self.allowed_list.delete(0,"end")
         for app in self.allowed_shown:
-            self.allowed_list.insert("end",f'{app["name"]}  ·  {app["id"].split(":",1)[-1]}')
+            self.allowed_list.insert("end",f'{plain_name(app["name"])}  ·  {plain_name(app["id"].split(":",1)[-1],400)}')
 
     def forget_app(self):
         chosen=self.allowed_list.curselection()
@@ -502,8 +525,9 @@ class Workbench:
             return
         try:
             self.allowed.remove(self.allowed_shown[chosen[0]]["id"])
-        except OSError as error:
+        except (OSError,ValueError) as error:
             self.status.set(str(error))
+            self.show_allowed()
             return
         self.show_allowed()
         # A running session was started with the old list.
@@ -730,6 +754,12 @@ class Workbench:
         return {key:field.get().strip() for key,field in self.fields.items() if field.get().strip()}
 
     def validated_profile(self):
+        try:
+            return self.checked_profile()
+        except RecursionError:
+            raise ValueError("A saved profile is nested too deeply") from None
+
+    def checked_profile(self):
         profile=self.profile()
         def check_endpoint(value):
             parts=urlsplit(value)
@@ -826,7 +856,7 @@ class Workbench:
                 value=self.vault.read(self.vault.target(key,profile))
                 if value:
                     env[key]=value
-            # The same Google key also covers pictures. Whether one is sent is asked each time.
+            # The same Google key also covers pictures. Live asks once for each window before one is sent, Careful each time.
             planning=env.get("OPENDIVE_PLANNING_API_KEY")
             if planning and urlsplit(profile.get("OPENDIVE_PLANNING_ENDPOINT","")).hostname=="generativelanguage.googleapis.com":
                 env.setdefault("OPENDIVE_GEMINI_API_KEY",planning)
@@ -871,6 +901,7 @@ class Workbench:
             self.buttons()
             self.show("")
         self.instruction_started=origin
+        self.working,self.halted,self.said_at=True,False,time.monotonic()
         self.line("You",instruction[:200])
         self.status.set("Working")
         self.bar.tell("Thinking",instruction[:60])
@@ -899,7 +930,7 @@ class Workbench:
         self.cloud.set(True)
         self.live.set(True)
         self.status.set("Live is ready. Type in the small bar, or press Talk there.")
-        self.bar.tell("Ready","type below, or press Talk")
+        self.bar.tell("Ready",self.trouble or "type below, or press Talk")
         self.bar.show()
         if self.root.state()=="withdrawn":
             self.root.iconify()
@@ -909,6 +940,9 @@ class Workbench:
         if self.live_waiting:
             self.show_window()
             return
+        # Opening it again asks for Live, also after it was switched off.
+        if not self.live.get():
+            self.live.set(True)
         self.bar.show()
         # Coming to the front would take the keyboard from a task that is under way.
         if not self.process:
@@ -922,7 +956,73 @@ class Workbench:
             if not self.process:
                 self.show_window()
 
-    def run_live(self,instruction,origin=None):
+    def begin(self,_event):
+        """When the person began to type. A yes only answers a question that was there by then."""
+        if not self.task.get():
+            self.began=time.monotonic()
+
+    def notice(self,text):
+        """Something to tell the person, while the state stays as it is."""
+        self.line("Live",text)
+        self.status.set(text)
+        self.bar.tell(self.bar.state,text)
+
+    def answer_with(self,words,began):
+        """Typed and spoken words are read the same way. True if they were a stop, a yes or a no."""
+        kind=read_words(words)
+        if kind is None:
+            return False
+        self.line("You",words[:80])
+        live=self.live_session and self.process is not None and not self.stopping
+        pending=self.pending if live else None
+        own=self.bar.own is not None and self.bar.asked==-1
+        if kind=="stop":
+            if own:
+                self.bar.answer(False)
+            self.cancel(True)
+            self.bar.tell("Stopped","")
+        elif kind=="yes":
+            # Words that began before a question was on screen cannot allow it, nor can they allow what is not shown.
+            if pending and not self.paused and began is not None and began>max(self.asked_at,self.bar.shown_at) and self.bar.whole:
+                self.reply(True)
+            elif not pending and own and began is not None and began>self.bar.shown_at:
+                self.bar.answer(True)
+            elif pending and not self.bar.whole:
+                self.notice("Read the whole question in the main window (☰) and answer it there.")
+            else:
+                self.notice("Please answer the question that is shown now." if pending or own else "No question is open.")
+        elif pending:
+            self.reply(False)
+        elif own:
+            self.bar.answer(False)
+        elif live and self.working:
+            self.halt()
+        elif live and plain_words(words)[:1]==["cancel"]:
+            self.cancel(True)
+        else:
+            self.notice("Nothing is under way.")
+        return True
+
+    def halt(self):
+        """No, with no question open: end this instruction. The Live session stays on."""
+        process,self.halting,self.halted=self.process,object(),True
+        mark=self.halting
+        self.status.set("Stopping this instruction. Live stays on.")
+        self.line("Live","You said no, so this instruction ends")
+        self.bar.tell("Stopped","this instruction. Live stays on.")
+        self.send({"halt":True})
+        def late():
+            # It did not end. Then all of it stops.
+            if self.halting is mark and self.process is process and not self.stopping:
+                self.line("Live","The instruction did not end, so Live was stopped")
+                self.cancel()
+        self.root.after(HALT_MS,late)
+
+    def run_live(self,instruction,origin=None,began=None):
+        """Words for Live. origin is when they were spoken, began when they were typed."""
+        if instruction and self.answer_with(instruction,origin if began is None else began):
+            self.task.set("")
+            return
         if len(instruction.encode())>4096:
             self.not_started("Enter an instruction of up to 4096 bytes")
             return
@@ -949,6 +1049,7 @@ class Workbench:
         if self.process:
             self.task.set("")
             self.closed_question=0
+            self.working,self.said_at=bool(instruction),time.monotonic()
             self.bar.tell("Thinking" if instruction else "Working","" if instruction else "getting ready")
             self.bar.show()
         else:
@@ -963,18 +1064,20 @@ class Workbench:
 
     def heard(self,phrase,started):
         """Finished words from the microphone: an answer, a stop, or what to do."""
-        answer=spoken_answer(phrase)
-        if answer is None:
-            self.run_live(phrase,started)
-        elif self.live_session and self.pending and not self.paused:
-            # Words that began before the question was there cannot answer it.
-            if started is not None and started>self.asked_at:
-                self.line("You",phrase[:80])
-                self.reply(answer)
-            elif not answer:
-                self.reply(False)
-        elif whole_phrase(phrase).startswith("cancel"):
-            self.cancel(True)
+        self.run_live(phrase,started)
+
+    def live_switched(self,*_):
+        """Without Live there is no bar, and its shortcuts are free for other programs."""
+        if self.live.get():
+            if self.bar.place is not None:
+                self.bar.show()
+        elif not self.live_session:
+            self.put_away()
+
+    def put_away(self):
+        if self.voice.controls and self.voice.controls.direct.is_set():
+            self.voice.stop()
+        self.bar.hide()
 
     def toggle_talk(self):
         self.voice.toggle()
@@ -984,15 +1087,20 @@ class Workbench:
         self.root.lift()
 
     def watch_bar(self):
-        self.bar.poll()
-        if self.once and self.once.asked():
-            self.opened_again()
-        self.root.after(40,self.watch_bar)
+        try:
+            self.bar.poll()
+            if self.once and self.once.asked():
+                self.opened_again()
+        except Exception as error:
+            self.broken("bar",error)
+        finally:
+            self.root.after(40,self.watch_bar)
 
     def run_task(self,checkpoint=None):
         instruction=self.task.get().strip()
         if self.live_session or (self.live and self.live.get() and checkpoint is None):
-            self.run_live(instruction)
+            began,self.began=self.began,None
+            self.run_live(instruction,began=began)
             return
         if not instruction or len(instruction.encode())>4096:
             self.status.set("Enter an instruction of 1 to 4096 bytes")
@@ -1083,6 +1191,10 @@ class Workbench:
         self.live_cost=None
         self.checks=self.calls=self.bytes=self.tokens=self.usage_reports=0
         self.paused=self.stopping=self.final_verified=self.research_paused=False
+        self.working=self.halted=self.attention=False
+        self.halting,self.finished_text=None,""
+        # A reader of an earlier process that is late writes into its own queue.
+        events=self.events=queue.Queue(maxsize=1024)
         self.live_session=command[:2]==["adaptive","--operator-live"]
         self.objective_protocol=command[:2] in (["adaptive","--operator-objective"],["adaptive","--operator-workflow"])
         self.objective_status=None
@@ -1107,7 +1219,7 @@ class Workbench:
                         raise ValueError("incomplete runtime frame")
                     approval=is_error and line.startswith(APPROVAL)
                     if is_error and not approval:
-                        self.events.put(("diagnostic",line.decode("utf-8","replace").strip()))
+                        events.put(("diagnostic",line.decode("utf-8","replace").strip()))
                     else:
                         event=json.loads(line[len(APPROVAL):] if approval else line)
                         if not isinstance(event,dict):
@@ -1117,11 +1229,11 @@ class Workbench:
                         if event.get("event") == "live_frame_ready":
                             age = event.get("remaining_ms")
                             expiry = time.monotonic() + age / 1000 if type(age) is int and 0 < age <= 20000 else 0
-                            self.events.put(("live_frame", (event, expiry)))
+                            events.put(("live_frame", (event, expiry)))
                         else:
-                            self.events.put(("approval" if approval else "event",event))
-            except (OSError,ValueError):
-                self.events.put(("fault",None))
+                            events.put(("approval" if approval else "event",event))
+            except (OSError,ValueError,RecursionError):
+                events.put(("fault",None))
             finally:
                 stream.close()
 
@@ -1134,8 +1246,9 @@ class Workbench:
         def collect():
             code=process.wait()
             for reader in readers:
-                reader.join()
-            self.events.put(("exit",code))
+                # A program that the engine opened may hold the pipe. The end of the engine is told anyway.
+                reader.join(2)
+            events.put(("exit",code))
         threading.Thread(target=collect,daemon=True).start()
         self.root.after(35,self.poll)
         if initial is not None:
@@ -1246,25 +1359,24 @@ class Workbench:
             self.buttons()
 
     def cancel(self,emergency=False):
+        process=self.process
+        # The engine is told before anything else. It does no further step after that.
+        if process:
+            self.stopping=True
+            self.stop_event.signal(self.stop_event.handle)
+            def terminate():
+                if process.poll() is None:
+                    process.terminate()
+            self.root.after(STOP_MS if emergency else 2500,terminate)
         if emergency:
             self.voice.stop()
-        process=self.process
         if not process:
             return
-        self.bar.tell("Stopped","")
-        self.stopping=True
         self.pending=None
+        self.bar.tell("Stopped","")
         self.buttons()
         self.show("")
         self.status.set("Stopping. Check any in-flight effects.")
-        self.stop_event.signal(self.stop_event.handle)
-        def terminate():
-            if process.poll() is None:
-                process.terminate()
-        if emergency:
-            terminate()
-        else:
-            self.root.after(2500,terminate)
 
     def close(self):
         self.voice.stop()
@@ -1279,11 +1391,12 @@ class Workbench:
         children=self.timeline.get_children()
         if len(children)>=300:
             self.timeline.delete(children[0])
-        entry=self.timeline.insert("","end",values=(f"{time.monotonic()-self.started:.2f}s",route,text))
+        entry=self.timeline.insert("","end",values=(f"{time.monotonic()-self.started:.2f}s",route,plain_name(text,400)))
         self.timeline.see(entry)
 
     def event(self,data):
-        name=data.get("event","")
+        name=str(data.get("event") or "")
+        text=lambda key:str(data.get(key) or "")
         if name.startswith("live_") and self.live_session:
             self.live_event(name,data)
         elif name=="objective_result" and self.live_session:
@@ -1320,22 +1433,23 @@ class Workbench:
             elif phase=="effect_independently_verified":
                 self.line("Objective","Effect independently verified")
         elif name=="effects_covered_by_instruction":
-            self.line("Objective","Covered by your instruction: "+"; ".join(data["acts"])[:200])
+            self.line("Objective","Covered by your instruction: "+"; ".join(several(data,"acts"))[:200])
         elif name=="condition_rechecked":
             self.line("Objective","Condition still holds" if data.get("holds") else "Condition no longer holds")
         elif name=="effect_already_present":
-            self.line("Workspace",f'Already in place: {data["path"]}')
+            self.line("Workspace",f'Already in place: {text("path")}')
         elif name in {"browser_press_observed","native_press_observed"}:
-            self.line("Browser" if name.startswith("browser") else "Windows",f'Pressed {data["label"]}')
+            self.line("Browser" if name.startswith("browser") else "Windows",f'Pressed {text("label")}')
         elif name=="objective_requirement_unfinished":
-            self.line("Objective",f'Not done: {data["remaining"]}')
+            self.line("Objective",f'Not done: {text("remaining")}')
         elif name=="live_frame_skipped":
             self.voice.screen_status.set("No new approved frame to send")
         elif name=="operator_windows":
-            self.window_choices=data["windows"]
+            windows=data.get("windows")
+            self.window_choices=[window for window in windows if isinstance(window,dict)] if isinstance(windows,list) else []
         elif name=="browser_ordered_outcome_review":
             self.ordered_review=True
-            self.line("Browser",f'{data["verified_steps"]} verified actions · Review the task outcome')
+            self.line("Browser",f'{count(data,"verified_steps")} verified actions · Review the task outcome')
         elif name=="public_research_paused":
             self.research_paused=True
             self.line("Browser","Read-only research checkpoint saved before output")
@@ -1353,63 +1467,69 @@ class Workbench:
                       "Route evidence recorded" if data.get("verified") is True else "Route evidence incomplete")
             if data.get("reads"):
                 excerpts=json.dumps(data["reads"],indent=2,ensure_ascii=True)
-                self.show(data["answer"]+"\n\n"+excerpts if data.get("answer") else excerpts)
+                self.show(text("answer")+"\n\n"+excerpts if data.get("answer") else excerpts)
             if data.get("learned"):
                 self.line("Workflow","Saved a verified reusable recipe")
         elif name=="objective_output_verified":
             self.checks+=1
-            self.line("Workspace",f'Verified new file {data["path"]}')
+            self.line("Workspace",f'Verified new file {text("path")}')
         elif name=="objective_skill_storage_failed":
             self.line("Workflow","The verified recipe could not be saved")
         elif name in {"browser_objective_step_checked","native_objective_step_checked"}:
             self.checks+=1
-            self.line("Browser" if name.startswith("browser") else "Windows",f'{data["requirements_checked"]} outcome requirements checked')
+            self.line("Browser" if name.startswith("browser") else "Windows",f'{count(data,"requirements_checked")} outcome requirements checked')
         elif name in {"browser_objective_stopped","native_objective_stopped"}:
             self.ordered_stop_reason=data.get("reason")
-            self.ordered_stopped=data["verified_actions"]
+            self.ordered_stopped=count(data,"verified_actions")
             self.line("Browser" if name.startswith("browser") else "Windows",
                       f'Stopped after {self.ordered_stopped} verified actions')
         elif name=="browser_ordered_task_stopped":
-            self.ordered_stopped=data["verified_steps"]
+            self.ordered_stopped=count(data,"verified_steps")
             self.line("Browser",f'Stopped after {self.ordered_stopped} verified actions')
         elif name=="skill_library":
             self.skills.delete(*self.skills.get_children())
             self.recipes={}
-            for item in data["recipes"]:
-                key,recipe=item["key"],item["descriptor"]
+            for item in data.get("recipes") or []:
+                try:
+                    key,recipe=item["key"],item["descriptor"]
+                    recipe["route"],recipe["operations"],recipe["slots"]
+                except (KeyError,TypeError):
+                    self.line("Runtime","A saved recipe could not be read")
+                    continue
                 self.recipes[key]=recipe
                 self.skills.insert("","end",iid=key,values=(recipe["route"],", ".join(recipe["operations"]),", ".join(recipe["slots"])))
             self.tabs.select(2)
         elif name=="skill_deleted":
-            key=data["key"]
+            key=text("key")
             if self.skills.exists(key):
                 self.skills.delete(key)
             self.recipes.pop(key,None)
             self.tabs.select(2)
         elif name=="planning_model_response":
-            self.calls+=data["calls"]
-            self.bytes+=data["request_body_bytes"]+data["response_body_bytes"]
-            self.tokens+=data["total_tokens"] or 0
-            self.usage_reports+=int(data["total_tokens"] is not None)
+            self.calls+=count(data,"calls")
+            self.bytes+=count(data,"request_body_bytes")+count(data,"response_body_bytes")
+            self.tokens+=count(data,"total_tokens")
+            self.usage_reports+=int(data.get("total_tokens") is not None)
             cost=data.get("cost")
             estimate=data.get("estimated_cost_microusd")
             if data.get("escalated"):
                 estimate_text=f"${estimate/1_000_000:.6f} estimated" if estimate is not None else "estimate unavailable"
-                self.line("Model",f'Reasoning escalation · {data["elapsed_us"]/1000:.0f} ms · {estimate_text}')
+                self.line("Model",f'Reasoning escalation · {count(data,"elapsed_us")/1000:.0f} ms · {estimate_text}')
             else:
-                self.line("Model",f'{data["elapsed_us"]/1000:.0f} ms · Cost {cost if cost is not None else "unavailable"}')
+                self.line("Model",f'{count(data,"elapsed_us")/1000:.0f} ms · Cost {cost if cost is not None else "unavailable"}')
         elif name=="visual_workflow_review":
-            self.calls+=data["model_calls"]
+            self.calls+=count(data,"model_calls")
             self.line("Visual","Fresh frame proposal")
         elif name=="route_selected":
-            self.line(data["route"].title(),"Selected scope")
+            self.line(text("route").title(),"Selected scope")
         elif name in {"verified_step","graph_node_verified","workflow_stage_verified","visual_workflow_verified","browser_ordered_step_verified"}:
             self.checks+=1
             self.line("Workflow",name.replace("_"," "))
         elif name in {"graph_node_started","graph_node_skipped","graph_stopped","workflow_stage_start","workflow_stopped"}:
             self.line("Workflow",f'{name.replace("_"," ")} · {data.get("node",data.get("stage",""))}')
         elif data.get("route")=="browser" and data.get("ok"):
-            self.line("Browser",f'{data["observation"].get("type","action")} · {data.get("broker_us",0)/1000:.1f} ms')
+            seen=data.get("observation")
+            self.line("Browser",f'{seen.get("type","action") if isinstance(seen,dict) else "action"} · {count(data,"broker_us")/1000:.1f} ms')
         elif "primary" in data and not self.workflow:
             self.show(json.dumps(data,indent=2,ensure_ascii=True))
         if name in LEGACY_TERMINAL_EVENTS and not self.objective_protocol and self.objective_status is None:
@@ -1420,53 +1540,67 @@ class Workbench:
         self.meter.set(f"{self.checks} verification events   ·   {self.calls} metered calls   ·   {usage}   ·   {self.bytes} reported body bytes")
 
     def live_event(self,name,data):
+        # Any field may be missing. What is not there is never taken for good news.
+        text=lambda key:str(data.get(key) or "")
+        if name in {"live_finished","live_stopped","live_ready"}:
+            self.halting=None
         if name=="live_question_closed":
             # New words or a stop withdrew it. An answer would come too late.
-            self.closed_question=max(self.closed_question,int(data["id"]))
+            self.closed_question=max(self.closed_question,count(data,"id"))
             if self.pending and self.pending["id"]<=self.closed_question:
                 self.pending=None
                 self.buttons()
                 self.show("")
         elif name=="live_doing":
-            self.bar.tell("Working",str(data["step"]))
+            self.working=True
+            if not self.halting:
+                self.bar.tell("Working",short_step(text("step")))
         elif name=="live_app_allowed":
-            self.line("Live",f'Using {data["name"]}, which you always allow')
-        elif name=="live_said":
-            self.line("Live",str(data["text"])[:200])
+            self.line("Live",f'Using {plain_name(text("name"))}, which you always allow')
         elif name=="live_step":
-            self.checks+=int(data["seen"])
-            self.bar.tell("Thinking","")
-            self.line("Live",(data["step"] if data["seen"] else f'{data["step"]}: nothing visible changed')[:200])
+            seen=data.get("seen") is True
+            self.checks+=int(seen)
+            if not self.halting:
+                self.bar.tell("Thinking","")
+            self.line("Live",(text("step") if seen else f'Nothing visible changed: {text("step")}')[:200])
         elif name=="live_step_refused":
-            self.line("Live",f'Not done: {data["reason"]}'[:200])
+            self.line("Live",f'Not done: {text("reason")}'[:200])
         elif name=="live_model_call":
-            if data["outcome"]=="http_error":
-                self.line("Model",f'Provider returned HTTP {data["http_status"]}'+(" · too many requests for this key" if data["http_status"]==429 else ""))
+            if data.get("outcome")=="http_error":
+                self.line("Model",f'Provider returned HTTP {text("http_status")}'+(" · too many requests for this key" if data.get("http_status")==429 else ""))
         elif name=="live_opened":
-            self.line("Live",f'Opened {data["name"]}'[:200])
+            self.line("Live",f'Opened {plain_name(text("name"))}'[:200])
         elif name=="live_corrected":
             self.line("Live","Changed course")
         elif name=="live_stopped":
-            self.line("Live",f'Could not finish: {data["reason"]}'[:300])
-            self.finished_text=f'Could not finish: {data["reason"]}'
-            self.voice.announce("That could not be finished.")
+            halted,self.halted=self.halted,False
+            self.attention=not halted
+            self.finished_text="Stopped." if halted else f'Could not finish: {text("reason")}'
+            self.line("Live",self.finished_text[:300])
+            self.voice.announce("Stopped." if halted else "That could not be finished.")
         elif name=="live_finished":
-            left=data["not_kept"]+data["unclear"]
-            self.finished_text=" ".join(str(data.get("say") or "").split())
+            # Shown if the rest of this cannot be read.
+            self.finished_text,self.attention="Please check. The result could not be shown.",True
+            halted,self.halted=self.halted,False
+            word,notes,say=read_result(data,halted)
+            steps=count(data,"steps")
+            self.finished_text=" ".join(filter(None,(word,notes,say)))
+            self.attention=bool(notes) or word=="Please check."
             # Only what was checked is called done.
-            self.voice.announce("Done." if data["matched_request"] and not data.get("answered") else self.finished_text if data.get("answered")
-                                else "I did what I could. Please check it." if data["steps"] else self.finished_text or "Nothing was changed.")
-            self.line("Live",f'{data["steps"]} steps in {data["elapsed_ms"]/1000:.1f}s'
-                      +("" if data["changes_checked"] else " · Please check: "+"; ".join(left)[:160]))
-            if data.get("estimated_cost_usd") is not None:
-                self.live_cost=(self.live_cost or 0)+data["estimated_cost_usd"]
+            answered=say if data.get("answered") is True else ""
+            self.voice.announce(word if halted else f"Something needs checking. {answered}" if self.attention else answered or
+                                ("I did what I could. Please check it." if word=="Not verified." else word if word in {"Done.","Undone."} else say or word))
+            self.line("Live",f'{steps:g} steps in {count(data,"elapsed_ms")/1000:.1f}s'+(f" · Please check. {notes or say}"[:200] if self.attention else ""))
+            if count(data,"estimated_cost_usd"):
+                self.live_cost=(self.live_cost or 0)+count(data,"estimated_cost_usd")
                 self.line("Live",f'About ${self.live_cost:.4f} for the model so far, voice not included')
-            if data.get("say"):
-                note=data.get("model_note")
-                self.show(data["say"]+(f"\n\nNot verified, the model says: {note}" if note else ""))
+            note=data.get("model_note")
+            self.show(" ".join(filter(None,(word,notes)))+"\n\n"+text("say")+(f"\n\nNot verified: {note}" if note else ""))
         elif name=="live_ready":
+            # Words that were sent while this was on its way are still to come.
+            self.working=self.working and time.monotonic()-self.said_at<.15
             self.status.set("Live is on. Type or say what to do.")
-            self.bar.tell("Ready",getattr(self,"finished_text",""))
+            self.bar.tell("Ready",self.finished_text,result=True,attention=self.attention)
 
     def render_history(self):
         self.history_table.delete(*self.history_table.get_children())
@@ -1484,16 +1618,37 @@ class Workbench:
                 self.status.set(str(error))
 
     def finish(self,code):
-        self.restore_review_window()
-        self.process.stdin.close()
-        self.stop_event.close()
-        self.process=self.stop_event=self.pending=self.live_frame=None
+        """The engine ended. Whatever fails here, a new one can start and the window can be closed."""
+        process,stopper=self.process,self.stop_event
+        self.process=self.stop_event=self.pending=self.live_frame=self.halting=None
         live,self.live_session=self.live_session,False
+        self.working=False
+        try:
+            process.stdin.close()
+        except OSError:
+            # Something was still on its way to it.
+            pass
+        try:
+            stopper.close()
+            self.finished(code,live)
+        except Exception as error:
+            for button in (self.cancel_button,self.pause_button):
+                button.configure(state="disabled")
+            self.run_button.configure(state="normal",text="Run task")
+            self.broken("end",error)
+        finally:
+            if self.closing:
+                self.root.destroy()
+
+    def finished(self,code,live):
+        self.restore_review_window()
         self.run_button.configure(text="Run task")
         self.buttons()
         if live:
             self.bar.ask(None)
             self.bar.tell("Stopped" if self.stopping else "Off","" if self.stopping else "say or type to start again")
+            if not self.live.get():
+                self.put_away()
         for button in (self.cancel_button,self.pause_button):
             button.configure(state="disabled")
         self.run_button.configure(state="normal")
@@ -1548,63 +1703,87 @@ class Workbench:
                 self.render_history()
             except OSError:
                 self.status.set("Local history could not be saved")
-        if self.closing:
-            self.root.destroy()
+
+    def broken(self,where,error):
+        """Something could not be shown. That is said, and what comes after it still counts."""
+        text=f"OpenDive could not show something ({plain_name(where)}: {type(error).__name__} {plain_name(error,120)}). Please check the window you work in."
+        for tell in (lambda:self.line("Runtime",text),lambda:self.status.set(text),lambda:self.bar.tell(self.bar.state,text,attention=True)):
+            try:
+                tell()
+            except Exception:
+                # The place to say it is broken too. The others remain.
+                pass
 
     def poll(self):
-        for _ in range(96):
-            try:
-                kind,data=self.events.get_nowait()
-            except queue.Empty:
-                break
-            if kind=="exit":
-                self.finish(data)
-                if self.closing:
-                    return
-            elif kind=="fault":
-                self.cancel(True)
-            elif self.stopping:
-                continue
-            elif kind=="live_frame":
-                if self.live_frame and self.upload.get():
-                    self.voice.accept_frame(self.live_frame, *data)
-            elif kind=="approval":
-                # New words withdraw a review, so a later one may replace it.
-                replaced=self.live_session and self.pending and type(data.get("id")) is int and data["id"]>self.pending["id"]
-                if (self.pending and not replaced or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str)
-                    or not re.fullmatch(r"[0-9a-f]{64}", str(data.get("review","")))):
-                    self.cancel(True)
-                    continue
-                if self.live_session and data["id"]<=self.closed_question:
-                    continue
-                self.restore_review_window()
-                if self.live_frame and not self.paused:
-                    decision = self.voice.screen_review(self.live_frame, data)
-                    if decision is not None:
-                        self.pending=data
-                        self.reply(decision)
-                        continue
+        """Look for what the engine said. This goes on until it has ended, whatever one event does."""
+        try:
+            for _ in range(96):
                 try:
-                    self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
-                                               if self.needs_foreground(data) else ""),data.get("image_review"))
-                except (KeyError,TypeError,ValueError,tk.TclError):
-                    self.cancel(True)
-                    continue
+                    kind,data=self.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self.take(kind,data)
+                except Exception as error:
+                    self.broken(data.get("event") or kind if isinstance(data,dict) else kind,error)
+                    if kind=="approval":
+                        # A question that cannot be shown cannot be answered.
+                        self.cancel(True)
+                if kind=="exit":
+                    break
+        finally:
+            if self.process is not None:
+                self.root.after(35,self.poll)
+
+    def take(self,kind,data):
+        if kind=="exit":
+            self.finish(data)
+        elif kind=="fault":
+            self.cancel(True)
+        elif self.stopping:
+            return
+        elif kind=="live_frame":
+            if self.live_frame and self.upload.get():
+                self.voice.accept_frame(self.live_frame, *data)
+        elif kind=="approval":
+            self.review_asked(data)
+        elif kind=="diagnostic":
+            if self.diagnostics.get():
+                self.line("Diagnostics",ascii(data)[:390])
+        else:
+            self.event(data)
+
+    def review_asked(self,data):
+        # New words withdraw a review, so a later one may replace it.
+        replaced=self.live_session and self.pending and type(data.get("id")) is int and data["id"]>self.pending["id"]
+        if (self.pending and not replaced or type(data.get("id")) is not int or not isinstance(data.get("prompt"),str)
+            or not re.fullmatch(r"[0-9a-f]{64}", str(data.get("review","")))):
+            self.cancel(True)
+            return
+        if self.live_session and data["id"]<=self.closed_question:
+            return
+        self.restore_review_window()
+        if self.live_frame and not self.paused:
+            decision = self.voice.screen_review(self.live_frame, data)
+            if decision is not None:
                 self.pending=data
-                self.asked_at=time.monotonic()
-                if self.live_session:
-                    question,why=plain_question(data["prompt"])
-                    self.voice.announce(question)
-                self.tabs.select(0)
-                self.status.set("Paused at consent" if self.paused else "Review required")
-                self.buttons()
-            elif kind=="diagnostic":
-                if self.diagnostics.get():
-                    self.line("Diagnostics",ascii(data)[:390])
-            else:
-                self.event(data)
-        if self.process is not None:
-            self.root.after(35,self.poll)
+                self.reply(decision)
+                return
+        try:
+            self.show(data["prompt"] + ("\n\nAfter approving, return to the selected window within 3 seconds."
+                                       if self.needs_foreground(data) else ""),data.get("image_review"))
+        except (KeyError,TypeError,ValueError,tk.TclError):
+            self.cancel(True)
+            return
+        self.pending=data
+        self.tabs.select(0)
+        self.status.set("Paused at consent" if self.paused else "Review required")
+        self.buttons()
+        self.asked_at=time.monotonic()
+        if self.live_session:
+            question=read_question(data["prompt"],data.get("lasting"))
+            # All of it is said, or none. A yes to a part would cover more than was heard.
+            self.voice.announce(question.text if question.whole and len(question.text)<=230 else "Please read the question on the screen before you answer.")
 
 
 def main():
