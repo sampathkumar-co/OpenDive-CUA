@@ -5,12 +5,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import threading
+import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from operator_voice import Controls, Conversation
 from voice_audio import Activity, FRAME_BYTES, WaveFormat, WaveHeader
-from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, spoken_answer, stop_requested, usage_fields
+from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, read_words, spoken_answer, stop_requested, usage_fields
 from voice_socket import ConnectionClosed, InvalidStatus, connect
 from voice_text import ChatConfig, answer
 
@@ -126,6 +127,241 @@ class VoiceTests(unittest.TestCase):
             self.assertIsNone(spoken_answer(text), text)
         for text in ("Stop!", "aapu", "ఆపండి.", "stop cheyyi"):
             self.assertTrue(stop_requested(text), text)
+
+    def test_one_reader_knows_stop_no_and_yes(self):
+        """Repeats and small words change nothing. A word that names something makes it an instruction."""
+        for text in ("stop stop", "Just stop.", "ok stop", "OK, stop!", "stop right now", "stop everything", "no stop", "wait, stop", "please stop it", "stop typing", "can you stop",
+                     "Stop what you're doing", "don't do it stop", "Put milk in Note. Stop.", "Stop, that is wrong", "aapu aapu", "sare aapu", "vaddu, aapu", "ఇక ఆపు", "స్టాప్\u200c"):
+            self.assertEqual(read_words(text), "stop", text)
+        for text in ("no no", "No. No.", "no please don't", "don't do it", "Don't send it", "no, don't press that", "leave it", "never mind", "cancel that", "ok no", "yes no",
+                     "vaddu vaddu", "adi vaddu", "వద్దు వద్దు", "అది వద్దు", "Press Send. No, no."):
+            self.assertEqual(read_words(text), "no", text)
+        for text in ("yes yes", "yes, go ahead", "ok do it", "సరే, చెయ్యి"):
+            self.assertEqual(read_words(text), "yes", text)
+        for text in ("no, put blue 9 in Note", "No, don't press Send", "stop typing in Note", "do not stop", "please don't stop", "never stop", "stop cheyyaku", "stop the timer", "press Stop",
+                     "yes, and also turn Hold on", "yes but not now", "always allow this app", "don't cancel it", "don't forget that", "leave it on", "cancel the order",
+                     'write "stop" in Note', 'Write "a, no, b" in Note', "Put 5 in Note, then stop", "Set Smoking to Yes, Insurance to No", "aapaku", "please", ""):
+            self.assertIsNone(read_words(text), text)
+
+    def listener(self, **client):
+        events = []
+        worker = Conversation(Mock(active=False, handle=None, **client), Controls(), lambda kind, value: events.append((kind, value)), automatic=True)
+        worker.controls.direct.set()
+        worker.utterance_started = 5
+        worker.waiting = True
+        return worker, events
+
+    @staticmethod
+    def said(text, finished=True, **more):
+        return {"serverContent": {"inputTranscription": {"text": text, "finished": finished}, **more}}
+
+    def test_words_of_another_utterance_answer_nothing(self):
+        # Something finished while the person still speaks cannot be what they are saying now.
+        for late, now in (("yes", " No"), ("Yes, do it.", "vaddu")):
+            worker, events = self.listener()
+            worker.client.active, worker.waiting = True, False
+            worker.incoming(self.said(late))
+            self.assertEqual(events, [])
+            worker.client.active, worker.waiting = False, True
+            worker.incoming(self.said(now))
+            self.assertEqual([value[0] for kind, value in events if kind == "spoken"], [now.strip()])
+        for late, now in (("yes", ""), ("Sare.", "yes")):
+            worker, events = self.listener()
+            worker.client.active = True
+            worker.incoming(self.said(late))
+            worker.client.active = False
+            if now:
+                worker.incoming(self.said(now))
+            worker.incoming({"serverContent": {"turnComplete": True}})
+            self.assertNotIn("spoken", [kind for kind, _ in events if kind != "draft"])
+            self.assertIn(("unheard", None), events)
+        # A finished stop or no is never late.
+        for words, kind in (("Stop.", "stop"), ("no no", "spoken")):
+            worker, events = self.listener()
+            worker.client.active = True
+            worker.incoming(self.said(words))
+            self.assertEqual(events[0][0], kind)
+
+    def test_a_transcript_after_its_turn_is_waited_for(self):
+        for words, wanted in (("Put milk in Note", "spoken"), ("yes", "unheard"), ("no", "spoken"), ("stop", "stop")):
+            worker, events = self.listener()
+            worker.incoming({"serverContent": {"turnComplete": True}})
+            self.assertTrue(worker.waiting, "the microphone stays closed meanwhile")
+            worker.incoming(self.said(words))
+            self.assertEqual([kind for kind, _ in events if kind in ("spoken", "unheard", "stop")], [wanted], words)
+        worker, events = self.listener()
+        worker.incoming({"serverContent": {"turnComplete": True}})
+        worker.turn(True)
+        self.assertTrue(worker.missing, "words that never came make the next ones start on a new connection")
+
+    def test_only_what_was_heard_to_the_end_is_done(self):
+        # The turn ends in the middle of the words.
+        for words, wanted in (("Delete the old", ["unheard"]), ("yes", ["unheard"]), ("no", ["spoken"]), ("stop stop", ["stop"])):
+            worker, events = self.listener()
+            worker.incoming(self.said(words, False))
+            worker.incoming({"serverContent": {"turnComplete": True}})
+            worker.turn(True)
+            self.assertEqual([kind for kind, _ in events if kind in ("spoken", "unheard", "stop")], wanted, words)
+        # Fifteen seconds were over.
+        for words, wanted in (("Press Send but only if", ["unheard"]), ("vaddu", ["spoken"]), ("ok stop", ["stop"])):
+            worker, events = self.listener()
+            worker.cut = True
+            worker.incoming(self.said(words))
+            self.assertEqual([kind for kind, _ in events], wanted, words)
+        activity = Activity()
+        voice = b"\xff\x0f" * (FRAME_BYTES // 2)
+        ends = [activity.feed(voice)[2] for _ in range(760)]
+        self.assertTrue(any(ends) and activity.cut)
+
+    def test_a_later_part_of_one_turn_still_counts(self):
+        for first, second, wanted in (("Put amber in Note.", " Stop.", ["spoken", "stop"]), ("Press Send", " no no", ["spoken", "spoken"]), ("Press Send", " no do not press Send", ["spoken", "spoken"]),
+                                      ("Put amber in Note", "Put amber in Note", ["spoken"])):
+            worker, events = self.listener()
+            worker.incoming(self.said(first))
+            worker.incoming(self.said(second))
+            self.assertEqual([kind for kind, _ in events], wanted, second)
+
+    def test_stop_closes_the_microphone_while_connecting(self):
+        """The line breaks, the new connection is slow, and Stop comes meanwhile."""
+        seen, connecting, go_on = [], threading.Event(), threading.Event()
+
+        class Device:
+            queued_bytes = 0
+
+            def __init__(self, capture):
+                self.name = "mic" if capture else "speaker"
+                seen.append(self.name + " open")
+
+            def read(self):
+                time.sleep(.01)
+                return [b"\x00\x20" * (FRAME_BYTES // 2)]
+
+            def close(self):
+                seen.append(self.name + " closed")
+
+            reap = clear = lambda self: None
+
+        class Socket:
+            def __init__(self):
+                self.first, self.ends = True, time.monotonic() + .3
+
+            def send(self, text):
+                seen.append("sent")
+
+            def recv(self, timeout):
+                if self.first:
+                    self.first = False
+                    return '{"setupComplete":{}}'
+                if time.monotonic() > self.ends:
+                    raise ConnectionClosed
+                time.sleep(timeout)
+                raise TimeoutError
+
+            def close(self):
+                seen.append("goodbye")
+
+            def abort(self):
+                pass
+
+        def connector(*_, **__):
+            if "sent" in seen:
+                connecting.set()
+                go_on.wait(5)
+            return Socket()
+
+        controls = Controls()
+        controls.direct.set()
+        client = GeminiLive(Config("gemini-4-live"), "local-test-key-1234567890", connector=connector)
+        talk = Conversation(client, controls, Mock(), automatic=True, devices=Device)
+        worker = threading.Thread(target=talk.run, daemon=True)
+        worker.start()
+        self.assertTrue(connecting.wait(5))
+        self.assertEqual(seen.count("mic open"), 1)
+        self.assertEqual(seen.count("mic closed"), 1, "no open microphone while there is no connection")
+        talk.stop()
+        sent = seen.count("sent")
+        go_on.set()
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual((seen.count("sent"), seen.count("mic open")), (sent, 1), "nothing is sent and nothing is opened after Stop")
+
+    def test_stop_closes_the_microphone_while_a_send_hangs(self):
+        hangs, go_on, client = threading.Event(), threading.Event(), Mock(active=False, handle=None)
+        client.audio.side_effect = lambda _: (hangs.set(), go_on.wait(5))
+        client.begin.side_effect = lambda: setattr(client, "active", True)
+        client.read.return_value = None
+        mic = Mock(queued_bytes=0)
+        mic.read.return_value = [b"\xff\x0f" * (FRAME_BYTES // 2)] * 5
+        talk = Conversation(client, Controls(), Mock(), automatic=True, devices=lambda capture: mic if capture else Mock(queued_bytes=0))
+        worker = threading.Thread(target=talk.run, daemon=True)
+        worker.start()
+        self.assertTrue(hangs.wait(5))
+        talk.stop()
+        mic.close.assert_called_once()
+        go_on.set()
+        worker.join(5)
+        mic.close.assert_called_once()
+
+    def test_stop_ends_waiting_for_the_network(self):
+        import socket
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            accepted = []
+            threading.Thread(target=lambda: accepted.append(listener.accept()[0]), daemon=True).start()
+            # A server that answers nothing: the request is sent and its answer is awaited.
+            stopped = threading.Event()
+            address = f"ws://127.0.0.1:{listener.getsockname()[1]}/x"
+            stopped.set()
+            with self.assertRaises(ConnectionClosed):
+                connect(address, {}, stopped=stopped.is_set)
+            for _ in range(100):
+                if accepted:
+                    break
+                time.sleep(.01)
+            with accepted[0] as other:
+                other.settimeout(2)
+                self.assertEqual(other.recv(100), b"", "nothing is asked for after Stop")
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            from voice_socket import Connection
+            made = Connection(ours, 1000)
+            ended = []
+
+            def wait():
+                try:
+                    made.recv(10)
+                except ConnectionClosed:
+                    ended.append(time.monotonic())
+            waiting = threading.Thread(target=wait, daemon=True)
+            waiting.start()
+            time.sleep(.1)
+            pressed = time.monotonic()
+            made.abort()
+            waiting.join(5)
+            self.assertLess(ended[0] - pressed, 1)
+            made.close()
+            theirs.settimeout(2)
+            self.assertEqual(theirs.recv(100), b"", "not even a goodbye is sent")
+
+    def test_an_event_that_fails_does_not_end_the_watch_for_a_spoken_stop(self):
+        from operator_voice import VoicePanel
+        panel = object.__new__(VoicePanel)
+        panel.app = Mock()
+        with patch.object(VoicePanel, "look", side_effect=KeyError("x")):
+            panel.poll()
+        panel.app.broken.assert_called_once()
+        panel.app.root.after.assert_called_once_with(30, panel.poll)
+
+    def test_talk_does_not_switch_live_on(self):
+        from operator_voice import VoicePanel
+        panel = object.__new__(VoicePanel)
+        panel.app, panel.start, panel.controls = Mock(), Mock(), None
+        panel.app.live.get.return_value = False
+        panel.toggle()
+        panel.app.live.set.assert_not_called()
+        panel.start.assert_not_called()
+        panel.app.live.get.return_value = True
+        panel.toggle()
+        panel.start.assert_called_once_with(listen=True)
 
     def test_a_broken_connection_repeats_nothing(self):
         """A dropped sentence is asked for again. One that was already carried out is not."""

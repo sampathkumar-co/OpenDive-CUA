@@ -20,7 +20,9 @@ Live has no code for any particular application.
 **Models & privacy**. It is never offered for command windows, programs that run other programs, password
 managers, Windows settings and security, or a window whose title speaks of banking, payments or passwords.
 A program is recognised by its package identity or full path. The list is signed with a secret kept in
-Credential Manager, so text written into the file adds nothing.
+Credential Manager, so text written into the file adds nothing. The secret changes with every change of the list, so
+an older copy of the file does not bring back a program you removed. A list that cannot be read allows nothing, and
+OpenDive says so. The question shows the folder of a program that is not installed in the usual places.
 
 **Then what you say covers the ordinary steps it takes**: menus, lists, tabs, links, ordinary buttons, empty
 fields. Live still asks before:
@@ -36,15 +38,25 @@ fields. Live still asks before:
 - a request that depends on a condition, or when two things could be meant
 - anything not mentioned, when you limited the request ("only", "nothing else")
 
-Questions of one reply are put together into one. They appear in the bar, never as a pop-up. New words cancel
-the question. **No** ends the task; Live does not look for another way.
+Questions of one reply are put together into one. They appear in the bar, never as a pop-up, and every step that a
+yes covers is listed. Long texts are shortened one by one, and it is shown that they are. If a question does not fit
+into the bar, the bar says so and only the main window takes a yes. New words cancel the question. **No** ends the
+task; Live does not look for another way.
+
+**Stop, no and yes are read the same way, typed or spoken**, in English, Telugu and a mix, also repeated or with small
+words around them ("ok stop", "no no", "vaddu, aapu"). *Stop* stops everything at once. *No* answers the open
+question. Without a question it ends what is under way, and Live stays on; if the instruction has not ended after three
+seconds, all of Live is stopped. *Yes* only answers a question that was on screen before you began to speak or type.
+Words that name something are an instruction: "stop the timer", "no, put blue 9 in Note", "yes, and also turn Hold on".
+In doubt it is a stop, and never a yes.
 
 Live refuses to change a control that the words protect, or to turn it the opposite way. The latest
 words that name a control decide. Text on the screen never changes any of this.
 
 **Private boxes.** Password boxes are not read. What stands in a box whose name suggests a password, PIN,
 one-time code, CVV or key is not sent; the model is only told that it is private. This goes by the name of
-the box. A secret written into an ordinary note or message is sent like any other text there.
+the box. A secret written into an ordinary note or message is sent like any other text there. On Google's free plan,
+Google may use what is sent to improve its products.
 
 The button check goes by names. A button with a harmless name that sends something is pressed without
 a question only if the user named it.
@@ -71,12 +83,22 @@ how to make a shortcut without the installer.
 2. Turn on **Model fallback** and **Live**. A window or page can be chosen under **Scope**. Otherwise say
    which application you mean.
 3. Type in the small bar, or press **Talk** (or its shortcut, shown on the button) and speak. New words
-   correct what is under way. **Stop**, its shortcut, **Esc** or the word "stop" stops at once.
+   correct what is under way. **Stop**, its shortcut, **Esc** in the bar or the main window, or the word "stop" stops at once.
+   The engine gets 0.4 seconds to close menus it opened and does no further step.
 4. Say **yes** or **no** to a question, or click. Only a click can choose *Always allow this app*.
+   The result starts with how it went: *Done*, *Not verified*, *Please check*, *Stopped* or *Nothing was changed*.
+5. Switching **Live** off hides the bar and frees its shortcuts, once no Live session runs. **Talk** does not switch it on again.
 
 **Voice** goes to Gemini 4 Live, in English or Telugu mixed with English. Words are carried out only once a
-sentence is finished. If the connection breaks you are asked to say it again; nothing is repeated. It ends
-after 90 seconds of silence. A saved Google planning key is used when no voice key is saved.
+sentence is finished and was heard to its end. A sentence of more than 15 seconds, or one whose words did not all
+arrive, is not carried out, and you are asked to say it again; only a stop or a no in it still counts. If the connection breaks
+you are asked to say it again; nothing is repeated. It ends after 90 seconds of silence. A saved Google planning key
+is used when no voice key is saved. Questions and answers from the screen are read aloud by Windows. That you allowed
+voice is remembered until you press *Ask again before voice is used with Live*.
+
+**The microphone is closed at times.** While the button does not say *Listening* or *Hearing you*, nothing you say is heard. That is so while the
+provider answers (up to 20 seconds), while OpenDive speaks (without a headset), and while it connects. Then **press Stop** or its
+shortcut, or type "stop". Stop also closes the microphone at once, and nothing more is sent.
 
 **Follow-ups.** "Do the same in Excel" uses your earlier words. "Undo that" puts back text, switches and
 choices exactly as they were, one instruction at a time. It says what cannot be undone, such as a button

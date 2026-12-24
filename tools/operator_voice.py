@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from voice_audio import Activity, PcmDevice, WasapiAecCapture
 from voice_live import ENDPOINT, Config, GeminiLive, MAX_SESSION_SECONDS, MODELS, VoiceError
-from voice_live import clean_text, decode_audio, stop_requested, usage_fields
+from voice_live import clean_text, decode_audio, read_words, stop_requested, usage_fields
 from voice_socket import ConnectionClosed
 from voice_text import ChatConfig, answer, speak
 
@@ -31,6 +31,10 @@ LIVE_SYSTEM = ("You are the voice of OpenDive. Its Live mode hears the same word
 # While Live is on, the microphone connection ends by itself after this long without speech.
 QUIET_SECONDS = 90
 LIVE_SESSION_SECONDS = 3600
+# How long a finished transcript may still come after the provider ended the turn.
+LATE_SECONDS = 1.0
+# Speech is noticed a moment after it began.
+NOTICED_AFTER = .25
 
 
 @dataclass
@@ -110,9 +114,12 @@ class Conversation:
     def __init__(self, client, controls, publish, *, automatic=False, headset=False, devices=PcmDevice, limit=MAX_SESSION_SECONDS, quiet=None):
         self.limit, self.quiet, self.heard, self.leaving = limit, quiet, time.monotonic(), False
         self.client, self.controls, self.publish = client, controls, publish
+        # One event for both, so that nothing is sent once Stop was pressed.
+        client.stopped = controls.closed
         self.automatic, self.headset, self.devices = automatic, headset, devices
         self.vad = Activity()
         self.mic = self.speaker = None
+        self.mic_use = threading.Lock()
         self.waiting = False
         self.input_text = self.output_text = ""
         self.listen_until = self.last_audio = 0
@@ -120,8 +127,9 @@ class Conversation:
         self.resume_attempts = 0
         self.proposed_task = ""
         self.utterance_started = None
-        self.spoken = False
         self.last_image = 0
+        self.last_phrase = ""
+        self.fresh()
         self.screen_ready_at = 0
 
     def set_state(self, state):
@@ -129,14 +137,47 @@ class Conversation:
             self.state = state
             self.publish("state", state)
 
-    def abandon(self):
-        self.waiting = self.spoken = False
+    def fresh(self):
+        """Nothing was heard of the next utterance yet."""
         self.input_text = self.output_text = self.proposed_task = ""
         self.utterance_started = None
+        # part: words not finished yet. held: finished ones that came while the person was still speaking.
+        self.part = self.held = ""
+        self.spoken = self.finished = self.doubt = self.cut = self.missing = False
+        self.late_until = 0
+
+    def abandon(self):
+        self.waiting = False
+        self.fresh()
         self.vad.reset()
         self.publish("clear", None)
 
+    def close_mic(self):
+        with self.mic_use:
+            self.let_go()
+
+    def let_go(self):
+        if self.mic:
+            mic, self.mic = self.mic, None
+            mic.close()
+            self.vad.reset()
+
+    def stop(self):
+        """Stop, from the window. The worker may be waiting for the network, so the microphone is closed here."""
+        self.controls.closed.set()
+        self.client.abort()
+        # If the worker is just opening it, the worker closes it again.
+        if self.mic_use.acquire(timeout=.2):
+            try:
+                self.let_go()
+            except VoiceError:
+                pass
+            finally:
+                self.mic_use.release()
+
     def disconnect(self):
+        # A new connection can take seconds. The microphone is not open meanwhile.
+        self.close_mic()
         if self.speaker:
             self.speaker.clear()
         self.client.close()
@@ -147,21 +188,52 @@ class Conversation:
             self.resume_attempts += 1
             if self.resume_attempts > 2:
                 raise VoiceError("Voice reconnection limit reached")
+        self.close_mic()
+        if self.controls.closed.is_set():
+            return
         self.set_state("Connecting")
         self.controls.generation += 1
         self.client.connect(resume=resume)
         self.set_state("Ready")
 
+    def stop_spoken(self):
+        # A transcript may only inhibit actions. The physical stop stays independent.
+        self.controls.closed.set()
+        self.publish("stop", None)
+
+    def take_part(self, finished):
+        """Live acts on finished words of one utterance and does not wait for the spoken reply.
+
+        A stop or a no counts whenever it comes. Anything else counts only if all of it was heard.
+        """
+        part, self.part = self.part.strip(), ""
+        words = " ".join(filter(None, (self.held, part)))
+        self.held = ""
+        if "stop" in (read_words(part), read_words(words)):
+            self.stop_spoken()
+        elif words and "no" in (read_words(part), read_words(words)):
+            self.spoken = True
+            self.publish("spoken", (part or words, self.utterance_started))
+        elif words and self.client.active:
+            # The person is still speaking, so these can also be the end of what was said before.
+            self.doubt = True
+            self.held = "" if words == self.last_phrase else words
+        elif words and (not finished or self.cut or self.doubt and read_words(words) == "yes"):
+            self.spoken = True
+            self.publish("unheard", None)
+        elif words and not (self.spoken and words == self.last_phrase):
+            self.spoken = True
+            self.last_phrase = words
+            self.publish("spoken", (words, self.utterance_started))
+
     def turn(self, complete):
         phrase = self.input_text.strip()
-        if stop_requested(phrase):
-            # A transcript may only inhibit actions. The physical stop stays independent.
-            self.controls.closed.set()
-            self.publish("stop", None)
-        elif phrase and not self.spoken and self.controls.direct.is_set():
-            # Live acts on finished words and does not wait for the spoken reply.
-            self.spoken = True
-            self.publish("spoken", (phrase, self.utterance_started))
+        if self.controls.direct.is_set():
+            # What is left was never finished.
+            if self.part.strip() or self.held or not complete:
+                self.take_part(not complete or not self.part.strip())
+        elif stop_requested(phrase):
+            self.stop_spoken()
         if complete and not self.controls.closed.is_set():
             if self.utterance_started is not None:
                 self.publish("utterance_clock", self.utterance_started)
@@ -173,9 +245,10 @@ class Conversation:
                 self.publish("proposal", self.proposed_task)
         if complete:
             self.resume_attempts = 0
-            self.utterance_started = None
-            self.waiting = self.spoken = False
-            self.input_text = self.output_text = self.proposed_task = ""
+            missing = self.controls.direct.is_set() and not self.finished
+            self.waiting = False
+            self.fresh()
+            self.missing = missing
 
     def incoming(self, response):
         if self.client.config.task_drafts is True and self.waiting and not self.controls.closed.is_set():
@@ -208,8 +281,14 @@ class Conversation:
         if not isinstance(content, dict) or not (self.waiting or self.client.active):
             return
         source = content.get("inputTranscription", {})
-        self.input_text = (self.input_text + clean_text(source.get("text")))[:2048]
+        heard = clean_text(source.get("text"))
+        self.input_text = (self.input_text + heard)[:2048]
+        self.part = (self.part + heard)[:2048]
+        if len(self.input_text) == 2048:
+            self.cut = True
         if source.get("finished"):
+            self.finished = True
+            self.doubt = self.doubt or bool(self.late_until)
             self.turn(False)
             if self.controls.closed.is_set():
                 return
@@ -222,6 +301,12 @@ class Conversation:
         if ((content.get("interactionStatus") == "IDLE" and self.waiting)
                 or (content.get("turnComplete") and content.get("interactionStatus") != "IN_PROGRESS")
                 or (self.client.config.transcribe and content.get("generationComplete"))):
+            if self.controls.direct.is_set() and not self.finished:
+                # The words may still be on their way.
+                self.late_until = self.late_until or time.monotonic() + LATE_SECONDS
+            else:
+                self.turn(True)
+        elif self.late_until and self.finished:
             self.turn(True)
 
     def share_pending_frame(self, now):
@@ -248,15 +333,19 @@ class Conversation:
         # Default speaker mode uses a local echo guard, including an acoustic tail.
         echo_guard = (playing or now < self.last_audio + .25) and not self.headset
         barge_in = self.headset and self.automatic and playing and self.waiting
-        permitted = armed and not echo_guard and (not self.waiting or barge_in) and not self.controls.muted.is_set()
-        if permitted and not self.mic:
-            self.mic = self.devices(True)
-        if not permitted and self.mic:
-            self.mic.close()
-            self.mic = None
-            self.vad.reset()
-        if permitted and self.mic:
-            for pcm in self.mic.read():
+        permitted = armed and not echo_guard and (not self.waiting or barge_in) and not self.controls.muted.is_set() and not self.controls.closed.is_set()
+        heard = []
+        with self.mic_use:
+            if permitted and not self.mic:
+                self.mic = self.devices(True)
+            if self.controls.closed.is_set():
+                self.let_go()
+            elif permitted:
+                heard = self.mic.read()
+        if not permitted:
+            self.close_mic()
+        if permitted:
+            for pcm in heard:
                 if self.controls.closed.is_set() or self.controls.muted.is_set():
                     return
                 if not self.automatic and not self.controls.held.is_set():
@@ -271,7 +360,10 @@ class Conversation:
                             return
                         self.vad.active = True
                     self.client.begin()
-                    self.utterance_started = time.monotonic()
+                    self.fresh()
+                    # Whoever talks into a reply is not heard while the new connection is made.
+                    self.cut = barge_in
+                    self.utterance_started = time.monotonic() - NOTICED_AFTER
                     self.listen_until = now + 15
                     self.publish("clear", None)
                 for frame in frames:
@@ -279,14 +371,20 @@ class Conversation:
                         return
                     self.client.audio(frame)
                 if end:
+                    self.cut = self.cut or self.vad.cut
                     self.end(now)
                     break
         if self.client.active and (not permitted or now >= self.listen_until):
+            # Letting go of the button ends a sentence. Anything else cuts it off.
+            self.cut = self.cut or armed
             self.end(now)
 
     def lost(self):
         """The connection broke. An unfinished sentence is dropped and has to be said again."""
         unfinished = (self.waiting or self.client.active) and not self.spoken
+        if self.part.strip() and read_words(self.part) in {"stop", "no"}:
+            self.take_part(False)
+            unfinished = False
         self.disconnect()
         self.client.handle = None
         self.resume_attempts += 1
@@ -319,9 +417,6 @@ class Conversation:
             while not self.controls.closed.is_set() and time.monotonic() < expiration:
                 if self.controls.muted.is_set():
                     self.disconnect()
-                    if self.mic:
-                        self.mic.close()
-                        self.mic = None
                     self.set_state("Muted")
                     # Muting clears both buffered speech and remote turn context.
                     self.client.handle = None
@@ -347,14 +442,22 @@ class Conversation:
                     break
                 if self.leaving and not (self.waiting or self.client.active or playing):
                     self.leaving = False
-                    self.reconnect(resume=bool(self.client.handle))
+                    # Live needs no earlier words, and a resumed session could report them again.
+                    self.client.handle = None
+                    self.reconnect(resume=False)
+                if self.late_until and now >= self.late_until:
+                    self.turn(True)
+                if self.missing:
+                    # Its words could still come and be taken for the next ones. A new connection has none.
+                    self.missing = False
+                    self.interrupt_session()
+                if self.controls.closed.is_set():
+                    break
                 if not playing:
                     self.share_pending_frame(now)
                 preparing_screen = now < self.screen_ready_at
-                if preparing_screen and self.mic:
-                    self.mic.close()
-                    self.mic = None
-                    self.vad.reset()
+                if preparing_screen:
+                    self.close_mic()
                 try:
                     if not preparing_screen:
                         self.capture(now, playing)
@@ -399,7 +502,7 @@ class Conversation:
 class VoicePanel:
     def __init__(self, app, pane):
         self.app = app
-        self.controls = self.worker = None
+        self.controls = self.worker = self.session = None
         self.events = queue.Queue(maxsize=96)
         self.stop_pending = threading.Event()
         self.worker_done = threading.Event()
@@ -557,14 +660,15 @@ class VoicePanel:
         mode = "detected microphone speech" if automatic else "microphone audio while you hold Talk"
         feedback = (f" Final transcripts will also be sent for conversation to {reasoning.endpoint}."
                     if reasoning else "")
-        if live and not consented and not self.app.preferences.get("voice_with_live"):
+        if live and not consented and self.app.preferences.get("voice_with_live") is not True:
             def agreed():
                 self.app.remember("voice_with_live", True)
                 self.start(consented=True, listen=listen)
             self.app.bar.ask_own("Use your voice with Live?",
                 "What the microphone hears after you press Talk goes to Google, until you press Talk again or are quiet for a while. "
                 "On the free plan Google may use it to improve its products. OpenDive stores no audio. What you say is carried out right away "
-                "in the apps you allow, and it still asks before anything that matters." + feedback, agreed)
+                "in the apps you allow, and it still asks before anything that matters. Questions and answers from the screen are read aloud by Windows. "
+                "OpenDive remembers this choice until you press Ask again under Voice." + feedback, agreed)
             return
         if not live and not messagebox.askyesno("Allow Gemini voice for this session?",
                 f"OpenDive will send {mode} to Google for up to five minutes. "
@@ -588,12 +692,12 @@ class VoicePanel:
         self.usage.set("Waiting for provider usage")
         self.state.set("Connecting")
         self.automatic_mode = automatic
-        use_aec = self.windows_aec.get()
+        use_aec, closed = self.windows_aec.get(), self.controls.closed
 
         def device(capture):
-            return WasapiAecCapture(self.app.binary) if capture and use_aec else PcmDevice(capture)
+            return WasapiAecCapture(self.app.binary, closed.is_set) if capture and use_aec else PcmDevice(capture)
 
-        session = Conversation(client, self.controls, self.publish, automatic=self.automatic_mode,
+        session = self.session = Conversation(client, self.controls, self.publish, automatic=self.automatic_mode,
                                headset=self.headset.get() or use_aec, devices=device,
                                **({"limit": LIVE_SESSION_SECONDS, "quiet": QUIET_SECONDS} if live else {}))
         self.worker = threading.Thread(target=session.run, daemon=True)
@@ -774,11 +878,12 @@ class VoicePanel:
 
     def toggle(self):
         """The Talk button and shortcut: start talking, or finish."""
-        if not self.controls:
-            self.app.live.set(True)
+        if self.controls:
+            self.stop()
+        elif self.app.live.get():
             self.start(listen=True)
         else:
-            self.stop()
+            self.app.bar.tell("Off", "Live is switched off. Turn it on in the main window to talk.")
 
     def announce(self, phrase):
         """Say a short result or question, once nobody else is speaking. It is spoken on this computer."""
@@ -854,6 +959,8 @@ class VoicePanel:
         if self.controls:
             self.controls.held.clear()
             self.controls.closed.set()
+            if self.session:
+                self.session.stop()
             self.clear_screen_grant()
             self.state.set("Stopping")
         self.clear()
@@ -876,6 +983,15 @@ class VoicePanel:
                     self.controls.closed.set()
 
     def poll(self):
+        # One event that cannot be read must not end listening for a spoken stop.
+        try:
+            self.look()
+        except Exception as error:
+            self.app.broken("voice", error)
+        finally:
+            self.app.root.after(30, self.poll)
+
+    def look(self):
         if self.local_speech and self.local_speech.poll() is not None:
             if self.local_speech.returncode:
                 self.usage.set("Windows speech failed. Check the installed voice name.")
@@ -902,6 +1018,9 @@ class VoicePanel:
                 elif kind == "lost":
                     self.app.bar.tell("Ready", "The connection broke. Please say that again.")
                     self.announce("Please say that again.")
+                elif kind == "unheard":
+                    self.app.notice("That was not fully heard, so nothing was done with it. Please say it again.")
+                    self.announce("That was not fully heard. Please say it again.")
                 elif kind == "quiet":
                     self.app.bar.tell("Ready", "Stopped listening after a while of silence")
                 elif kind == "clear":
@@ -948,10 +1067,9 @@ class VoicePanel:
             self.worker_done.clear()
             self.clear()
             self.stop_local_speech()
-            self.controls = self.chat_cfg = None
+            self.controls = self.chat_cfg = self.session = None
             self.app.bar.voice("")
             self.hold.configure(state="disabled")
             self.mute_button.configure(state="disabled")
             if self.state.get() != "Stopped with error":
                 self.state.set("Stopped")
-        self.app.root.after(30, self.poll)
