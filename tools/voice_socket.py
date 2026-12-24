@@ -29,11 +29,14 @@ class Connection:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise TimeoutError
-            self.stream.settimeout(max(left, .001))
+            # Windows does not wake a wait when another thread ends the connection, so it is a short one.
+            self.stream.settimeout(max(min(left, .1), .001))
             try:
                 more = self.stream.recv(65536)
             except (TimeoutError, ssl.SSLWantReadError):
-                raise TimeoutError from None
+                if self.closed:
+                    raise ConnectionClosed from None
+                continue
             except OSError:
                 more = b""
             if not more:
@@ -96,6 +99,15 @@ class Connection:
             raise ConnectionClosed
         self._send(1, text.encode())
 
+    def abort(self):
+        """End at once and say nothing more. Another thread may be waiting on this connection."""
+        self.closed = True
+        try:
+            # The plain call also works in the middle of a TLS read or write.
+            socket.socket.shutdown(self.stream, socket.SHUT_RDWR)
+        except OSError:
+            pass
+
     def close(self):
         if not self.closed:
             self.closed = True
@@ -109,7 +121,7 @@ class Connection:
             pass
 
 
-def connect(url, headers, open_timeout=8, max_size=1 << 20, context=None):
+def connect(url, headers, open_timeout=8, max_size=1 << 20, context=None, stopped=lambda: False):
     """No proxy, no redirect and no log. The server must prove its name and speak the protocol."""
     parts = urlsplit(url)
     if parts.scheme != "wss" and not (parts.scheme == "ws" and parts.hostname == "127.0.0.1"):
@@ -119,9 +131,13 @@ def connect(url, headers, open_timeout=8, max_size=1 << 20, context=None):
     deadline = time.monotonic() + open_timeout
     stream = socket.create_connection((parts.hostname, parts.port or (443 if parts.scheme == "wss" else 80)), timeout=open_timeout)
     try:
+        if stopped():
+            raise ConnectionClosed
         stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if parts.scheme == "wss":
             stream = (context or ssl.create_default_context()).wrap_socket(stream, server_hostname=parts.hostname)
+        if stopped():
+            raise ConnectionClosed
         key = base64.b64encode(os.urandom(16)).decode()
         lines = [f"GET {parts.path or '/'} HTTP/1.1", f"Host: {parts.netloc}", "Upgrade: websocket", "Connection: Upgrade", f"Sec-WebSocket-Key: {key}",
                  "Sec-WebSocket-Version: 13", *(f"{name}: {value}" for name, value in headers.items())]

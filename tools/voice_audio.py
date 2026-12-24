@@ -7,6 +7,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 
 from voice_live import INPUT_RATE, OUTPUT_RATE, VoiceError
 
@@ -119,7 +120,7 @@ class PcmDevice:
 
 class WasapiAecCapture:
     """Private bounded PCM stream from the broker's Windows communications endpoint."""
-    def __init__(self, binary):
+    def __init__(self, binary, stopped=lambda: False):
         self.overflow = threading.Event()
         self.frames = queue.Queue(maxsize=12)
         self.proc = subprocess.Popen([str(binary), "windows-aec", "--consented-capture"],
@@ -133,7 +134,14 @@ class WasapiAecCapture:
         ready.start()
         self.readers.append(ready)
         try:
-            message = status.get(timeout=4)
+            deadline = time.monotonic() + 4
+            while True:
+                try:
+                    message = status.get(timeout=.05)
+                    break
+                except queue.Empty:
+                    if stopped() or time.monotonic() > deadline:
+                        raise
             if message != b"AEC_READY\r\n" and message != b"AEC_READY\n":
                 detail = message.decode("utf-8", "replace").strip()
                 raise VoiceError(detail if detail.startswith("AEC_UNAVAILABLE ") else
@@ -188,6 +196,8 @@ class Activity:
     """Conservative fixed-threshold VAD with 180 ms preroll and 500 ms hangover."""
     def __init__(self, threshold=425):
         self.threshold = threshold
+        # Whether the last utterance ended at the limit, in the middle of speech.
+        self.cut = False
         self.reset()
 
     def reset(self):
@@ -210,5 +220,6 @@ class Activity:
         self.quiet = 0 if voiced else self.quiet + 1
         end = self.quiet >= 25 or self.frames >= 750
         if end:
+            self.cut = self.quiet < 25
             self.reset()
         return False, (pcm,), end
