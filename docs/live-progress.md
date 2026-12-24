@@ -8,8 +8,10 @@ Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
 - **Phase 1 is built.** On the merged version: 366 Rust tests, 155 of 155 scripted window cases, 18 bar, 10 access, 24 voice and the
-  easy-start checks. Not tried by the owner: bar, voice, icon click. **Phase 2, the audit, is next**: one fresh agent for each area,
-  another agent confirms each finding, results in `docs/live-audit.md`.
+  easy-start checks. Not tried by the owner: bar, voice, icon click. **Phase 2, the audit, is
+  finished**: about 30 serious and 25 medium problems, see `docs/live-audit.md`. None is fixed. **Paused here on 2026-12-24 at the owner's
+  request.** Next: phase 3, the fixes, in this order: rules for acting, asking and stopping together with bar and voice; then the
+  Windows control code. Until then Live should not be used for anything that matters.
 - CI on `bb33820`: Linux passed. Windows passed all Live cases and failed only in the practice-task runner: the
   older Notepad there asked whether to save, stayed open, and two tasks were skipped. The runner now ends that
   Notepad, which it started itself.
