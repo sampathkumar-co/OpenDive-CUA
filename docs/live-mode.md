@@ -36,7 +36,10 @@ fields. Live still asks before:
 - a button without a readable name, one in a script that cannot be judged and was not mentioned, or one that did nothing the first time
 - typing text that is not in your words on a public site
 - a request that depends on a condition, or when two things could be meant
-- anything not mentioned, when you limited the request ("only", "nothing else")
+- anything not mentioned, when you limited the request ("only", "nothing else", "don't touch the rest", also in Telugu)
+- the same button once more for one request, unless you asked for that
+
+A yes covers exactly the steps in the question, once.
 
 Questions of one reply are put together into one. They appear in the bar, never as a pop-up, and every step that a
 yes covers is listed. Long texts are shortened one by one, and it is shown that they are. If a question does not fit
@@ -55,7 +58,7 @@ words that name a control decide. Text on the screen never changes any of this.
 
 **Private boxes.** Password boxes are not read. What stands in a box whose name suggests a password, PIN,
 one-time code, CVV or key is not sent; the model is only told that it is private. This goes by the name of
-the box. A secret written into an ordinary note or message is sent like any other text there. On Google's free plan,
+the box, or the caption before it if it has none, and also covers table rows of that name. A secret written into an ordinary note or message is sent like any other text there. On Google's free plan,
 Google may use what is sent to improve its products.
 
 The button check goes by names. A button with a harmless name that sends something is pressed without
@@ -114,7 +117,8 @@ about banking, payments or passwords, and Store applications are not covered.
 
 **More than one application.** Name them. Live turns to a window that is open, or opens the program from
 the Start menu, and each program is allowed once. If several windows of a program are open, say part of
-the title. The window it works in is brought to the front; your keyboard stays where you are typing.
+the title. The window it works in is brought to the front; the keyboard goes back to the program you were in when Live is done, unless you
+used it meanwhile.
 Values it needs elsewhere are carried along in the session and sent to the same model.
 
 | Setting | Variable |
@@ -126,6 +130,9 @@ Values it needs elsewhere are carried along in the session and sent to the same 
 
 ## Known limits
 
+- A press is reported as a press. What it led to is only called verified if the screen names it.
+- Programs that run as administrator cannot be used. Live says so.
+- Old Windows Forms programs give the entries of a tree no names, so those cannot be used.
 - Long documents are read up to 30,000 characters. Text that was only partly read is never replaced.
 - Links in WinForms programs have no identity for Windows, and equal entries of a WPF list look like one.
 - Pages opened under **Scope** run in a separate browser without your sign-ins.

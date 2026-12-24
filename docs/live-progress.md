@@ -7,11 +7,22 @@ Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4 test, 5 optimise, then CI,
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
-- **Phase 1 is built.** On the merged version: 366 Rust tests, 155 of 155 scripted window cases, 18 bar, 10 access, 24 voice and the
-  easy-start checks. Not tried by the owner: bar, voice, icon click. **Phase 2, the audit, is
-  finished**: about 30 serious and 25 medium problems, see `docs/live-audit.md`. None is fixed. **Paused here on 2026-12-24 at the owner's
-  request.** Next: phase 3, the fixes, in this order: rules for acting, asking and stopping together with bar and voice; then the
-  Windows control code. Until then Live should not be used for anything that matters.
+- **Phase 1 is built, phase 2 (the audit) is finished** (about 30 serious and 25 medium problems, `docs/live-audit.md`).
+- **Phase 3, round 1 of the fixes: done (`5d36d62`), being checked by fresh agents that did not write it.** 374 Rust tests, 185 of 185
+  scripted window cases, 38 of 38 browser cases, 35 voice, 29 bar, 10 access, 11 window, 13 workbench and the easy-start checks. The two
+  public-site cases could not run on 2026-12-24 (no connection to the site).
+  - Asking: a yes covers exactly the steps shown. "Don't", "only", "except", "hands off" and their Telugu forms are kept for everything
+    they may mean. A name heard only by its sound never permits anything. A "no" ends the instruction; the session goes on.
+  - Truth: a press proves nothing by itself and is reported as pressed, not as verified. Steps that are uncertain are always named.
+  - Private: captions, table rows and boxes split over several fields count too.
+  - Real programs, scripted model: text written by Live now counts as a change, so the program asks to save it (before, the user's own
+    unsaved words could be lost); ticked menu commands, tree entries, renaming in File Explorer, minimised Store programs, windows that close,
+    and web lists work.
+  - Voice: the first version of this round waited for a mark that the real Gemini 4 Live never sends, and heard nothing (0 of 2). Now
+    it uses the end-of-speech message: 12 of 12 computer-spoken sentences, 0.2 to 0.4 s after the last word where measured.
+- Known: old Windows Forms programs give the entries of a tree no names, so Live cannot use those. Programs that run as administrator are
+  refused with that reason (not tried, as it needs one that runs that way). Window cases that need the keyboard fail if several run at once.
+- Next: fix what the check finds (up to three rounds), then phase 4 and 5.
 - CI on `bb33820`: Linux passed. Windows passed all Live cases and failed only in the practice-task runner: the
   older Notepad there asked whether to save, stayed open, and two tasks were skipped. The runner now ends that
   Notepad, which it started itself.
