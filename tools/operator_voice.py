@@ -144,6 +144,8 @@ class Conversation:
         # part: words not finished yet. held: finished ones that came while the person was still speaking.
         self.part = self.held = ""
         self.spoken = self.finished = self.doubt = self.cut = self.missing = False
+        # The provider said that the person stopped speaking.
+        self.ended = False
         self.late_until = 0
 
     def abandon(self):
@@ -277,7 +279,16 @@ class Conversation:
                 raise VoiceError("Voice session expired without a resumable handle")
             self.reconnect(resume=True)
             return
+        activity = response.get("voiceActivity")
+        activity = activity.get("type") if isinstance(activity, dict) else None
+        if activity == "ACTIVITY_START":
+            self.ended = False
         content = response.get("serverContent")
+        if activity == "ACTIVITY_END":
+            # Gemini 4 Live marks the end of speech this way, right after the words, and not in the transcript.
+            self.ended = True
+            if self.part.strip() and not isinstance(content, dict):
+                content = {}
         if not isinstance(content, dict) or not (self.waiting or self.client.active):
             return
         source = content.get("inputTranscription", {})
@@ -286,7 +297,7 @@ class Conversation:
         self.part = (self.part + heard)[:2048]
         if len(self.input_text) == 2048:
             self.cut = True
-        if source.get("finished"):
+        if source.get("finished") or self.ended and self.part.strip():
             self.finished = True
             self.doubt = self.doubt or bool(self.late_until)
             self.turn(False)

@@ -155,6 +155,34 @@ class VoiceTests(unittest.TestCase):
     def said(text, finished=True, **more):
         return {"serverContent": {"inputTranscription": {"text": text, "finished": finished}, **more}}
 
+    def test_the_end_of_speech_as_gemini_4_live_marks_it(self):
+        """The real service sends the words without a mark, and then says that the person stopped speaking."""
+        end, start = ({"voiceActivity": {"type": f"ACTIVITY_{which}", "audioOffset": "2.6s"}} for which in ("END", "START"))
+        words = lambda text: {"serverContent": {"inputTranscription": {"text": text}}}
+        for order in ([start, words("Put milk"), words(" in Note"), end], [start, end, words("Put milk in Note")]):
+            worker, events = self.listener()
+            for message in order:
+                worker.incoming(message)
+            self.assertEqual([value[0] for kind, value in events if kind == "spoken"], ["Put milk in Note"])
+            worker.incoming({"serverContent": {"generationComplete": True}})
+            worker.incoming({"serverContent": {"turnComplete": True}})
+            self.assertEqual([kind for kind, _ in events].count("spoken"), 1)
+        # Without the end of speech they may be cut off.
+        worker, events = self.listener()
+        for message in (start, words("Put milk in")):
+            worker.incoming(message)
+        self.assertNotIn("spoken", [kind for kind, _ in events])
+        worker.disconnect()
+        self.assertNotIn("spoken", [kind for kind, _ in events])
+        # An end that came before belongs to the words before.
+        worker, events = self.listener()
+        for message in (start, words("yes"), end, {"serverContent": {"turnComplete": True}}):
+            worker.incoming(message)
+        worker.waiting = True
+        for message in (start, words("Put milk")):
+            worker.incoming(message)
+        self.assertEqual([value[0] for kind, value in events if kind == "spoken"], ["yes"])
+
     def test_words_of_another_utterance_answer_nothing(self):
         # Something finished while the person still speaks cannot be what they are saying now.
         for late, now in (("yes", " No"), ("Yes, do it.", "vaddu")):
