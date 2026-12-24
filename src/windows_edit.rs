@@ -200,7 +200,11 @@ pub fn replace_document(t:&crate::semantic::NativeDocumentTarget,expected:&str,v
     root_check(&t.root)?;ensure!(document_identity(&t.root,h,created)?==*t&&!t.read_only,"stale or read-only document selector");
     ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"document process exited");
     let start=Instant::now();
-    ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"native document replacement failed; outcome uncertain");
+    // Setting the text of a box with several lines tells its program nothing. Replacing it as typing does
+    // reports the change, and keeps undo.
+    let plain=t.class.eq_ignore_ascii_case("Edit")||t.class.to_lowercase().contains(".edit.");
+    if plain{send(h,0x00b1,0,-1)?;send(h,0x00c2,1,wide.as_ptr() as isize)?;}
+    else{ensure!(send(h,0x000c,0,wide.as_ptr() as isize)?!=0,"native document replacement failed; outcome uncertain");}
     // Otherwise the program would close without asking to save.
     let _=send(h,0x00b9,1,0);
     let done=Instant::now();

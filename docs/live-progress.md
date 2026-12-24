@@ -8,7 +8,21 @@ Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
 - **Phase 1 is built, phase 2 (the audit) is finished** (about 30 serious and 25 medium problems, `docs/live-audit.md`).
-- **Phase 3, round 1 of the fixes: done (`5d36d62`), being checked by fresh agents that did not write it.** 374 Rust tests, 185 of 185
+- **Stopped here on 2026-12-24 at the owner's request.** Phase 3, round 2 of the fixes is done and passes; no fresh agent has checked it yet.
+  Next: up to two more check rounds (rules for agents in the owner's message), then phase 4, 5 and the finish.
+- **Phase 3, round 2: done.** Three fresh agents checked round 1 and found the points below. Scripted model: 227 of 227 window cases,
+  38 of 38 browser cases, no false claim; Careful mode 177 of 177 on four local sets of web pages; all Rust tests.
+  - Asking: a name in the request no longer counts as permission. It has to stand in a plain order (`wording::said`). "Is Urgent on?",
+    "all but Urgent", "Sort is off limits", "in ten minutes" and unknown ways to say "don't" lead to a question. Of 118 everyday
+    requests judged by the rules alone, 26 ask something they need not (31 before).
+  - Three faults of round 1 are gone: "as bold" counted as done, text went to a second window that the user opened, "don't worry, put ..." was refused.
+  - Windows: a Windows Forms box is written as if typed, so undo, formatting and the question to save stay. A box with a fixed pattern
+    (such as a date mask) is refused, before it was called verified while it stayed empty. Typing in another program stays there.
+  - Private: more names of secrets, and texts that say one ("your new password is ..."). Not covered: window titles, names of buttons,
+    entries of lists and tables.
+  - Left: File > Exit takes about 15 s (F5), renaming in Explorer ends as "not certain" (F8), a visited window with a copied title can
+    be taken for the program (A13), "no" with only a menu opened gives an unclear summary, long classic lists show visible rows only (I1).
+- Phase 3, round 1 of the fixes (`5d36d62`), checked by fresh agents that did not write it. 374 Rust tests, 185 of 185
   scripted window cases, 38 of 38 browser cases, 35 voice, 29 bar, 10 access, 11 window, 13 workbench and the easy-start checks. The two
   public-site cases could not run on 2026-12-24 (no connection to the site).
   - Asking: a yes covers exactly the steps shown. "Don't", "only", "except", "hands off" and their Telugu forms are kept for everything
@@ -22,7 +36,6 @@ installer and report. The owner is away, so what needs their click, voice or tas
     it uses the end-of-speech message: 12 of 12 computer-spoken sentences, 0.2 to 0.4 s after the last word where measured.
 - Known: old Windows Forms programs give the entries of a tree no names, so Live cannot use those. Programs that run as administrator are
   refused with that reason (not tried, as it needs one that runs that way). Window cases that need the keyboard fail if several run at once.
-- Next: fix what the check finds (up to three rounds), then phase 4 and 5.
 - CI on `bb33820`: Linux passed. Windows passed all Live cases and failed only in the practice-task runner: the
   older Notepad there asked whether to save, stayed open, and two tasks were skipped. The runner now ends that
   Notepad, which it started itself.

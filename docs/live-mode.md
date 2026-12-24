@@ -24,6 +24,13 @@ Credential Manager, so text written into the file adds nothing. The secret chang
 an older copy of the file does not bring back a program you removed. A list that cannot be read allows nothing, and
 OpenDive says so. The question shows the folder of a program that is not installed in the usual places.
 
+**A name counts only where it stands in an order.** "Press Sort" is one. "What does Sort do?", "everything but Sort",
+"Sort is off limits" and "press Sort in ten minutes" are not, and lead to a question if the model still tries it. A way of
+saying it that Live does not know leads to a question as well, never to a press.
+
+**If you type in another program meanwhile**, the keyboard stays with you. Before Live opens a menu, which would take
+every key, it waits for a pause in your typing.
+
 **Then what you say covers the ordinary steps it takes**: menus, lists, tabs, links, ordinary buttons, empty
 fields. Live still asks before:
 

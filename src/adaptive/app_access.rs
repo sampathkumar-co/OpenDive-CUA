@@ -15,12 +15,14 @@ pub(super) struct App{
 
 /// Programs that run other programs or commands, so that allowing one allows anything.
 const COMMANDS:&[&str]=&["cmd","powershell","powershell_ise","pwsh","windowsterminal","wt","conhost","openconsole","wsl","wslhost","ssh","sftp","ftp","telnet","bash","sh","mintty","git-bash","putty","kitty","mobaxterm",
-    "alacritty","wezterm-gui","hyper","tabby","python","pythonw","py","java","javaw","node","deno","bun","perl","ruby","php","autohotkey","autohotkey64","autohotkey32","autoit3","code","devenv","idea64","pycharm64","wscript","cscript","mshta","rundll32","mstsc","vmconnect","anydesk","teamviewer","rustdesk","vncviewer"];
+    "alacritty","wezterm-gui","hyper","tabby","python","pythonw","py","java","javaw","node","deno","bun","perl","ruby","php","autohotkey","autohotkey64","autohotkey32","autoit3","code","devenv","idea64","pycharm64","wscript","cscript","mshta","rundll32","mstsc","vmconnect","anydesk","teamviewer","rustdesk","vncviewer","conemu","conemu64","conemuc","cmder","git-cmd","plink","cursor","windsurf","vscodium","sublime_text","runas","jupyter","aeroadmin","totalcmd64","warp"];
 /// Programs that keep passwords.
-const SECRETS:&[&str]=&["keepass","keepassxc","1password","bitwarden","lastpass","dashlane","nordpass","roboform","enpass","protonpass","keeper","keeperpasswordmanager","authenticator","authy","passwordsafe","pwsafe","buttercup","padloc","kleopatra","veracrypt","winauth","gopass","safeincloud"];
+const SECRETS:&[&str]=&["keepass","keepassxc","1password","bitwarden","lastpass","dashlane","nordpass","roboform","enpass","protonpass","keeper","keeperpasswordmanager","authenticator","authy","passwordsafe","keepass2","credwiz","strongbox","pwsafe","buttercup","padloc","kleopatra","veracrypt","winauth","gopass","safeincloud"];
 /// Programs that set up or protect the computer.
-const SYSTEM:&[&str]=&["systemsettings","control","mmc","regedit","regedt32","msconfig","taskmgr","useraccountcontrolsettings","securityhealthui","securityhealthhost","sechealthui","consent","credentialuibroker","procexp","procexp64","gpedit","secpol","msiexec","setup","installer","netplwiz","optionalfeatures","rstrui","diskpart","diskmgmt","eventvwr","services","sysdm"];
-const DELICATE:&[&str]=&["bank","banking","netbanking","ebanking","password","passwords","passkey","passkeys","passcode","credential","credentials","wallet","paypal","payment","payments","pay","checkout","upi","yono","phonepe","paytm","gpay","bhim","zerodha","groww","upstox","onlinesbi","netbank","sparkasse","revolut","venmo","cashapp","zelle","coinbase","binance","banks","wallets","passwort","passwörter","contraseña","contraseñas","bankieren","banque","banco","banca","बैंक","బ్యాంక్","బ్యాంకు","పాస్వర్డ్","brokerage","trading","demat","keychain","vault","firewall","antivirus","defender"];
+const SYSTEM:&[&str]=&["systemsettings","control","mmc","regedit","regedt32","msconfig","taskmgr","useraccountcontrolsettings","securityhealthui","securityhealthhost","sechealthui","consent","credentialuibroker","procexp","procexp64","gpedit","secpol","msiexec","setup","installer","netplwiz","optionalfeatures","rstrui","diskpart","diskmgmt","eventvwr","services","sysdm","bcdedit","bcdboot","taskschd","perfmon","resmon","dism","wusa","cleanmgr","dfrgui","sdclt","uninstall","uninstaller","systemproperties","systempropertiesadvanced","systempropertiesprotection","systempropertiesremote","systempropertieshardware","systempropertiesperformance","systempropertiescomputername"];
+/// Pages of the Control Panel show only their own name.
+const PANELS:&[&str]=&["power options","programs and features","default programs","user accounts","network connections","network and sharing center","credential manager","administrative tools","windows tools","windows defender firewall","indexing options","autoplay","backup and restore","bitlocker drive encryption","file history","recovery","sync center","troubleshooting","devices and printers","color management","ease of access center","storage spaces","region","sound","system","security and maintenance","work folders","internet options","device manager"];
+const DELICATE:&[&str]=&["bank","banking","netbanking","ebanking","password","passwords","passkey","passkeys","passcode","credential","credentials","wallet","paypal","payment","payments","pay","checkout","upi","yono","phonepe","paytm","gpay","bhim","zerodha","groww","upstox","onlinesbi","hsbc","icici","hdfc","razorpay","kreditkarte","keepass","keepassxc","1password","imobile","netbank","sparkasse","revolut","venmo","cashapp","zelle","coinbase","binance","banks","wallets","passwort","passwörter","contraseña","contraseñas","bankieren","banque","banco","banca","बैंक","బ్యాంక్","బ్యాంకు","పాస్వర్డ్","brokerage","trading","demat","keychain","vault","firewall","antivirus","defender"];
 
 /// Letters of other alphabets that look like Latin ones, so that "Bаnk" is still a bank.
 fn latin(text:&str)->String{
@@ -32,7 +34,7 @@ fn latin(text:&str)->String{
 /// Combining signs belong to their word in Indian scripts.
 fn words(text:&str)->Vec<String>{latin(text).split(|c:char|!c.is_alphanumeric()&&!matches!(c,'\u{900}'..='\u{dff}')).filter(|word|!word.is_empty()).map(str::to_lowercase).collect()}
 /// "SBI YONO", "HDFC Bank" and "mybank" all speak of a bank.
-fn delicate(text:&str)->bool{words(text).iter().any(|word|DELICATE.contains(&word.as_str())||word.ends_with("bank")||word.ends_with("banking")||word.ends_with("wallet"))||{let text=words(text).join(" ");["credit card","debit card","card number","sign in to your account","control panel"].iter().any(|known|text.contains(known))}}
+fn delicate(text:&str)->bool{words(text).iter().any(|word|DELICATE.contains(&word.as_str())||word.ends_with("bank")||word.ends_with("banking")||word.ends_with("wallet"))||{let text=words(text).join(" ");["enter pin","credit card","debit card","card number","sign in to your account","control panel"].iter().any(|known|text.contains(known))}}
 
 impl App{
     pub(super) fn new(package:Option<&str>,path:&str,title:&str,class:&str)->Self{
@@ -44,14 +46,14 @@ impl App{
     pub(super) fn system(&self)->bool{
         let name=self.name.to_lowercase();
         SYSTEM.contains(&name.as_str())||name=="rundll32"||self.id.starts_with("package:")&&words(&self.id).iter().any(|word|word=="sechealthui")
-            ||name=="explorer"&&words(&self.title).join(" ").contains("control panel")
+            ||name=="explorer"&&words(&self.title).join(" ").contains("control panel")||name=="explorer"&&{let title=words(self.title.trim_end_matches(" - File Explorer")).join(" ");PANELS.iter().any(|page|title==*page||title.starts_with("backup and restore"))}||name.starts_with("unins")&&name[5..].chars().all(|c|c.is_ascii_digit())
     }
     /// Whether "always" may be offered at all.
     pub(super) fn lasting(&self)->bool{
         let name=self.name.to_lowercase();
         let plain:String=name.chars().filter(|c|c.is_alphanumeric()||matches!(c,'_'|'-')).collect();
         let kept=words(&self.id);
-        !self.delicate&&!delicate(&self.id)&&!delicate(&name)
+        !self.system()&&!self.delicate&&!delicate(&self.id)&&!delicate(&name)
             &&![COMMANDS,SECRETS,SYSTEM].iter().any(|list|list.contains(&plain.as_str())||list.iter().any(|known|known.len()>4&&kept.iter().any(|word|word==known)))
             // A command window stays one under any other file name. A short path hides the real name.
             &&!matches!(self.class.as_str(),"ConsoleWindowClass"|"PseudoConsoleWindow"|"CASCADIA_HOSTING_WINDOW_CLASS")&&!self.id.contains('~')

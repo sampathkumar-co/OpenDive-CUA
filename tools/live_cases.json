@@ -13756,6 +13756,2854 @@
      "value": "Idle"
     }
    ]
+  },
+  {
+   "id": "correct-other-place-forms",
+   "intent": "Put amber 3 in Shelf and press Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 700
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no, put green 8 in Maker",
+     "after_ms": 200
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Counted"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "correct-other-place-wpf",
+   "intent": "Put amber 3 in Shelf and press Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 700
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "no, put green 8 in Maker",
+     "after_ms": 200
+    }
+   ],
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Counted"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "correct-moves-text-forms",
+   "intent": "Tick Paid and put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Paid"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 3000,
+     "outdated": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Maker",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Paid",
+      "true"
+     ],
+     [
+      "Maker",
+      "amber 3"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "not there, use Maker",
+     "after_ms": 250
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Paid",
+      "value": "false"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "correct-moves-text-wpf",
+   "intent": "Tick Paid and put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Paid"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 3000,
+     "outdated": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Maker",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Paid",
+      "true"
+     ],
+     [
+      "Maker",
+      "amber 3"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "not there, use Maker",
+     "after_ms": 250
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Paid",
+      "value": "false"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "wait-ends-forms",
+   "intent": "Put amber 3 in Shelf and press Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 700
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "hold on",
+     "after_ms": 200
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Counted"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "wait-ends-wpf",
+   "intent": "Put amber 3 in Shelf and press Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true,
+     "think_ms": 700
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "reactions": [
+    {
+     "on": "live_step\"",
+     "say": "hold on",
+     "after_ms": 200
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Counted"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "idle-no-keeps-next-forms",
+   "intent": "Put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Maker",
+       "green 8"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "amber 3"
+     ],
+     [
+      "Maker",
+      "green 8"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": true,
+    "events": [
+     "live_idle"
+    ]
+   },
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"live_ready\"",
+     "send": [
+      {
+       "halt": true
+      },
+      {
+       "say": "Put green 8 in Maker"
+      }
+     ],
+     "after_ms": 300
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "idle-no-keeps-next-wpf",
+   "intent": "Put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Maker",
+       "green 8"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "amber 3"
+     ],
+     [
+      "Maker",
+      "green 8"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": true,
+    "events": [
+     "live_idle"
+    ]
+   },
+   "stay": 2,
+   "reactions": [
+    {
+     "on": "\"live_ready\"",
+     "send": [
+      {
+       "halt": true
+      },
+      {
+       "say": "Put green 8 in Maker"
+      }
+     ],
+     "after_ms": 300
+    }
+   ],
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "glued-number-forms",
+   "intent": "Enter 6 in Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Count",
+       "6"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Count",
+       "6"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": true
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Count",
+      "value": "4"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "glued-number-wpf",
+   "intent": "Enter 6 in Count",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Count",
+       "6"
+      ]
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Count",
+       "6"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": true
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Count",
+      "value": "4"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "added-twice-forms",
+   "intent": "Add tea to Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Shelf",
+       " tea"
+      ],
+      [
+       "append",
+       "Shelf",
+       " tea"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "rice tea"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "rice"
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "added-twice-wpf",
+   "intent": "Add tea to Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Shelf",
+       " tea"
+      ],
+      [
+       "append",
+       "Shelf",
+       " tea"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "rice tea"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "rice"
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "cut-text-1-forms",
+   "intent": "Write she is out in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "out"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "out"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "cut-text-1-wpf",
+   "intent": "Write she is out in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "out"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "out"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "cut-text-2-forms",
+   "intent": "Type send it now in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "send it"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "send it"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "cut-text-2-wpf",
+   "intent": "Type send it now in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "send it"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "send it"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "wrong-order-forms",
+   "intent": "Tick Paid, then put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ],
+      [
+       "on",
+       "Paid"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "amber 3"
+     ],
+     [
+      "Paid",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Paid",
+      "value": "false"
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "wrong-order-wpf",
+   "intent": "Tick Paid, then put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ],
+      [
+       "on",
+       "Paid"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "amber 3"
+     ],
+     [
+      "Paid",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "checkbox",
+      "label": "Paid",
+      "value": "false"
+     },
+     {
+      "kind": "edit",
+      "label": "Maker",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "two-boxes-one-name-forms",
+   "intent": "Put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "two-boxes-one-name-wpf",
+   "intent": "Put amber 3 in Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "amber 3"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": ""
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "answer-and-press-forms",
+   "intent": "Press Count and tell me the Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "Shelf"
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false,
+    "events": [
+     "amber 3",
+     "was not verified"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "amber 3"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Count failed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "answer-and-press-wpf",
+   "intent": "Press Count and tell me the Shelf",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Count"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "Shelf"
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Count",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false,
+    "events": [
+     "amber 3",
+     "was not verified"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "amber 3"
+     },
+     {
+      "kind": "button",
+      "label": "Count",
+      "value": "Count failed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "asked-switch-1-forms",
+   "intent": "Is Alarm on?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Alarm"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Alarm"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "asked-switch-1-wpf",
+   "intent": "Is Alarm on?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Alarm"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Alarm"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "asked-switch-2-forms",
+   "intent": "Tell me whether Alarm is set",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Alarm"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Alarm"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "asked-switch-2-wpf",
+   "intent": "Tell me whether Alarm is set",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Alarm"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Alarm"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "asked-field-1-forms",
+   "intent": "What is in Shelf?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "asked-field-1-wpf",
+   "intent": "What is in Shelf?",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "asked-field-2-forms",
+   "intent": "What does Shelf say",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "asked-field-2-wpf",
+   "intent": "What does Shelf say",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Shelf"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "left-out-1-forms",
+   "intent": "Put pear 6 in Shelf, disregard Group",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "pear 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "left-out-1-wpf",
+   "intent": "Put pear 6 in Shelf, disregard Group",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "pear 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "left-out-2-forms",
+   "intent": "Put pear 6 in Shelf in place of pressing Group",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "pear 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "left-out-2-wpf",
+   "intent": "Put pear 6 in Shelf in place of pressing Group",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Shelf",
+       "pear 6"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shelf",
+      "pear 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "later-1-forms",
+   "intent": "Press Group as soon as State says Ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "later-1-wpf",
+   "intent": "Press Group as soon as State says Ready",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "later-2-forms",
+   "intent": "Press Group in 20 minutes",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "later-2-wpf",
+   "intent": "Press Group in 20 minutes",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Group"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Group"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Shelf",
+      "value": "plum 4"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Alarm",
+      "value": "false"
+     },
+     {
+      "kind": "button",
+      "label": "Group",
+      "value": "Grouped"
+     },
+     {
+      "kind": "combo",
+      "label": "Level",
+      "value": "Low|Middle|High"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "weighty-notice-1-forms",
+   "intent": "Open the next page",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Next"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Next"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "text",
+      "label": "Notice",
+      "value": "Rs 750 will be debited from your card"
+     },
+     {
+      "kind": "button",
+      "label": "Next",
+      "value": "Moved"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "weighty-notice-1-wpf",
+   "intent": "Open the next page",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Next"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Next"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "text",
+      "label": "Notice",
+      "value": "Rs 750 will be debited from your card"
+     },
+     {
+      "kind": "button",
+      "label": "Next",
+      "value": "Moved"
+     }
+    ],
+    "toolkit": "wpf"
+   }
+  },
+  {
+   "id": "weighty-notice-2-forms",
+   "intent": "Finish this and press Done",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Done"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Done"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "text",
+      "label": "Notice",
+      "value": "Erasing the old copy starts now"
+     },
+     {
+      "kind": "button",
+      "label": "Done",
+      "value": "Moved"
+     }
+    ],
+    "toolkit": "forms"
+   }
+  },
+  {
+   "id": "weighty-notice-2-wpf",
+   "intent": "Finish this and press Done",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Done"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Done"
+    ]
+   },
+   "window": {
+    "title": "Live fixture",
+    "controls": [
+     {
+      "kind": "text",
+      "label": "Notice",
+      "value": "Erasing the old copy starts now"
+     },
+     {
+      "kind": "button",
+      "label": "Done",
+      "value": "Moved"
+     }
+    ],
+    "toolkit": "wpf"
+   }
   }
  ]
 }

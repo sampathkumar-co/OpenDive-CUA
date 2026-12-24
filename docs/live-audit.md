@@ -4,7 +4,9 @@ Audited version: `39349de`. Nine areas, each by a fresh agent that did not write
 each finding with its own words and its own controls. Everything ran with a **scripted model** that may answer anything, so the findings
 show what OpenDive does not prevent, not how often a real model makes the mistake. No real model, voice, bank or picture upload was used.
 
-Status: the audit is complete and **nothing is fixed yet**. The speed findings (I) are measured but not yet checked by a second agent.
+Status: the audit is complete. The first round of fixes is in `5d36d62`. Three fresh agents checked it on 2026-12-24 and found that the
+first version of the rules for asking still took any mention of a name for permission, and three regressions. The second round fixes
+those. What is fixed and what is left is kept in `docs/live-progress.md`. The table below is the audit as it was found.
 The 155 window cases that passed before this audit did not show any of these problems.
 
 ## Serious, confirmed

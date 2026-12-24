@@ -173,7 +173,7 @@ fn meets(a:RegionInput,b:RegionInput)->bool{
 pub(super) fn online_model()->Option<String>{
     let set=|name:&str|std::env::var(name).ok().filter(|value|!value.is_empty());
     if std::env::var_os("OPENDIVE_BLOCK_VISUAL_UPLOAD").is_some()||set("OPENDIVE_GEMINI_API_KEY").is_none(){return None;}
-    let google=url::Url::parse(&set("OPENDIVE_PLANNING_ENDPOINT")?).ok()?.host_str()==Some("generativelanguage.googleapis.com");
+    let google=set("OPENDIVE_PLANNING_ENDPOINT")?.to_ascii_lowercase().starts_with("https://generativelanguage.googleapis.com/");
     set("OPENDIVE_LIVE_MODEL").or_else(||set("OPENDIVE_MODEL")).filter(|_|google)
 }
 

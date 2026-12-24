@@ -23,6 +23,7 @@ extern "C"{
 #[link(name="user32")]extern "system"{
  fn GetForegroundWindow()->*mut c_void;fn SetForegroundWindow(h:*mut c_void)->i32;fn IsWindow(h:*mut c_void)->i32;fn IsHungAppWindow(h:*mut c_void)->i32;
  fn GetWindowThreadProcessId(h:*mut c_void,pid:*mut u32)->u32;fn AttachThreadInput(from:u32,to:u32,on:i32)->i32;fn GetLastInputInfo(info:*mut [u32;2])->i32;
+ fn GetAncestor(h:*mut c_void,flags:u32)->*mut c_void;fn IsWindowEnabled(h:*mut c_void)->i32;fn GetAsyncKeyState(key:i32)->i16;fn SendInput(count:u32,inputs:*const c_void,size:i32)->u32;
 }
 #[link(name="advapi32")]extern "system"{
  fn OpenProcessToken(process:*mut c_void,access:u32,token:*mut *mut c_void)->i32;
@@ -38,9 +39,38 @@ fn elevated(h:&OwnedHandle)->bool{
 }
 /// The window that has the keyboard.
 pub(crate) fn keyboard()->Option<u64>{let h=unsafe{GetForegroundWindow()};(!h.is_null()).then_some(h as usize as u64)}
+/// The program that has the keyboard.
+pub(crate) fn keyboard_of()->Option<u32>{let mut pid=0;unsafe{GetWindowThreadProcessId(GetForegroundWindow(),&mut pid);}(pid!=0).then_some(pid)}
+/// Whether a window belongs to another one, such as its dialog, or keeps it from being used.
+pub(crate) fn belongs(window:u64,to:u64)->bool{
+ let(window,to)=(window as usize as *mut c_void,to as usize as *mut c_void);
+ unsafe{GetAncestor(window,3)==GetAncestor(to,3)||IsWindowEnabled(to)==0}
+}
+/// Whether the user clicked since this was last asked.
+fn clicked()->bool{[1,2,4].into_iter().fold(false,|any,button|unsafe{GetAsyncKeyState(button)}!=0||any)}
+/// What the keyboard is used for right before a step.
+pub(crate) fn before_step()->Option<u64>{let _=clicked();keyboard()}
+/// How long nobody has typed or clicked.
+pub(crate) fn idle_for()->std::time::Duration{
+ let mut last=[8u32,0];
+ if unsafe{GetLastInputInfo(&mut last)}==0{return std::time::Duration::MAX;}
+ std::time::Duration::from_millis(unsafe{GetTickCount()}.wrapping_sub(last[1]).into())
+}
+/// A step took the keyboard away while the user was typing somewhere else. What they type next
+/// must not land in the program that Live works in, so it goes back at once.
+/// A menu command clicks by itself, so after one that says nothing about the user.
+pub(crate) fn after_step(before:Option<u64>,pid:u32,operator:Option<u32>,menu:bool){
+ let Some(before)=before else{return;};
+ let(mut last,mut other)=([8u32,0],0);
+ unsafe{GetWindowThreadProcessId(before as usize as *mut c_void,&mut other);}
+ if operator==Some(other){return;}
+ if !menu&&(clicked()||unsafe{GetLastInputInfo(&mut last)==0||GetTickCount().wrapping_sub(last[1])>=1500}){return;}
+ return_to(before,pid,false);
+}
 /// Give the keyboard back to the window that had it, if a step moved it to the program `pid`
 /// and the user did not touch anything in the last moment. It is a courtesy and may fail.
-pub(crate) fn give_back(before:u64,pid:u32){
+pub(crate) fn give_back(before:u64,pid:u32){return_to(before,pid,true);}
+fn return_to(before:u64,pid:u32,idle:bool){
  unsafe{
   let(now,old)=(GetForegroundWindow(),before as usize as *mut c_void);
   let(mut owner,mut other)=(0,0);
@@ -48,10 +78,14 @@ pub(crate) fn give_back(before:u64,pid:u32){
   let thread=GetWindowThreadProcessId(now,&mut owner);GetWindowThreadProcessId(old,&mut other);
   if owner!=pid||other==pid{return;}
   let mut last=[8u32,0];
-  if GetLastInputInfo(&mut last)==0||GetTickCount().wrapping_sub(last[1])<700{return;}
+  if idle&&(GetLastInputInfo(&mut last)==0||GetTickCount().wrapping_sub(last[1])<700){return;}
   let me=GetCurrentThreadId();
   let joined=thread!=me&&AttachThreadInput(me,thread,1)!=0;
-  SetForegroundWindow(old);
+  // Often Windows lets only the program with the latest input do this.
+  // A mouse event that moves nothing and presses nothing makes that this one.
+  if SetForegroundWindow(old)==0{let nothing=[0u64;5];SendInput(1,nothing.as_ptr().cast(),40);
+   // A menu that is just closing holds the keyboard a moment longer.
+   for _ in 0..6{if SetForegroundWindow(old)!=0||GetForegroundWindow()!=now{break;}std::thread::sleep(std::time::Duration::from_millis(40));}}
   if joined{AttachThreadInput(me,thread,0);}
  }
 }

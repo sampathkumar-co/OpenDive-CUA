@@ -134,7 +134,7 @@ class VoiceTests(unittest.TestCase):
                      "Stop what you're doing", "don't do it stop", "Put milk in Note. Stop.", "Stop, that is wrong", "aapu aapu", "sare aapu", "vaddu, aapu", "ఇక ఆపు", "స్టాప్\u200c"):
             self.assertEqual(read_words(text), "stop", text)
         for text in ("no no", "No. No.", "no please don't", "don't do it", "Don't send it", "no, don't press that", "leave it", "never mind", "cancel that", "ok no", "yes no",
-                     "vaddu vaddu", "adi vaddu", "వద్దు వద్దు", "అది వద్దు", "Press Send. No, no."):
+                     "wait", "Hold on.", "ok wait a second", "pause", "vaddu vaddu", "adi vaddu", "వద్దు వద్దు", "అది వద్దు", "Press Send. No, no."):
             self.assertEqual(read_words(text), "no", text)
         for text in ("yes yes", "yes, go ahead", "ok do it", "సరే, చెయ్యి"):
             self.assertEqual(read_words(text), "yes", text)
@@ -163,10 +163,20 @@ class VoiceTests(unittest.TestCase):
             worker, events = self.listener()
             for message in order:
                 worker.incoming(message)
+            if worker.settle:
+                worker.settled()
             self.assertEqual([value[0] for kind, value in events if kind == "spoken"], ["Put milk in Note"])
             worker.incoming({"serverContent": {"generationComplete": True}})
             worker.incoming({"serverContent": {"turnComplete": True}})
             self.assertEqual([kind for kind, _ in events].count("spoken"), 1)
+        # Words that come after it, or after a yes, may have a rest. They wait a moment for it.
+        for order, whole in (([end, words("Delete everything"), words(" except the notes")], "Delete everything except the notes"), ([words("Yes"), end, words(" but not the second")], "Yes but not the second"), ([words("Yes"), end], "Yes")):
+            worker, events = self.listener()
+            for message in order:
+                worker.incoming(message)
+            self.assertEqual([kind for kind, _ in events], [])
+            worker.incoming({"serverContent": {"outputTranscription": {"text": "Okay"}}})
+            self.assertEqual([value[0] for kind, value in events if kind == "spoken"], [whole])
         # Without the end of speech they may be cut off.
         worker, events = self.listener()
         for message in (start, words("Put milk in")):

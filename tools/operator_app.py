@@ -1542,7 +1542,7 @@ class Workbench:
     def live_event(self,name,data):
         # Any field may be missing. What is not there is never taken for good news.
         text=lambda key:str(data.get(key) or "")
-        if name in {"live_finished","live_stopped","live_ready"}:
+        if name in {"live_finished","live_stopped","live_ready","live_idle"}:
             self.halting=None
         if name=="live_question_closed":
             # New words or a stop withdrew it. An answer would come too late.
@@ -1596,9 +1596,15 @@ class Workbench:
                 self.line("Live",f'About ${self.live_cost:.4f} for the model so far, voice not included')
             note=data.get("model_note")
             self.show(" ".join(filter(None,(word,notes)))+"\n\n"+text("say")+(f"\n\nNot verified: {note}" if note else ""))
+        elif name=="live_idle":
+            # The no came after everything was done.
+            self.halted=False
+            self.status.set("Nothing is under way. Live is on.")
+            self.bar.tell("Ready",self.finished_text,result=True,attention=self.attention)
         elif name=="live_ready":
             # Words that were sent while this was on its way are still to come.
             self.working=self.working and time.monotonic()-self.said_at<.15
+            self.halted=False
             self.status.set("Live is on. Type or say what to do.")
             self.bar.tell("Ready",self.finished_text,result=True,attention=self.attention)
 

@@ -1839,6 +1839,7 @@ bool choice_text(IUIAutomationElement* e,OdNode& n){
 // of each control. States come from one snapshot so that a large window stays
 // quick. Values are read one by one, after password fields were excluded. An
 // element without an identity is left out and counted, never given one.
+bool extra_break(HWND box,const wchar_t* text,size_t n);
 extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32_t cap,uint32_t* count,uint32_t* omitted) noexcept {
     *count=0;*omitted=0;
     try{
@@ -1896,7 +1897,12 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
             known.push_back({identity,spot.path,*count});
             Bstr name,id;hr(e->get_CachedName(&name.p),"survey name");hr(e->get_CachedAutomationId(&id.p),"survey ID");
             if(!bounded_bstr(n.name,name.p)||!bounded_bstr(n.id,id.p)){++*omitted;continue;}
-            if(number(e,UIA_NativeWindowHandlePropertyId,0)!=0)n.hwnd=physical_handle(window,pid,e);
+            if(const auto native=int32_t(number(e,UIA_NativeWindowHandlePropertyId,0))){
+                // Windows itself names the element of a window by this pair, so another lookup would tell nothing new.
+                // Every action still does that lookup.
+                const HWND own=reinterpret_cast<HWND>(static_cast<intptr_t>(native));
+                n.hwnd=n.n==2&&n.runtime[0]==42&&n.runtime[1]==native&&child_hwnd(window,pid,own)?uint64_t(reinterpret_cast<uintptr_t>(own)):physical_handle(window,pid,e);
+            }
             if(number(e,UIA_IsInvokePatternAvailablePropertyId,0)==1)n.flags|=16;
             if(number(e,UIA_HasKeyboardFocusPropertyId,0)==1)n.capabilities|=16;
             if(area){n.capabilities|=4;n.scroll_v=number(e,UIA_ScrollVerticalScrollPercentPropertyId,-1);}
@@ -1906,7 +1912,12 @@ extern "C" const char* od_uia_survey(uintptr_t h,uint32_t pid,OdNode* out,uint32
             }
             if(role==50004||role==50030){
                 auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);BOOL ro=TRUE;
-                if(v&&SUCCEEDED(v->get_CurrentIsReadOnly(&ro))){Bstr text;hr(v->get_CurrentValue(&text.p),"survey value");n.flags|=ro?8:2;value_string(n,text.p,true);}
+                if(v&&SUCCEEDED(v->get_CurrentIsReadOnly(&ro))){Bstr text;hr(v->get_CurrentValue(&text.p),"survey value");n.flags|=ro?8:2;
+                    // Shown the way it is compared before writing.
+                    const UINT long_=SysStringLen(text.p);UIA_HWND own=nullptr;
+                    if(long_&&(text.p[long_-1]==10||text.p[long_-1]==13)&&SUCCEEDED(e->get_CurrentNativeWindowHandle(&own))&&extra_break(reinterpret_cast<HWND>(own),text.p,long_)){
+                        const std::wstring cut(text.p,long_-(long_>1&&text.p[long_-1]==10&&text.p[long_-2]==13?2:1));need(SysReAllocStringLen(&text.p,cut.c_str(),UINT(cut.size()))!=0,"allocate text");}
+                    value_string(n,text.p,true);}
                 else if(number(e,UIA_IsTextPatternAvailablePropertyId,0)==1)n.flags|=8|128;
             }else if(role==50003){
                 if(choice_text(e,n))n.flags|=8;
@@ -1999,6 +2010,22 @@ ptrdiff_t box_length(HWND h){
 // The text of one field, up to a limit, and whether that was all of it.
 // Some controls silently give only the start of a long value. So a second way
 // of reading is compared, and the longer text counts.
+// The kind of a classic text box, also where a toolkit gave it a class of its own. 1 is plain, 2 is rich.
+int box_kind(HWND box){
+    wchar_t cls[96]{};
+    if(!box||!RealGetWindowClassW(box,cls,96))return 0;
+    if(_wcsicmp(cls,L"Edit")==0)return 1;
+    if(!GetClassNameW(box,cls,96))return 0;
+    std::wstring name=cls;for(auto& c:name)c=wchar_t(towlower(c));
+    return name.find(L"richedit")!=std::wstring::npos?2:name.rfind(L"windowsforms",0)==0&&name.find(L".edit.")!=std::wstring::npos?1:0;
+}
+// A rich text box ends with a break that is not part of its text. The box itself does not count it.
+bool extra_break(HWND box,const wchar_t* text,size_t n){
+    auto breaks=[](const wchar_t* p,size_t n){size_t k=0;while(n&&(p[n-1]==10||p[n-1]==13)){if(p[n-1]==10&&n>1&&p[n-2]==13)--n;--n;++k;}return k;};
+    if(box_kind(box)!=2||!breaks(text,n))return false;
+    std::vector<wchar_t> own(65000);DWORD_PTR got=0;
+    return SendMessageTimeoutW(box,WM_GETTEXT,own.size(),reinterpret_cast<LPARAM>(own.data()),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1500,&got)&&(got||n<=2)&&got+1<own.size()&&breaks(text,n)==breaks(own.data(),size_t(got))+1;
+}
 std::vector<uint16_t> whole_text(IUIAutomationElement* e,uint32_t cap,bool& all){
     Bstr value,ranged;all=true;auto v=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);auto t=pattern<IUIAutomationTextPattern>(e,UIA_TextPatternId);
     need(v||t,"this field has no readable text");
@@ -2020,6 +2047,7 @@ std::vector<uint16_t> whole_text(IUIAutomationElement* e,uint32_t cap,bool& all)
             &&got<own.size()&&ptrdiff_t(got)==box_length(reinterpret_cast<HWND>(h))){all=true;return {own.begin(),own.begin()+ptrdiff_t(got)};}
     }
     size_t n=SysStringLen(text.p);need(std::find(text.p,text.p+n,L'\0')==text.p+n,"text holds a NUL");
+    if(all&&extra_break(reinterpret_cast<HWND>(h),text.p,n)){if(n>1&&text.p[n-1]==10&&text.p[n-2]==13)--n;--n;}
     if(n>cap){all=false;n=cap;if(n&&text.p[n-1]>=0xd800&&text.p[n-1]<=0xdbff)--n;}
     return {text.p,text.p+n};
 }
@@ -2032,6 +2060,10 @@ extern "C" const char* od_uia_text(uintptr_t h,uint32_t pid,const OdNode* target
 }
 // Replace a field's whole text, only while it still holds exactly what was read.
 // Editors store a line break in one of three forms, so those count as equal.
+bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part){
+    DWORD_PTR done=0;auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
+    return ask(EM_SETSEL,from,to)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(part));
+}
 extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* expected,uint32_t expected_n,const uint16_t* value,uint32_t value_n) noexcept {
     const char* phase="resolve";
     try{
@@ -2046,11 +2078,28 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
         // Setting the text of a classic box does not mark it as changed, so the
         // application would close it without asking to save. Replace the
         // text the way typing does. That also keeps Undo.
-        UIA_HWND h=nullptr;wchar_t cls[64]{};DWORD_PTR done=0;(void)t.e->get_CurrentNativeWindowHandle(&h);auto box=reinterpret_cast<HWND>(h);
-        if(box&&child_hwnd(root,pid,box)&&RealGetWindowClassW(box,cls,64)&&(_wcsicmp(cls,L"Edit")==0||_wcsnicmp(cls,L"RichEdit",8)==0)){
+        // Only the part that differs is replaced, so the rest keeps its look.
+        UIA_HWND h=nullptr;(void)t.e->get_CurrentNativeWindowHandle(&h);auto box=reinterpret_cast<HWND>(h);const int kind=box&&child_hwnd(root,pid,box)?box_kind(box):0;
+        if(kind){
             need(!(GetWindowLongPtrW(box,GWL_STYLE)&(ES_READONLY|ES_PASSWORD)),"this field is protected");
-            auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
-            need(ask(EM_SETSEL,0,-1)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(text.p)),"the field did not take the text; outcome uncertain");
+            const auto old=lines(now.data(),now.size()),fresh_text=lines(value,value_n);
+            need((GetWindowLongPtrW(box,GWL_STYLE)&ES_MULTILINE)||std::find(fresh_text.begin(),fresh_text.end(),uint16_t(10))==fresh_text.end(),"this field holds only one line");
+            // A box with a fixed pattern takes single keys only. Its program would never learn of a text put there.
+            const bool toolkit=[&]{wchar_t cls[96]{};GetClassNameW(box,cls,96);return _wcsnicmp(cls,L"WindowsForms",12)==0;}();
+            const bool pattern_box=toolkit&&std::find(old.begin(),old.end(),uint16_t('_'))!=old.end()&&std::none_of(old.begin(),old.end(),[](uint16_t c){return iswalpha(wint_t(c))!=0;});
+            need(!pattern_box,"this box has a fixed pattern and can only be typed in by hand");
+            size_t from=0,end=0;const size_t least=std::min(old.size(),fresh_text.size());
+            while(from<least&&old[from]==fresh_text[from])++from;
+            while(from&&old[from-1]>=0xd800&&old[from-1]<=0xdbff)--from;
+            while(end<least-from&&old[old.size()-1-end]==fresh_text[fresh_text.size()-1-end])++end;
+            while(end&&old[old.size()-end]>=0xdc00&&old[old.size()-end]<=0xdfff)--end;
+            // A plain box counts a line break as two characters, a rich one as one.
+            auto place=[&](size_t n){return n+(kind==1?size_t(std::count(old.begin(),old.begin()+ptrdiff_t(n),uint16_t(10))):0);};
+            std::wstring part;for(size_t i=from;i<fresh_text.size()-end;++i){if(fresh_text[i]==10)part+=L'\r';part+=wchar_t(fresh_text[i]);}
+            if(!whole_messages(box,WPARAM(place(from)),LPARAM(place(old.size()-end)),part.c_str()))throw std::runtime_error("the field did not take the text; outcome uncertain");
+            // Text that was taken like typing can be undone. If not, only the picture of the box changed.
+            DWORD_PTR undo=0;
+            if(toolkit&&old!=fresh_text&&SendMessageTimeoutW(box,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo)return "the program may not have taken this text; outcome uncertain";
         }else hr(v->SetValue(text.p),"the field refused the text");
         phase="confirm";const auto want=lines(value,value_n);const bool closed=expected_n&&(expected[expected_n-1]==13||expected[expected_n-1]==10);auto deadline=Clock::now()+std::chrono::milliseconds(1500);
         do{auto after=whole_text(t.e.Get(),60000,all);auto got=lines(after.data(),after.size());

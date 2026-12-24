@@ -1364,6 +1364,10 @@ pub(super) struct WindowSurface{
     spots:Vec<Spot>,system:bool,
     /// Controls of the window that have no name, so that nobody can ask for them.
     nameless:usize,
+    /// When Live last pressed something here. A window that comes up on its own is not followed.
+    acted:Option<std::time::Instant>,
+    /// The window that had the keyboard before a menu was opened.
+    menu_from:Option<u64>,
     /// The window that had the keyboard before Live began, to give it back.
     keyboard:Option<u64>,
     /// The program behind the window, and the one that Live itself is run from.
@@ -1388,7 +1392,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,acted:None,menu_from:None,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1495,6 +1499,9 @@ impl WindowSurface{
             if one.handle==window.handle{front=Some(one.clone());break;}
             // A hint that pops up is no window to work in.
             if one.pid!=window.pid||self.known.contains(&one.handle)||one.name.is_empty()||one.class.to_lowercase().contains("tooltip"){continue;}
+            // The user may open another window of the same program meanwhile. Only a dialog, or what
+            // a step of Live brought up, is where the work goes on.
+            if !self.acted.is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(4))&&!popup(one)&&!crate::windows_apps::belongs(one.handle,window.handle){self.known.insert(one.handle);continue;}
             // All Store programs share the process of their frames.
             if one.class=="ApplicationFrameWindow"{
                 let used=self.app.as_ref().map(|app|app.id.clone());
@@ -1850,7 +1857,27 @@ impl live::Surface for WindowSurface{
             (live::Do::Press,Target::Uia(target))=>Action::DesktopUiaPress{target:target.clone(),how:spot.press},
             _=>anyhow::bail!("this control cannot do that"),
         };
-        self.run(&action)?;
+        let pid=self.place.as_ref().map(|(window,_)|window.pid);
+        // An open menu takes every key, and closes when the keyboard goes elsewhere. So it waits
+        // for a pause while the user types in another program, and the keyboard goes back after it.
+        let menu=matches!(what,live::Do::Press)&&element.open.is_some();
+        if menu&&crate::windows_apps::keyboard_of()!=pid{
+            let started=std::time::Instant::now();
+            while crate::windows_apps::idle_for()<std::time::Duration::from_millis(900){
+                self.cancel.check()?;
+                ensure!(!crate::approval::inbox::waiting(),"you said something before it was pressed");
+                ensure!(started.elapsed()<std::time::Duration::from_secs(20),"you were typing in another program, so the menu was not opened");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        let now=crate::windows_apps::before_step();
+        let chosen=!menu&&self.menu_from.is_some();
+        let had=if menu{self.menu_from=self.menu_from.or(now);None}else{self.menu_from.take().or(now)};
+        let done=self.run(&action);
+        // Filling a box opens no window. One that comes up then is not the work of Live.
+        self.acted=matches!(what,live::Do::Press|live::Do::Enter).then(std::time::Instant::now);
+        if let Some(pid)=pid{crate::windows_apps::after_step(had,pid,self.operator,chosen);}
+        done?;
         Ok(())
     }
     fn choices(&mut self,element:&live::Element)->Result<Vec<String>>{
@@ -1875,6 +1902,17 @@ impl live::Surface for WindowSurface{
         if let Some(stopped)=stopped{self.cancel=stopped;self.worker=None;}
         // The keyboard goes back to the program the user was in.
         if let (Some(before),Some((window,_)))=(self.keyboard.take(),&self.place){crate::windows_apps::give_back(before,window.pid);}
+    }
+    /// A page of a site that others run can read what is typed as it is typed.
+    fn public(&self)->bool{
+        self.spots.iter().any(|spot|matches!(&spot.target,Target::Uia(target)|Target::DocumentValue(target) if target.role==50030)&&spot.element.value.as_deref().is_some_and(|value|{
+            let value=value.trim().to_lowercase();
+            value.strip_prefix("https://").or_else(||value.strip_prefix("http://")).is_some_and(|rest|{
+                let host=rest.split(['/','?','#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default();
+                let name=if host.starts_with('['){host}else{host.split(':').next().unwrap_or_default()};
+                !matches!(name,"localhost"|"127.0.0.1")&&!name.starts_with("[::1]")&&!name.ends_with(".localhost")&&!name.ends_with(".test")
+            })
+        }))
     }
     fn system(&self)->bool{self.system}
     fn app(&self)->Option<super::app_access::App>{self.app.clone()}

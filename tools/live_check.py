@@ -177,7 +177,9 @@ class Live(base.Run):
             for reaction in self.case.get("reactions", ()):
                 if reaction["on"] in moment and not reaction.get("used"):
                     reaction["used"] = True
-                    act = stop if reaction.get("stop") else (lambda text=reaction["say"]: write({"say": text}))
+                    # What the person says, or the exact lines that the bar sends.
+                    lines = reaction.get("send") or [{"say": reaction.get("say")}]
+                    act = stop if reaction.get("stop") else (lambda lines=lines: [write(line) for line in lines])
                     if reaction.get("after_ms"):
                         Timer(reaction["after_ms"] / 1000, act).start()
                     else:

@@ -29,7 +29,7 @@ def phrases(text):
 STOP = phrases("stop|stopp|halt|abort|enough|that's enough|cancel everything|cancel all|cancel task|cancel the task|cancel this task|cancel opendive|"
                "aapu|aapandi|aapeyi|aapeyyi|aapey|aapeyandi|aapesey|aapeseyi|aagu|aagandi|aagipo|aagipondi|chaalu|"
                "ఆపు|ఆపండి|ఆపేయి|ఆపెయ్|ఆపేయ్|ఆపెయ్యి|ఆపేయండి|ఆపెయ్యండి|ఆపేసెయ్|ఆగు|ఆగండి|ఆగిపో|ఆగిపోండి|చాలు|స్టాప్")
-NO = phrases("no|nope|nah|no way|no thanks|no thank you|not now|not that|not this|not yet|don't|do not|don't do it|do not do it|don't do that|do not do that|don't do this|do not do this|"
+NO = phrases("wait|wait a second|wait a minute|wait a moment|wait a sec|hold on|hold it|hang on|pause|one second|one moment|one minute|just a second|just a minute|just a moment|no|nope|nah|no way|no thanks|no thank you|not now|not that|not this|not yet|don't|do not|don't do it|do not do it|don't do that|do not do that|don't do this|do not do this|"
              "cancel|cancel it|cancel that|cancel this|leave it|leave it alone|leave that|leave this|never mind|nevermind|forget it|forget that|skip it|skip that|"
              "vaddu|vaddhu|vadhu|oddu|voddu|kaadu|kadu|ledu|cheyyaku|cheyaku|cheyyakandi|cheyakandi|cheyyoddu|cheyoddu|vadiley|vadileyi|vadileyandi|"
              "వద్దు|ఒద్దు|కాదు|లేదు|చెయ్యకు|చేయకు|చెయ్యకండి|చేయకండి|చెయ్యొద్దు|చేయొద్దు|వదిలెయ్|వదిలేయ్|వదిలేయి|వదిలేయండి|నో")

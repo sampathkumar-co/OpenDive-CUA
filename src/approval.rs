@@ -120,7 +120,7 @@ pub(crate) mod inbox{
     use super::*;
     use std::{collections::VecDeque,sync::{atomic::{AtomicBool,Ordering},Condvar,Mutex,OnceLock}};
     #[derive(Default)]
-    struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool,starting:bool}
+    struct Queues{answers:VecDeque<Vec<u8>>,said:VecDeque<(String,Instant)>,closed:bool,starting:bool,idle:bool}
     static QUEUES:OnceLock<(Mutex<Queues>,Condvar)>=OnceLock::new();
     static SPOKEN:AtomicBool=AtomicBool::new(false);
     static HALTED:AtomicBool=AtomicBool::new(false);
@@ -153,7 +153,8 @@ pub(crate) mod inbox{
                     // What was said before it is taken back as well.
                     queues.said.clear();
                     SPOKEN.store(false,Ordering::Release);
-                    HALTED.store(true,Ordering::Release);
+                    // With nothing under way there is nothing to end, and the next instruction is not meant.
+                    if queues.idle{println!("{}",serde_json::json!({"event":"live_idle"}));}else{HALTED.store(true,Ordering::Release);}
                     signal.notify_all();
                     continue;
                 }
@@ -188,9 +189,10 @@ pub(crate) mod inbox{
         let mut held=queues.lock().map_err(|_|anyhow::anyhow!("Live input failed"))?;
         // It was meant for the instruction that just ended.
         HALTED.store(false,Ordering::Release);
+        held.idle=true;
         loop{
             cancel.check()?;
-            if let Some(found)=pop(&mut held){return Ok(Some(found));}
+            if let Some(found)=pop(&mut held){held.idle=false;return Ok(Some(found));}
             if held.closed||started.elapsed()>=limit{return Ok(None);}
             held=signal.wait_timeout(held,POLL).map_err(|_|anyhow::anyhow!("Live input failed"))?.0;
         }

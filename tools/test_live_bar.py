@@ -36,7 +36,7 @@ class Memory:
 
 def words():
     question, why = plain_question('Live wants to put "a {b} c" in "Note". Allow it? Reason for asking: this replaces text you did not mention. {"now":"old","section":"","where":"x"}')
-    assert question == 'Put "a {b} c" in "Note"?' and why == "Asking because this replaces text you did not mention.", (question, why)
+    assert question == 'Put "a {b} c" in "Note"?' and why == "In x. Asking because this replaces text you did not mention. It holds “old” now.", (question, why)
     question, why = plain_question('Start Live here? While it is on. {"planning_destination":{"endpoint":"https://models.example/v1/chat"},"scope":{"application":"charmap","window":"Character Map"}}')
     assert question == "Use charmap?" and "models.example" in why and "Character Map" in why, (question, why)
     assert plain_question("Something else entirely")[0] == "Something else entirely"

@@ -172,6 +172,12 @@ def read_question(prompt, lasting=None):
         steps = re.split(rf', and then (?=(?:[^"]|{QUOTED})*$)', shape[1]) if shape else []
     reason = plain_name(shape[2] or "", 2000).rstrip(". ") if shape else ""
     why = f"Asking because {reason[:1].lower() + reason[1:]}." if reason else ""
+    # Which one it is, and what it takes the place of. A name alone does not tell two windows apart.
+    section, where, now = (plain_name(facts.get(name) or "", most) for name, most in (("section", 80), ("where", 80), ("now", 60)))
+    if steps and (section or where):
+        why = f"In {section + ', ' if section else ''}{where or 'this window'}. {why}".strip()
+    if now and steps and re.match(r"(?:put|replace|add|choose) ", str(steps[0])):
+        why += f" It holds “{now}” now."
     if not steps:
         line = plain_name(text, WHOLE)
         return Question(line, "", not line.endswith("…"))

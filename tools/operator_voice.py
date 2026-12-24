@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from voice_audio import Activity, PcmDevice, WasapiAecCapture
 from voice_live import ENDPOINT, Config, GeminiLive, MAX_SESSION_SECONDS, MODELS, VoiceError
-from voice_live import clean_text, decode_audio, read_words, stop_requested, usage_fields
+from voice_live import clean_text, decode_audio, plain_words, read_words, stop_requested, usage_fields
 from voice_socket import ConnectionClosed
 from voice_text import ChatConfig, answer, speak
 
@@ -33,6 +33,8 @@ QUIET_SECONDS = 90
 LIVE_SESSION_SECONDS = 3600
 # How long a finished transcript may still come after the provider ended the turn.
 LATE_SECONDS = 1.0
+# Words that come after the end of speech, or a yes, may still have a rest. This long without one, they are whole.
+SETTLE_SECONDS = .25
 # Speech is noticed a moment after it began.
 NOTICED_AFTER = .25
 
@@ -145,7 +147,7 @@ class Conversation:
         self.part = self.held = ""
         self.spoken = self.finished = self.doubt = self.cut = self.missing = False
         # The provider said that the person stopped speaking.
-        self.ended = False
+        self.ended, self.settle = False, 0
         self.late_until = 0
 
     def abandon(self):
@@ -223,7 +225,7 @@ class Conversation:
         elif words and (not finished or self.cut or self.doubt and read_words(words) == "yes"):
             self.spoken = True
             self.publish("unheard", None)
-        elif words and not (self.spoken and words == self.last_phrase):
+        elif words and not (self.spoken and plain_words(words) == plain_words(self.last_phrase)):
             self.spoken = True
             self.last_phrase = words
             self.publish("spoken", (words, self.utterance_started))
@@ -297,8 +299,16 @@ class Conversation:
         self.part = (self.part + heard)[:2048]
         if len(self.input_text) == 2048:
             self.cut = True
-        if source.get("finished") or self.ended and self.part.strip():
-            self.finished = True
+        done = source.get("finished")
+        if self.ended and self.part.strip() and not done:
+            if activity == "ACTIVITY_END" and read_words(self.part) != "yes":
+                done = True
+            elif heard or activity == "ACTIVITY_END":
+                self.settle = time.monotonic() + SETTLE_SECONDS
+        if self.settle and (content.get("turnComplete") or content.get("generationComplete") or "modelTurn" in content or "outputTranscription" in content):
+            done = True
+        if done:
+            self.finished, self.settle = True, 0
             self.doubt = self.doubt or bool(self.late_until)
             self.turn(False)
             if self.controls.closed.is_set():
@@ -318,6 +328,13 @@ class Conversation:
             else:
                 self.turn(True)
         elif self.late_until and self.finished:
+            self.turn(True)
+
+    def settled(self):
+        """Nothing more came after the end of speech, so what was heard is all of it."""
+        self.settle, self.finished = 0, True
+        self.turn(False)
+        if self.late_until and not self.controls.closed.is_set():
             self.turn(True)
 
     def share_pending_frame(self, now):
@@ -456,6 +473,8 @@ class Conversation:
                     # Live needs no earlier words, and a resumed session could report them again.
                     self.client.handle = None
                     self.reconnect(resume=False)
+                if self.settle and now >= self.settle:
+                    self.settled()
                 if self.late_until and now >= self.late_until:
                     self.turn(True)
                 if self.missing:
