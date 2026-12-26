@@ -259,14 +259,15 @@ class Desktop:
             if name=="drag":
                 end=self.point(args["end_x"],args["end_y"])
                 self.at_point(end,now)
-        elif name in ("press_keys","type_text"):
+        chords=shortcuts(args["keys"]) if name=="press_keys" else []
+        # A window shortcut still has the same target when an unrelated field gains focus.
+        if name=="type_text" or (chords and len(chords[0])==1):
             actual=self.focused()
             self.details.update(expected_focus=self.focus,actual_focus=actual)
             if self.focus!=actual:
                 raise ValueError("focused target changed")
         target=c.name if c else ""
         if name=="press_keys":
-            chords=shortcuts(args["keys"])
             if chords[-1][-1] in (13,32):
                 target=uia.GetFocusedElement().CurrentName or ""
             if [16,46] in chords:
