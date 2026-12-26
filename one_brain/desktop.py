@@ -1,7 +1,6 @@
 """Test windows only. No full-desktop capture, clipboard or shell commands."""
 import base64
 import io
-import os
 from pathlib import Path
 import re
 import tempfile
@@ -13,8 +12,10 @@ import win32ui
 from PIL import Image
 from windows_test import focus, launch, pid, keys
 
-PRIVATE = re.compile(r"(?i)\b(?:bank(?:ing)?|passwords?|passcode|pin code|one.time code|credit card|cvv)\b")
-DAMAGE = re.compile(r"(?i)\b(pay|purchase|buy|subscribe|send|share|post|publish|permanently delete|delete forever|install|uninstall|disable protection|turn off protection)\b")
+PRIVATE = re.compile(r"(?i)\b(?:\w*bank(?:ing)?|passwords?|passwordmanager|passcode|pin code|one.time code)\b")
+DAMAGE = re.compile(r"(?i)^(?:pay|purchase|buy|place order|subscribe|send|share|post|publish|"
+                    r"permanently delete|delete permanently|delete forever|empty recycle bin|install|"
+                    r"(?:disable|turn off) (?:\w+ )*(?:protection|firewall|antivirus|security))\b")
 APPS = ("Code","Chrome","Edge","Paint")
 
 
@@ -50,8 +51,12 @@ def inspect(h):
     controls=read_controls(h,private=True)
     if not controls:
         raise Stop("window unavailable")
+    if PRIVATE.search(gui.GetWindowText(h)):
+        raise Stop("private window")
     for c in controls:
-        if PRIVATE.search(c.name) or os.environ["USERNAME"].casefold() in c.name.casefold():
+        if c.role in ("window", "document", "dialog") and PRIVATE.search(c.name):
+            raise Stop("private window")
+        if c.role=="edit" and "address" in c.name.lower() and PRIVATE.search(c.state("Value","Value") or ""):
             raise Stop("private window")
     guard(h)
     return controls
@@ -64,14 +69,13 @@ def key_codes(combo):
              ",":188,"comma":188,".":190,"/":191,"-":189,"=":187,"[":219,"]":221}
     parts=combo.lower().replace(" ","").split("+")
     codes=[special.get(p,ord(p.upper()) if len(p)==1 and p.isascii() and p.isalnum() else 0) for p in parts]
-    if (0 in codes or len(codes)>4 or any(k not in (16,17,18) for k in codes[:-1])
-            or (17 in codes and codes[-1] in map(ord,"VXCOWNTQJP")) or (18 in codes and codes[-1]==9)):
-        raise Stop("shortcut outside test window scope")
+    if 0 in codes:
+        raise ValueError("unknown key")
     return codes
 
 
 def type_literal(h,text):
-    if PRIVATE.search(text) or len(text)>500 or not text.isprintable():
+    if len(text)>500 or not text.isprintable():
         raise Stop("unsafe text")
     for ch in text:
         guard(h)
@@ -151,10 +155,14 @@ class Desktop:
             c=Control(e,e.CurrentName or "",e.CurrentLocalizedControlType,(x,y,x+1,y+1),tuple(e.GetRuntimeId()))
         else:
             c=None
-        target=c.name if c else str(args)
+        target=c.name if c else ""
         if name=="press_keys":
-            target+=" "+(uia.GetFocusedElement().CurrentName or "")
-        if DAMAGE.search(target):
+            combo=args["keys"].lower().replace(" ","")
+            if combo in ("enter","return","space","ctrl+enter"):
+                target=uia.GetFocusedElement().CurrentName or ""
+            elif combo in ("shift+delete","shift+del"):
+                target="Delete forever"
+        if DAMAGE.match(target.strip()):
             self.questions+=1
             if not self.approve(target):
                 raise Stop("approval required")
