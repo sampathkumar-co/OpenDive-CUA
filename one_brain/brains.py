@@ -50,7 +50,8 @@ def live(level, prompt, image):
         client.connect()
         client.image(image)
         time.sleep(1)  # one frame interval before asking about the initial picture
-        client.text(prompt)
+        # The voice feedback helper caps text at 256 characters. This is a full control list.
+        client.send({"realtimeInput":{"text":prompt}})
         usage={}
         calls=[]
         ms=None
@@ -78,7 +79,7 @@ class ProviderError(Exception):
 
 
 def generate(model,level,prompt,image):
-    conn=http.client.HTTPSConnection("generativelanguage.googleapis.com",timeout=60)
+    conn=http.client.HTTPSConnection("generativelanguage.googleapis.com",timeout=150 if model==FLASH else 60)
     body={"systemInstruction":{"parts":[{"text":SYSTEM}]},
           "contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":image}},{"text":prompt}]}],
           "tools":[{"functionDeclarations":TOOLS}],

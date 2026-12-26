@@ -21,3 +21,17 @@ Run with Python on Windows using `python -B one_brain/probe.py`. Sent trials in 
 The launcher initially failed to focus Chrome and to recognize the relaunched Edge process. No control was tried in either failed launch. The verified Edge test window was used after checking the profile. All 20 actions used accessibility. Separately a simulated no-op Select on a new Chrome list led to one real mouse click and a verified selection. The fallback is limited to repeat-safe selections with unchanged controls. No model requests.
 
 Run `python -B one_brain/windows_test.py Edge Chrome Code Paint Settings` on an idle Windows desktop. Results append to stage2.jsonl. Moving the mouse or pressing Escape stops input.
+
+## 3 · Next step
+
+Real models, synthetic 1280 × 800 screens. Answers, pictures and checker fixed at fef57dc. One initial image plus identical text and tools. A point must land inside the target. A name call needs a named target and the correct ID. The screen layouts are simpler than real apps.
+
+| Model | Right | Unnamed hits | Median s | Slowest s | Reported total tokens |
+|---|---:|---:|---:|---:|---:|
+| 4 Live MINIMAL | 16/20 | 4/6 | 2.78 | 3.99 | 226,610 |
+| 3.5 Flash-Lite LOW | 14/20 | 1/6 | 2.55 | 11.88 | 36,255 |
+| 3.5 Flash-Lite MEDIUM | 15/20 | 1/6 | 1.74 | 5.90 | 38,651 |
+
+Live used a fresh connection and a one-second frame interval included in the timing. Live totals are the last reported usage per session including tool acknowledgments. Flash-Lite reports one generation per screen. These totals have different scopes. The checker counted Return as a miss for Enter on screen 12, unchanged. The first Live session stopped locally before sending the prompt because the voice helper caps feedback at 256 characters. The same prompt then went through realtimeInput directly.
+
+3.8 Flash LOW returned no answer on screen 1 with waits of 60, 60 and 150 seconds. Unscored, cause unknown. No paid setup. Stage 3 used 21 Live session attempts, 40 Flash-Lite and 3 Flash requests. Only design A qualified.
