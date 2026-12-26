@@ -221,7 +221,7 @@ def read_result(data, halted=False):
     elif data.get("matched_request") is True:
         word = "Undone." if "undone" in data else "Done."
     else:
-        word = "Not verified." if steps else "Nothing was changed."
+        word = "Not verified." if steps and not say.startswith("Nothing was changed.") else "Nothing was changed."
     if "undone" in data and doubts:
         say = say.partition(" Not undone:")[0]
     # What Live itself has to add, such as a step that was declined.

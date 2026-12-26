@@ -37,6 +37,8 @@ fn elevated(h:&OwnedHandle)->bool{
  let(mut on,mut needed)=(0u32,0u32);
  unsafe{GetTokenInformation(token.as_raw_handle(),20,&mut on,4,&mut needed)!=0&&on!=0}
 }
+/// Whether this window no longer exists.
+pub(crate) fn gone(window:u64)->bool{unsafe{IsWindow(window as usize as *mut c_void)==0}}
 /// The window that has the keyboard.
 pub(crate) fn keyboard()->Option<u64>{let h=unsafe{GetForegroundWindow()};(!h.is_null()).then_some(h as usize as u64)}
 /// The program that has the keyboard.

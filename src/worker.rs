@@ -691,13 +691,20 @@ impl PersistentDesktop {
         ensure!(b.len()<=MAX_REQUEST,"desktop request too large");
         self.requests.try_send(b).map_err(|_|anyhow::anyhow!("desktop request channel unavailable"))?;
         let start=Instant::now();
+        #[cfg(windows)] let mut closed:Option<Instant>=None;
         let bytes=loop{
             cancel.check().context("persistent desktop cancelled")?;
             let left=Duration::from_secs(15).saturating_sub(start.elapsed());
             ensure!(!left.is_zero(),"desktop worker deadline exceeded");
             match self.replies.recv_timeout(left.min(POLL)){
                 Ok(v)=>{cancel.check()?;break v?;},
-                Err(mpsc::RecvTimeoutError::Timeout)=>{},
+                Err(mpsc::RecvTimeoutError::Timeout)=>{
+                    // Windows may never answer about a window that closed while it was read.
+                    #[cfg(windows)]
+                    if let Action::DesktopUiaSurvey{window,..}=a{
+                        if crate::windows_apps::gone(window.handle){ensure!(closed.get_or_insert_with(Instant::now).elapsed()<Duration::from_millis(250),"the window closed while it was read");}
+                    }
+                },
                 Err(mpsc::RecvTimeoutError::Disconnected)=>bail!("desktop reply disconnected"),
             }
         };

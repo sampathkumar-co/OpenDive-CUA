@@ -1366,6 +1366,8 @@ pub(super) struct WindowSurface{
     nameless:usize,
     /// When Live last pressed something here. A window that comes up on its own is not followed.
     acted:Option<std::time::Instant>,
+    /// The last step was watched to its end.
+    settled:bool,
     /// The window that had the keyboard before a menu was opened.
     menu_from:Option<u64>,
     /// The window that had the keyboard before Live began, to give it back.
@@ -1392,7 +1394,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,acted:None,menu_from:None,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,acted:None,settled:false,menu_from:None,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1459,11 +1461,16 @@ impl WindowSurface{
         self.visited.push((window.clone(),epoch,names));
         if self.visited.len()>16{self.visited.remove(0);}
     }
-    /// The windows this session used that go by this name, newest first. Not the current one.
-    fn recall(&self,name:&str)->Vec<(Window,u64)>{
+    /// The windows this session used that go by this name: those with exactly this name first,
+    /// and the newest first of equals. Not the current one.
+    fn recall(&self,name:&str)->Vec<(Window,u64,bool)>{
         let here=self.place.as_ref().map(|(window,_)|window.handle);
-        self.visited.iter().rev().filter(|(window,_,names)|Some(window.handle)!=here&&names.iter().any(|known|known.eq_ignore_ascii_case(name)||known.len()>name.len()&&wording::names(known,name)))
-            .map(|(window,epoch,_)|(window.clone(),*epoch)).collect()
+        let mut found:Vec<_>=self.visited.iter().rev().filter(|(window,_,_)|Some(window.handle)!=here).filter_map(|(window,epoch,names)|{
+            let exact=names.iter().any(|known|known.eq_ignore_ascii_case(name));
+            (exact||names.iter().any(|known|known.len()>name.len()&&wording::names(known,name))).then(||(window.clone(),*epoch,exact))
+        }).collect();
+        found.sort_by_key(|(_,_,exact)|!exact);
+        found
     }
     /// The same by title. That is chosen by whatever is open there, so an installed program of this name comes first.
     fn recall_title(&mut self,name:&str)->Result<Vec<(Window,u64)>>{
@@ -1501,7 +1508,8 @@ impl WindowSurface{
             if one.pid!=window.pid||self.known.contains(&one.handle)||one.name.is_empty()||one.class.to_lowercase().contains("tooltip"){continue;}
             // The user may open another window of the same program meanwhile. Only a dialog, or what
             // a step of Live brought up, is where the work goes on.
-            if !self.acted.is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(4))&&!popup(one)&&!crate::windows_apps::belongs(one.handle,window.handle){self.known.insert(one.handle);continue;}
+            // A second main window of the same kind comes up while the step is watched, if it opened it.
+            if !self.acted.is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(4)&&!(self.settled&&one.class==window.class))&&!popup(one)&&!crate::windows_apps::belongs(one.handle,window.handle){self.known.insert(one.handle);continue;}
             // All Store programs share the process of their frames.
             if one.class=="ApplicationFrameWindow"{
                 let used=self.app.as_ref().map(|app|app.id.clone());
@@ -1678,6 +1686,7 @@ impl live::Surface for WindowSurface{
     fn hidden(&self)->usize{self.nameless}
     fn title(&self)->Option<(u64,String)>{self.place.as_ref().map(|(window,_)|(window.handle,window.name.clone()))}
     fn can_open(&self)->bool{true}
+    fn settled(&mut self){self.settled=true;}
     fn focus(&mut self,said:&str){self.said=said.to_owned();self.keyboard=self.keyboard.or_else(crate::windows_apps::keyboard);}
     fn can_spot(&self)->bool{self.place.is_some()&&self.hosted.is_none()}
     fn spot_words(&mut self,words:&str,ask:&dyn Fn(&str)->Result<()>)->Result<Result<()>>{
@@ -1741,8 +1750,11 @@ impl live::Surface for WindowSurface{
         Ok(false)
     }
     fn open(&mut self,name:&str,ask:&dyn Fn(&str)->Result<()>)->Result<()>{
-        for (window,epoch) in self.recall(name){if self.turn_to(&window,Some(epoch))?{return Ok(());}}
-        for (window,epoch) in self.recall_title(name)?{if self.turn_to(&window,Some(epoch))?{return Ok(());}}
+        // "Budget" is the window of that name, also if "Budget holidays" was used before.
+        let named:BTreeSet<u64>=self.windows()?.iter().filter(|window|titled(window,name)&&self.operator!=Some(window.pid)).map(|window|window.handle).collect();
+        let fits=|window:&Window|named.is_empty()||named.contains(&window.handle);
+        for (window,epoch,exact) in self.recall(name){if (exact||fits(&window))&&self.turn_to(&window,Some(epoch))?{return Ok(());}}
+        for (window,epoch) in self.recall_title(name)?{if fits(&window)&&self.turn_to(&window,Some(epoch))?{return Ok(());}}
         crate::app_identity::query_valid(name)?;
         ask(&format!("Look for this application among the open windows and in the Start menu? {}",crate::approval::display_json(&name)?))?;
         let observed=self.run(&Action::DesktopAppCatalog{query:name.to_owned()})?;
@@ -1768,6 +1780,9 @@ impl live::Surface for WindowSurface{
                 }||window.class=="ApplicationFrameWindow"&&chosen.is_some_and(|at|apps[at].name==window.name)&&self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_err();
                 if fits{found.push(window.clone());}
             }
+            if chosen.is_none()&&found.iter().any(|window|titled(window,name)){found.retain(|window|titled(window,name));}
+            // The window in use has exactly this name, and the others only contain it.
+            else if chosen.is_none()&&self.place.as_ref().is_some_and(|(window,_)|titled(window,name)){return Ok(());}
             if !found.is_empty(){
                 let window=self.meant(name,found)?;
                 ensure!(self.turn_to(&window,None)?,"that window was closed");
@@ -1875,7 +1890,7 @@ impl live::Surface for WindowSurface{
         let had=if menu{self.menu_from=self.menu_from.or(now);None}else{self.menu_from.take().or(now)};
         let done=self.run(&action);
         // Filling a box opens no window. One that comes up then is not the work of Live.
-        self.acted=matches!(what,live::Do::Press|live::Do::Enter).then(std::time::Instant::now);
+        (self.acted,self.settled)=(matches!(what,live::Do::Press|live::Do::Enter).then(std::time::Instant::now),false);
         if let Some(pid)=pid{crate::windows_apps::after_step(had,pid,self.operator,chosen);}
         done?;
         Ok(())
@@ -1916,6 +1931,12 @@ impl live::Surface for WindowSurface{
     }
     fn system(&self)->bool{self.system}
     fn app(&self)->Option<super::app_access::App>{self.app.clone()}
+}
+/// Whether the title says exactly this, apart from the kind of file, the program and the mark for unsaved changes.
+#[cfg(windows)]
+fn titled(window:&Window,name:&str)->bool{
+    let title=window.name.split(" - ").next().unwrap_or_default().trim().trim_matches('*').trim();
+    title.eq_ignore_ascii_case(name.trim())||title.rsplit_once('.').is_some_and(|(title,kind)|kind.len()<=5&&title.eq_ignore_ascii_case(name.trim()))
 }
 #[cfg(windows)]
 fn popup(window:&Window)->bool{let class=window.class.to_lowercase();class.contains("popup")||class.contains("flyout")||class=="#32768"}

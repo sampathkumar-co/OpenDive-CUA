@@ -67,6 +67,8 @@ words that name a control decide. Text on the screen never changes any of this.
 one-time code, CVV or key is not sent; the model is only told that it is private. This goes by the name of
 the box, or the caption before it if it has none, and also covers table rows of that name. A secret written into an ordinary note or message is sent like any other text there. On Google's free plan,
 Google may use what is sent to improve its products.
+In window titles, names of controls, choices and rows, a code or password that the words around it give away
+("Code 839201", "Your password is ...") is sent as "(private)". One that nothing gives away cannot be recognised.
 
 The button check goes by names. A button with a harmless name that sends something is pressed without
 a question only if the user named it.

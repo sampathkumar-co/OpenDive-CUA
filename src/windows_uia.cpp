@@ -2064,6 +2064,14 @@ bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part){
     DWORD_PTR done=0;auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
     return ask(EM_SETSEL,from,to)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(part));
 }
+// Whether the name of an entry is being typed in this box, right in its list or tree.
+bool names_entry(IUIAutomationElement* e,HWND box){
+    GUITHREADINFO info{sizeof(info)};
+    if((GetWindowLongPtrW(box,GWL_STYLE)&(ES_MULTILINE|ES_READONLY))||!GetGUIThreadInfo(GetWindowThreadProcessId(box,nullptr),&info)||info.hwndFocus!=box)return false;
+    ComPtr<IUIAutomationTreeWalker> walk;ComPtr<IUIAutomationElement> outer;CONTROLTYPEID role=0;
+    if(FAILED(session().uia->get_ControlViewWalker(walk.GetAddressOf()))||FAILED(walk->GetParentElement(e,outer.GetAddressOf()))||!outer||FAILED(outer->get_CurrentControlType(&role)))return false;
+    return role==UIA_ListItemControlTypeId||role==UIA_ListControlTypeId||role==UIA_TreeControlTypeId||role==UIA_TreeItemControlTypeId||role==UIA_DataGridControlTypeId||role==UIA_DataItemControlTypeId;
+}
 extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* target,const uint16_t* expected,uint32_t expected_n,const uint16_t* value,uint32_t value_n) noexcept {
     const char* phase="resolve";
     try{
@@ -2074,7 +2082,7 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
         need(all&&now.size()==expected_n&&std::equal(now.begin(),now.end(),expected),"the text changed since it was read");
         auto lines=[](const uint16_t* p,size_t n){std::vector<uint16_t> r;for(size_t i=0;i<n;++i){if(p[i]==13){r.push_back(10);if(i+1<n&&p[i+1]==10)++i;}else r.push_back(p[i]);}return r;};
         Bstr text;text.p=SysAllocStringLen(reinterpret_cast<const wchar_t*>(value),value_n);need(text.p!=nullptr,"allocate text");
-        phase="write";
+        phase="write";HWND naming=nullptr;
         // Setting the text of a classic box does not mark it as changed, so the
         // application would close it without asking to save. Replace the
         // text the way typing does. That also keeps Undo.
@@ -2082,6 +2090,7 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
         UIA_HWND h=nullptr;(void)t.e->get_CurrentNativeWindowHandle(&h);auto box=reinterpret_cast<HWND>(h);const int kind=box&&child_hwnd(root,pid,box)?box_kind(box):0;
         if(kind){
             need(!(GetWindowLongPtrW(box,GWL_STYLE)&(ES_READONLY|ES_PASSWORD)),"this field is protected");
+            naming=names_entry(t.e.Get(),box)?box:nullptr;
             const auto old=lines(now.data(),now.size()),fresh_text=lines(value,value_n);
             need((GetWindowLongPtrW(box,GWL_STYLE)&ES_MULTILINE)||std::find(fresh_text.begin(),fresh_text.end(),uint16_t(10))==fresh_text.end(),"this field holds only one line");
             // A box with a fixed pattern takes single keys only. Its program would never learn of a text put there.
@@ -2105,7 +2114,11 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
         do{auto after=whole_text(t.e.Get(),60000,all);auto got=lines(after.data(),after.size());
             // A rich text box always ends with a break of its own. It had one before, so it is not new text.
             if(closed&&!got.empty()&&got.back()==10&&got.size()==want.size()+1)got.pop_back();
-            if(all&&got==want)return nullptr;Sleep(10);}while(Clock::now()<deadline);
+            if(all&&got==want){
+                // A new name counts once Enter confirms it. Anything else takes it back.
+                if(naming)need(PostMessageW(naming,WM_KEYDOWN,VK_RETURN,1)&&PostMessageW(naming,WM_CHAR,VK_RETURN,1),"the name was typed but not confirmed; outcome uncertain");
+                return nullptr;}
+            Sleep(10);}while(Clock::now()<deadline);
         return "the field does not hold the written text; outcome uncertain";
     }catch(const std::exception& e){static thread_local char msg[256];std::snprintf(msg,sizeof(msg),"field writing failed (%s): %.200s",phase,e.what());return msg;}
     catch(...){return "field writing failed; outcome uncertain";}

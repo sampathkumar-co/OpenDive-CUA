@@ -332,7 +332,7 @@ def bind(case, controls):
         if "lines" in control:
             control["value"] = "\r\n".join(f"Line {number} of the plan" for number in range(control.pop("lines")))
     if case["place"] == "desktop":
-        case["window"] = {"title": "Live fixture", "controls": controls, "toolkit": case.get("toolkit")}
+        case["window"] = {"title": case.get("window_title", "Live fixture"), "exact": "window_title" in case, "controls": controls, "toolkit": case.get("toolkit")}
         return
     body = []
     for index, control in enumerate(controls):

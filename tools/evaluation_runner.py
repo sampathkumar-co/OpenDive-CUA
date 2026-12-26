@@ -551,7 +551,8 @@ class Run:
                 else ["System.Windows.Forms.dll", "System.Drawing.dll"]
             subprocess.run([str(compiler), "/nologo", "/target:winexe", f"/lib:{compiler.parent}", *(f"/r:{part}" for part in parts),
                             f"/out:{fixture}", str(source)], check=True)
-        title = f"{window['title']} {uuid4().hex[:8]}"
+        # A case about titles needs exactly the one it names.
+        title = window["title"] if window.get("exact") else f"{window['title']} {uuid4().hex[:8]}"
         controls = [text for control in window["controls"] for text in (control["kind"], control.get("label", ""), control["value"])]
         owned = subprocess.Popen([str(fixture), title, str(log), *controls])
         user = ctypes.WinDLL("user32", use_last_error=True)

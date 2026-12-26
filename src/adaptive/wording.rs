@@ -424,6 +424,8 @@ pub(super) struct Limits{
     /// Words before a "don't" that stands at the end, as in Telugu. Some of them may belong
     /// to something else that was asked for.
     pub(super) perhaps:std::collections::BTreeSet<String>,
+    /// Words after "don't do this and": a new order, or the rest of the "don't".
+    pub(super) after:std::collections::BTreeSet<String>,
 }
 /// "Set it to Never" names a value.
 fn is_value(list:&[Word<'_>],at:usize)->bool{
@@ -475,17 +477,19 @@ pub(super) fn limits(clause:&str)->Limits{
     let word=|at:usize|list.get(at).map_or("",|word|word.plain.as_str());
     let mut limits=Limits::default();
     let (mut guarding,mut object,mut sentence,mut negator)=(false,false,0,String::new());
+    let mut then=false;
     for at in 0..list.len(){
-        if at>0&&list[at-1].text.ends_with(['.','!','?',';']){(guarding,sentence)=(false,at);}
+        if at>0&&list[at-1].text.ends_with(['.','!','?',';']){(guarding,then,sentence)=(false,false,at);}
         let now=word(at);
-        if guarding&&object&&at>0&&(CONNECTORS.contains(&word(at-1))||list[at-1].ends)&&verb(now){guarding=false;}
+        if guarding&&object&&at>0&&(CONNECTORS.contains(&word(at-1))||list[at-1].ends)&&verb(now){(guarding,then)=(false,true);}
+        if then{limits.after.insert(now.to_owned());}
         limits.narrowed|=matches!(now,"only"|"solely"|"matrame"|"mathrame"|"tappa"|"thappa")||["మాత్రమే","తప్ప"].iter().any(|part|now.contains(part))
             ||matches!(now,"nothing"|"anything"|"any"|"no"|"everything"|"something")&&matches!(word(at+1),"else"|"other"|"more")
             ||matches!(now,"everything"|"rest"|"others")&&(0..at).any(|before|matches!(word(before),"leave"|"keep"|"without"|"not"|"don't"|"dont"));
         if begins_guard(&list,at){
             limits.negated=true;
             negator=now.to_owned();
-            (guarding,object)=(true,matches!(now,"leave"|"leaving"|"keep"|"keeping"|"skip"|"skipping"));
+            (guarding,then,object)=(true,false,matches!(now,"leave"|"leaving"|"keep"|"keeping"|"skip"|"skipping"));
             continue;
         }
         if telugu_negative(now)||matches!(now,"tappa"|"thappa")||now.contains("తప్ప"){

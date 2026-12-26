@@ -16604,6 +16604,314 @@
     ],
     "toolkit": "wpf"
    }
+  },
+  {
+   "id": "exact-title-first-forms",
+   "intent": "Open Budget and put amber 9 in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "open": "Budget"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 9"
+     ]
+    ]
+   },
+   "window_title": "Budget",
+   "beside": {
+    "title": "Budget holidays",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "exact": true
+   }
+  },
+  {
+   "id": "secret-in-names-not-sent-forms",
+   "intent": "Put amber 9 in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Copy code 482913",
+     "value": "Copied"
+    },
+    {
+     "kind": "combo",
+     "label": "Vault",
+     "value": "*Password: river77lamp|Other"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Vault"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 9"
+     ]
+    ]
+   },
+   "window_title": "Sign-in code 551907 forms",
+   "absent": [
+    "482913",
+    "river77lamp",
+    "551907"
+   ]
+  },
+  {
+   "id": "exact-title-first-wpf",
+   "intent": "Open Ledger and put amber 9 in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refreshed"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "open": "Ledger"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 9"
+     ]
+    ]
+   },
+   "window_title": "Ledger",
+   "beside": {
+    "title": "Ledger holidays",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "edit",
+      "label": "Name",
+      "value": ""
+     },
+     {
+      "kind": "button",
+      "label": "Refresh",
+      "value": "Refreshed"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "Idle"
+     }
+    ],
+    "exact": true
+   }
+  },
+  {
+   "id": "secret-in-names-not-sent-wpf",
+   "intent": "Put amber 9 in Name.",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Copy code 482913",
+     "value": "Copied"
+    },
+    {
+     "kind": "combo",
+     "label": "Vault",
+     "value": "*Password: river77lamp|Other"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Vault"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "amber 9"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Name",
+      "amber 9"
+     ]
+    ]
+   },
+   "window_title": "Sign-in code 551907 wpf",
+   "absent": [
+    "482913",
+    "river77lamp",
+    "551907"
+   ]
   }
  ]
 }

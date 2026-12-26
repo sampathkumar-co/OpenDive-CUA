@@ -82,6 +82,8 @@ pub(super) trait Surface{
     /// Open an installed application by its exact name and continue there.
     fn open(&mut self,_name:&str,_ask:&dyn Fn(&str)->Result<()>)->Result<()>{anyhow::bail!("opening applications is unavailable here")}
     fn can_open(&self)->bool{false}
+    /// What the last step led to was seen. What comes up later is somebody else's doing.
+    fn settled(&mut self){}
     /// Find a control that Windows does not name in a picture of the window. It then stands
     /// on the screen as a button. `ask` is used before the first picture of each window, and
     /// its refusal is the outer error.
@@ -249,14 +251,25 @@ fn secret(name:&str)->bool{
         ||pair(&["memorable"],&["word","answer","information"])||pair(&["digit"],&["code"])||pair(&["one"],&["time"])&&has(&["code","codes","passcode"])||pair(&["mot"],&["de"])&&has(&["passe"])
         ||["పాస్వర్డ్","పిన్","ఓటీపీ","ఓటిపి","पासवर्ड","पिन कोड","ओटीपी","கடவுச்சொல்"].iter().any(|word|name.replace('\u{200c}',"").contains(word))
 }
+/// Where the secret itself begins in "Your new password is river7".
+fn secret_from(text:&str)->Option<usize>{
+    ["is ","are ",": ","= ","password "].iter().filter_map(|mark|text.split_once(mark).filter(|(before,after)|secret(&if *mark=="password "{format!("{before}password")}else{(*before).to_owned()})&&after.split_whitespace().count()<=24&&after.chars().any(char::is_alphanumeric)
+        &&(*mark!="password "||after.chars().any(|c|c.is_ascii_digit()))).map(|(before,_)|before.len()+mark.len())).min()
+}
+/// The same text without the secret it says. For titles, names and choices, which are sent as they are otherwise.
+fn masked(text:&str)->String{
+    if !tells_secret(text){return text.to_owned();}
+    match secret_from(text){
+        Some(at)=>format!("{}(private)",&text[..at]),
+        None=>text.split(' ').map(|word|if word.chars().any(|c|c.is_ascii_digit()){"(private)"}else{word}).collect::<Vec<_>>().join(" "),
+    }
+}
 /// A text that says a secret itself: "Your new password is river7", "Use 839 201 to sign in".
 fn tells_secret(text:&str)->bool{
     if text.chars().count()>240{return false;}
     let words=parts_of(text);
     let digits=text.split(|c:char|!c.is_ascii_digit()&&!matches!(c,' '|'-')).map(|part|part.chars().filter(char::is_ascii_digit).count()).max().unwrap_or(0);
-    let follows=["is ","are ",": ","= ","password "].iter().any(|mark|text.split_once(mark).is_some_and(|(before,after)|secret(&if *mark=="password "{format!("{before}password")}else{before.to_owned()})&&after.split_whitespace().count()<=24&&after.chars().any(char::is_alphanumeric)
-        &&(*mark!="password "||after.chars().any(|c|c.is_ascii_digit()))));
-    follows||digits>=4&&(secret(text)||words.iter().any(|word|matches!(word.as_str(),"code"|"codes"|"otp"|"pin"))||words.windows(2).any(|two|two[0]=="sign"&&two[1]=="in"||two[0]=="log"&&two[1]=="in"))
+    secret_from(text).is_some()||digits>=4&&(secret(text)||words.iter().any(|word|matches!(word.as_str(),"code"|"codes"|"otp"|"pin"))||words.windows(2).any(|two|two[0]=="sign"&&two[1]=="in"||two[0]=="log"&&two[1]=="in"))
 }
 /// Decide whose content is kept on this computer. A box without a name of its own goes by
 /// the caption before it, and so do the boxes that follow it: a code may be split over several.
@@ -272,7 +285,8 @@ fn mark_private(screen:&mut [Element]){
         let plain=element.sort!=Sort::Item&&(element.name.is_empty()||element.name=="Document text"||element.technical);
         // What can be written in is never a caption, whatever it says.
         let says=(element.sort==Sort::Text).then(||[Some(element.name.as_str()),element.value.as_deref()].into_iter().flatten().any(|text|text.chars().count()<=160&&hides(text))).unwrap_or(false);
-        element.private=holds&&(hides(&element.name)&&!(element.sort==Sort::Text&&element.value.as_deref().is_some_and(|value|value==element.name))
+        // In a table called "Passwords" every row holds one.
+        element.private=holds&&(element.sort==Sort::Item&&hides(&element.group)||hides(&element.name)&&!(element.sort==Sort::Text&&element.value.as_deref().is_some_and(|value|value==element.name))
             ||plain&&caption&&!says);
         if element.sort==Sort::Text&&!postal&&element.value.as_deref().is_some_and(tells_secret){element.private=true;caption=false;continue;}
         if says&&!element.private{
@@ -323,7 +337,7 @@ const COUNTING:&[&str]=&["zero","one","two","three","four","five","six","seven",
 /// Buttons and commands that only start something, count, or change how things look here.
 const HARMLESS:&[&str]=&["calculate","compute","bold","italic","underline","align","left","right","center","centre","select","all","word","wrap","font","size","style","theme","dark","light","mode",
     "layout","heading","bullet","bullets","options","settings","preferences","properties","tools","actions","new","insert","format","filter","copy","cut","paste","multiply","divide","divided","add","plus","minus","subtract","times","by","equals","percent",
-    "decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
+    "volume","track","song","shuffle","increase","decrease","bigger","smaller","larger","louder","quieter","decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
     "the","of","in","to","and","a","window","panel","sidebar","toolbar","bar","column","columns","row","rows","list","table","grid","sheet","document","text","pane","navigation"];
 /// Presses that only move around or show more.
 const MOVING:&[&str]=&["next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
@@ -475,7 +489,13 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     // latest one that names the control decides.
     if let Some((index,latest))=said.iter().enumerate().rev().find(|(_,text)|
         !name.is_empty()&&wording::names(text,name)||general&&means_document(text)){
-        if let Some(reason)=wording::forbids(latest,&act).filter(|_|index==0||!moves_to(latest,name)){return Permit::No(reason);}
+        if let Some(reason)=wording::forbids(latest,&act).filter(|_|index==0||!moves_to(latest,name)){
+            // "Don't touch Owner and delete the draft" may say to delete it. Only the user knows.
+            let limits=wording::limits(latest);
+            let parts=parts_of(name);
+            if !parts.is_empty()&&parts.iter().all(|word|limits.after.contains(word)&&!limits.guarded.contains(word)){return Permit::Ask("you may have said not to do this".into());}
+            return Permit::No(reason);
+        }
         // After a correction names this field, its latest words supersede
         // earlier literal consent. A composed value can still be reviewed.
         if index>0{
@@ -545,6 +565,9 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         _ if picks=>{
             let sign=!name.is_empty()&&name.chars().count()<=2&&name.chars().all(|c|"+-−–*/÷=%.,()[]<>^√±".contains(c)||sums&&matches!(c,'×'|'x'|'X'));
             if parts.is_empty()&&!sign{return Permit::Ask("this button has no readable name".into());}
+            // Where sums are done, this only starts the next one.
+            let resets=sums&&!limits.negated&&!limits.narrowed&&!asks&&parts.iter().any(|word|word=="clear")&&parts.iter().all(|word|matches!(word.as_str(),"clear"|"entry"|"all"|"display"));
+            if resets{return Permit::Go;}
             if parts.iter().any(|word|WEIGHTY.contains(&word.as_str()))&&!(named&&parts.iter().all(|word|SAID.contains(&word.as_str())||!WEIGHTY.contains(&word.as_str()))){
                 return Permit::Ask("this may send, spend, submit, close or remove something".into());
             }
@@ -584,7 +607,8 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             // An empty field is there to be filled in.
             Permit::Go
         }
-        Do::Append(text)=>addition(known||own||current.is_empty()||only_field&&wording::states(&intent,text.trim()),foreign(text.trim())),
+        Do::Append(text)=>// The one place for text is where a new text goes, and what is there stays.
+            addition(known||own||current.is_empty()||only_field&&(wording::states(&intent,text.trim())||!limits.narrowed&&!limits.negated&&wording::orders_something(&intent)),foreign(text.trim())),
         Do::Swap(old,new)=>if !known&&!own&&!(only_field&&wording::states(&intent,old)){Permit::Ask("you did not mention this field".into())}
             else if blank(new)&&!clears{Permit::Ask("this removes text".into())}
             else if !new.is_empty()&&foreign(new){Permit::Ask("this text is not in your words, and the site can read it".into())}
@@ -751,6 +775,11 @@ fn effect(before:&[Element],after:&[Element],element:&Element,what:&Do)->Effect{
         same.next().filter(|_|same.next().is_none())
     });
     let seen=match what{
+        // The box for a new name closes, and the entry has that name.
+        Do::Set(text) if now.is_none()&&element.sort==Sort::Field=>{
+            let called=|screen:&[Element]|screen.iter().filter(|other|other.sort==Sort::Item&&(other.name==*text||other.name.strip_prefix(text.as_str()).is_some_and(|rest|rest.starts_with('.')))).count();
+            !text.trim().is_empty()&&!before.is_empty()&&called(after)>called(before)
+        }
         Do::Set(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|same_text(value,text))),
         Do::Append(text)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|same_text(value,&joined(element.value.as_deref().unwrap_or_default(),text)))),
         Do::Swap(old,new)=>now.is_some_and(|now|now.value.as_deref().is_some_and(|value|swapped(element.value.as_deref().unwrap_or_default(),old,new).is_ok_and(|wanted|same_text(value,&wanted)))),
@@ -841,6 +870,8 @@ struct Session{
     written:std::collections::BTreeMap<String,String>,
     /// The last instructions and what was done for each, newest last.
     past:Vec<Past>,planner:Option<worker::LivePlanner>,
+    /// Something was changed before the oldest of them.
+    forgot:bool,
     /// Something in the last window that was allowed, to go back there after a no.
     home:Option<Element>}
 
@@ -896,7 +927,7 @@ struct Past{said:String,did:Vec<String>,changes:Vec<(Element,Do)>}
 impl Session{
     fn remember(&mut self,said:String,did:Vec<String>,changes:Vec<(Element,Do)>){
         self.past.push(Past{said,did,changes});
-        if self.past.len()>4{self.past.remove(0);}
+        if self.past.len()>4&&!self.past.remove(0).changes.is_empty(){self.forgot=true;}
     }
 }
 
@@ -1144,6 +1175,7 @@ fn undo(surface:&mut dyn Surface,session:&mut Session,words:&str,heard:Instant,r
     }
     // One instruction is undone at a time, also where the words say everything.
     else if words_of(words).iter().any(|word|word=="all"||word=="everything")&&session.past.iter().any(|past|!past.changes.is_empty()){cannot.push("what was done before that; say undo again for it".into());}
+    else if words_of(words).iter().any(|word|word=="all"||word=="everything")&&session.forgot{cannot.push("what was done longer ago, which is no longer known here".into());}
     back.dedup();
     let all=cannot.is_empty()&&!back.is_empty()&&!inbox::waiting();
     if all{objective.accept_original();}
@@ -1174,7 +1206,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
     let (task,strict)=(objective.session(),request.strict);
     // "The same again" means the words it points to, also for what may be done.
     let earlier=session.past.last().filter(|_|repeats_earlier(&first)).map(|past|past.said.clone());
-    let before:Vec<Before>=if points_back(&first){session.past.iter().rev().take(2).rev().map(|past|Before{said:past.said.chars().take(600).collect(),did:past.did.iter().take(12).cloned().collect()}).collect()}else{vec![]};
+    let before:Vec<Before>=if points_back(&first){session.past.iter().rev().take(2).rev().map(|past|Before{said:past.said.chars().take(600).collect(),did:past.did.iter().take(12).map(|step|masked(step)).collect()}).collect()}else{vec![]};
     let mut kept:Vec<String>=vec![];
     let mut said=vec![first];
     let mut clock=Clock{instruction:heard,first_action:None,to_action:vec![],model:vec![],observe:vec![],attempts:0,waited:Duration::ZERO,tokens:Some((0,0))};
@@ -1273,9 +1305,9 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
         let intent=meant.join(". ");
         let picked=pick(&screen,&intent);
         let mut cut=BTreeSet::new();
-        let query=LiveQuery{said:said.clone(),place:match surface.hidden(){0=>surface.place(),many=>format!("{}, where {many} more controls have no name",surface.place())},can_open_apps:surface.can_open(),can_look:surface.can_spot(),finished_steps:history.iter().rev().take(10).rev().cloned().collect(),note:note.take().or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
+        let query=LiveQuery{said:said.clone(),place:match surface.hidden(){0=>masked(&surface.place()),many=>format!("{}, where {many} more controls have no name",masked(&surface.place()))},can_open_apps:surface.can_open(),can_look:surface.can_spot(),finished_steps:history.iter().rev().take(10).rev().map(|step|masked(step)).collect(),note:note.take().map(|note|masked(&note)).or_else(||wording::spoken_script(&said.join(" ")).then(||"The words were spoken. English words and names in them are written in Telugu letters. Type and open those in English letters.".into())),
             before:before.clone(),kept:kept.clone(),
-            other_windows:session.windows.iter().filter(|(handle,_)|here.as_ref().is_some_and(|(here,_)|here!=handle)).map(|(_,title)|title.clone()).collect(),
+            other_windows:session.windows.iter().filter(|(handle,_)|here.as_ref().is_some_and(|(here,_)|here!=handle)).map(|(_,title)|masked(title)).collect(),
             screen:picked.iter().enumerate().map(|(index,&at)|{
                 let element=&screen[at];
                 let mut hidden=None;
@@ -1284,12 +1316,14 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                     let most=if element.sort==Sort::Field{SHOWN_FIELD}else{SHOWN};
                     match excerpt(&value,most,sought.get(&element.key).map(String::as_str)){
                         Some((part,left))=>{cut.insert(at);hidden=Some(left);part}
-                        None=>value,
+                        None if element.sort==Sort::Field=>value,
+                        None=>masked(&value),
                     }
                 });
-                Shown{n:index+1,sort:element.sort,name:element.name.clone(),section:element.group.clone(),value,on:element.on,options:element.options.iter().filter(|_|!private).take(40).cloned().collect(),open:element.open,hidden,private:private&&element.value.as_deref().is_some_and(|value|!value.is_empty())}
+                Shown{n:index+1,sort:element.sort,name:masked(&element.name),section:masked(&element.group),value,on:element.on,options:element.options.iter().filter(|_|!private).take(40).map(|option|masked(option)).collect(),open:element.open,hidden,private:private&&element.value.as_deref().is_some_and(|value|!value.is_empty())}
             }).collect()};
         query.validate()?;
+        surface.settled();
         let mut faults=0;
         let reply=loop{
             if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
@@ -1463,7 +1497,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                     if step.verb==Verb::Choose{repairs+=1;}
                     history.push(format!("read the choices of {:?}",target.name));
                     if target.private{note=Some(format!("The choices of {:?} are private.",target.name));repairs+=1;break;}
-                    note=Some(format!("{:?} offers: {}.",target.name,options.iter().take(40).map(|option|format!("{option:?}")).collect::<Vec<_>>().join(", ")));
+                    note=Some(format!("{:?} offers: {}.",target.name,options.iter().take(40).map(|option|format!("{:?}",masked(option))).collect::<Vec<_>>().join(", ")));
                     break;
                 }
             }
@@ -1713,6 +1747,8 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             let news:Vec<String>=questions(&last).into_iter().take(1).chain(surface.title().map(|(_,title)|title)).map(|text|text.chars().take(80).collect()).collect();
             format!("Done: {}. {}What it led to was not verified.",unproven.join("; "),if last.is_empty(){"The window closed. ".to_owned()}else{news.last().map(|title|format!("The window {title:?} is open. ")).unwrap_or_default()})
         }
+        // Opening a menu on the way to something that was then declined changed nothing.
+        else if unclear.is_empty()&&!performed.is_empty()&&matches!(model_note,Said::Live(_))&&performed.iter().all(|(element,what)|*what==Do::Press&&element.open.is_some()){"Nothing was changed.".to_owned()}
         else if !performed.is_empty(){format!("Steps seen on screen: {}. The full request was not verified.",performed.iter().map(|(element,what)|describe(element,what)).collect::<Vec<_>>().join("; "))}
         else if unclear.is_empty(){"Nothing was changed.".to_owned()}
         else{"No change was confirmed.".to_owned()};
@@ -2096,6 +2132,22 @@ mod tests{
         assert!(repeats_earlier("do the same in Excel")&&!repeats_earlier("put milk in Note")&&points_back("make it shorter")&&!points_back("put milk in Note"));
     }
 
+    #[test]
+    fn secrets_in_titles_names_and_choices_are_masked(){
+        for (text,sent) in [("Code 839201 - Sign in","Code (private) - Sign in"),("Your new password is river lamp","Your new password is (private)"),("PIN: 4821","PIN: (private)"),
+            ("Copy password river7","Copy password (private)"),("Use 839 201 to sign in","Use (private) (private) to sign in"),("Change password","Change password"),("Invoice 2026","Invoice 2026"),("Password settings","Password settings"),("Chapter 12: Rivers","Chapter 12: Rivers")]{
+            assert_eq!(masked(text),sent);
+        }
+        let mut screen=vec![Element{group:"Saved passwords".into(),..element(Sort::Item,"Mail","river lamp")},Element{group:"Files".into(),..element(Sort::Item,"Mail","12 KB")}];
+        mark_private(&mut screen);
+        assert!(screen[0].private&&!screen[1].private);
+    }
+    #[test]
+    fn a_new_order_after_a_dont_is_asked_about(){
+        let press=|said:&str,name:&str|ask(said,&element(Sort::Button,name,""),Do::Press,false);
+        for (said,name) in [("Don't touch Owner and delete the draft","Delete draft"),("Leave the Title alone and don't change Owner and delete the draft","Delete draft")]{assert!(matches!(press(said,name),Permit::Ask(_)),"{said}");}
+        for (said,name) in [("Don't delete the draft","Delete draft"),("Fill in Owner and don't delete the draft","Delete draft"),("Don't press Refresh","Refresh")]{assert!(matches!(press(said,name),Permit::No(_)),"{said}: {:?}",press(said,name));}
+    }
     #[test]
     fn a_grave_question_is_answered_by_the_user(){
         let said=["tidy up the list".to_owned()];

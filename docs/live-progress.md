@@ -8,8 +8,18 @@ Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
 - **Phase 1 is built, phase 2 (the audit) is finished** (about 30 serious and 25 medium problems, `docs/live-audit.md`).
-- **Stopped here on 2026-12-24 at the owner's request.** Phase 3, round 2 of the fixes is done and passes; no fresh agent has checked it yet.
-  Next: up to two more check rounds (rules for agents in the owner's message), then phase 4, 5 and the finish.
+- **Continued on 2026-12-26.** Known problems fixed, each tried in two kinds of program. 231 of 231 window cases, 38 of 38 browser cases,
+  177 of 177 Careful web cases, all Rust tests (scripted model). Fresh agents check this version next, then phase 4, 5 and the finish.
+  - A second window of the same program that the user opens is no longer taken over: with two Calculators, both digits now go to the first.
+    Only a window that comes up while a step is watched can be the work of that step.
+  - A step that closes its window takes 0.5 s instead of 15 s (the reader waited for a window that was gone).
+  - Renaming in File Explorer, "New folder" and old-style lists: the new name is confirmed, before it was typed and then lost.
+  - "Open Budget" takes the window with exactly that title before "Budget holidays".
+  - Codes and passwords said in window titles, names, choices and rows are sent as "(private)". Words without a digit that no
+    label calls a password cannot be recognised.
+  - "Don't touch Owner and delete the draft" asks. "Undo everything" says when older changes are out of reach. A "no" after only a
+    menu was opened says that nothing was changed. Needless questions in the list of 118 requests: 15 or 16 (26 before).
+  - Left: very long classic lists (I1), and a few words are kept in more than one list in the code (H12).
 - **Phase 3, round 2: done.** Three fresh agents checked round 1 and found the points below. Scripted model: 227 of 227 window cases,
   38 of 38 browser cases, no false claim; Careful mode 177 of 177 on four local sets of web pages; all Rust tests.
   - Asking: a name in the request no longer counts as permission. It has to stand in a plain order (`wording::said`). "Is Urgent on?",
