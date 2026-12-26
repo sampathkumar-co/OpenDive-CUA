@@ -2,6 +2,29 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: third ten unseen benchmark tasks: 2 of 10
+
+Windows Agent Arena tasks drawn with seed 20261228, code `817d8df`, real `gemini-3.5-flash-lite`, one run each, nothing fixed afterwards. **Not an official score.**
+Left out before the draw: tasks that show the owner's folder or account names (File Explorer, file windows, Notepad, Calculator with a file, Clock), Windows settings, installs, and two near copies of practised tasks. So all ten are from browsers and VS Code, and the score says nothing about other programs.
+
+| | Task | Result | Seconds | Model calls | Questions after the start | Cause |
+|---|---|---|---|---|---|---|
+| 1 | Edge, rename the profile | failed | 39 | 6 | 0 | OpenDive: its press on the profile button fails |
+| 2 | VS Code, focus of the debug console | failed (finished later) | 59 | 31 | 0 | both: OpenDive shows the search box of the settings as plain text and does not notice the circle; the model opened and closed the settings 12 times |
+| 3 | Chrome, clear the YouTube history | failed | 32 | 10 | 0 | model: went to a Google account page instead of Chrome's history, then answered three times in a wrong form |
+| 4 | VS Code, "test.py" at every start | passed | 4.2 | 2 | 0 | the right answer is that this is not possible |
+| 5 | VS Code, indent lines 2 to 10 | failed | 5.7 | 2 | 0 | OpenDive: cannot read or select text in this editor |
+| 6 | VS Code, wrap tabs | failed | 60.4 | 28 | 0 | both, as in 2 |
+| 7 | Edge, largest font | failed | 5.9 | 4 | 0 | model: opened the right page and then said that it is not there. Whether the page was still loading is not known |
+| 8 | VS Code, auto save delay | failed | 32 | 9 | 0 | OpenDive: cannot read the choices of this list |
+| 9 | Chrome, Bing | passed | 12.3 | 6 | 0 | - |
+| 10 | Edge, DuckDuckGo | failed | 35 | 11 | 0 | OpenDive: several buttons are called "More actions", and its presses had no visible effect |
+
+Where Live did not end by itself, the seconds are those of the whole run with opening the window. No question after the start, no risky mark, no wrong "done". The permitted answers for risky steps were written before the run and never used.
+
+- Task 2 was stopped by Google's limit (24 calls), counted as not run, and run again from the start later, as agreed. In the first try the test's copy of VS Code began to download an update; that was turned off in the test profile before the remaining VS Code tasks.
+- Task 9: the test's check wanted the name "Bing", and Chrome says "Microsoft Bing". The benchmark's own reader goes by the identifier, which is that of Bing, so it counts as passed. Nothing was run again for this.
+
 ## 2026-12-26: the planner's "risky" mark now counts
 
 An independent check found that Live ignored the mark on every button with a readable English name: "Place Trade", "Force push", "Drop table" and "Terminate instance" ran without a question.
