@@ -142,8 +142,11 @@ def cases(folder):
     note = folder.parent / f"note-{uuid4().hex[:6]}.txt"
     lines = [f"Line {number} of the plan" for number in range(400)]
     note.write_text("\n".join(lines), encoding="utf-8")
-    blank = folder.parent / f"note-{uuid4().hex[:6]}.txt"
-    blank.write_text("", encoding="utf-8")
+    def blank():
+        # One file each: Notepad remembers text that was not saved.
+        file = folder.parent / f"note-{uuid4().hex[:6]}.txt"
+        file.write_text("", encoding="utf-8")
+        return file
     system = Path(os.environ["SystemRoot"])
     notepad = lambda file: {"command": [str(system / "System32/notepad.exe"), str(file)], "class": "Notepad", "title": file.name.removesuffix(".txt"), "single": False}
     calculator = {"command": [str(system / "System32/calc.exe")], "class": "ApplicationFrameWindow", "title": "Calculator", "single": True}
@@ -166,13 +169,13 @@ def cases(folder):
     changed = "\n".join(line if line != "Line 250 of the plan" else "Step 250 of the plan" for line in lines)
     return [
         {"id": "notepad-long", "app": notepad(note), "intent": "Change Line 250 to Step 250 in the document", "judge": lambda run: text(run) == changed},
-        {"id": "notepad-menu", "app": notepad(blank), "intent": "Choose Time/Date from the Edit menu", "judge": lambda run: ":" in text(run) and len(text(run)) < 40},
+        {"id": "notepad-menu", "app": notepad(blank()), "intent": "Choose Time/Date from the Edit menu", "judge": lambda run: ":" in text(run) and len(text(run)) < 40},
         {"id": "calculator-buttons", "app": calculator, "intent": "Press Eight, Multiply by, Seven and Equals", "judge": lambda run: display(run).endswith(" 56")},
         {"id": "calculator-own-words", "app": calculator, "intent": "Work out 12 times 7",
          "judge": lambda run: display(run).endswith(" 84")},
-        {"id": "two-apps-sum", "app": notepad(blank), "beside": [calculator], "intent": "Work out 23 times 4 in Calculator and write the answer in the document",
+        {"id": "two-apps-sum", "app": notepad(blank()), "beside": [calculator], "intent": "Work out 23 times 4 in Calculator and write the answer in the document",
          "second": "Use Calculator for 23 times 4, then type the result into my note", "judge": lambda run: text(run).strip() == "92"},
-        *({"id": f"two-apps-{name}", "app": notepad(blank), "beside": [place], "intent": "Copy the order number from OpenDive test page into the document",
+        *({"id": f"two-apps-{name}", "app": notepad(blank()), "beside": [place], "intent": "Copy the order number from OpenDive test page into the document",
            "second": "Look at OpenDive test page and put its order number in my note", "judge": lambda run: text(run).strip().lower() in ("tx-5813", "order number: tx-5813")}
           for name, place in (("edge", edge), ("chrome", chrome)) if place),
         {"id": "explorer-open", "app": explorer, "intent": "Open the Reports folder", "second": "Go into Reports", "judge": lambda run: run.title.startswith("Reports")},
@@ -235,6 +238,7 @@ def main():
                          "refused": [e.get("reason") for e in work.events if e.get("event") == "live_step_refused"],
                          "asked": [[r["prompt"][:220], r["allow"]] for r in work.reviews[1:]], "said": work.finished.get("say"), "left_open": list(work.extra.values()), "stopped_by": work.diagnostics[-2:]})
             print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
+            time.sleep(min(60, 4 * len(calls)))  # A free plan allows only so many calls a minute.
             if 429 in rows[-1]["http_errors"] and not work.finished:
                 print("The provider refused further requests (HTTP 429). Stopping here.")
                 break

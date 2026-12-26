@@ -109,6 +109,9 @@ class LivePlanner:
             reply["keep"] = next(str(row.get("value")) for row in query["screen"] if row["name"] == turn["keep_value"])
         text_of = lambda text: query["kept"][-1] if text == "$kept" else text
         reply["acts"] = [{"n": number(ref), "do": verb, **({"text": text_of(text[0])} if text else {}), **({"old": text[1]} if len(text) > 1 else {})} for verb, ref, *text in turn.get("acts", [])]
+        # A planner that miscounts: the number of another control, with the name it means.
+        for act, wrong, (_, ref, *_) in zip(reply["acts"], turn.get("numbers", []), turn.get("acts", [])):
+            act.update(n=number(wrong), name=ref)
         reply.setdefault("done", False)
         if "from" in turn:
             reply["from"] = [number(ref) for ref in turn["from"]]

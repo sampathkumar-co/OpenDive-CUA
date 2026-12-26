@@ -587,6 +587,7 @@ impl LivePlanner{
 #[cfg(any(target_os="linux",windows))]
 pub fn live_planner_entry()->Result<()>{
     use std::io::{BufRead,BufReader};
+    #[cfg(feature="model")] std::thread::spawn(crate::planner::connect_early);
     let input=std::io::stdin();let mut reader=BufReader::new(input.lock());
     let mut out=std::io::stdout().lock();
     loop{

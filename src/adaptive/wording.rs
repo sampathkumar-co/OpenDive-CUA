@@ -451,7 +451,8 @@ pub(super) fn doubted(clause:&str,label:&str,value:Option<&str>)->bool{
             if said.iter().any(|word|matches!(*word,"mean"|"meant"|"oops"|"scratch"|"nevermind"|"kidding"|"joking"|"kadu"|"kaadu"|"కాదు"))||said.iter().enumerate().any(|(at,word)|(telugu_negative(word)||["vaddu","vadhu","వద్దు"].iter().any(|start|word.starts_with(start)))&&at+1==said.len()&&said.len()<3)
                 ||said.first().is_some_and(|word|matches!(*word,"sorry"|"wait"|"actually"|"rather"))||[&["not","yet"][..],&["not","now"],&["never","mind"],&["or","rather"],&["ask","me"],&["ask","first"],&["first","ask"],&["check","with"],&["let","me"],&["tell","you"],&["tell","me","first"],&["forget","it"],&["cancel","that"],&["cancel","it"],&["second","thought"],&["second","thoughts"],&["bad","idea"],&["wait","for"],&["i'll","tell"]].iter().any(|wanted|phrase(wanted)){return true;}
             // "Hold on" and not "turn Hold on".
-            if matches!(bare.first(),Some(&"hold"|&"hang"))&&said.contains(&"on")&&bare.len()<=3&&!bare.iter().any(|word|ORDERS.contains(word)){return true;}
+            let opened:Vec<&str>=said.iter().copied().skip_while(|word|matches!(*word,"but"|"and"|"kani"|"then"|"please"|"though"|"no"|"oh"|"just")).collect();
+            if matches!(opened[..],["hold"|"hang","on",..])||matches!(opened[..],["hold"|"hang","off"|"it"|"fire",..]){return true;}
             // "..., off", "..., tomorrow", "..., later please".
             if !bare.is_empty()&&bare.iter().all(|word|matches!(*word,"off"|"undo")||TIMES.contains(word)){return true;}
         }
@@ -470,6 +471,18 @@ pub(super) fn works_in(clause:&str,label:&str)->bool{
     let text=dictated(&list);
     label_mentions(&list,label).iter().any(|span|!span.clone().all(|at|text[at])&&(span.start>0&&matches!(list[span.start-1].plain.as_str(),"in"|"into"|"with"|"using"|"on"|"from"|"via")&&said_at(&list,&text,span,false,false)!=Said::Excluded
         ||list.get(span.end).is_some_and(|next|case_ending(&next.plain))))
+}
+/// The sentence begins with "look at" and the name: it sends there, although nothing is changed for it.
+pub(super) fn looks_at(clause:&str,label:&str)->bool{
+    let list=words(clause);
+    label_mentions(&list,label).iter().any(|span|{
+        let from=(0..span.start).rev().find(|&at|list[at].text.ends_with(['.','!','?',';'])).map_or(0,|at|at+1);
+        let mut at=from;
+        while at<span.start&&matches!(list[at].plain.as_str(),"please"|"pls"|"just"|"now"|"then"|"and"|"first"|"ok"|"okay"){at+=1;}
+        let verb=list[at].plain.as_str();
+        at<span.start&&(matches!(verb,"read"|"see"|"view")||verb=="look"&&list.get(at+1).is_some_and(|next|matches!(next.plain.as_str(),"at"|"in"|"into"|"on")))
+            &&span.start-at<=3
+    })
 }
 /// The request only asks something. Nothing is to be changed for it.
 pub(super) fn only_asks(clause:&str)->bool{
@@ -633,7 +646,7 @@ pub(super) fn orders_text(clause:&str)->bool{
 /// The words take a text away and add none: "remove rice from Note".
 /// Whether some text is asked for in any way, also one that has to be thought of.
 pub(super) fn wants_text(clause:&str)->bool{
-    orders_text(clause)||words(clause).iter().any(|word|matches!(word.plain.as_str(),"reply"|"answer"|"respond"|"tell"|"thank"|"email"|"mail"|"message"|"invite"|"text"|"translate"|"summarize"|"summarise"|"describe"|"explain"|"fill"|"search"|"find"|"look"|"name"|"rename"|"call"|"title"|"make"|"create"|"set"|"change"|"replace"|"complete"|"book"|"schedule"|"convert"|"work"|"calculate"|"go"|"visit")||telugu_order(&word.plain)==Some(true))
+    orders_text(clause)||words(clause).iter().any(|word|matches!(word.plain.as_str(),"copy"|"paste"|"transfer"|"take"|"bring"|"carry"|"move"|"put"|"write"|"reply"|"answer"|"respond"|"tell"|"thank"|"email"|"mail"|"message"|"invite"|"text"|"translate"|"summarize"|"summarise"|"describe"|"explain"|"fill"|"search"|"find"|"look"|"name"|"rename"|"call"|"title"|"make"|"create"|"set"|"change"|"replace"|"complete"|"book"|"schedule"|"convert"|"work"|"calculate"|"go"|"visit")||telugu_order(&word.plain)==Some(true))
 }
 pub(super) fn only_removes(clause:&str)->bool{
     let list=words(clause);
@@ -1286,7 +1299,7 @@ mod tests{
         assert_eq!(said_value("Set Priority to Low, not High","Low"),Some(Said::Ordered));
         assert_eq!(said_value("Is the Priority High?","High"),Some(Said::Asked));
         for (text,label,value,doubt) in [("Press Sort, but not yet","Sort",None,true),("Press Sort. I mean Export","Sort",None,true),("Set Memo to blue tomorrow","Memo",Some("blue"),true),("Sort nokku, vaddu","Sort",None,true),("I'll set Memo to blue","Memo",Some("blue"),true),
-            ("Press Sort and then Export","Sort",None,false),("Put amber in Note and turn Hold on","Note",Some("amber"),false),("Press Sort, hang on","Sort",None,true),("Put call mum tomorrow in Memo","Memo",Some("call mum tomorrow"),false),("Press Sort, no problem if it takes long","Sort",None,false),("Put Ravi in Name, 5 in Phone and Pune in City","Name",Some("Ravi"),false)]{assert_eq!(doubted(text,label,value),doubt,"{text}");}
+            ("Press Sort and then Export","Sort",None,false),("Put amber in Note and turn Hold on","Note",Some("amber"),false),("Press Sort, hang on","Sort",None,true),("Press Sort but hold on till I am back","Sort",None,true),("Press Sort and hold on for a bit","Sort",None,true),("Press Sort and turn Hold on","Sort",None,false),("Put call mum tomorrow in Memo","Memo",Some("call mum tomorrow"),false),("Press Sort, no problem if it takes long","Sort",None,false),("Put Ravi in Name, 5 in Phone and Pune in City","Name",Some("Ravi"),false)]{assert_eq!(doubted(text,label,value),doubt,"{text}");}
         for (text,on) in [("Keep going",true),("Great",true),("sare",true),("Also milk",true),("Thanks, that is all",false),("ok hang on",false),("Too risky",false),("Good, that will do",false),("Continue tomorrow",false)]{assert_eq!(goes_on(text,false,false),on,"{text}");}
         for text in ["Print ayyinda","Save button ekkada undi","Refresh takes too long"]{assert!(!plainly(text,text.split(' ').next().unwrap(),&[],Aim::Press),"{text}");}
         for text in ["Print it","Save the file as plan","Phone lo 5 petti Save button nokku"]{assert!(plainly(text,if text.contains("Print"){"Print"}else{"Save"},&[],Aim::Press),"{text}");}

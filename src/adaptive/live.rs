@@ -152,6 +152,8 @@ enum Verb{Set,Append,Replace,On,Off,Choose,Press,Find,Enter,
 #[serde(deny_unknown_fields)]
 struct Step{
     #[serde(default)] n:usize,#[serde(rename="do")] verb:Verb,
+    /// What element `n` is called. Planners miscount, and then the two differ.
+    #[serde(default)] name:Option<String>,
     #[serde(default)] text:Option<String>,
     /// The text that `replace` puts something else in place of.
     #[serde(default)] old:Option<String>,
@@ -195,7 +197,7 @@ impl LiveReply{
             for name in ["open","say"]{if reply.get(name).is_some_and(|text|text.as_str().is_some_and(|text|text.trim().is_empty())){reply.remove(name);}}
             if reply.get("acts").is_some_and(Value::is_null){reply.remove("acts");}
             for step in reply.get_mut("acts").and_then(Value::as_array_mut).into_iter().flatten(){
-                if let Some(name)=step.as_object().filter(|step|step.keys().all(|name|matches!(name.as_str(),"open"|"n"))).and_then(|step|step.get("open")).filter(|name|name.is_string()).cloned(){*step=json!({"do":"open","text":name});continue;}
+                if let Some(name)=step.as_object().filter(|step|step.keys().all(|name|matches!(name.as_str(),"open"|"n"|"name"|"do"))&&step.get("do").is_none_or(|verb|verb=="open")).and_then(|step|step.get("open")).filter(|name|name.is_string()).cloned(){*step=json!({"do":"open","text":name});continue;}
                 // {"open":"Name"} for {"do":"open","text":"Name"}, and {"press":3} for {"n":3,"do":"press"}.
                 let Some((verb,what))=step.as_object().filter(|step|step.len()==1).and_then(|step|step.iter().next()).map(|(verb,what)|(verb.clone(),what.clone())) else{continue;};
                 if matches!(verb.as_str(),"press"|"on"|"off"|"enter")&&what.is_u64(){*step=json!({"n":what,"do":verb});}
@@ -207,8 +209,28 @@ impl LiveReply{
         ensure!(self.acts.len()<=MOST_PROPOSED&&self.from.len()<=8,"a live reply holds too many actions");
         ensure!(self.say.as_ref().is_none_or(|text|text.len()<=600)&&self.open.as_ref().is_none_or(|name|(1..=160).contains(&name.len()))&&self.keep.as_ref().is_none_or(|text|text.len()<=2000)&&self.look.as_ref().is_none_or(|text|(1..=160).contains(&text.len())),"live reply text exceeds its budget");
         ensure!(self.acts.iter().flat_map(|step|[&step.text,&step.old]).all(|text|text.as_ref().is_none_or(|text|text.len()<=8192&&!text.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t')))),"invalid live text");
-        ensure!(!self.acts.is_empty()||self.done||self.open.is_some()||self.look.is_some(),"the reply neither acts nor finishes");
+        ensure!(!self.acts.is_empty()||self.done||self.open.is_some()||self.look.is_some()||self.keep.is_some(),"the reply neither acts nor finishes");
         Ok(())
+    }
+    /// The name decides when it does not belong to the number. If it stands nowhere, or more than
+    /// once, that step and the ones after it are left out, and the reason is returned.
+    fn recount(&mut self,screen:&[Shown])->Option<String>{
+        let plain=|text:&str|wording::plain_label(text).trim().to_lowercase();
+        for at in 0..self.acts.len(){
+            let step=&self.acts[at];
+            let Some(name)=step.name.as_ref().map(|name|plain(name)).filter(|name|!name.is_empty()) else{continue;};
+            let meant=step.n.checked_sub(1).and_then(|index|screen.get(index));
+            if meant.is_some_and(|shown|shown.name.trim().is_empty()||plain(&shown.name)==name){continue;}
+            let same:Vec<usize>=screen.iter().filter(|shown|!matches!(shown.sort,Sort::Text)&&plain(&shown.name)==name).map(|shown|shown.n).collect();
+            if let [only]=same.as_slice(){self.acts[at].n=*only;continue;}
+            // Not its exact name, but plainly the same: "Search" for "Search the page".
+            if same.is_empty()&&meant.is_some_and(|shown|wording::names(&shown.name,&name)||wording::names(&name,&shown.name)||shown.value.as_ref().is_some_and(|value|plain(value)==name)||plain(&shown.section)==name){continue;}
+            let wrong=format!("Element {} is {:?}, not {:?}. Look at the numbers again.",step.n,meant.map_or("not there",|shown|shown.name.as_str()),step.name.as_deref().unwrap_or_default());
+            self.acts.truncate(at);
+            self.done=false;
+            return Some(wrong);
+        }
+        None
     }
     /// Keep only the first actions. The rest wait for a new look, so the reply
     /// cannot also be the last one.
@@ -970,6 +992,19 @@ pub(super) fn swapped(text:&str,old:&str,new:&str)->Result<String>{
     ensure!(found==1&&!text[next..].contains(old),"the text to replace is there more than once; include more of the text around it");
     Ok(text.replacen(old,new,1))
 }
+/// The words send Live to this program or window.
+fn sent_to(text:&str,name:&str)->bool{
+    let way=wording::said(text,name,&[],false,false);
+    wording::plainly(text,name,&[],Aim::Open)&&(way==Some(Way::Ordered)||way==Some(Way::Asked)&&wording::looks_at(text,name))
+        ||wording::works_in(text,name)||wording::spoken_script(text)&&wording::heard(text,name)
+}
+/// The passage of a long text that the request itself quotes: "change Line 250 to Step 250".
+/// Only words that stand there once count.
+fn spoken_of(request:&str,value:&str)->Option<String>{
+    let words:Vec<String>=request.split_whitespace().map(|word|word.trim_matches(|c:char|!c.is_alphanumeric()).to_lowercase()).filter(|word|!word.is_empty()).collect();
+    let text=value.to_lowercase();
+    (2..=6usize.min(words.len())).rev().find_map(|long|words.windows(long).map(|part|part.join(" ")).find(|part|part.chars().count()>=6&&text.match_indices(part.as_str()).take(2).count()==1))
+}
 /// A long text as shown: its start and end, and the part around what was looked for.
 fn excerpt(value:&str,most:usize,sought:Option<&str>)->Option<(String,usize)>{
     let all:Vec<char>=value.chars().collect();
@@ -1418,6 +1453,8 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
     let mut sought=std::collections::BTreeMap::<String,String>::new();
     // Menus opened since the last other step, in order.
     let mut trail:Vec<Element>=vec![];
+    // The user has already allowed Live here. Its planner gets ready during the first look.
+    if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
     surface.focus(&said.join(". "));
     let looked=Instant::now();
     let mut screen=look(surface)?;
@@ -1501,7 +1538,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 let private=element.private;
                 let value=element.value.clone().filter(|_|!private).map(|value|if element.sort==Sort::Field{value}else{masked(&value)}).map(|value|{
                     let most=if element.sort==Sort::Field{SHOWN_FIELD}else{SHOWN};
-                    match excerpt(&value,most,sought.get(&element.key).map(String::as_str)){
+                    match excerpt(&value,most,sought.get(&element.key).cloned().or_else(||spoken_of(said.last().map_or("",String::as_str),&value)).as_deref()){
                         Some((part,left))=>{cut.insert(at);hidden=Some(left);part}
                         None=>value,
                     }
@@ -1540,8 +1577,12 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             }
         };
         let Some(reply)=reply else{continue;};
+        let mut reply=reply;
+        if let Some(wrong)=reply.recount(&query.screen){
+            if reply.acts.is_empty(){repairs+=1;ensure!(repairs<=6,"the planner kept naming controls that are not there");note=Some(wrong);continue;}
+        }
         let reply=reply.next_steps(|n|n.checked_sub(1).and_then(|index|picked.get(index)).is_some_and(|&at|screen[at].sort==Sort::Field&&wording::names(&intent,&screen[at].name)),|n|n.checked_sub(1).and_then(|index|picked.get(index)).is_some_and(|&at|plain_button(&screen[at])));
-        if reply.acts.is_empty()&&reply.open.is_none()&&reply.look.is_none()&&!reply.done{
+        if reply.acts.is_empty()&&reply.open.is_none()&&reply.look.is_none()&&reply.keep.is_none()&&!reply.done{
             let why=unusable.take().map(|why|format!(" ({})",why.chars().take(200).collect::<String>())).unwrap_or_default();
             note=Some(format!("Your last reply was not usable{why}. Return exactly one JSON object: acts is a list of at most three actions, and done is true or false."));
             continue;
@@ -1549,6 +1590,11 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
         if let Some(text)=reply.keep.as_ref().filter(|text|!text.trim().is_empty()&&!kept.contains(text)){
             kept.push(text.clone());
             while kept.iter().map(String::len).sum::<usize>()>6000{kept.remove(0);}
+            // Only remembered so far. The next step is still to come.
+            if reply.acts.is_empty()&&!reply.done&&reply.open.is_none()&&reply.look.is_none(){
+                repairs+=1;ensure!(repairs<=6,"the planner only kept taking notes");
+                note=Some("That is kept. Go on with the next step.".into());continue;
+            }
         }
         if let Some(words)=reply.look.as_ref().filter(|_|reply.acts.is_empty()&&reply.open.is_none()){
             // Only what the user named is looked for, so that nothing on screen can steer it.
@@ -1583,7 +1629,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             }
             // Going back to a window that is already in use needs no new permission.
             // A program is opened because the words say so, not because its name occurs in them.
-            let told=meant.iter().any(|text|wording::said(text,name,&[],false,false)==Some(Way::Ordered)&&wording::plainly(text,name,&[],Aim::Open)||wording::works_in(text,name)||wording::spoken_script(text)&&wording::heard(text,name));
+            let told=meant.iter().any(|text|sent_to(text,name));
             let covered=(surface.knows(name)||told&&!weighty(name))&&!wording::depends(&intent)&&!disputed.contains(name);
             if !covered&&!strict{
                 asked+=1;
@@ -1622,6 +1668,10 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                     screen=look(surface)?;
                     if screen.len()>first&&screen.len()==before{break;}
                 }
+            }
+            if note.is_none(){
+                let here=surface.title().map(|(handle,_)|handle);
+                note=session.windows.first().filter(|(handle,_)|Some(*handle)!=here).map(|(_,title)|format!("You are now in another window. If something here is needed there, copy it into \"keep\". To return to where the user started, use open with {:?}.",masked(title)));
             }
             continue;
         }
@@ -1673,7 +1723,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                     target.value.as_ref().is_some_and(|value|value.to_lowercase().contains(&text.trim().to_lowercase()))
                 }else{seek(surface,&mut screen,&target,text,cancel)?};
                 println!("{}",json!({"event":"live_looked_for","text":text,"in":place,"found":found}));
-                note=Some(if found{format!("{text:?} is now shown in {place}.")}else{format!("{text:?} was not found in {place}.")});
+                note=Some(if found{format!("{text:?} is now shown in {place}.{}",if target.sort==Sort::Field{" To change it, use replace on that element."}else{""})}else{format!("{text:?} was not found in {place}.")});
                 if !found{repairs+=1;}
                 break;
             }
@@ -2223,6 +2273,11 @@ mod tests{
         for words in ["not in Maker","no, not Maker","don't touch Maker"]{assert!(matches!(after(words),Permit::No(_)|Permit::Ask(_)),"{words}");}
         // Another value belongs there.
         assert_ne!(after("no, put green 8 in Maker"),Permit::Go);
+        for text in ["Look at Test page and put its number in my note","Please look at Test page and copy the number","Open Test page"]{assert!(sent_to(text,"Test page"),"{text}");}
+        for text in ["How do I look at Test page?","Did you look at Test page","Should I open Test page?","What is Test page?","Don't look at Test page","I will look at Test page","Look at Test page tomorrow","Why look at Test page","Ravi will look at Test page"]{assert!(!sent_to(text,"Test page"),"{text}");}
+        let long=(0..400).map(|n|format!("Line {n} of the plan")).collect::<Vec<_>>().join("\n");
+        assert_eq!(spoken_of("Change Line 250 to Step 250 in the document",&long).as_deref(),Some("line 250"));
+        assert_eq!(spoken_of("Change the plan of the week",&long),None);
         assert!(heading("Oslo","Oslo")&&!heading("Connecting to Oslo","Oslo")&&!heading("Could not open Oslo","Oslo"));
     }
     #[test]
@@ -2483,6 +2538,11 @@ mod tests{
 
     #[test]
     fn small_differences_in_form_are_read(){
+        for step in [json!({"open":"Second","name":"Second"}),json!({"open":"Second","do":"open","n":0})]{
+            let reply=LiveReply::read(json!({"acts":[step]})).unwrap();
+            assert!(reply.acts[0].verb==Verb::Open&&reply.acts[0].text.as_deref()==Some("Second"));
+        }
+        assert!(LiveReply::read(json!({"acts":[{"open":"Second","do":"press","n":2}]})).is_err());
         let reply=LiveReply::read(json!({"acts":[{"open":"Second"}],"kept":"92","thought":"x","say":""})).unwrap();
         assert!(reply.acts[0].verb==Verb::Open&&reply.keep.as_deref()==Some("92")&&reply.say.is_none());
         assert!(LiveReply::read(json!({"acts":[{"n":0,"open":"Second"}]})).unwrap().acts[0].text.as_deref()==Some("Second"));

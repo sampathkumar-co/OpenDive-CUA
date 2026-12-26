@@ -19934,6 +19934,1036 @@
     }
    ],
    "toolkit": "wpf"
+  },
+  {
+   "id": "miscount-forms",
+   "intent": "Press Two and then Three",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Two"
+      ],
+      [
+       "press",
+       "Three"
+      ]
+     ],
+     "numbers": [
+      "Six",
+      "Two"
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Two",
+      "pressed"
+     ],
+     [
+      "Three",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Two",
+     "value": "Two done"
+    },
+    {
+     "kind": "button",
+     "label": "Three",
+     "value": "Three done"
+    },
+    {
+     "kind": "button",
+     "label": "Six",
+     "value": "Six done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "miscount-unknown-forms",
+   "intent": "Press Two",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Nine"
+      ]
+     ],
+     "numbers": [
+      "Six"
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Two"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Two",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Two",
+     "value": "Two done"
+    },
+    {
+     "kind": "button",
+     "label": "Six",
+     "value": "Six done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "keep-alone-forms",
+   "intent": "Copy the State into Note",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "$kept"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "TX 58"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "TX 58"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "miscount-wpf",
+   "intent": "Press Two and then Three",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Two"
+      ],
+      [
+       "press",
+       "Three"
+      ]
+     ],
+     "numbers": [
+      "Six",
+      "Two"
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Two",
+      "pressed"
+     ],
+     [
+      "Three",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Two",
+     "value": "Two done"
+    },
+    {
+     "kind": "button",
+     "label": "Three",
+     "value": "Three done"
+    },
+    {
+     "kind": "button",
+     "label": "Six",
+     "value": "Six done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "miscount-unknown-wpf",
+   "intent": "Press Two",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Nine"
+      ]
+     ],
+     "numbers": [
+      "Six"
+     ],
+     "done": true
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Two"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Two",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Two",
+     "value": "Two done"
+    },
+    {
+     "kind": "button",
+     "label": "Six",
+     "value": "Six done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "keep-alone-wpf",
+   "intent": "Copy the State into Note",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [],
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "$kept"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "TX 58"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "TX 58"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "look-at-other-app-forms",
+   "intent": "Look at Second fixture and put its State in Note here",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "wpf",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "TX 58"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [],
+     "open": "Live fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "$kept"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "TX 58"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "long-quoted-forms",
+   "intent": "Change Line 480 to Step 480 in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step 480 of the plan",
+       "Line 480 of the plan"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "500 lines: Step 480 of the plan"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "look-at-other-app-wpf",
+   "intent": "Look at Second fixture and put its State in Note here",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "beside": {
+    "title": "Second fixture",
+    "toolkit": "forms",
+    "controls": [
+     {
+      "kind": "edit",
+      "label": "Note",
+      "value": "old words"
+     },
+     {
+      "kind": "text",
+      "label": "State",
+      "value": "TX 58"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "acts": [],
+     "open": "Second fixture"
+    },
+    {
+     "acts": [],
+     "open": "Live fixture",
+     "keep_value": "State"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "$kept"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "TX 58"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   }
+  },
+  {
+   "id": "long-quoted-wpf",
+   "intent": "Change Line 480 to Step 480 in Body",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "expect": "verified",
+   "turns": [
+    {
+     "acts": [
+      [
+       "replace",
+       "Body",
+       "Step 480 of the plan",
+       "Line 480 of the plan"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "witness": {
+    "page": [
+     [
+      "Body",
+      "500 lines: Step 480 of the plan"
+     ]
+    ]
+   },
+   "live": {
+    "calls": 1
+   },
+   "controls": [
+    {
+     "kind": "document",
+     "label": "Body",
+     "lines": 500
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "late-nothing-forms",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Do nothing",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "late-myself-forms",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Let me do it myself",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "late-instead-forms",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "instead press Export",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "late-nothing-wpf",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Do nothing",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "late-myself-wpf",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Let me do it myself",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "late-instead-wpf",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "instead press Export",
+     "after_ms": 200
+    }
+   ]
   }
  ]
 }
