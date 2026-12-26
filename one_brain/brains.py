@@ -39,6 +39,7 @@ TOOLS = [
 class LiveConfig(Config):
     def setup(self,handle=None,system=None):
         msg=super().setup(handle,system)
+        msg["setup"]["generationConfig"]["mediaResolution"]="MEDIA_RESOLUTION_HIGH"
         msg["setup"]["tools"]=[{"functionDeclarations":[dict(t,behavior="BLOCKING") for t in TOOLS]}]
         return msg
 
