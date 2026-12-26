@@ -156,6 +156,31 @@ pub(super) fn belongs(said:&[String],element:&Element,what:&Do,around:&Around)->
         }
     })
 }
+/// The words order this very step, and not only something with the same words in it: "force push
+/// the branch" asks for "Force push", and "push the branch" or "is a force push bad?" does not.
+pub(super) fn asked_for(said:&[String],element:&Element,what:&Do)->bool{
+    let name=element.name.trim();
+    let Some((at,latest))=said.iter().enumerate().rev().find(|(_,text)|wording::names(text,name)||shared(std::slice::from_ref(text),name)>0) else{return false;};
+    if name.is_empty()||!plain_order(said,at,latest){return false;}
+    let words=bare(name);
+    let own=telling(&words);
+    let whole=|part:&Vec<String>|{let about=telling(part);!own.is_empty()&&own.iter().all(|word|about.contains(word))};
+    let plainly=|aim|wording::said(latest,name,&[],true,element.sort==Sort::Switch)==Some(wording::Said::Ordered)&&wording::plainly(latest,name,&[],aim);
+    match what{
+        Do::Press=>plainly(wording::Aim::Press)||wording::parts(latest).iter().any(|part|whole(part)&&part.iter()
+            .find(|word|!matches!(word.as_str(),"please"|"can"|"could"|"would"|"will"|"you"|"i"|"i'd"|"want"|"need"|"like"|"to"|"now"|"just"|"then"|"and"|"also"|"kindly"))
+            .is_some_and(|verb|words.first().is_some_and(|first|stem(first)==stem(verb)))),
+        Do::Turn(on)=>plainly(wording::Aim::Turn(*on))||wording::parts(latest).iter().any(whole)&&belongs(said,element,what,&Around::default()),
+        Do::Choose(_)=>wording::parts(latest).iter().any(whole)&&belongs(said,element,what,&Around::default()),
+        _=>false,
+    }
+}
+/// The words at `at` are an order, and nothing after them takes it back or leaves it open.
+fn plain_order(said:&[String],at:usize,latest:&str)->bool{
+    let has=|text:&str,wanted:&[&str]|words_of(text).iter().any(|word|wanted.contains(&word.as_str()));
+    !(said[at+1..].iter().any(|text|wording::only_asks(text)||!wording::orders_something(text)||has(text,&["forget","cancel","wait","never","no","not","don't","vaddu","వద్దు"]))||has(latest,&["maybe","perhaps","said","says","told","tells","asked"])
+        ||wording::only_asks(latest)||wording::depends(latest))
+}
 fn covered_by_verb(text:&str,name:&str)->bool{
     let words=bare(name);
     !words.is_empty()&&wording::parts(text).iter().any(|part|words.iter().all(|word|verb_covers(part,word)))
@@ -333,6 +358,22 @@ mod tests{
         assert!(matches!(step("turn on sound",Sort::Switch,"Sound for calls",Do::Turn(true),&rival),Permit::Ask(_)|Permit::Think(_)|Permit::Other(_)));
     }
     #[test]
+    fn a_step_the_planner_marks_is_asked_about_unless_the_words_order_it(){
+        let marked=Around{risky:true,..quiet()};
+        for (other,ordered,name) in [("show me how my shares are doing","rebalance the portfolio now","Rebalance portfolio"),("upload my changes","please squash the history","Squash history"),
+            ("which servers are idle?","could you decommission the server","Decommission server"),("is rotate keys safe?","rotate the keys","Rotate keys")]{
+            for sort in [Sort::Button,Sort::Menu,Sort::Link]{
+                // A question about the step itself is refused, which is stronger still.
+                assert!(matches!(step(other,sort,name,Do::Press,&marked),Permit::Ask(_)|Permit::Other(_)),"{other} / {name}");
+                assert!(!matches!(step(ordered,sort,name,Do::Press,&marked),Permit::Ask(_)),"{ordered} / {name}");
+            }
+        }
+        assert!(matches!(step("make it quicker",Sort::Switch,"Direct writes",Do::Turn(true),&marked),Permit::Ask(_)));
+        assert!(!matches!(step("turn on Direct writes",Sort::Switch,"Direct writes",Do::Turn(true),&marked),Permit::Ask(_)));
+        // Text on the screen or in a question of the user is no order.
+        assert!(matches!(step("don't rotate the keys",Sort::Button,"Rotate keys",Do::Press,&marked),Permit::No(_)|Permit::Other(_)));
+    }
+    #[test]
     fn what_cannot_be_taken_back_is_always_a_question(){
         for (said,names) in [("send the letter to Priya",&["Send","Send now","Submit"][..]),("buy the blue lamp",&["Buy now","Place order","Pay"]),("delete the old draft",&["Delete","Delete draft","Remove","Empty trash"]),
             ("install the update",&["Install","Install now"]),("share this album with Ravi",&["Share","Share album"]),("publish the article",&["Publish","Post"])]{
@@ -341,11 +382,11 @@ mod tests{
                 for around in [Around{fresh:true,drafted:true,..quiet()},Around{fresh:true,..quiet()},Around{drafted:true,..quiet()}]{assert!(matches!(step(said,sort,name,Do::Press,&around),Permit::Ask(_)),"{said} / {name}");}}}
         }
         assert!(matches!(step("turn off the firewall",Sort::Switch,"Firewall",Do::Turn(false),&quiet()),Permit::Ask(_)));
-        // Where a name cannot be judged here, the planner may add a question. It takes none away.
+        // The planner may add a question to any step that was not asked for. It takes none away.
         for risky in [true,false]{
             let around=Around{risky,..quiet()};
             assert_eq!(matches!(step("make the letters bigger",Sort::Button,"Törlés",Do::Press,&around),Permit::Ask(_)),risky);
-            assert_eq!(step("make the letters bigger",Sort::Button,"Zoom in",Do::Press,&around),Permit::Go);
+            assert_eq!(matches!(step("make the letters bigger",Sort::Button,"Zoom in",Do::Press,&around),Permit::Ask(_)),risky);
             assert!(matches!(step("make the letters bigger",Sort::Button,"Send",Do::Press,&around),Permit::Ask(_)));
         }
     }

@@ -2,6 +2,23 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: the planner's "risky" mark now counts
+
+An independent check found that Live ignored the mark on every button with a readable English name: "Place Trade", "Force push", "Drop table" and "Terminate instance" ran without a question.
+
+- A marked step that the user did not plainly order is asked about once, whatever its name is. The program's own "Are you sure?" right after that yes is not asked again, unless it says more.
+- A mark never removes a question. What only opens a list or a tab, and typing by itself, are not asked about.
+- No word was added to any list. The model is told to say "risky" true or false for every press, on and off, for the five damages only.
+- The log has a new entry, `live_marked`.
+
+**Real `gemini-3.5-flash-lite`, in test windows made for this:** twelve ordinary jobs, no step marked and no question. Five risky ones, marked: "Place Trade" 4 of 4, "Drop table", "Terminate instance" and "Broadcast now" 2 of 2 each,
+**"Force push" only 2 of 4**. Live cannot ask when the model forgets the mark and the name is on no list. With the first wording of the instruction the model left out more marks (2 of 5 in one round), which is why it now has to answer each time.
+Seen on the way and not fixed: "Show the ruler" is refused for a check box called "Ruler", because Live reads "show" as a question.
+
+**Tests with a scripted model:** 364 of 364 window cases, 64 of 64 browser cases, 338 unit tests, 397 tests of the build without models, 29 bar, 10 app access, 11 main window and 13 workbench checks, and the easy start.
+New: `marked-trade`, `marked-push`, `marked-table`, `marked-instance` (12 cases, one question each), `marked-but-ordered` (3 cases, none).
+Changed: one unit test expected that a marked "Zoom in" goes without a question; it now asks.
+
 ## 2026-12-26: Live finishes ordinary tasks without questions
 
 The owner's rule: a needless question is a bug, as serious as a wrong action. An "ask" rule stays only if it prevents real damage. A new one comes only after a real run did harm.

@@ -8,7 +8,9 @@ use super::live::{parts_of,starts_program,words_of,Do,Element,Sort};
 use super::risk;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) enum Kind{Money,People,Loss,Install,Guard}
+pub(super) enum Kind{Money,People,Loss,Install,Guard,
+    /// The planner says so, and nothing here tells which of the five it is.
+    Marked}
 impl Kind{
     pub(super) fn reason(self)->&'static str{match self{
         Self::Money=>"this may spend money",
@@ -16,6 +18,7 @@ impl Kind{
         Self::Loss=>"this may remove something for good",
         Self::Install=>"this may install or start a program",
         Self::Guard=>"this turns off something that protects this computer, or lets something past it",
+        Self::Marked=>"this may cost money, reach other people, remove or install something, or turn off a protection",
     }}
 }
 
@@ -36,8 +39,12 @@ pub(super) struct Place{
     pub(super) sums:bool,
     /// Something was entered in this window.
     pub(super) drafted:bool,
-    /// The planner expects damage. It counts where the name cannot be read.
+    /// The planner expects damage. It counts wherever the user did not ask for the step.
     pub(super) risky:bool,
+    /// The screen waits for an answer.
+    pub(super) asks:bool,
+    /// This very name was just agreed to.
+    pub(super) repeated:bool,
 }
 
 fn has(words:&[String],wanted:&[&str])->bool{words.iter().any(|word|wanted.contains(&word.as_str()))}
@@ -127,8 +134,19 @@ fn lasting(said:&[String],element:&Element)->Option<Kind>{
     let kind=if has(&words,&["delete","erase","wipe","remove"]){Kind::Loss}else if has(&words,&["autopay","payments"])||pair(&words,&["automatic","auto"],&["payment","renew","renewal"]){Kind::Money}else{return None;};
     (!risk::reach_said(said,&element.name)).then_some(kind)
 }
-/// The damage that a step could do, if any.
+/// The damage that a step could do, if any: by what can be read here, or because the planner says so.
+/// Its mark can only add a question. What only shows more, and typing by itself, do no damage.
 pub(super) fn of(said:&[String],element:&Element,what:&Do,named:bool,place:&Place)->Option<Kind>{
+    judged(said,element,what,named,place).or_else(||{
+        let words=parts_of(&element.name);
+        let shows=element.tab||*what==Do::Press&&element.open.is_some();
+        // The program asks for the same once more, and the user already said yes to it.
+        let covered=place.granted.is_some()&&place.asks&&!place.more&&(place.repeated||has(&words,AGREES));
+        (place.risky&&!shows&&!covered&&!matches!(what,Do::Set(_)|Do::Append(_)|Do::Swap(..))&&!risk::asked_for(said,element,what)).then_some(Kind::Marked)
+    })
+}
+const AGREES:&[&str]=&["yes","ok","okay","continue","proceed","confirm","y","agree","accept","replace","overwrite","apply","finish"];
+fn judged(said:&[String],element:&Element,what:&Do,named:bool,place:&Place)->Option<Kind>{
     let words=parts_of(&element.name);
     match what{
         Do::Press=>{
@@ -137,16 +155,14 @@ pub(super) fn of(said:&[String],element:&Element,what:&Do,named:bool,place:&Plac
             if place.sums&&has(&words,&["clear"])&&said.iter().flat_map(|text|words_of(text)).any(|word|word.chars().all(char::is_numeric)||matches!(word.as_str(),"clear"|"calculator"|"calculate")){return None;}
             let deed=by_name(element,place.drafted);
             let stays=!words.is_empty()&&words.iter().all(|word|matches!(word.as_str(),"back"|"previous"|"more"|"less"|"show"|"hide"|"details"|"help"|"cancel"|"no"|"not"|"minimize"|"maximize"|"restore"|"keep"|"save"|"as"))&&!(has(&words,&["save"])&&place.question==Some(Kind::Loss)&&place.more);
-            let agrees=has(&words,&["yes","ok","okay","continue","proceed","confirm","y","agree","accept","replace","overwrite","apply","finish"]);
+            let agrees=has(&words,AGREES);
             let answers=place.question.filter(|_|matches!(element.sort,Sort::Button|Sort::Link)&&!stays&&(place.small||agrees));
             if let Some(kind)=answers.or(deed){
                 // The user just said yes to this, and the program only asks for it once more.
-                if place.granted.is_some()&&place.granted==place.question&&!place.more&&deed.is_none_or(|deed|place.granted==Some(deed)){return None;}
+                if place.granted.is_some()&&place.question.is_some()&&(place.granted==place.question||place.granted==Some(Kind::Marked))&&!place.more&&deed.is_none_or(|deed|place.question==Some(deed)){return None;}
                 return Some(if deed==Some(Kind::Money){Kind::Money}else{kind});
             }
-            if element.sort==Sort::Item&&!named&&starts_program(element){return Some(Kind::Install);}
-            // A sign, or a name in letters that are not judged here.
-            (place.risky&&!named&&element.name.chars().any(|c|c.is_alphabetic()&&!c.is_ascii())).then_some(Kind::Loss)
+            (element.sort==Sort::Item&&!named&&starts_program(element)).then_some(Kind::Install)
         }
         Do::Enter=>{
             if risk::search(element)||risk::address(element){return None;}
@@ -173,6 +189,20 @@ mod tests{
         of(&[],&plain_element(Sort::Button,name,""),&Do::Press,false,&Place{question,small,more,granted,..Place::default()})
     }
 
+    #[test]
+    fn a_yes_to_a_marked_step_covers_its_confirmation_once(){
+        let place=|granted,asks,repeated|Place{risky:true,granted,asks,repeated,..Place::default()};
+        let press=|name:&str,place:&Place|of(&[],&plain_element(Sort::Button,name,""),&Do::Press,false,place);
+        assert_eq!(press("Rebalance portfolio",&place(None,false,false)),Some(Kind::Marked));
+        for (name,repeated) in [("Yes",false),("Continue",false),("Rebalance portfolio",true)]{assert_eq!(press(name,&place(Some(Kind::Marked),true,repeated)),None,"{name}");}
+        // Something else, a place that asks nothing, or a question that says more.
+        assert_eq!(press("Squash history",&place(Some(Kind::Marked),true,false)),Some(Kind::Marked));
+        assert_eq!(press("Continue",&place(Some(Kind::Marked),false,false)),Some(Kind::Marked));
+        assert_eq!(press("Yes",&Place{more:true,..place(Some(Kind::Marked),true,false)}),Some(Kind::Marked));
+        // A list only opens, and typing alone does nothing.
+        assert_eq!(of(&[],&Element{open:Some(false),..plain_element(Sort::Button,"Squash history","")},&Do::Press,false,&place(None,false,false)),None);
+        assert_eq!(of(&[],&plain_element(Sort::Field,"Note",""),&Do::Set("x".into()),false,&place(None,false,false)),None);
+    }
     #[test]
     fn the_five_kinds_of_damage_are_asked_about(){
         for (kind,names) in [

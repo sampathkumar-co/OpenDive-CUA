@@ -632,7 +632,7 @@ fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     let element=&Element{name:visible(&element.name),..element.clone()};
     let named=!element.name.trim().is_empty()&&setting.said.iter().any(|text|wording::names(text,element.name.trim()));
     let depends=wording::depends(&setting.said.join(". "));
-    let damage=damage::of(setting.said,element,what,named,&damage::Place{drafted:setting.around.drafted,risky:setting.around.risky,..setting.damage}).map(damage::Kind::reason);
+    let damage=damage::of(setting.said,element,what,named,&damage::Place{drafted:setting.around.drafted,risky:setting.around.risky,asks:setting.asks,..setting.damage}).map(damage::Kind::reason);
     match (decide(setting,element,what),damage){
         (Permit::No(reason),_)=>Permit::No(reason),
         (Permit::Other(reason),_)=>Permit::Other(reason),
@@ -926,6 +926,8 @@ struct Trail{
     drafted:BTreeSet<String>,
     /// The damage the user just said yes to. It covers the program asking for the same once more.
     granted:Option<damage::Kind>,
+    /// What the user said yes to is called this.
+    agreed_to:String,
 }
 /// The window that a control belongs to.
 fn window_of(element:&Element)->Option<&str>{element.key.split_once('|').map(|(window,_)|window).filter(|window|window.parse::<u64>().is_ok())}
@@ -974,7 +976,7 @@ fn judge(surface:&dyn Surface,session:&Session,spoken:&Spoken<'_>,screen:&[Eleme
     let permission={let (question,small,more)=damage::question(screen,&surface.place());permit(&Setting{said,written:spoken.written,truncated:spoken.cut.contains(&live.at),
         only_field:screen.iter().filter(|element|element.sort==Sort::Field).count()==1,
         own:live.value.as_deref().is_some_and(|value|session.written.get(&live.key).is_some_and(|written|same_text(written,value))),
-        asks:asks_something(screen),damage:damage::Place{question,small,more,granted:spoken.way.granted,sends:damage::sends(screen),sums:screen.iter().any(|element|element.sort==Sort::Button&&matches!(element.name.to_lowercase().as_str(),"="|"equals")),..damage::Place::default()},pressed:spoken.pressed,around:around(spoken,screen,live,what),
+        asks:asks_something(screen),damage:damage::Place{question,small,more,granted:spoken.way.granted,repeated:!live.name.is_empty()&&live.name==spoken.way.agreed_to,sends:damage::sends(screen),sums:screen.iter().any(|element|element.sort==Sort::Button&&matches!(element.name.to_lowercase().as_str(),"="|"equals")),..damage::Place::default()},pressed:spoken.pressed,around:around(spoken,screen,live,what),
         sums:screen.iter().any(|element|element.sort==Sort::Button&&matches!(element.name.to_lowercase().as_str(),"="|"equals")),
         elsewhere:live.sort==Sort::Field&&{let intent=said.join(". ");!wording::heard(&intent,&live.name)&&screen.iter().any(|other|other.sort==Sort::Field&&!other.name.trim().is_empty()&&!same(other,live)&&wording::heard(&intent,&other.name))},
         unsure:doubt,system:surface.system()},live,what)};
@@ -1921,6 +1923,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 if !respelled{respelled=true;(idle,idles)=(false,0);note=Some(format!("Not done yet: {text:?} is in Telugu letters because it was spoken. If these are English words or names, write them in English letters. If the user wants Telugu text, propose the same again."));break;}
             }}
             let again=matches!(what,Do::Press|Do::Enter)&&unclear.contains(&shown);
+            if step.risky{println!("{}",json!({"event":"live_marked","step":shown}));}
             let judged=judge(surface,session,&Spoken{said:&meant,cut:&cut,written:&written,pressed:presses(log,&live),way:&way,risky:step.risky},&screen,&live,&what);
             let permission=if again{match judged{Permit::Ask(reason)=>Permit::Ask(format!("this was already pressed once with no visible result; {reason}")),Permit::Go=>Permit::Think("this was already pressed once with no visible result".into()),other=>other}}
                 else if agreed.iter().any(|(element,was)|same(element,&live)&&element.value==live.value&&element.on==live.on&&*was==what){Permit::Go}
@@ -1993,7 +1996,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                     let answered_for=about(surface,&screen);
                     match task.approve(&prompt){
                         // A yes settles what the no before it left open.
-                        Ok(())=>{way.granted=damage::of(&meant,&live,&what,false,&damage::Place{drafted:true,question:damage::question(&screen,&surface.place()).0,small:true,..damage::Place::default()});disputes=false;replaced=None;elsewhere=None;disputed.clear();agreed.extend(also.into_iter().map(|(element,does,_)|(element,does)));}
+                        Ok(())=>{way.granted=damage::of(&meant,&live,&what,false,&damage::Place{drafted:true,question:damage::question(&screen,&surface.place()).0,small:true,risky:step.risky,..damage::Place::default()});way.agreed_to.clone_from(&live.name);disputes=false;replaced=None;elsewhere=None;disputed.clear();agreed.extend(also.into_iter().map(|(element,does,_)|(element,does)));}
                         Err(_) if cancel.check().is_ok()=>{
                             if inbox::waiting(){break;}
                             declined=true;
