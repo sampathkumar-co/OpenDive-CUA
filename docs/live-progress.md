@@ -26,6 +26,10 @@ installer and report. The owner is away, so what needs their click, voice or tas
     task stop it without another call, both toolkits.
   - The nine scripted Notepad cases did not run properly: an update of Notepad renamed its text box. The script is corrected, but **not rerun**, because the owner had
     a file open in Notepad. Real Notepad passed in the real-model runs above.
+  - CI on `1a4f7ec`: Linux passed. Windows passed all window, browser, public, Notepad (the older one there) and application cases, voice, bar and the
+    practice-task runner, and built the portable package and the unsigned installer. Only the easy-start test failed: it answered a question within one tick of
+    that machine's clock (16 ms), and a yes has to begin after its question. Reproduced here, corrected in the test, the rule is unchanged.
+    Careful mode in that older Notepad writes the right text but reports "not certain", as in the run before.
   - Not done, as it needs the owner: a real Yes to a delete, ten new tasks in their own words (the only real score), voice with a person, a real icon click.
 - Phase 3, third and last check: every serious point fixed, see the last table of `docs/live-audit.md`. Nobody but the lead has checked those fixes.
 - **Phase 3, round 3 (last): fixed on 2026-12-26**, after three more fresh agents attacked `4c78c51` (`docs/live-audit.md`, last part). Scripted model:

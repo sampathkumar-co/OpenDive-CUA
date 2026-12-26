@@ -437,6 +437,10 @@ def engine(folder):
 
     def typed(words):
         root.update()
+        # An answer has to begin after its question was shown. Some clocks stand still for 16 ms.
+        shown = time.monotonic()
+        while time.monotonic() == shown:
+            time.sleep(.002)
         bar.words.delete(0, "end")
         bar.begin(None)
         bar.words.insert(0, words)
