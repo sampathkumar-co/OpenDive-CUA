@@ -1,0 +1,63 @@
+[
+  {
+    "app": "Code",
+    "id": "982d12a5-beab-424f-8d38-d2a48429e511-2-WOS",
+    "goal": "Change VS Code's color theme to Solarized Dark.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/vs_code/982d12a5-beab-424f-8d38-d2a48429e511-2-WOS.json"
+  },
+  {
+    "app": "Chrome",
+    "id": "b070486d-e161-459b-aa2b-ef442d973b92-wos",
+    "goal": "Show side effects of Tamiflu.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/chrome/b070486d-e161-459b-aa2b-ef442d973b92-wos.json"
+  },
+  {
+    "app": "Edge",
+    "id": "049d3788-c979-4ea6-934d-3a35c4630faf-WOS",
+    "goal": "Can you save this webpage I'm looking at to bookmarks bar so I can come back to it later?",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/msedge/049d3788-c979-4ea6-934d-3a35c4630faf-WOS.json"
+  },
+  {
+    "app": "Code",
+    "id": "930fdb3b-11a8-46fe-9bac-577332e2640e-WOS",
+    "goal": "Please help me create a shortcut \"ctrl+j\" to move cursor focus from terminal to editor in VS Code.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/vs_code/930fdb3b-11a8-46fe-9bac-577332e2640e-WOS.json"
+  },
+  {
+    "app": "Chrome",
+    "id": "a96b564e-dbe9-42c3-9ccf-b4498073438a-wos",
+    "goal": "Find the community discussions page and open the Banter discussion thread (probably the one that has the most replies of all time).",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/chrome/a96b564e-dbe9-42c3-9ccf-b4498073438a-wos.json"
+  },
+  {
+    "app": "Edge",
+    "id": "ccb22f83-0831-4655-b557-225144b70c71-wos",
+    "goal": "Help me set \"www.wikipedia.org\" as home page in \"msedge\" browser ",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/msedge/ccb22f83-0831-4655-b557-225144b70c71-wos.json"
+  },
+  {
+    "app": "Code",
+    "id": "c6bf789c-ba3a-4209-971d-b63abf0ab733-WOS",
+    "goal": "Please help me modify VS Code setting to hide all \"__pycache__\" folders in the explorer view.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/vs_code/c6bf789c-ba3a-4209-971d-b63abf0ab733-WOS.json"
+  },
+  {
+    "app": "Chrome",
+    "id": "06fe7178-4491-4589-810f-2e2bc9502122-wos",
+    "goal": "Can you make my computer bring back the last tab I shut down?",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/chrome/06fe7178-4491-4589-810f-2e2bc9502122-wos.json"
+  },
+  {
+    "app": "Chrome",
+    "id": "82bc8d6a-36eb-4d2d-8801-ef714fb1e55a-wos",
+    "goal": "Look up a flight from Mumbai (BOM) to Stockholm (STO) that departs next Monday.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/chrome/82bc8d6a-36eb-4d2d-8801-ef714fb1e55a-wos.json"
+  },
+  {
+    "app": "Paint",
+    "id": "15f8de6e-3d39-40e4-af17-bdbb2393c0d9-WOS",
+    "goal": "Open Paint and draw a red circle.",
+    "source": "https://github.com/microsoft/WindowsAgentArena/blob/eb220c4/src/win-arena-container/client/evaluation_examples_windows/examples/microsoft_paint/15f8de6e-3d39-40e4-af17-bdbb2393c0d9-WOS.json"
+  }
+]
+
