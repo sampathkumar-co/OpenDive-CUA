@@ -546,9 +546,9 @@ pub(super) fn requests(clause:&str)->bool{
 /// Whether a part of a request wants something on or off, if it says only one of them.
 pub(super) fn direction(part:&[String])->Option<bool>{
     let has=|wanted:&[&str]|part.iter().any(|word|wanted.contains(&word.as_str()));
-    let off=has(&["off","disable","deactivate","stop","hide","without","no","mute","block","prevent","untick","uncheck","remove","avoid","never","pause","kill","quit"]);
-    let on=has(&["on","enable","activate","allow","tick","start","resume","show","unmute","unblock"]);
-    match (on,off){(true,false)=>Some(true),(false,true)=>Some(false),(true,true)=>None,_=>has(&["change","set","make","switch","choose","select","pick","use","prefer","want"]).then_some(true)}
+    let off=has(&["off","disable","deactivate","stop","hide","without","no","mute","block","prevent","untick","uncheck","never"]);
+    let on=has(&["on","enable","activate","allow","tick","show","visible","unmute","unblock"]);
+    match (on,off){(true,false)=>Some(true),(false,true)=>Some(false),_=>None}
 }
 /// What a step does to the control that the words name.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

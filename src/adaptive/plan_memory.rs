@@ -309,7 +309,7 @@ fn ways(directory:&Path)->Vec<(PathBuf,Way)>{
 /// look different, or are kept out by the kind of control they stand on.
 pub(super) fn plain_name(name:&str)->bool{
     let name=name.trim();
-    !name.is_empty()&&name.chars().count()<=60&&name.split_whitespace().count()<=8&&!name.chars().any(|c|c.is_ascii_digit()||c.is_control()||matches!(c,'\\'|'/'|'@'|':'|'"'|'“'|'”'|'_'))
+    super::risk::common_name(name)&&!name.is_empty()&&name.chars().count()<=60&&name.split_whitespace().count()<=8&&!name.chars().any(|c|c.is_ascii_digit()||c.is_control()||matches!(c,'\\'|'/'|'@'|':'|'"'|'“'|'”'|'_'))
         &&!name.rsplit_once('.').is_some_and(|(_,end)|!end.is_empty()&&end.len()<=5&&end.chars().all(char::is_alphanumeric))
 }
 pub(super) fn remember_route(directory:&Path,app:&str,names:&[String])->Result<()>{
@@ -339,7 +339,7 @@ mod tests{
         let directory=tempfile::tempdir().unwrap();
         let names=|list:&[&str]|list.iter().map(|name|(*name).to_owned()).collect::<Vec<_>>();
         remember_route(directory.path(),"Painter",&names(&["Tools","Preferences","Show rulers"])).unwrap();
-        for bad in [&["Open","C:\\Users\\Ravi"][..],&["Open","report.docx"],&["Open","Order 4821"],&["Mail","ravi@example.com"],&["Tools"]]{assert!(remember_route(directory.path(),"Painter",&names(bad)).is_err(),"{bad:?}");}
+        for bad in [&["Open","C:\\Users\\Ravi"][..],&["Open","report.docx"],&["Open","Order 4821"],&["Mail","ravi@example.com"],&["Priya Reddy, papers","Show clock"],&["View","Salary letter for HR"],&["Tools"]]{assert!(remember_route(directory.path(),"Painter",&names(bad)).is_err(),"{bad:?}");}
         let ask=|app:&str,said:&str|routes(directory.path(),app,&[said.to_owned()]);
         assert_eq!(ask("Painter","please turn the rulers on"),["Tools > Preferences > Show rulers"]);
         assert!(ask("Writer","please turn the rulers on").is_empty()&&ask("Painter","draw a circle").is_empty());

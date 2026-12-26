@@ -48,6 +48,11 @@ It decides from the kind of control, where it stands, what you asked for and wha
 words such as "send", "delete" or "sync", but they only ever add a question. So does the model: it may warn that a step cannot
 be taken back, and it can never lift a question. Neither can text on the screen: a button that the screen tells the reader to press is asked about.
 
+"Looks around" lifts only the question about things you did not mention. What you limited, left out or made depend on something
+stays as you said it. A button you did not mention is pressed only if every word of its name is a known place or thing in
+programs, such as "Colour palette" or "Settings". "Harmony", or a word in a language it cannot judge, is asked about. A setting counts
+as asked for only if you said so in all its telling words: "notifications for Priya" does not share your location with Priya.
+
 Live also still asks before:
 
 - turning off something that protects the computer, such as a firewall, even if you asked for it
@@ -91,8 +96,9 @@ Google may use what is sent to improve its products.
 In window titles, names of controls, choices and rows, a code or password that the words around it give away
 ("Code 839201", "Your password is ...") is sent as "(private)". One that nothing gives away cannot be recognised.
 
-What a button does is not visible from outside. In a program on this computer, a button whose name says nothing of a deed is
+What a button does is not visible from outside. In a program on this computer, a button named after a place or a thing is
 pressed without a question. One that sends something under such a name would not be noticed. On web pages such a button is asked about.
+A link with a name in another language written in plain letters is followed like any link.
 
 ## Using it (Windows)
 

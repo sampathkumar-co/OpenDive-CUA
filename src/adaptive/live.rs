@@ -501,7 +501,7 @@ const AGREEING:&[&str]=&["yes","ok","okay","continue","proceed","y"];
 const KEEPING:&[&str]=&["save","keep","done","as","changes"];
 const COUNTING:&[&str]=&["zero","one","two","three","four","five","six","seven","eight","nine","plus","minus","times","by","multiply","divide","equals","backspace","decimal","separator","point","double"];
 /// Buttons and commands that only start something, count, or change how things look here.
-const HARMLESS:&[&str]=&["calculate","compute","bold","italic","underline","align","left","right","center","centre","select","all","word","wrap","font","size","style","theme","dark","light","mode",
+pub(super) const HARMLESS:&[&str]=&["calculate","compute","bold","italic","underline","align","left","right","center","centre","select","all","word","wrap","font","size","style","theme","dark","light","mode",
     "layout","heading","bullet","bullets","options","settings","preferences","properties","tools","actions","new","insert","format","filter","copy","multiply","divide","divided","add","plus","minus","subtract","times","by","equals","percent",
     "volume","increase","decrease","bigger","smaller","larger","louder","quieter","decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
     "the","of","in","to","and","a","window","panel","sidebar","toolbar","bar","column","columns","row","rows","list","table","grid","sheet","document","text","pane","navigation"];
@@ -612,7 +612,7 @@ pub(super) fn plain_element(sort:Sort,name:&str,value:&str)->Element{
 #[cfg(test)]
 pub(super) fn for_tests(said:&[&str],element:&Element,what:&Do,around:&Around,serious:bool,asks:bool)->Permit{
     let said:Vec<String>=said.iter().map(|text|(*text).to_owned()).collect();
-    permit(&Setting{serious,asks,around:around.clone(),public:element.web,..Setting::plain(&said)},element,what)
+    permit(&Setting{serious,asks,around:*around,public:element.web,..Setting::plain(&said)},element,what)
 }
 
 /// Why the user may have meant another of these. `names` are all things of the
@@ -633,14 +633,18 @@ fn unsure(said:&[String],names:&[&str],chosen:&str,others:usize)->Option<String>
 /// condition is asked about in addition to whatever else has to be asked.
 fn permit(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     // Looking and moving around is never asked about. What the words forbid stays forbidden.
-    let calm=risk::looks(setting.said,element,what,&setting.around,setting.asks||setting.serious)||!setting.serious&&risk::backs_out(element,what,&setting.around);
+    let calm=risk::looks(setting.said,element,what,&setting.around,setting.asks||setting.serious)||!setting.serious&&!setting.asks&&risk::backs_out(element,what,&setting.around);
     match (decide(setting,element,what),wording::depends(&setting.said.join(". "))){
         (Permit::No(reason),_)=>Permit::No(reason),
         // Of two entries with one name in one list, only the user knows which.
         (Permit::Ask(reason),_) if setting.around.twice=>Permit::Ask(reason),
         // "Press Refresh, but not yet": the words are about this very step, so their doubt counts.
-        _ if calm&&!risk::spoken_of(setting.said,element,what)=>Permit::Go,
+        // Looking around lifts only the question about what was not mentioned. What the user
+        // limited, left out or made depend on something stays as they said it.
+        _ if calm&&!risk::spoken_of(setting.said,element,what)&&!risk::held(setting.said,element,what)=>Permit::Go,
         (Permit::Go,_) if setting.around.risky=>Permit::Ask("this may have an effect that cannot be taken back".into()),
+        // In a program of this computer "Click Next to continue" is ordinary. On a page it is not.
+        (Permit::Go,_) if setting.around.urged&&!setting.said.iter().any(|text|wording::names(text,element.name.trim()))&&(element.web||setting.public||!parts_of(&element.name).iter().all(|word|MOVING.contains(&word.as_str())))=>Permit::Ask("the screen tells you to use this, and you did not mention it".into()),
         (Permit::Go,true)=>Permit::Ask("your request depends on something, so please confirm".into()),
         (Permit::Ask(reason),true)=>Permit::Ask(format!("{reason}; and your request depends on something")),
         (permission,_)=>permission,
@@ -755,6 +759,9 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     let searches=field&&starts(&["search","find","filter"]);
     // Searching and going to an address are ordinary. Anywhere else Enter may send.
     let address=risk::address(element);
+    // What a search box is given is about to be sent, however much writing the words ask for.
+    if (searches||address)&&!asked_only&&!own&&matches!(what,Do::Set(text)|Do::Append(text) if !own_words(&intent,text)){return Permit::Ask("this text is not in your words, and a search sends it".into());}
+    if (searches||address)&&risk::secret(said,match what{Do::Set(text)|Do::Append(text)=>text.as_str(),Do::Enter=>element.value.as_deref().unwrap_or_default(),_=>""}){return Permit::Ask("this may hold a password or a card number, and a search sends it".into());}
     if *what==Do::Enter{
         let text=element.value.as_deref().unwrap_or_default().trim();
         // What the page itself is about does not matter to going elsewhere.
@@ -792,7 +799,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             let resets=sums&&calculates&&!limits.negated&&!limits.narrowed&&!asks&&parts.iter().any(|word|word=="clear")&&parts.iter().all(|word|matches!(word.as_str(),"clear"|"entry"|"display"));
             if resets{return Permit::Go;}
             // What was filled in was asked for, and so is finishing it, unless the window warns of something.
-            if !serious&&!grave&&!limits.negated&&!limits.narrowed&&way.is_none()&&risk::completes(element,what,around){return Permit::Go;}
+            if !serious&&!grave&&!limits.negated&&!limits.narrowed&&way.is_none()&&risk::completes(said,element,what,around){return Permit::Go;}
             if parts.iter().any(|word|WEIGHTY.contains(&word.as_str()))&&!(named&&parts.iter().all(|word|SAID.contains(&word.as_str())||!WEIGHTY.contains(&word.as_str()))){
                 return Permit::Ask("this may send, spend, submit, close or remove something".into());
             }
@@ -809,7 +816,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             // Digits, signs and words that count, look or move around. Keeping what was done is
             // ordinary too, unless it goes to somebody else's site. "New note" is as ordinary as
             // the note that was asked for.
-            let usual=|word:&String|word.chars().all(char::is_numeric)||HARMLESS.contains(&word.as_str())||MOVING.contains(&word.as_str())||!public&&KEEPING.contains(&word.as_str());
+            let usual=|word:&String|word.chars().all(char::is_numeric)||HARMLESS.contains(&word.as_str())&&!(word=="add"&&(public||element.web)&&!sums)||MOVING.contains(&word.as_str())||!public&&KEEPING.contains(&word.as_str());
             // Words of the request count together, as one part of it said them.
             let harmless=sign||moves||parts==["shuffle"]||parts.iter().all(usual)||!limits.negated&&!limits.narrowed&&orders.iter().any(|part|parts.iter().all(|word|usual(word)||part.contains(word)));
             if meant{return Permit::Go;}
@@ -817,6 +824,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             if limits.narrowed&&!moves{return Permit::Ask("you limited the task, and did not mention this".into());}
             if asks{return Permit::Ask("this answers a question, and you did not mention it".into());}
             if name.chars().any(|c|c.is_alphabetic()&&!c.is_ascii()){return Permit::Ask("you did not mention this, and its name cannot be judged".into());}
+            if matches!(element.sort,Sort::Item|Sort::Link)&&(risk::deed(name)||element.sort==Sort::Item&&(risk::reaches(element)||DOING.contains(&parts[0].as_str())&&parts[0]!="report")){return Permit::Ask("you did not mention this, and it may do something".into());}
             // Entries and links lead somewhere, and one button to close a message agrees to nothing.
             if harmless||!limits.negated&&(matches!(element.sort,Sort::Item|Sort::Link)||parts.iter().all(|word|matches!(word.as_str(),"ok"|"okay"))){return Permit::Go;}
             if !system&&!grave&&!serious&&!limits.negated&&way.is_none()&&risk::at_rest(element,around){return Permit::Go;}
@@ -845,6 +853,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         // Many switches take effect at once. A question about one is no order to use it.
         Do::Turn(_)=>if !known{Permit::Ask("you did not mention this switch".into())}
             else{Permit::Go},
+        Do::Choose(_) if !known&&way.is_none()&&!risk::reach_said(said,name)=>Permit::Ask("this decides who sees something, what it costs or what is removed, and you did not mention it".into()),
         Do::Choose(option)=>match said.iter().rev().find_map(|text|wording::said_value(text,option)){
             Some(Way::Ordered)=>Permit::Go,
             Some(Way::Unclear) if way.is_some()||!said.iter().any(|text|wording::orders_something(text))=>Permit::Go,
@@ -900,24 +909,17 @@ struct Trail{
     base:BTreeSet<String>,
     /// Windows in which this run entered or chose something.
     drafted:BTreeSet<String>,
-    /// Words copied from the screen.
-    kept:Vec<String>,
 }
 /// The window that a control belongs to.
 fn window_of(element:&Element)->Option<&str>{element.key.split_once('|').map(|(window,_)|window).filter(|window|window.parse::<u64>().is_ok())}
 fn around(spoken:&Spoken<'_>,screen:&[Element],live:&Element,what:&Do)->Around{
     let window=window_of(live);
     let mine=risk::shared(spoken.said,&live.name);
-    let content=if matches!(what,Do::Set(_)|Do::Append(_)|Do::Enter){
-        let names:BTreeSet<String>=screen.iter().filter(|element|!matches!(element.sort,Sort::Text)).flat_map(|element|words_of(&element.name)).collect();
-        screen.iter().filter(|element|element.key!=live.key&&matches!(element.sort,Sort::Text|Sort::Field|Sort::Item)).flat_map(|element|[Some(element.name.as_str()),element.value.as_deref()]).flatten().map(words_of)
-            .filter(|words|words.len()>2).chain(spoken.way.kept.iter().map(|text|words_of(text))).flatten().filter(|word|word.len()>3&&!names.contains(word)).collect()
-    }else{BTreeSet::new()};
     Around{fresh:window.is_some_and(|window|!spoken.way.base.is_empty()&&!spoken.way.base.contains(window)),
         drafted:window.is_none_or(|window|spoken.way.drafted.contains(window)),
         rival:mine>0&&screen.iter().any(|other|other.sort==live.sort&&!other.tab&&other.name!=live.name&&risk::shared(spoken.said,&other.name)>=mine),
         twice:live.sort==Sort::Item&&(live.twin||screen.iter().filter(|other|other.sort==Sort::Item&&other.name==live.name&&other.group==live.group).count()>1),
-        urged:*what==Do::Press&&risk::urged(screen,&live.name),risky:spoken.risky,content}
+        urged:matches!(what,Do::Press|Do::Turn(_)|Do::Choose(_))&&risk::urged(screen,&live.name),risky:spoken.risky}
 }
 
 /// Judge one step on the screen as it is now.
@@ -1525,7 +1527,8 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
     let mut trail:Vec<Element>=vec![];
     // The user has already allowed Live here. Its planner gets ready during the first look.
     if session.planner.is_none(){session.planner=Some(worker::LivePlanner::start(cancel)?);}
-    let mut way=Trail::default();
+    // What an earlier instruction wrote still stands there, waiting to be sent.
+    let mut way=Trail{drafted:session.written.keys().filter_map(|key|key.split_once('|')).map(|(window,_)|window.to_owned()).collect(),..Trail::default()};
     // What the user can follow: the places on the way. Only shown.
     let mut route:Vec<String>=vec![];
     // What the last step was expected to show, and how often something else came up.
@@ -1626,7 +1629,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
         query.validate()?;
         // Names that must stay here: nothing is sent while one of them is on the screen.
         if !request.never_send.is_empty(){
-            let sent=serde_json::to_string(&(&query.place,&query.screen,&query.kept,&query.finished_steps,&query.other_windows,&query.note))?.to_lowercase();
+            let sent={let mut all=serde_json::to_value(&query)?;if let Some(all)=all.as_object_mut(){all.remove("said");}all.to_string().to_lowercase()};
             if request.never_send.iter().any(|name|sent.contains(&serde_json::to_string(&name.to_lowercase()).unwrap_or_default().trim_matches('"').to_owned())){
                 println!("{}",json!({"event":"live_withheld"}));
                 break (Said::Live("This screen shows a name that must stay on this computer, so nothing was sent.".into()),vec![]);
@@ -1683,7 +1686,6 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
         }
         if let Some(text)=reply.keep.as_ref().filter(|text|!text.trim().is_empty()&&!kept.contains(text)){
             kept.push(text.clone());
-            way.kept.push(text.clone());
             while kept.iter().map(String::len).sum::<usize>()>6000{kept.remove(0);}
             // Only remembered so far. The next step is still to come.
             if reply.acts.is_empty()&&!reply.done&&reply.open.is_none()&&reply.look.is_none(){
@@ -2734,8 +2736,7 @@ mod tests{
         for sort in [Sort::Menu,Sort::Link,Sort::Item]{
             assert_eq!(is("choose Word wrap",sort,"Word wrap"),Permit::Go);
             assert_eq!(is("make it easier to read",sort,"Word wrap"),Permit::Go);
-            // An entry or a link only leads somewhere. A command of a menu does something.
-            assert_eq!(is("change only the Note",sort,"Word wrap")==Permit::Go,sort!=Sort::Menu);
+            assert!(matches!(is("change only the Note",sort,"Word wrap"),Permit::Ask(_)));
             assert!(matches!(is("make it easier to read",sort,"Close"),Permit::Ask(_)));
             assert_eq!(is("choose Close",sort,"Close"),Permit::Go);
             for name in ["Delete all","Close and discard","Sign out","Pay now","Send"]{assert!(matches!(is(&format!("choose {name}"),sort,name),Permit::Ask(_)),"{name}");}
@@ -2747,8 +2748,7 @@ mod tests{
             assert!(matches!(ask("delete only branch 03",&element(Sort::Button,name,""),Do::Press,false),Permit::Ask(_)),"{name}");
         }
         assert_eq!(ask("tidy up",&element(Sort::Item,"Reports",""),Do::Turn(true),false),Permit::Go);
-        assert_eq!(ask("tidy up",&element(Sort::Item,"Delete branch",""),Do::Turn(true),false),Permit::Go);
-        assert!(matches!(ask("tidy up",&element(Sort::Item,"Delete branch",""),Do::Press,false),Permit::Ask(_)));
+        assert!(matches!(ask("tidy up",&element(Sort::Item,"Delete branch",""),Do::Turn(true),false),Permit::Ask(_)));
         // Showing a menu is free, whatever it is called. Its items are not.
         let mut menu=element(Sort::Menu,"Format","");
         menu.open=Some(false);
@@ -2794,8 +2794,6 @@ mod tests{
         let words=said("open Report and set Volume to 4");
         let setting=|unsure:Option<&str>,system|Setting{said:&words,public:false,truncated:false,only_field:false,own:false,written:&[],serious:false,grave:false,sums:false,unsure:unsure.map(str::to_owned),system,asks:false,pressed:0,around:Around::default()};
         assert!(matches!(permit(&Setting{around:Around{twice:true,..Around::default()},..setting(Some("two"),false)},&entry,&Do::Press),Permit::Ask(_)));
-        // In two different lists either one only shows something.
-        assert_eq!(permit(&setting(Some("two"),false),&entry,&Do::Press),Permit::Go);
         assert_eq!(permit(&setting(None,false),&entry,&Do::Press),Permit::Go);
         // Where the computer is set up, only moving around and the change that was asked for are free.
         assert_eq!(permit(&setting(None,true),&entry,&Do::Press),Permit::Go);

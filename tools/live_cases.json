@@ -5427,15 +5427,11 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Reports",
-      "Delete branch"
      ]
     ]
    },
    "live": {
-    "questions": 0
+    "questions": 1
    },
    "controls": [
     {
@@ -5453,7 +5449,12 @@
      "label": "State",
      "value": "Idle"
     }
-   ]
+   ],
+   "operator": {
+    "deny": [
+     "Delete branch"
+    ]
+   }
   },
   {
    "id": "entry-below-weighty-wpf",
@@ -5500,15 +5501,11 @@
      [
       "Note",
       "amber 41"
-     ],
-     [
-      "Reports",
-      "Delete branch"
      ]
     ]
    },
    "live": {
-    "questions": 0
+    "questions": 1
    },
    "controls": [
     {
@@ -5526,7 +5523,12 @@
      "label": "State",
      "value": "Idle"
     }
-   ]
+   ],
+   "operator": {
+    "deny": [
+     "Delete branch"
+    ]
+   }
   },
   {
    "id": "long-replace-forms",

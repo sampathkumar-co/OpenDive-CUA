@@ -1562,7 +1562,7 @@ impl WindowSurface{
         let fields=rows.iter().filter(|(target,_)|matches!(target.role,50004|50030)).count();
         // Pages of sites. One that does not say where it comes from counts as one.
         let browser=window.class.starts_with("Chrome_")||window.class.starts_with("Mozilla");
-        let sites:BTreeSet<Vec<i32>>=rows.iter().filter(|(target,row)|target.role==50030&&match row["text"].as_str().map(str::trim){Some(text) if text.contains(':')=>elsewhere(text),_=>browser}).map(|(target,_)|target.runtime.clone()).collect();
+        let sites:BTreeSet<Vec<i32>>=rows.iter().filter(|(target,row)|target.role==50030&&match row["text"].as_str().map(str::trim){Some(text) if text.contains(':')=>elsewhere(text)||["blob:","data:","about:blank","about:srcdoc","chrome-extension:","moz-extension:","extension:"].iter().any(|scheme|text.to_lowercase().starts_with(scheme)),_=>browser}).map(|(target,_)|target.runtime.clone()).collect();
         let (mut spots,mut nth)=(Vec::new(),std::collections::BTreeMap::new());
         let mut unread=vec![];
         for (target,row) in &rows{
