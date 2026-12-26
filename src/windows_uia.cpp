@@ -494,6 +494,8 @@ void confirm_button(const AutoButton& a,const AutoButton& b,bool expected){
     need(a.hwnd&&a.hwnd==b.hwnd&&a.parent==b.parent&&a.id==b.id&&valid_button_style(a,b,expected)&&b.checked==expected,
         "auto-button identity or state disagreement");
 }
+int box_kind(HWND box);
+bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part);
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target,int* edit_route) noexcept {
     const char* phase="resolve";
     try{
@@ -548,10 +550,21 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                      "native edit changed");
                 DWORD_PTR accepted=0;*edit_route=1;
                 start=Clock::now();
-                need(SendMessageTimeoutW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(v.p),flags,500,&accepted)
+                // A box with several lines tells its program nothing when its text is set.
+                if(style&ES_MULTILINE)need(whole_messages(edit,0,-1,v.p),"native edit failed or timed out");
+                else need(SendMessageTimeoutW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(v.p),flags,500,&accepted)
                      && accepted,"native edit failed or timed out");
                 // The application is to know that there is something to save.
                 DWORD_PTR marked=0;(void)SendMessageTimeoutW(edit,EM_SETMODIFY,TRUE,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&marked);
+            }else if(edit&&target->role==50004&&box_kind(edit)==1&&child_hwnd(root,pid,edit)&&!(GetWindowLongPtrW(edit,GWL_STYLE)&(ES_READONLY|ES_PASSWORD))){
+                // A box of a toolkit. Its text is replaced as typing does, so its program learns of it.
+                start=Clock::now();
+                need(whole_messages(edit,0,-1,v.p),"native edit failed or timed out; outcome uncertain");
+                DWORD_PTR undo=1;
+                if(std::wcscmp(reinterpret_cast<const wchar_t*>(expected),v.p)!=0&&SendMessageTimeoutW(edit,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo){
+                    (void)whole_messages(edit,0,-1,reinterpret_cast<const wchar_t*>(expected));
+                    throw std::runtime_error("this box did not take the text and can only be typed in by hand");
+                }
             }else{
                 start=Clock::now();hr(p->SetValue(v.p),"set value failed");
             }
@@ -2002,9 +2015,10 @@ extern "C" const char* od_uia_choice(uintptr_t h,uint32_t pid,const OdNode* targ
 }
 // The length of a text with every line break counted once.
 size_t span(const wchar_t* p,size_t n){size_t r=0;for(size_t i=0;i<n;++i){++r;if(p[i]==13&&i+1<n&&p[i+1]==10)++i;}return r;}
+int box_kind(HWND box);
 // How long a classic text box says its own text is, or -1.
 ptrdiff_t box_length(HWND h){
-    wchar_t cls[64]{};if(!h||!RealGetWindowClassW(h,cls,64)||(_wcsicmp(cls,L"Edit")!=0&&_wcsnicmp(cls,L"RichEdit",8)!=0))return -1;
+    if(!box_kind(h))return -1;
     DWORD_PTR n=0;return SendMessageTimeoutW(h,WM_GETTEXTLENGTH,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,300,&n)?ptrdiff_t(n):-1;
 }
 // The text of one field, up to a limit, and whether that was all of it.
@@ -2068,6 +2082,13 @@ bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part){
 bool names_entry(IUIAutomationElement* e,HWND box){
     GUITHREADINFO info{sizeof(info)};
     if((GetWindowLongPtrW(box,GWL_STYLE)&(ES_MULTILINE|ES_READONLY))||!GetGUIThreadInfo(GetWindowThreadProcessId(box,nullptr),&info)||info.hwndFocus!=box)return false;
+    // A classic list or tree knows which box is its own. Another one put into it, for a cell, may
+    // pass Enter on to the form, and that presses a button.
+    HWND parent=GetParent(box);wchar_t cls[96]{};if(!parent||!GetClassNameW(parent,cls,96))return false;
+    std::wstring kind=cls;for(auto& c:kind)c=wchar_t(towlower(c));
+    const UINT asks=kind.find(L"syslistview32")!=std::wstring::npos?0x1018:kind.find(L"systreeview32")!=std::wstring::npos?0x110F:0;
+    if(asks){DWORD_PTR own=0;return SendMessageTimeoutW(parent,asks,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,500,&own)&&reinterpret_cast<HWND>(own)==box;}
+    if(kind.rfind(L"windowsforms",0)==0)return false;
     ComPtr<IUIAutomationTreeWalker> walk;ComPtr<IUIAutomationElement> outer;CONTROLTYPEID role=0;
     if(FAILED(session().uia->get_ControlViewWalker(walk.GetAddressOf()))||FAILED(walk->GetParentElement(e,outer.GetAddressOf()))||!outer||FAILED(outer->get_CurrentControlType(&role)))return false;
     return role==UIA_ListItemControlTypeId||role==UIA_ListControlTypeId||role==UIA_TreeControlTypeId||role==UIA_TreeItemControlTypeId||role==UIA_DataGridControlTypeId||role==UIA_DataItemControlTypeId;
@@ -2102,13 +2123,32 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
             while(from&&old[from-1]>=0xd800&&old[from-1]<=0xdbff)--from;
             while(end<least-from&&old[old.size()-1-end]==fresh_text[fresh_text.size()-1-end])++end;
             while(end&&old[old.size()-end]>=0xdc00&&old[old.size()-end]<=0xdfff)--end;
-            // A plain box counts a line break as two characters, a rich one as one.
-            auto place=[&](size_t n){return n+(kind==1?size_t(std::count(old.begin(),old.begin()+ptrdiff_t(n),uint16_t(10))):0);};
-            std::wstring part;for(size_t i=from;i<fresh_text.size()-end;++i){if(fresh_text[i]==10)part+=L'\r';part+=wchar_t(fresh_text[i]);}
+            // A rich box counts a line break as one character. A plain one counts what it holds:
+            // one or two, by the program or the file. So the places are taken from its own text.
+            std::vector<size_t> at;const wchar_t* line=L"\r\n";
+            if(kind==1){
+                std::vector<wchar_t> own(60002);DWORD_PTR got=0;
+                need(SendMessageTimeoutW(box,WM_GETTEXT,own.size(),reinterpret_cast<LPARAM>(own.data()),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1500,&got)&&got+1<own.size(),"this field could not be read again");
+                size_t both=0,one=0;wint_t single=10;
+                for(size_t i=0;i<size_t(got);++i){at.push_back(i);if(own[i]==13&&i+1<size_t(got)&&own[i+1]==10){++i;++both;}else if(own[i]==13||own[i]==10){++one;single=wint_t(own[i]);}}
+                at.push_back(size_t(got));
+                need(at.size()==old.size()+1,"the text changed since it was read");
+                for(size_t i=0;i<old.size();++i){const auto c=uint16_t(own[at[i]]);need((c==13?uint16_t(10):c)==old[i],"the text changed since it was read");}
+                if(one&&!both)line=single==13?L"\r":L"\n";
+            }
+            auto place=[&](size_t n){return kind==1?at[n]:n;};
+            std::wstring part;for(size_t i=from;i<fresh_text.size()-end;++i){if(fresh_text[i]==10)part+=line;else part+=wchar_t(fresh_text[i]);}
             if(!whole_messages(box,WPARAM(place(from)),LPARAM(place(old.size()-end)),part.c_str()))throw std::runtime_error("the field did not take the text; outcome uncertain");
             // Text that was taken like typing can be undone. If not, only the picture of the box changed.
             DWORD_PTR undo=0;
-            if(toolkit&&old!=fresh_text&&SendMessageTimeoutW(box,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo)return "the program may not have taken this text; outcome uncertain";
+            if(toolkit&&old!=fresh_text&&SendMessageTimeoutW(box,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo){
+                // Only its picture changed. Show again what the program really holds.
+                std::wstring was;for(size_t i=0;i<now.size();++i)was+=wchar_t(now[i]);
+                bool full=false;std::vector<uint16_t> shown;
+                if(whole_messages(box,0,-1,was.c_str())){auto back=whole_text(t.e.Get(),60000,full);shown.assign(back.begin(),back.end());}
+                if(full&&lines(shown.data(),shown.size())==old)return "this box did not take the text and can only be typed in by hand";
+                return "the program may not have taken this text; outcome uncertain";
+            }
         }else hr(v->SetValue(text.p),"the field refused the text");
         phase="confirm";const auto want=lines(value,value_n);const bool closed=expected_n&&(expected[expected_n-1]==13||expected[expected_n-1]==10);auto deadline=Clock::now()+std::chrono::milliseconds(1500);
         do{auto after=whole_text(t.e.Get(),60000,all);auto got=lines(after.data(),after.size());

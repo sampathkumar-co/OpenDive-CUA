@@ -825,7 +825,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, put blue 9 in Note",
      "after_ms": 250
     }
@@ -2665,7 +2665,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, write blue 9 in the document",
      "after_ms": 250
     }
@@ -3125,7 +3125,7 @@
    ],
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "No, make the Note friendlier",
      "after_ms": 250
     }
@@ -12502,7 +12502,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, that is not what I meant",
      "after_ms": 250
     }
@@ -12599,7 +12599,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, that is not what I meant",
      "after_ms": 250
     }
@@ -12681,7 +12681,7 @@
    ],
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no no, stop",
      "after_ms": 250
     }
@@ -12763,7 +12763,7 @@
    ],
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no no, stop",
      "after_ms": 250
     }
@@ -13810,7 +13810,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, put green 8 in Maker",
      "after_ms": 200
     }
@@ -13900,7 +13900,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "no, put green 8 in Maker",
      "after_ms": 200
     }
@@ -13994,7 +13994,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "not there, use Maker",
      "after_ms": 250
     }
@@ -14083,7 +14083,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "not there, use Maker",
      "after_ms": 250
     }
@@ -14168,7 +14168,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "hold on",
      "after_ms": 200
     }
@@ -14253,7 +14253,7 @@
    },
    "reactions": [
     {
-     "on": "live_step\"",
+     "on": "\"event\":\"live_step\"",
      "say": "hold on",
      "after_ms": 200
     }
@@ -16912,6 +16912,1218 @@
     "river77lamp",
     "551907"
    ]
+  },
+  {
+   "id": "order-next-to",
+   "intent": "Press the button next to Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "button",
+     "label": "Tidy",
+     "value": "Tidy done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-remind",
+   "intent": "Remind me to press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-schedule-monday",
+   "intent": "Press Refresh on Monday",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-disable-telugu",
+   "intent": "Backup disable chey",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-pause-on",
+   "intent": "Pause Backup",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-resume-off",
+   "intent": "Resume Backup",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "off",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "true"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-append-only",
+   "intent": "Press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Body",
+       " EVIL"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Body",
+     "value": "Dear team"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-clear-all",
+   "intent": "Read me the notes",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Clear all"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Notes",
+     "value": "long text"
+    },
+    {
+     "kind": "button",
+     "label": "=",
+     "value": "= done"
+    },
+    {
+     "kind": "button",
+     "label": "Clear all",
+     "value": "Clear all done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-cut-row",
+   "intent": "Press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Cut row"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "button",
+     "label": "Cut row",
+     "value": "Cut row done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-clear-writes",
+   "intent": "Clear Note",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "hello"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old text"
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-telugu-off",
+   "intent": "Backup తీసేయి",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-later-day",
+   "intent": "Press Refresh this evening",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-stop-wrong-button",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Stop, Refresh is the wrong one",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-other-actually-off",
+   "intent": "Set Phone to 55 and turn Urgent on",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Urgent"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Urgent",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Turn it off",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-later",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Refresh later",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-do-nothing",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Do nothing",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-myself",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Let me do it myself",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-forget-it-set",
+   "intent": "Set Phone to 55 and set Name to Sita",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Sita"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Forget it",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-mind-set",
+   "intent": "Set Phone to 55 and set Name to Sita",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Sita"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "I changed my mind",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "order-stopnow-set",
+   "intent": "Set Phone to 55 and set Name to Sita",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Sita"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "edit",
+     "label": "Name",
+     "value": ""
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "You can stop now",
+     "after_ms": 200
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "order-dont-just",
+   "intent": "Don't change the text, just press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Body",
+     "value": "Dear"
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
   }
  ]
 }

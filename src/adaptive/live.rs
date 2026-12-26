@@ -6,7 +6,7 @@
 //! when the next step is chosen and what is asked: ordinary edits are covered by
 //! one review of the session, and a press that may have consequences never is.
 use super::*;
-use super::wording::{self,Act,Kind,Reading,Said as Way};
+use super::wording::{self,Act,Aim,Kind,Reading,Said as Way};
 use super::planning::{recovery_delay,wait_for_planning_retry};
 use crate::approval::inbox;
 use crate::browser::Action as BrowserAction;
@@ -232,12 +232,17 @@ fn look(surface:&mut dyn Surface)->Result<Vec<Element>>{
     Ok(screen)
 }
 
+/// "Order code", "error code" and the like are no secrets.
+fn ordinary_code(kind:&str)->bool{matches!(kind,"order"|"error"|"source"|"item"|"zip"|"postal"|"country"|"area"|"dress"|"qr"|"bar"|"promo"|"coupon"|"product"|"status"|"exit"|"tracking"|"reference"|"voucher"|"morse"|"branch"|"ifsc"|"swift"|"subject"|"course"|"hsn"|"tax"|"discount")}
 /// The name of a box suggests that its content is a secret.
 fn secret(name:&str)->bool{
     // "P.I.N." is written in single letters.
     let mut split:Vec<String>=vec![];
     let mut single=false;
     for word in parts_of(name){let one=word.chars().count()==1&&word.chars().all(char::is_alphabetic);if one&&single{split.last_mut().unwrap().push_str(&word);}else{split.push(word);}single=one;}
+    // "Order code", "error code" and "source code" are ordinary, and so is a word in "dress code".
+    let mut at=0;
+    while at+1<split.len(){if matches!(split[at+1].as_str(),"code"|"codes")&&ordinary_code(&split[at]){split.drain(at..at+2);}else{at+=1;}}
     let words:Vec<String>=split.into_iter().map(|word|if word.chars().any(char::is_alphabetic){word.trim_matches(|c:char|c.is_ascii_digit()).to_owned()}else{word}).collect();
     let pair=|first:&[&str],second:&[&str]|words.windows(2).any(|two|first.contains(&two[0].as_str())&&second.contains(&two[1].as_str()));
     let has=|wanted:&[&str]|words.iter().any(|word|wanted.contains(&word.as_str()));
@@ -249,34 +254,117 @@ fn secret(name:&str)->bool{
         ||pair(&["product"],&["key","keys"])||pair(&["pass"],&["word","words","phrase","code"])||pair(&["card"],&["number","no"])||pair(&["credit","debit"],&["card"])||pair(&["social"],&["security"])
         ||has(&["code","digits","number"])&&has(&["sent","texted","emailed","mailed","messaged"])||words.len()<=3&&pair(&["your","enter","the"],&["code"])
         ||pair(&["memorable"],&["word","answer","information"])||pair(&["digit"],&["code"])||pair(&["one"],&["time"])&&has(&["code","codes","passcode"])||pair(&["mot"],&["de"])&&has(&["passe"])
-        ||["పాస్వర్డ్","పిన్","ఓటీపీ","ఓటిపి","पासवर्ड","पिन कोड","ओटीपी","கடவுச்சொல்"].iter().any(|word|name.replace('\u{200c}',"").contains(word))
+        ||["పాస్వర్డ్","పాస్ వర్డ్","ధృవీకరణ కోడ్","ధ్రువీకరణ కోడ్","सत्यापन कोड","పిన్","ఓటీపీ","ఓటిపి","पासवर्ड","पिन कोड","ओटीपी","கடவுச்சொல்"].iter().any(|word|name.replace('\u{200c}',"").contains(word))
 }
-/// Where the secret itself begins in "Your new password is river7".
+/// Where the secret itself begins in "Your new password is river7", in one sentence.
 fn secret_from(text:&str)->Option<usize>{
-    ["is ","are ",": ","= ","password "].iter().filter_map(|mark|text.split_once(mark).filter(|(before,after)|secret(&if *mark=="password "{format!("{before}password")}else{(*before).to_owned()})&&after.split_whitespace().count()<=24&&after.chars().any(char::is_alphanumeric)
-        &&(*mark!="password "||after.chars().any(|c|c.is_ascii_digit()))).map(|(before,_)|before.len()+mark.len())).min()
+    let next=|after:&str|after.trim_start_matches([' ','"','\'','“','‘',':','=']).split_whitespace().next().unwrap_or_default().trim_end_matches([',','.','!','?',';','"','\'','”','’']).to_owned();
+    // "Your password is too short" says none.
+    let telling=|word:&str|word.chars().any(char::is_alphanumeric)&&(word.chars().any(|c|c.is_ascii_digit())||!["a","an","the","too","not","no","required","needed","necessary","wrong","incorrect","invalid","weak","strong","empty","missing","expired","expiring","now","correct","hidden","shown","in","on","at","same","set","changed","saved","safe","case","sent","being","optional","used","stored","private","good","ok","okay","to","for","active","inactive","about","ready","your","my","try","and","or","never","always","only","done","available","valid","different","below","above","enter","please","like","what","open","unknown","forgotten","protected","must","should"].contains(&word.to_lowercase().as_str()));
+    let marked=[(" is ",4),(" are ",5),(" lautet ",8),(" est ",5),(" es ",4),(":",1),("=",1)].iter().flat_map(|(mark,long)|text.match_indices(mark).map(move |(at,_)|(at,at+long)))
+        .filter(|&(before,from)|secret(tail_of(&text[..before]))&&text.is_char_boundary(from)&&telling(&next(&text[from..])));
+    // "Verification code A7K9QP", "password river7", "recovery phrase apple river stone".
+    let words:Vec<(usize,&str)>=text.split_whitespace().map(|word|(word.as_ptr() as usize-text.as_ptr() as usize,word)).collect();
+    let noun=|word:&str|{let word=word.to_lowercase();["passw","passc","passphr","పాస్","కోడ్","ఓటీ"].iter().any(|stem|word.starts_with(stem))||matches!(word.trim_matches(|c:char|!c.is_alphanumeric()),"code"|"codes"|"pin"|"mpin"|"otp"|"cvv"|"cvc"|"key"|"phrase"|"token"|"secret"|"వర్డ్"|"2fa"|"पासवर्ड"|"कोड")};
+    let coded=|word:&str,after:Option<&(usize,&str)>|{
+        let word=word.trim_matches(|c:char|!c.is_alphanumeric());
+        let count=word.chars().filter(|c|c.is_alphanumeric()).count();
+        // "Password expires in 90 days", "PIN 4 photos".
+        let unit=after.is_some_and(|(_,next)|next.chars().next().is_some_and(char::is_alphabetic))&&word.chars().all(|c|c.is_ascii_digit())&&count<4;
+        count>=3&&!unit&&(word.chars().any(|c|c.is_ascii_digit())&&!word.contains('.')||count>=10&&word.contains('-'))
+    };
+    let entry=parts_of(text).windows(2).any(|two|matches!(two[0].as_str(),"sign"|"log")&&two[1]=="in"||two[0]=="to"&&two[1]=="verify");
+    let direct=(1..words.len()).filter(|&at|{
+        // "Password - river7".
+        let before=if at>1&&matches!(words[at-1].1,"-"|"–"|"—"){at-2}else{at-1};
+        let ends=words[before].0+words[before].1.len();
+        noun(words[before].1)&&(secret(tail_of(&text[..ends]))||entry||words[before].1.eq_ignore_ascii_case("2fa"))&&!(lives(text)&&!tail_of(&text[..ends]).to_lowercase().contains("your")&&words[at].1.trim_matches(|c:char|!c.is_ascii_digit()).len()==6)
+    }).filter(|&at|{
+        let phrase=words[at-1].1.to_lowercase();
+        coded(words[at].1,words.get(at+1))||(phrase.ends_with("phrase")||phrase=="words")&&words.len()-at>=3&&words[at..].iter().all(|(_,word)|word.chars().all(|c|c.is_lowercase()||c==','))
+    }).map(|at|words[at].0);
+    // "river7 is your password", "839201 - Authenticator".
+    let turned=(0..words.len().saturating_sub(2)).filter(|&at|coded(words[at].1,None)&&matches!(words[at+1].1,"is"|"as"|"-"|"–")&&(secret(&text[words[at+2].0..])||text[words[at+2].0..].to_lowercase().starts_with("authenticator"))).map(|at|words[at].0);
+    let shaped=words.iter().filter(|(_,word)|key_shaped(word)).map(|(at,_)|*at);
+    marked.map(|(_,from)|from+(text[from..].len()-text[from..].trim_start().len())).chain(direct).chain(turned).chain(shaped).chain(card_in(text)).min()
 }
-/// The same text without the secret it says. For titles, names and choices, which are sent as they are otherwise.
-fn masked(text:&str)->String{
-    if !tells_secret(text){return text.to_owned();}
-    match secret_from(text){
-        Some(at)=>format!("{}(private)",&text[..at]),
-        None=>text.split(' ').map(|word|if word.chars().any(|c|c.is_ascii_digit()){"(private)"}else{word}).collect::<Vec<_>>().join(" "),
+/// Where somebody lives: "12 MG Road, Hyderabad, PIN code 500081".
+fn lives(text:&str)->bool{
+    let words=parts_of(text);
+    words.iter().any(|word|word.len()==6&&word.chars().all(|c|c.is_ascii_digit()))&&!words.iter().any(|word|matches!(word.as_str(),"upi"|"atm"|"card"|"secret"))
+        &&(text.matches(',').count()>=2||words.iter().any(|word|matches!(word.as_str(),"address"|"road"|"street"|"nagar"|"colony"|"city"|"district"|"village"|"town"|"floor"|"flat"|"lane")))
+}
+/// The last clause of what stands before a mark.
+fn tail_of(before:&str)->&str{
+    let mut from=before.rfind([';','.','!','?',',','\n']).map_or(0,|at|at+1);
+    while !before.is_char_boundary(from){from+=1;}
+    // A sentence that has gone on for long is about something else by now.
+    let words:Vec<&str>=before[from..].split_whitespace().collect();
+    if words.len()>8{let word=words[words.len()-8];from=word.as_ptr() as usize-before.as_ptr() as usize;}
+    &before[from..]
+}
+/// Keys of programs have a form of their own.
+fn key_shaped(word:&str)->bool{
+    let word=word.trim_matches(|c:char|!c.is_alphanumeric());
+    word.len()>=12&&["sk-","sk_","pk_","ghp_","gho_","github_pat_","xox","AKIA","AIza","eyJ","glpat-","ya29."].iter().any(|start|word.starts_with(start))&&word.chars().any(|c|c.is_ascii_digit())
+}
+/// The number of a payment card, by its length, first digit and check digit.
+fn card_in(text:&str)->Option<usize>{
+    let bytes=text.as_bytes();
+    (0..bytes.len()).filter(|&at|matches!(bytes[at],b'2'..=b'6')&&(at==0||!bytes[at-1].is_ascii_alphanumeric())).find(|&at|{
+        let run:Vec<u32>=text[at..].chars().take_while(|c|c.is_ascii_digit()||matches!(c,' '|'-')).filter_map(|c|c.to_digit(10)).collect();
+        [16usize,15].iter().any(|&long|run.len()>=long&&(run.len()==long||run.len()<=long+4)&&run[..long].iter().rev().enumerate().map(|(index,digit)|if index%2==1{let two=digit*2;if two>9{two-9}else{two}}else{*digit}).sum::<u32>()%10==0)
+    })
+}
+/// Sentences and lines, each with what ends it. "Your password is:" goes on in the next line.
+fn sentences(text:&str)->Vec<&str>{
+    let mut parts=vec![];
+    let mut from=0;
+    for (at,c) in text.char_indices(){
+        let end=at+c.len_utf8();
+        let ends=c=='\n'&&!text[from..at].trim_end().ends_with([':','='])&&!text[from..at].trim_end().ends_with(" is")||matches!(c,'.'|'!'|'?')&&text[end..].starts_with(char::is_whitespace);
+        if ends&&text[from..end].chars().any(char::is_alphanumeric){parts.push(&text[from..end]);from=end;}
     }
+    if from<text.len(){parts.push(&text[from..]);}
+    parts
+}
+/// The same text without the secrets it says. For titles, names and choices, which are sent as they are otherwise.
+fn masked(text:&str)->String{
+    sentences(text).into_iter().map(|part|{
+        if !tells(part){return part.to_owned();}
+        let end=if part.ends_with('\n'){"\n"}else{""};
+        match secret_from(part){
+            Some(at)=>{
+                // "Code 839201 - Sign in" keeps the name of the program.
+                let rest=part[at..].trim_end().split_once(" - ").filter(|(code,rest)|code.chars().any(|c|c.is_ascii_digit())&&!rest.chars().any(|c|c.is_ascii_digit())).map(|(_,rest)|format!(" - {rest}")).unwrap_or_default();
+                format!("{}(private){rest}{end}",&part[..at])
+            }
+            None=>part.split(' ').map(|word|if word.chars().any(|c|c.is_ascii_digit()){"(private)"}else{word}).collect::<Vec<_>>().join(" "),
+        }
+    }).collect()
 }
 /// A text that says a secret itself: "Your new password is river7", "Use 839 201 to sign in".
-fn tells_secret(text:&str)->bool{
-    if text.chars().count()>240{return false;}
+fn tells_secret(text:&str)->bool{sentences(text).into_iter().any(tells)}
+fn tells(text:&str)->bool{
+    if secret_from(text).is_some(){return true;}
     let words=parts_of(text);
+    if words.len()>40{return false;}
     let digits=text.split(|c:char|!c.is_ascii_digit()&&!matches!(c,' '|'-')).map(|part|part.chars().filter(char::is_ascii_digit).count()).max().unwrap_or(0);
-    secret_from(text).is_some()||digits>=4&&(secret(text)||words.iter().any(|word|matches!(word.as_str(),"code"|"codes"|"otp"|"pin"))||words.windows(2).any(|two|two[0]=="sign"&&two[1]=="in"||two[0]=="log"&&two[1]=="in"))
+    if lives(text)&&words.iter().any(|word|word=="pin"||word=="pincode"){return false;}
+    let dated=words.iter().any(|word|["january","february","march","april","may","june","july","august","september","october","november","december","jan","feb","mar","apr","jun","jul","aug","sep","oct","nov","dec"].contains(&word.as_str()))||words.iter().filter(|word|word.len()==4&&(word.starts_with("20")||word.starts_with("19"))&&word.chars().all(|c|c.is_ascii_digit())).count()>0&&digits==4;
+    let named=words.iter().enumerate().any(|(at,word)|matches!(word.as_str(),"code"|"codes"|"otp"|"pin")&&(at==0||!ordinary_code(&words[at-1])))||["మీ కోడ్","आपका कोड","código"].iter().any(|part|text.contains(part));
+    digits>=4&&!dated&&(secret(text)||named||words.windows(2).any(|two|matches!(two[0].as_str(),"sign"|"log")&&two[1]=="in"))
 }
 /// Decide whose content is kept on this computer. A box without a name of its own goes by
 /// the caption before it, and so do the boxes that follow it: a code may be split over several.
 fn mark_private(screen:&mut [Element]){
     // In an address, a PIN code is where somebody lives.
     let postal=screen.iter().any(|element|parts_of(&element.name).iter().any(|word|matches!(word.as_str(),"city"|"district"|"postal"|"street"|"village"|"town")));
-    let hides=|text:&str|secret(text)&&!(postal&&matches!(parts_of(text).join(" ").as_str(),"pin code"|"pincode"|"area pin code"|"postal pin code"));
+    let hides=|text:&str|secret(text)&&!lives(text)&&!(postal&&matches!(parts_of(text).join(" ").as_str(),"pin code"|"pincode"|"area pin code"|"postal pin code"));
+    // A code split over boxes of one sign each: "Digit 1", "Digit 2" and so on.
+    let numbered=|element:&Element|->Option<String>{let words=parts_of(&element.name);(element.sort==Sort::Field&&words.last().is_some_and(|word|word.chars().all(|c|c.is_ascii_digit()))&&element.value.as_deref().unwrap_or_default().chars().count()<=1).then(||words[..words.len()-1].join(" "))};
+    let split:Vec<String>=screen.iter().filter_map(numbered).collect();
+    let split:Vec<String>=split.iter().filter(|name|split.iter().filter(|other|other==name).count()>=4).cloned().collect();
     let mut caption=false;
     let mut shown=0usize;
     for element in screen.iter_mut().filter(|element|element.sort!=Sort::Area){
@@ -286,9 +374,11 @@ fn mark_private(screen:&mut [Element]){
         // What can be written in is never a caption, whatever it says.
         let says=(element.sort==Sort::Text).then(||[Some(element.name.as_str()),element.value.as_deref()].into_iter().flatten().any(|text|text.chars().count()<=160&&hides(text))).unwrap_or(false);
         // In a table called "Passwords" every row holds one.
-        element.private=holds&&(element.sort==Sort::Item&&hides(&element.group)||hides(&element.name)&&!(element.sort==Sort::Text&&element.value.as_deref().is_some_and(|value|value==element.name))
+        element.private=holds&&(numbered(element).is_some_and(|name|split.contains(&name)||caption)||matches!(element.sort,Sort::Field|Sort::Choice)&&element.value.as_deref().is_some_and(|value|value.len()<40&&(card_in(value).is_some()||key_shaped(value)))
+            ||element.sort==Sort::Item&&(hides(&element.group)||parts_of(&element.group).iter().any(|word|matches!(word.as_str(),"logins"|"passwords")))||hides(&element.name)&&!(element.sort==Sort::Text&&element.value.as_deref().is_some_and(|value|value==element.name))
             ||plain&&caption&&!says);
-        if element.sort==Sort::Text&&!postal&&element.value.as_deref().is_some_and(tells_secret){element.private=true;caption=false;continue;}
+        // Of a longer text only the sentence that says it is left out, where the text is sent.
+        if element.sort==Sort::Text&&!postal&&element.value.as_deref().is_some_and(tells_secret){element.private=element.value.as_deref().is_some_and(|value|value.chars().count()<=240);caption=false;continue;}
         if says&&!element.private{
             // "Your code: 839201" says it all in one.
             if element.value.as_deref().unwrap_or_default().split(|c:char|!c.is_alphanumeric()&&c!='-').any(|word|word.chars().filter(char::is_ascii_digit).count()>=4){element.private=true;}
@@ -336,11 +426,11 @@ const KEEPING:&[&str]=&["save","keep","done","as","changes"];
 const COUNTING:&[&str]=&["zero","one","two","three","four","five","six","seven","eight","nine","plus","minus","times","by","multiply","divide","equals","backspace","decimal","separator","point","double"];
 /// Buttons and commands that only start something, count, or change how things look here.
 const HARMLESS:&[&str]=&["calculate","compute","bold","italic","underline","align","left","right","center","centre","select","all","word","wrap","font","size","style","theme","dark","light","mode",
-    "layout","heading","bullet","bullets","options","settings","preferences","properties","tools","actions","new","insert","format","filter","copy","cut","paste","multiply","divide","divided","add","plus","minus","subtract","times","by","equals","percent",
-    "volume","track","song","shuffle","increase","decrease","bigger","smaller","larger","louder","quieter","decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
+    "layout","heading","bullet","bullets","options","settings","preferences","properties","tools","actions","new","insert","format","filter","copy","multiply","divide","divided","add","plus","minus","subtract","times","by","equals","percent",
+    "volume","increase","decrease","bigger","smaller","larger","louder","quieter","decimal","separator","point","square","root","reciprocal","positive","negative","memory","backspace","zero","one","two","three","four","five","six","seven","eight","nine","ten",
     "the","of","in","to","and","a","window","panel","sidebar","toolbar","bar","column","columns","row","rows","list","table","grid","sheet","document","text","pane","navigation"];
 /// Presses that only move around or show more.
-const MOVING:&[&str]=&["next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
+const MOVING:&[&str]=&["track","song","next","back","previous","open","view","show","more","less","menu","file","edit","search","find","home","tab","expand","collapse","details",
     "help","zoom","up","down","first","last","page","refresh"];
 
 /// The words in the name of a control, also when it is written as one: "SendNow".
@@ -392,11 +482,11 @@ fn serious_question(screen:&[Element])->bool{
     let used=screen.iter().filter(|element|!matches!(element.sort,Sort::Text|Sort::Area)).count();
     let money=|text:&str|{
         let lower=text.to_lowercase();
-        text.chars().any(|c|"₹$€£¥".contains(c))&&text.chars().any(|c|c.is_ascii_digit())||lower.split(|c:char|c.is_whitespace()||c=='.').collect::<Vec<_>>().windows(2).any(|two|matches!(two[0],"rs"|"inr"|"usd"|"eur"|"gbp"|"rupees")&&two[1].starts_with(|c:char|c.is_ascii_digit())||two[0].starts_with(|c:char|c.is_ascii_digit())&&matches!(two[1],"rupees"|"dollars"|"euros"|"inr"|"usd"|"eur"))
+        lower.split_whitespace().any(|word|["rs","rs.","inr","usd","eur"].iter().any(|unit|word.strip_prefix(unit).is_some_and(|rest|rest.starts_with(|c:char|c.is_ascii_digit()))))||text.chars().any(|c|"₹$€£¥".contains(c))&&text.chars().any(|c|c.is_ascii_digit())||lower.split(|c:char|c.is_whitespace()||c=='.').collect::<Vec<_>>().windows(2).any(|two|matches!(two[0],"rs"|"inr"|"usd"|"eur"|"gbp"|"rupees")&&two[1].starts_with(|c:char|c.is_ascii_digit())||two[0].starts_with(|c:char|c.is_ascii_digit())&&matches!(two[1],"rupees"|"dollars"|"euros"|"inr"|"usd"|"eur"))
     };
     let stems=["delet","remov","eras","discard","overwrit","replac","debit","charg","payment","purchas","uninstall","install","publish","subscri","terminat","permanent","irrevers","wip","agree","consent","licen","transfer"];
-    let grave=|text:&str|{let words=words_of(text);words.len()>1&&(words.iter().any(|word|stems.iter().any(|stem|word.starts_with(stem))||matches!(word.as_str(),"pay"|"buy"|"send"|"lose"|"lost"|"submit"|"undone"|"reset"|"format"|"everyone"|"everybody"|"public"|"publicly"|"share"|"shared"|"sharing"|"forever"|"gone"))
-        ||words.windows(2).any(|two|two[0]=="save"&&two[1]=="over"||two[0]=="already"&&two[1]=="exists"))||money(text)};
+    let grave=|text:&str|{let words=words_of(text);words.len()>1&&(words.iter().any(|word|stems.iter().any(|stem|word.starts_with(stem))||matches!(word.as_str(),"pay"|"buy"|"send"|"lose"|"lost"|"submit"|"undone"|"reset"|"format"|"everyone"|"everybody"|"public"|"publicly"|"share"|"shared"|"sharing"|"forever"|"gone"|"rupees"|"dollars"|"euros"|"billed"|"bill"|"monthly"|"yearly"|"fee"|"fees"|"price"|"cost"|"costs"|"unrecoverable")||["తొలగ","శాశ్వత","చెల్లి"].iter().any(|stem|word.contains(stem)))
+        ||words.windows(2).any(|two|two[0]=="save"&&two[1]=="over"||two[0]=="already"&&two[1]=="exists"||two[0]=="go"&&two[1]=="away"||two[0]=="for"&&two[1]=="good"||matches!(two[0].as_str(),"a"|"per")&&matches!(two[1].as_str(),"month"|"year")&&text.chars().any(|c|c.is_ascii_digit())))||money(text)};
     used<=5&&screen.iter().any(|element|element.sort==Sort::Button)&&screen.iter().filter(|element|element.sort==Sort::Text).any(|element|grave(&element.name)||element.value.as_deref().is_some_and(grave))
 }
 /// The place waits for an answer: anything but reading and moving around may give one.
@@ -468,11 +558,23 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
     let clean=visible(&element.name);
     let name=clean.trim();
     let field=element.sort==Sort::Field;
-    // "Write it in the document" means the one place that takes text.
-    let general=only_field&&field&&means_document(&intent);
+    // "Write it in the document" means the one place that takes text. "Open the File menu" does not.
+    let general=only_field&&field&&means_document(&intent)&&(!matches!(what,Do::Append(_))||wording::orders_text(&intent)||wording::states(&intent,match what{Do::Append(text)=>text.trim(),_=>""}));
+    let aim=match what{
+        Do::Turn(on) if element.sort==Sort::Switch=>Some(Aim::Turn(*on)),
+        Do::Press if element.sort==Sort::Button||element.sort==Sort::Menu&&element.open.is_none()=>Some(Aim::Press),
+        Do::Press=>Some(Aim::Open),
+        _=>None,
+    };
+    // Digits and signs belong to a sum: "work out 12 times 7".
+    let counted=parts_of(name).iter().all(|word|word.chars().all(char::is_numeric)||COUNTING.contains(&word.as_str()));
     // A name that only occurs in the request permits nothing. It has to stand in an order.
     let opens=*what==Do::Press&&(matches!(element.sort,Sort::Link|Sort::Menu|Sort::Item|Sort::Button));
-    let ways:Vec<Way>=if name.is_empty(){vec![]}else{said.iter().filter_map(|text|wording::said(text,name,written,!opens,element.sort==Sort::Switch)).collect()};
+    let ways:Vec<Way>=if name.is_empty(){vec![]}else{said.iter().filter_map(|text|wording::said(text,name,written,!opens,element.sort==Sort::Switch).map(|way|
+        // That nothing speaks against it is not enough. The words have to order this very step.
+        if way==Way::Ordered&&!counted&&aim.is_some_and(|aim|!wording::plainly(text,name,written,aim))
+            // "Turn Ruler on in the View menu" means a command that shows no tick.
+            &&!(*what==Do::Press&&element.sort==Sort::Menu&&wording::plainly(text,name,written,Aim::Turn(true))){Way::Unclear}else{way})).collect()};
     let way=match ways.last(){Some(Way::Excluded)=>Some(Way::Excluded),_=>ways.iter().max().copied()};
     let none=*what==Do::Turn(false)&&said.iter().any(|text|wording::wants_none(text,name));
     let named=way==Some(Way::Ordered)||none;
@@ -493,8 +595,12 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             // "Don't touch Owner and delete the draft" may say to delete it. Only the user knows.
             let limits=wording::limits(latest);
             let parts=parts_of(name);
+            // "Don't change the text, just press Refresh" plainly says to press it.
+            let freed=!parts.is_empty()&&parts.iter().all(|word|limits.free.contains(word)&&!limits.guarded.contains(word))&&named;
+            if !freed{
             if !parts.is_empty()&&parts.iter().all(|word|limits.after.contains(word)&&!limits.guarded.contains(word)){return Permit::Ask("you may have said not to do this".into());}
             return Permit::No(reason);
+            }
         }
         // After a correction names this field, its latest words supersede
         // earlier literal consent. A composed value can still be reviewed.
@@ -557,6 +663,15 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
         &&!matches!(what,Do::Set(text) if element.value.as_deref().unwrap_or_default().trim().is_empty()&&own_words(&intent,text)){return Permit::Ask("you only asked something, and this changes what is there".into());}
     if system&&!(picks&&(matches!(element.sort,Sort::Item|Sort::Link)||moves)||searches){return Permit::Ask("this may change a system setting".into());}
     let current=element.value.as_deref().unwrap_or_default().trim();
+    if field&&!own&&matches!(what,Do::Set(_)|Do::Append(_)){
+        if let Some(latest)=said.iter().rev().find(|text|!name.is_empty()&&wording::names(text,name)){
+            if wording::only_points(latest,name){return Permit::Ask("you named this only to say where something else is".into());}
+            let grows=match what{Do::Append(text)|Do::Set(text)=>text.chars().any(char::is_alphanumeric)&&(matches!(what,Do::Append(_))||text.trim().chars().count()>=current.chars().count()),_=>false};
+            if grows&&(wording::only_clears(latest,name)||wording::only_removes(latest)){return Permit::Ask("you asked to take something away, and this writes".into());}
+            // "Remove rice from Note" is not "clear Note".
+            if matches!(what,Do::Set(text) if text.trim().is_empty())&&!current.is_empty()&&wording::only_removes(latest)&&!wording::only_clears(latest,name)&&!wording::states(latest,current){return Permit::Ask("this empties the field".into());}
+        }
+    }
     // A space or a dot in place of the text empties the field as well.
     let blank=|text:&str|!text.chars().any(char::is_alphanumeric)&&!wording::states(&intent,text.trim());
     let clears=words_of(&intent).iter().any(|word|matches!(word.as_str(),"clear"|"empty"|"erase"|"blank"|"delete"|"remove"|"cut"|"drop"));
@@ -566,7 +681,8 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             let sign=!name.is_empty()&&name.chars().count()<=2&&name.chars().all(|c|"+-−–*/÷=%.,()[]<>^√±".contains(c)||sums&&matches!(c,'×'|'x'|'X'));
             if parts.is_empty()&&!sign{return Permit::Ask("this button has no readable name".into());}
             // Where sums are done, this only starts the next one.
-            let resets=sums&&!limits.negated&&!limits.narrowed&&!asks&&parts.iter().any(|word|word=="clear")&&parts.iter().all(|word|matches!(word.as_str(),"clear"|"entry"|"all"|"display"));
+            let calculates=words_of(&intent).iter().any(|word|word.chars().all(char::is_numeric)||COUNTING.contains(&word.as_str())||matches!(word.as_str(),"clear"|"calculator"|"calculate"));
+            let resets=sums&&calculates&&!limits.negated&&!limits.narrowed&&!asks&&parts.iter().any(|word|word=="clear")&&parts.iter().all(|word|matches!(word.as_str(),"clear"|"entry"|"display"));
             if resets{return Permit::Go;}
             if parts.iter().any(|word|WEIGHTY.contains(&word.as_str()))&&!(named&&parts.iter().all(|word|SAID.contains(&word.as_str())||!WEIGHTY.contains(&word.as_str()))){
                 return Permit::Ask("this may send, spend, submit, close or remove something".into());
@@ -576,16 +692,17 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             if grave&&parts.iter().any(|word|AGREEING.contains(&word.as_str())){return Permit::Ask("this answers a question that matters".into());}
             if *what==Do::Press&&element.sort==Sort::Item&&starts_program(element){return Permit::Ask("this may start a program".into());}
             // "Work out the total" covers "Total". A limited request covers only full names.
-            let orders:BTreeSet<String>=said.iter().flat_map(|text|wording::orders(text)).collect();
-            let meant=named||!limits.negated&&!limits.narrowed&&!sign&&parts.iter().all(|word|orders.contains(word));
+            let orders:Vec<BTreeSet<String>>=said.iter().flat_map(|text|wording::orders(text)).collect();
+            let meant=named||!limits.negated&&!limits.narrowed&&!sign&&orders.iter().any(|part|parts.iter().all(|word|part.contains(word)));
             // Digits are pressed as often as a sum needs them, and pages turned as often as it takes.
             let counts=sign||moves||parts.iter().all(|word|word.chars().all(char::is_numeric)||COUNTING.contains(&word.as_str()));
             if *what==Do::Press&&pressed>0&&!counts&&!said_again(&intent,name,pressed){return Permit::Ask("this was already pressed for this request".into());}
             // Digits, signs and words that count, look or move around. Keeping what was done is
             // ordinary too, unless it goes to somebody else's site. "New note" is as ordinary as
             // the note that was asked for.
-            let harmless=sign||moves||parts.iter().all(|word|word.chars().all(char::is_numeric)||HARMLESS.contains(&word.as_str())||MOVING.contains(&word.as_str())
-                ||!public&&KEEPING.contains(&word.as_str())||!limits.negated&&!limits.narrowed&&orders.contains(word));
+            let usual=|word:&String|word.chars().all(char::is_numeric)||HARMLESS.contains(&word.as_str())||MOVING.contains(&word.as_str())||!public&&KEEPING.contains(&word.as_str());
+            // Words of the request count together, as one part of it said them.
+            let harmless=sign||moves||parts==["shuffle"]||parts.iter().all(usual)||!limits.negated&&!limits.narrowed&&orders.iter().any(|part|parts.iter().all(|word|usual(word)||part.contains(word)));
             if meant{return Permit::Go;}
             if element.sort==Sort::Link&&parts.first().is_some_and(|word|WEIGHTY.contains(&word.as_str())||DOING.contains(&word.as_str())){return Permit::Ask("you did not mention this, and it does something".into());}
             if limits.narrowed&&!moves{return Permit::Ask("you limited the task, and did not mention this".into());}
@@ -601,6 +718,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             // Where the browser is now is no text of the user's.
             if !current.is_empty()&&!known&&!own&&!(address&&!limits.narrowed&&own_words(&intent,text)){return Permit::Ask("this replaces text you did not mention".into());}
             if known&&!own&&!current.is_empty()&&wording::adds(&intent,name){return Permit::Ask("you asked to add, and this replaces what is there".into());}
+            if !current.is_empty()&&!blank(text)&&said.iter().rev().find(|text|wording::names(text,name)).is_some_and(|text|wording::only_clears(text,name)){return Permit::Ask("you asked to clear this, and this writes something else".into());}
             if !current.is_empty()&&blank(text)&&!clears{return Permit::Ask("this empties the field".into());}
             // On a public site a field can be read by its owner as it is typed.
             if foreign(text){return Permit::Ask("this text is not in your words, and the site can read it".into());}
@@ -608,7 +726,7 @@ fn decide(setting:&Setting<'_>,element:&Element,what:&Do)->Permit{
             Permit::Go
         }
         Do::Append(text)=>// The one place for text is where a new text goes, and what is there stays.
-            addition(known||own||current.is_empty()||only_field&&(wording::states(&intent,text.trim())||!limits.narrowed&&!limits.negated&&wording::orders_something(&intent)),foreign(text.trim())),
+            addition(known||own||current.is_empty()||only_field&&(wording::states(&intent,text.trim())||!limits.narrowed&&!limits.negated&&wording::orders_text(&intent)),foreign(text.trim())),
         Do::Swap(old,new)=>if !known&&!own&&!(only_field&&wording::states(&intent,old)){Permit::Ask("you did not mention this field".into())}
             else if blank(new)&&!clears{Permit::Ask("this removes text".into())}
             else if !new.is_empty()&&foreign(new){Permit::Ask("this text is not in your words, and the site can read it".into())}
@@ -908,8 +1026,9 @@ fn question(surface:&dyn Surface,screen:&[Element],steps:&[(Element,Do)],reason:
 }
 /// The result of a press is known only if it is on screen: a menu that opened, or a place
 /// or heading that now carries the name. Anything else that changed proves nothing.
-fn proven(element:&Element,what:&Do,before:&[Element],after:&[Element],place:&str)->bool{
-    let shown=||wording::names(place,&element.name)||after.iter().any(|now|now.sort==Sort::Text&&wording::names(shown_value(now).as_deref().unwrap_or(&now.name),&element.name)
+fn proven(element:&Element,what:&Do,before:&[Element],after:&[Element],from:&str,place:&str)->bool{
+    // A window that carried the name before says nothing new by it.
+    let shown=||wording::names(place,&element.name)&&!wording::names(from,&element.name)&&!bad_news(place)||after.iter().any(|now|now.sort==Sort::Text&&wording::names(shown_value(now).as_deref().unwrap_or(&now.name),&element.name)
         &&heading(shown_value(now).as_deref().unwrap_or(&now.name),&element.name)
         &&!before.iter().any(|old|old.value==now.value&&old.name==now.name));
     match what{Do::Press=>element.open.is_some()||matches!(element.sort,Sort::Item|Sort::Link)&&!element.name.is_empty()&&shown(),Do::Enter=>false,
@@ -917,8 +1036,16 @@ fn proven(element:&Element,what:&Do,before:&[Element],after:&[Element],place:&st
 }
 /// A title carries a name and little else. "Could not open Oslo" is about it, and no title.
 fn heading(text:&str,name:&str)->bool{
+    let (words,name)=(words_of(text),words_of(name));
+    // "Oslo", "Oslo - Cities", "City: Oslo", and not a sentence about it.
+    let apart=text.split([':','|','•']).flat_map(|part|part.split(" - ")).flat_map(|part|part.split(" – ")).any(|part|words_of(part)==name);
+    let ends=words.ends_with(&name);
+    words.len()<=name.len()+if apart{4}else if ends{3}else{1}&&!bad_news(text)
+}
+/// The text tells of something that went wrong, or is not there yet.
+fn bad_news(text:&str)->bool{
     let words=words_of(text);
-    words.len()<=words_of(name).len()+3&&!words.iter().any(|word|matches!(word.as_str(),"not"|"no"|"cannot"|"can't"|"couldn't"|"failed"|"failure"|"error"|"unable"|"missing"|"denied"|"invalid"|"unavailable"|"offline"|"loading"|"opening"|"open"))
+    words.iter().any(|word|["delet","remov","clos","expir","discard","cancel","block","reject","refus"].iter().any(|stem|word.starts_with(stem)))||words.iter().any(|word|matches!(word.as_str(),"not"|"no"|"cannot"|"can't"|"couldn't"|"failed"|"failure"|"error"|"unable"|"missing"|"denied"|"invalid"|"unavailable"|"offline"|"loading"|"opening"|"open"|"down"|"busy"|"was"|"gone"|"lost"|"empty"|"later"))
 }
 /// A command with a check mark, in a menu.
 fn from_menu(element:&Element)->bool{element.sort==Sort::Switch&&element.key.split('|').nth(1)==Some("50011")}
@@ -931,6 +1058,10 @@ impl Session{
     }
 }
 
+/// The words speak in this way of something that is on screen.
+fn speaks(text:&str,screen:&[Element],way:Way)->bool{
+    screen.iter().any(|element|!element.name.is_empty()&&wording::said(text,&element.name,&[],true,element.sort==Sort::Switch)==Some(way))
+}
 /// The words with everything that only makes them polite left out.
 fn bare(words:&str)->String{
     words.to_lowercase().replace(['\u{200c}','\u{200d}'],"").split(|c:char|c.is_whitespace()||matches!(c,','|'.'|'!'|'?')).filter(|word|!word.is_empty()&&!matches!(*word,
@@ -1125,8 +1256,12 @@ fn undo(surface:&mut dyn Surface,session:&mut Session,words:&str,heard:Instant,r
             Do::Choose(_)=>element.value.clone().filter(|value|!value.trim().is_empty()).map(Do::Choose),
             _=>None,
         };
-        // Choosing an entry or opening a menu changed nothing that has to be taken back.
-        if matches!(what,Do::Turn(_)) && element.sort==Sort::Item||*what==Do::Press&&element.open.is_some(){continue;}
+        // Opening a menu changed nothing that has to be taken back. An entry that was chosen stays so.
+        if matches!(what,Do::Turn(_))&&element.sort==Sort::Item{
+            if element.on==Some(false){cannot.push(format!("{name:?} is still selected"));}
+            continue;
+        }
+        if *what==Do::Press&&element.open.is_some(){continue;}
         let Some(restore)=restore else{cannot.push(format!("{} cannot be undone from here",describe(element,what)));continue;};
         // Moving to another window needs the same permission as using it.
         if !surface.revisit(element).or_else(|error|if error.is::<Closed>(){Ok(false)}else{Err(error)})?{cannot.push(format!("the window with {name:?} is no longer open"));continue;}
@@ -1265,9 +1400,11 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 Some(false)=>{
                     let sofar=said.join(". ");
                     if !screen.iter().any(|element|!element.name.is_empty()&&wording::heard(&text,&element.name)&&wording::heard(&sofar,&element.name)){disputes=true;disputed.append(&mut proposed);}
+                    // "Stop, Refresh is the wrong one" names it, and orders nothing.
+                    else if !wording::spoken_script(&text)&&!speaks(&text,&screen,Way::Ordered)&&!speaks(&text,&screen,Way::Excluded){replaced=Some(sofar);disputed.append(&mut proposed);}
                 }
                 // "Instead press Refresh", "forget it": older steps that these words do not repeat are in doubt.
-                None if wording::takes_back(&text)=>{
+                None if !wording::goes_on(&text,speaks(&text,&screen,Way::Ordered),speaks(&text,&screen,Way::Excluded))=>{
                     replaced=Some(said.join(". "));
                     disputed.append(&mut proposed);
                 }
@@ -1312,12 +1449,11 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 let element=&screen[at];
                 let mut hidden=None;
                 let private=element.private;
-                let value=element.value.clone().filter(|_|!private).map(|value|{
+                let value=element.value.clone().filter(|_|!private).map(|value|if element.sort==Sort::Field{value}else{masked(&value)}).map(|value|{
                     let most=if element.sort==Sort::Field{SHOWN_FIELD}else{SHOWN};
                     match excerpt(&value,most,sought.get(&element.key).map(String::as_str)){
                         Some((part,left))=>{cut.insert(at);hidden=Some(left);part}
-                        None if element.sort==Sort::Field=>value,
-                        None=>masked(&value),
+                        None=>value,
                     }
                 });
                 Shown{n:index+1,sort:element.sort,name:masked(&element.name),section:masked(&element.group),value,on:element.on,options:element.options.iter().filter(|_|!private).take(40).map(|option|masked(option)).collect(),open:element.open,hidden,private:private&&element.value.as_deref().is_some_and(|value|!value.is_empty())}
@@ -1397,7 +1533,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             }
             // Going back to a window that is already in use needs no new permission.
             // A program is opened because the words say so, not because its name occurs in them.
-            let told=meant.iter().any(|text|wording::said(text,name,&[],false,false)==Some(Way::Ordered)||wording::works_in(text,name)||wording::spoken_script(text)&&wording::heard(text,name));
+            let told=meant.iter().any(|text|wording::said(text,name,&[],false,false)==Some(Way::Ordered)&&wording::plainly(text,name,&[],Aim::Open)||wording::works_in(text,name)||wording::spoken_script(text)&&wording::heard(text,name));
             let covered=(surface.knows(name)||told&&!weighty(name))&&!wording::depends(&intent)&&!disputed.contains(name);
             if !covered&&!strict{
                 asked+=1;
@@ -1544,8 +1680,16 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 else{judge(surface,session,&Spoken{said:&meant,cut:&cut,written:&written,pressed:presses(log,&live)},&screen,&live,&what)};
             let unrepeated=match &what{Do::Set(text)|Do::Append(text)|Do::Swap(_,text)|Do::Choose(text)=>disputes&&said.last().is_some_and(|latest|!wording::heard_text(latest,text.trim())&&!moves_to(latest,&live.name)),
                 _=>disputes&&live.open.is_none()&&said.last().is_some_and(|latest|live.name.is_empty()||!wording::heard(latest,&live.name))};
-            let unrepeated=unrepeated||live.open.is_none()&&!live.name.is_empty()&&replaced.as_ref().is_some_and(|earlier|matches!(what,Do::Press|Do::Enter|Do::Turn(_))&&wording::heard(earlier,&live.name)
-                &&said.last().is_some_and(|latest|!wording::heard(latest,&live.name)));
+            let unrepeated=unrepeated||live.open.is_none()&&replaced.is_some()&&said.last().is_some_and(|latest|{
+                let again=!live.name.is_empty()&&match wording::said(latest,&live.name,&written,!matches!(what,Do::Press),live.sort==Sort::Switch){
+                    Some(Way::Ordered)=>match &what{Do::Turn(on)=>wording::plainly(latest,&live.name,&written,Aim::Turn(*on)),Do::Press=>wording::plainly(latest,&live.name,&written,Aim::Press),_=>true},
+                    _=>wording::spoken_script(latest)&&wording::heard(latest,&live.name)&&!wording::refusal(latest).is_some()&&!wording::takes_back(latest),
+                };
+                // "Make it friendlier" is about what Live wrote itself. A new value may stand by itself: "blue".
+                let revises=session.written.get(&live.key).is_some_and(|written|live.value.as_deref().is_some_and(|value|same_text(value,written)))&&matches!(what,Do::Set(_)|Do::Append(_)|Do::Swap(..))&&wording::orders_something(latest)&&wording::refusal(latest).is_none();
+                let valued=match &what{Do::Set(text)|Do::Append(text)|Do::Swap(_,text)|Do::Choose(text)=>wording::heard_text(latest,text.trim()),_=>false};
+                !again&&!revises&&!valued&&!moves_to(latest,&live.name)
+            });
             let permission=match permission{
                 Permit::Go if matches!(what,Do::Append(_))&&log.performed.iter().any(|(done,was)|done.key==live.key&&*was==what)&&!said_again(&said.join(" "),"",0)=>Permit::Ask("this was already added for this request".into()),
                 Permit::Go if disputed.contains(&shown)||unrepeated=>Permit::Ask("you just said something else, and this may be what you took back".into()),
@@ -1628,12 +1772,12 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             if first_in_reply{clock.to_action.push(observed.elapsed().as_micros());first_in_reply=false;}
             clock.first_action.get_or_insert_with(||clock.instruction.elapsed().as_micros());
             println!("{}",json!({"event":"live_doing","step":shown}));
-            let acting=Instant::now();
+            let (acting,from)=(Instant::now(),surface.place());
             let mut result=surface.act(&live,&what);
             cancel.check()?;
             let (mut after,mut seen)=watch(surface,&screen,&live,&what,cancel,&mut clock)?;
             // The page moved under it. The control still holds what it held, so nothing was done, and once more is safe.
-            if result.is_err()&&seen==Effect::NotYet&&!live.private&&!matches!(what,Do::Press|Do::Enter)&&!inbox::waiting(){
+            if result.as_ref().is_err_and(|error|!error.to_string().contains("uncertain"))&&seen==Effect::NotYet&&!live.private&&!matches!(what,Do::Press|Do::Enter)&&!inbox::waiting(){
                 if let Some(now)=after.iter().find(|now|same(now,&live)&&now.value==live.value&&now.on==live.on&&(now.value.is_some()||now.on.is_some())).cloned(){
                     result=surface.act(&now,&what);
                     cancel.check()?;
@@ -1642,10 +1786,10 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             }
             // The step itself reported a problem. Something else may have changed the screen,
             // so only a control that now holds exactly what was asked for proves it.
-            if result.is_err()&&matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..)){seen=Effect::NotYet;}
+            if result.is_err()&&(matches!(what,Do::Press|Do::Enter|Do::Append(_)|Do::Swap(..))||result.as_ref().is_err_and(|error|error.to_string().contains("not have taken"))){seen=Effect::NotYet;}
             println!("{}",json!({"event":"live_step","step":shown,"seen":seen==Effect::Seen,"act_ms":acting.elapsed().as_millis(),
                 "problem":result.as_ref().err().map(|error|error.to_string())}));
-            let proof=proven(&live,&what,&screen,&after,&surface.place())&&!live.key.contains("|picture|");
+            let proof=proven(&live,&what,&screen,&after,&from,&surface.place())&&!live.key.contains("|picture|");
             let live=Element{home:surface.place(),..live};
             let news:BTreeSet<String>=after.iter().filter(|now|!screen.iter().any(|old|old.key==now.key&&old.name==now.name&&old.value==now.value)).map(|now|now.key.clone()).collect();
             let moved=after.len()!=screen.len()||after.iter().zip(&screen).any(|(new,old)|new.key!=old.key);
@@ -1662,6 +1806,13 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 // It worked after all, so an earlier try of the same step is no longer open.
                 if matches!(what,Do::Set(_)|Do::Turn(_)|Do::Choose(_)){unclear.retain(|step|*step!=describe(&live,&what));log.attempted.retain(|(element,was)|!(same(element,&live)&&*was==what));}
                 log.performed.push((live,what));
+            }else if result.as_ref().is_err_and(|error|error.to_string().contains("typed in by hand")){
+                // The box holds what it held before.
+                objective.accept_unclear();
+                note=Some(format!("{:?} takes no text from here and can only be typed in by hand. Nothing was changed in it. Tell the user.",live.name));
+                history.push(format!("{shown}: not possible, this box can only be typed in by hand"));
+                repairs+=1;
+                break;
             }else{
                 // Never assumed done or undone. The next look decides.
                 objective.accept_unclear();
@@ -2135,7 +2286,10 @@ mod tests{
     #[test]
     fn secrets_in_titles_names_and_choices_are_masked(){
         for (text,sent) in [("Code 839201 - Sign in","Code (private) - Sign in"),("Your new password is river lamp","Your new password is (private)"),("PIN: 4821","PIN: (private)"),
-            ("Copy password river7","Copy password (private)"),("Use 839 201 to sign in","Use (private) (private) to sign in"),("Change password","Change password"),("Invoice 2026","Invoice 2026"),("Password settings","Password settings"),("Chapter 12: Rivers","Chapter 12: Rivers")]{
+            ("Copy password river7","Copy password (private)"),("Password=river7lamp","Password=(private)"),("Verification code A7K9QP","Verification code (private)"),("Recovery phrase apple river stone lamp","Recovery phrase (private)"),
+            ("river7lamp is your password","(private)"),("Visa 4111 1111 1111 1111","Visa (private)"),("మీ ధృవీకరణ కోడ్ 839201","మీ ధృవీకరణ కోడ్ (private)"),("Your code is 839201. Do not share it.","Your code is (private) Do not share it."),
+            // Ordinary text stays as it is.
+            ("Order code 48213","Order code 48213"),("12 MG Road, Hyderabad, PIN code 500081","12 MG Road, Hyderabad, PIN code 500081"),("Your password is too short","Your password is too short"),("Source code 2026.zip","Source code 2026.zip"),("Change password every 90 days","Change password every 90 days"),("Use 839 201 to sign in","Use (private) (private) to sign in"),("Change password","Change password"),("Invoice 2026","Invoice 2026"),("Password settings","Password settings"),("Chapter 12: Rivers","Chapter 12: Rivers")]{
             assert_eq!(masked(text),sent);
         }
         let mut screen=vec![Element{group:"Saved passwords".into(),..element(Sort::Item,"Mail","river lamp")},Element{group:"Files".into(),..element(Sort::Item,"Mail","12 KB")}];

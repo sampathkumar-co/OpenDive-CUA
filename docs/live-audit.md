@@ -96,3 +96,24 @@ N3 ("Never" as a value is read as a prohibition).
 The stop event at every moment tried (under 50 ms, nothing done afterwards); old, doubled and forged answers; real password controls;
 an invented API key; an edited list of allowed programs; the exact step that was refused; a model that only claims to be done;
 one engine for both modes; the same results in Careful mode as before Live in 337 comparison runs.
+
+## Second check of the fixes, 2026-12-26 (three fresh agents, commit `4c78c51`)
+
+Each finding came with a run that shows it. The lead repeated them on the fixed program. "Fixed" means that the same run now ends well.
+
+| ID | Weight | What could happen | State |
+|---|---|---|---|
+| R1 | serious | "Pause Backup", "Backup disable chey" turned the switch on, "Resume Backup" off | fixed, both toolkits |
+| R2 | serious | "Do nothing", "Refresh later", "turn it off" during a task: older steps went on | fixed, both toolkits |
+| R3 | serious | "The button next to Refresh", "remind me to press Refresh", "on Monday" pressed Refresh | fixed, both toolkits |
+| R4, R5 | serious | Any order allowed adding text to the only box; "Clear all", "Cut row" without a question | fixed, both toolkits |
+| W1, W2 | serious | A replacement damaged text with Unix or Mac line ends; long Windows Forms boxes were written in the middle | fixed: Notepad, forms, rich boxes |
+| W3 | serious | "Open Budget" wrote in "Budget holidays" or "Budget - old" | fixed: Notepad, Explorer |
+| W4 | serious | A step chosen for one browser tab was done in another | fixed: Chrome, Edge |
+| W5 | serious | The automatic Enter after a new name could press the default button of a form | fixed: list, tree |
+| T1, T2 | serious | "Done" for a pattern box that kept its old value; "Undone" with a selection left | fixed, T1 in Careful mode as well |
+| P1 | serious | Passwords and codes that the words around them give away were sent | fixed for the forms found |
+| R6 to R9, T3, P2, W6, C1 | medium | Mixed words, prices in small windows, headings, hidden order codes, minimised Calculator, silent changes in Careful mode | fixed |
+| R10 | medium | Needless questions | partly: 18 of 118 on the old list |
+| W7 | medium | The user's own window is taken over right after a press | partly: not after the step is over and the user typed or clicked. Not tried with a person |
+| W8, W9 | medium | Late windows are not followed; renaming while the user types elsewhere | open, reported truthfully |

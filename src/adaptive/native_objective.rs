@@ -1475,7 +1475,7 @@ impl WindowSurface{
     /// The same by title. That is chosen by whatever is open there, so an installed program of this name comes first.
     fn recall_title(&mut self,name:&str)->Result<Vec<(Window,u64)>>{
         let here=self.place.as_ref().map(|(window,_)|window.handle);
-        let found:Vec<_>=self.visited.iter().rev().filter(|(window,_,_)|Some(window.handle)!=here&&wording::names(&window.name,name)).map(|(window,epoch,_)|(window.clone(),*epoch)).collect();
+        let found:Vec<_>=self.visited.iter().rev().filter(|(window,_,_)|Some(window.handle)!=here&&(titled(window,name)||wording::names(&window.name,name))).map(|(window,epoch,_)|(window.clone(),*epoch)).collect();
         if found.is_empty()||crate::app_identity::query_valid(name).is_err(){return Ok(found);}
         let observed=self.run(&Action::DesktopAppCatalog{query:name.to_owned()})?;
         let apps:Vec<crate::app_identity::AppIdentity>=serde_json::from_value(observed["apps"].clone())?;
@@ -1509,7 +1509,7 @@ impl WindowSurface{
             // The user may open another window of the same program meanwhile. Only a dialog, or what
             // a step of Live brought up, is where the work goes on.
             // A second main window of the same kind comes up while the step is watched, if it opened it.
-            if !self.acted.is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(4)&&!(self.settled&&one.class==window.class))&&!popup(one)&&!crate::windows_apps::belongs(one.handle,window.handle){self.known.insert(one.handle);continue;}
+            if !self.acted.is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(4)&&!(self.settled&&(one.class==window.class||crate::windows_apps::idle_for()+std::time::Duration::from_millis(400)<at.elapsed())))&&!popup(one)&&!crate::windows_apps::belongs(one.handle,window.handle){self.known.insert(one.handle);continue;}
             // All Store programs share the process of their frames.
             if one.class=="ApplicationFrameWindow"{
                 let used=self.app.as_ref().map(|app|app.id.clone());
@@ -1626,7 +1626,9 @@ impl WindowSurface{
                 value=Some(if at<0.0{"more".into()}else{format!("{at:.1}% down")});
             }else if name.is_empty()&&matches!(target.role,50004|50030){name=if let Some(list)=outer.first().filter(|other|other.role==50003&&worded(&other.name)){list.name.clone()}else if row["focused"]==true&&outer.first().is_some_and(|other|matches!(other.role,50007|50008|50023|50024|50028|50029)){"Name being typed".into()}else if fields==1{"Document text".into()}else if worded(&target.automation_id){technical=true;target.automation_id.clone()}else{String::new()};}
             if name.is_empty()&&!matches!(sort,Sort::Text|Sort::Area|Sort::Field){self.nameless+=1;continue;}
-            let base=format!("{}|{}|{}|{group}|{name}",root.handle,target.role,target.automation_id);
+            // Another tab or page may look the same. The page that holds a control is part of what it is.
+            let page=outer.iter().rev().find(|other|other.role==50030).map(|page|format!("@{}",page.runtime.iter().map(i32::to_string).collect::<Vec<_>>().join("."))).unwrap_or_default();
+            let base=format!("{}|{}|{}|{group}{page}|{name}",root.handle,target.role,target.automation_id);
             let count=nth.entry(base.clone()).or_insert(0usize);*count+=1;
             let key=format!("{base}|{count}");
             let options=self.choices.get(&key).cloned().unwrap_or_default();
@@ -1776,7 +1778,7 @@ impl live::Surface for WindowSurface{
                     (Some(path),_)=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["image_path"].as_str()==Some(path.as_str())),
                     (None,Some(at))=>self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_ok_and(|identity|identity["app_id"].as_str()==Some(apps[at].app_id.as_str())),
                     // Not an application: part of the title of an open window.
-                    (None,None)=>wording::names(&window.name,name),
+                    (None,None)=>titled(window,name)||wording::names(&window.name,name),
                 }||window.class=="ApplicationFrameWindow"&&chosen.is_some_and(|at|apps[at].name==window.name)&&self.run(&Action::DesktopWindowIdentity{window:window.clone()}).is_err();
                 if fits{found.push(window.clone());}
             }
@@ -1817,6 +1819,8 @@ impl live::Surface for WindowSurface{
         while let Err(error)=self.look(){
             self.cancel.check()?;
             tries+=1;
+            // A Store program lets go of its frame while it is minimised.
+            if self.hosted.is_some()&&!error.is::<live::Closed>(){if let Some((window,epoch))=self.place.clone(){let _=self.turn_to(&window,Some(epoch));}}
             if tries>=4{return Err(error);}
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
@@ -1935,8 +1939,14 @@ impl live::Surface for WindowSurface{
 /// Whether the title says exactly this, apart from the kind of file, the program and the mark for unsaved changes.
 #[cfg(windows)]
 fn titled(window:&Window,name:&str)->bool{
-    let title=window.name.split(" - ").next().unwrap_or_default().trim().trim_matches('*').trim();
-    title.eq_ignore_ascii_case(name.trim())||title.rsplit_once('.').is_some_and(|(title,kind)|kind.len()<=5&&title.eq_ignore_ascii_case(name.trim()))
+    let name=name.trim();
+    let is=|title:&str|{let title=title.trim().trim_matches('*').trim();title.eq_ignore_ascii_case(name)||title.rsplit_once('.').is_some_and(|(title,kind)|kind.len()<=5&&!kind.contains(' ')&&title.eq_ignore_ascii_case(name))};
+    if is(&window.name){return true;}
+    let Some((title,program))=window.name.rsplit_once(" - ") else{return false;};
+    // A folder shows its name alone, or before "File Explorer". "Budget - old" is no "Budget".
+    if window.class=="CabinetWClass"&&!program.contains("Explorer"){return false;}
+    // Edge names the profile as well.
+    is(title)||program.contains("Edge")&&title.rsplit_once(" - ").is_some_and(|(title,_)|is(title))
 }
 #[cfg(windows)]
 fn popup(window:&Window)->bool{let class=window.class.to_lowercase();class.contains("popup")||class.contains("flyout")||class=="#32768"}

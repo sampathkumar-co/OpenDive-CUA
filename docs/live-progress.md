@@ -8,6 +8,20 @@ Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
 - **Phase 1 is built, phase 2 (the audit) is finished** (about 30 serious and 25 medium problems, `docs/live-audit.md`).
+- **Phase 3, round 3 (last): fixed on 2026-12-26**, after three more fresh agents attacked `4c78c51` (`docs/live-audit.md`, last part). Scripted model:
+  250 of 252 window cases in one crowded run, and both others passed alone four times (faults of the test: a trigger that was too early, and a
+  drop-down that closed without a change); 38 of 38 browser cases; four Careful web sets met their limits; all Rust, voice (35), bar (29), access (10), window (11), easy-start
+  and workbench (13) checks. Real Gemini 4 Live on `4c78c51`: 12 of 12 computer-spoken sentences.
+  - Asking: nothing speaking against a step is no longer enough, the words have to order it now (`wording::plainly`): a fitting verb, the right direction, the
+    name as its object. "Pause Backup" no longer turns it on, "the button next to Refresh", "remind me to", "on Monday" ask.
+  - Words said while a task runs put all older steps in doubt, unless they plainly go on. "Do nothing", "let me do it myself", "I changed my mind" stop.
+  - Text: files with Unix or old Mac line ends were damaged by a replacement (a fault of round 1), and long Windows Forms boxes were written in the middle. Both are right now.
+  - "Open Budget" also when the title shows the file ending, and never "Budget - old". A step chosen for one browser tab is not done in another.
+    Enter is pressed by itself only in a list's own name box. Minimising a Store program meanwhile no longer ends Live.
+  - Truth: a box that did not take the text is never "done", also in Careful mode; "Oslo was deleted" is no proof that Oslo opened; undo names a selection that stays.
+  - Private: passwords after "=" or without a mark, card numbers, keys, long messages, numbered boxes. Order and error codes and postal addresses are sent.
+  - Left: a window that opens later than 4 s after a press is not followed; renaming in Explorer while the user types elsewhere is not certain; `MenuStrip` menus
+    are not seen; needless questions 18 of 118 (16 before).
 - **Continued on 2026-12-26.** Known problems fixed, each tried in two kinds of program. 231 of 231 window cases, 38 of 38 browser cases,
   177 of 177 Careful web cases, all Rust tests (scripted model). Fresh agents check this version next, then phase 4, 5 and the finish.
   - A second window of the same program that the user opens is no longer taken over: with two Calculators, both digits now go to the first.
