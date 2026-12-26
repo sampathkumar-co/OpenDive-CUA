@@ -36,7 +36,7 @@ class Notepad:
         self.user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         self.user.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
         self.user.SendMessageW.restype = ctypes.c_ssize_t
-        name = f"note-{uuid4().hex[:8]}"
+        name = self.name = f"note-{uuid4().hex[:8]}"
         source = folder / f"{name}.txt"
         source.write_text(text, encoding="utf-8")
         self.process = subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32" / "notepad.exe"), str(source)])
@@ -76,7 +76,12 @@ class WithNotepad:
         text = self.notepad.text()
         if text != self.case["window"]["text"]:
             self.page_events.append(["Document text", text])
-        return super().score(exit_code, timed_out)
+        row = super().score(exit_code, timed_out)
+        if self.notepad.user.FindWindowExW(self.notepad.handle, None, "NotepadTextBox", None):
+            # Notepad of Windows 11 would bring the tab of this test back the next time it is opened.
+            from live_real import close_tabs
+            close_tabs(self.notepad.handle, "^" + self.notepad.name + r"\.txt")
+        return row
 
 
 class LivePlanner:
@@ -97,7 +102,7 @@ class LivePlanner:
     def materialize(turn, query):
         def number(ref):
             name, _, section = ref.partition("@")
-            rows = [row["n"] for row in query["screen"] if name in (row["name"], row.get("value")) and (not section or row.get("section") == section)]
+            rows = [row["n"] for row in query["screen"] if name.lower() in (row["name"].lower(), str(row.get("value") or "").lower()) and (not section or row.get("section") == section)]
             # A caption can read the same as the control it belongs to.
             usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
             return (usable or rows or [64])[0]
@@ -275,6 +280,8 @@ def main():
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=90)
     args = parser.parse_args()
+    if args.place == "notepad" and os.name == "nt" and "notepad.exe" in subprocess.run(["tasklist.exe", "/FI", "IMAGENAME eq notepad.exe", "/NH"], capture_output=True, text=True).stdout.lower():
+        raise SystemExit("Notepad is open. The tests would end up in its window. Close it first.")
     raw = args.cases.read_bytes()
     ledger = json.loads(raw)
     binary, rows, pairs = args.binary.resolve(), [], []

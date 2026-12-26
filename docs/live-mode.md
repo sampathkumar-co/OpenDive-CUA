@@ -13,6 +13,9 @@ actions, does them, looks again and continues. Careful mode is unchanged and sta
 Both use the same brokers, target checks, step verification, cancellation and model budgets.
 Live has no code for any particular application.
 
+Once you have allowed Live, it connects to the chosen model during its first look, so that the first answer comes sooner.
+That carries no key, none of your words and nothing from the screen.
+
 ## What Live asks about
 
 **Once for each program: "Start Live here?"** Nothing a program shows is sent anywhere before the answer.

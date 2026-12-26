@@ -61,13 +61,21 @@ $A=[Windows.Automation.AutomationElement]; $w=$A::FromHandle([IntPtr][int64]$env
 function Get-Tabs{ @($w.FindAll('Descendants',(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem)))|Where-Object{$_.Current.Name -match $env:TABS}) }
 function Get-One($root,$prop,$value){ $root.FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition($prop,$value))) }
 for($n=0;$n -lt 60;$n++){ try{
- $left=Get-Tabs; if(!$left){Start-Sleep -Milliseconds 400; $left=Get-Tabs}; if(!$left){break}; $tab=$left[0]
+ $left=@(Get-Tabs); if(!$left){Start-Sleep -Milliseconds 400; $left=@(Get-Tabs)}; if(!$left){break}; $tab=$left[0]
  $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 150
- (Get-One $tab $A::AutomationIdProperty 'CloseButton').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300
+ $close=Get-One $tab $A::AutomationIdProperty 'CloseButton'
+ if(!$close){
+  # Newer versions show that button to the mouse only. Their File menu closes the tab in front, so that one has to be ours.
+  for($k=0;$k -lt 20;$k++){ if($tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected -and $tab.Current.Name -match $env:TABS){break}; Start-Sleep -Milliseconds 100 }
+  if($k -eq 20){break}
+  (Get-One $w $A::AutomationIdProperty 'File').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+  for($k=0;$k -lt 20 -and !$close;$k++){ Start-Sleep -Milliseconds 100; $close=Get-One $w $A::NameProperty 'Close tab' }
+ }
+ $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300
  $no=Get-One $w $A::AutomationIdProperty 'SecondaryButton'
  if($no -and $no.Current.Name -match "Don.t save"){$no.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 250}
  # It takes Notepad up to a second or so to take a tab away.
- for($k=0;$k -lt 25;$k++){ $now=Get-Tabs; if($now.Count -lt $left.Count -and ($now -or $k -gt 5)){"closed";break}; Start-Sleep -Milliseconds 100 }
+ for($k=0;$k -lt 25;$k++){ $now=@(Get-Tabs); if($now.Count -lt $left.Count -and ($now -or $k -gt 5)){"closed";break}; Start-Sleep -Milliseconds 100 }
  }catch{break} }
 """
 

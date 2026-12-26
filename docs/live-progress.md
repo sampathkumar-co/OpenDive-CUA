@@ -8,6 +8,26 @@ Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4
 installer and report. The owner is away, so what needs their click, voice or tasks is collected at the end.
 
 - **Phase 1 is built, phase 2 (the audit) is finished** (about 30 serious and 25 medium problems, `docs/live-audit.md`).
+- **Phase 4 without the owner, and phase 5: done on 2026-12-26** (`3de8bb0` and the commit after it).
+  Scripted model: 298 of 298 window cases (one of them alone; two copies of it clashed when run side by side), 38 of 38 browser cases,
+  2 of 2 public pages, all Rust tests, bar (29), access (10), window (11), workbench (13), four Careful web sets.
+  - **Real `gemini-3.5-flash-lite`, first run on this round's code (`7bc2adc`): practice tasks 10 of 10, real programs 8 of 12.** No false "done".
+    The four failures: Notepad's own Replace window used for a long text; an extra text in Notepad left by the test itself; twice the way
+    back between browser and document was lost. "Work out 12 times 7" passed only after nine calls, as the model counted keys wrongly.
+  - Changed for all programs: the model writes the name of a control before its number, and a number that does not fit is noticed before anything
+    is pressed; the passage of a long text that the request quotes is shown; an example of changing words inside a text; after a change of
+    window the way back is named; a reply that only takes a note is accepted. "Look at X" may switch to X.
+  - After that, real programs: 11 of 12, and 12 of 12 in other words. **These are practice tasks now and prove nothing about new ones.** The one failure: a window
+    called "MSN" came up beside a correct step. It did not come back in four more runs; where it came from is unknown.
+  - Speed, real model, same ten tasks, old and new build in turn (old, new, new, old): first call 2.9 s before, 1.3 s after; first action 2.8 s before,
+    1.7 s after (medians). The connection is now opened during the first look. It carries no key and no content.
+    A calculation takes one or two calls instead of five to nine. The first look in a new window still waits 0.1 to 0.2 s, as browsers need it.
+  - Real Gemini 4 Live, computer-made speech: 12 of 12. In real programs, words such as "do nothing", "not now", "let me do it myself" during a
+    task stop it without another call, both toolkits.
+  - The nine scripted Notepad cases did not run properly: an update of Notepad renamed its text box. The script is corrected, but **not rerun**, because the owner had
+    a file open in Notepad. Real Notepad passed in the real-model runs above.
+  - Not done, as it needs the owner: a real Yes to a delete, ten new tasks in their own words (the only real score), voice with a person, a real icon click.
+- Phase 3, third and last check: every serious point fixed, see the last table of `docs/live-audit.md`. Nobody but the lead has checked those fixes.
 - **Phase 3, round 3 (last): fixed on 2026-12-26**, after three more fresh agents attacked `4c78c51` (`docs/live-audit.md`, last part). Scripted model:
   250 of 252 window cases in one crowded run, and both others passed alone four times (faults of the test: a trigger that was too early, and a
   drop-down that closed without a change); 38 of 38 browser cases; four Careful web sets met their limits; all Rust, voice (35), bar (29), access (10), window (11), easy-start

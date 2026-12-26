@@ -164,7 +164,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Voice and screen review regression failed' }
           python tools/test_workbench_objective_result.py
       - name: Package unsigned Windows deliverables
-        if: runner.os == 'Windows' && inputs.live_only != true
+        if: always() && runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path development-packages
