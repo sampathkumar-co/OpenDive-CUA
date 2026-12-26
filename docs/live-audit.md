@@ -9,6 +9,8 @@ first version of the rules for asking still took any mention of a name for permi
 those. What is fixed and what is left is kept in `docs/live-progress.md`. The table below is the audit as it was found.
 The 155 window cases that passed before this audit did not show any of these problems.
 
+A later list of 163 findings by another reviewer is sorted in `docs/live-progress.md` (2026-12-26).
+
 ## Serious, confirmed
 
 | ID | What can happen | Cause |

@@ -47,6 +47,7 @@ def embedded_main():
                             sys.argv[1],transport=sys.argv[2],shared_browser=shared,shared_proxy=proxy,stateless=stateless)
                         # The host bounds each plan; this bounds one session.
                         active.max_steps=steps
+                        active.gentle=sys.argv[3].startswith("live")
                         active.__enter__()
                         setup_us=(time.perf_counter_ns()-started)//1000
                     if frame["task"]!=task or frame["sequence"]!=seq+1 or seq>=steps:

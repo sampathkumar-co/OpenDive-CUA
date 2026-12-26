@@ -136,6 +136,18 @@ pub fn graph()->Result<serde_json::Value>{
     Ok(json!({"verified":true,"adapter":"win32_window_graph","windows":windows,"processes":processes,"unresolved_pids":unresolved,"snapshot_stable":stable,"graph_complete":stable&&unresolved.is_empty(),"authorization":"observation_only","observation_us":started.elapsed().as_micros()}))
 }
 
+ /// After a change: still the same window, whatever its title says by now. Many programs
+ /// mark unsaved changes there.
+ pub(crate) fn same_root(expected:&Window)->Result<Window>{
+     ensure!(expected.handle<=usize::MAX as u64,"invalid root handle");
+     let h=expected.handle as usize as Hwnd;
+     ensure!(unsafe{IsWindow(h)!=0&&GetAncestor(h,2)==h&&IsWindowVisible(h)!=0},"stale or non-root window");
+     let mut ctx=Context{snapshot:Snapshot{windows:Vec::with_capacity(1),truncated:false},unstable:false};
+     unsafe{collect(h,&mut ctx as *mut Context as isize);}
+     ensure!(!ctx.unstable&&!ctx.snapshot.truncated,"approved root identity changed");
+     let now=ctx.snapshot.windows.pop().filter(|now|now.handle==expected.handle&&now.pid==expected.pid&&now.class==expected.class);
+     now.ok_or_else(||anyhow::anyhow!("approved root identity changed"))
+ }
  // Revalidate a previously selected exact root without depending on unrelated
  // desktop windows. Initial inventories still reject incomplete selection.
  pub(crate) fn revalidate_root(expected:&Window)->Result<()>{

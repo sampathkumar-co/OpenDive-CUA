@@ -168,7 +168,7 @@ impl Profile {
         }
         ensure!(
             (250..=60_000).contains(&self.timeout_ms),
-            "vision timeout must be 250Ã¢â‚¬â€œ60000 ms"
+            "vision timeout must be 250 to 60000 ms"
         );
         ensure!(
             self.max_image_side.is_none_or(|n| (64..=4096).contains(&n)),
@@ -251,7 +251,7 @@ impl Profile {
     fn payload(&self, query: &str, image: &Image) -> Result<Value> {
         self.validate()?;
         crate::visual_model::validate_query(query)?;
-        image.validate()?;
+        image.sendable()?;
         let data_url = format!("data:image/png;base64,{}", image.png_base64);
         let body = match self.provider {
             Provider::Openai => {

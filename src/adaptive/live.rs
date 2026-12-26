@@ -51,6 +51,16 @@ pub(super) struct Element{
     pub(super) tab:bool,
     /// The place where it was used.
     pub(super) home:String,
+    /// Which element it was and what stood around it, where a name and a place can pass to another one.
+    pub(super) mark:String,
+}
+impl Element{
+    /// Still what was looked at: the same surroundings, and the same element or an unchanged page.
+    fn stands(&self,before:&Element)->bool{
+        let parts=|mark:&str|mark.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let (now,was)=(parts(&self.mark),parts(&before.mark));
+        now==was||now.len()==3&&was.len()==3&&now[1]==was[1]&&(now[0]==was[0]||now[2]==was[2])
+    }
 }
 
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -607,7 +617,7 @@ impl<'a> Setting<'a>{fn plain(said:&'a [String])->Self{Self{said,written:&[],pub
 
 #[cfg(test)]
 pub(super) fn plain_element(sort:Sort,name:&str,value:&str)->Element{
-    Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new()}
+    Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new(),mark:String::new()}
 }
 #[cfg(test)]
 pub(super) fn for_tests(said:&[&str],element:&Element,what:&Do,around:&Around,serious:bool,asks:bool)->Permit{
@@ -1848,6 +1858,8 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             let Some(live)=screen.iter().find(|element|same(element,&target)).cloned() else{
                 note=Some(format!("The control for \"{shown}\" is no longer there."));break;
             };
+            // The same name in the same place can belong to something else by now.
+            if !live.stands(&target){note=Some(format!("The page around \"{shown}\" changed before it was used. Nothing was done. Look again."));repairs+=1;break;}
             // Use the choice as the list spells it.
             let what=match what{Do::Choose(text)=>Do::Choose(live.options.iter().find(|option|**option==text).or_else(||live.options.iter().find(|option|option.eq_ignore_ascii_case(&text))).cloned().unwrap_or(text)),other=>other};
             if let Do::Swap(old,new)=&what{
@@ -1969,7 +1981,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             }
             if inbox::waiting(){break;}
             cancel.check()?;
-            let Some(live)=screen.iter().find(|element|same(element,&live)&&element.value==live.value&&element.on==live.on).cloned() else{
+            let Some(live)=screen.iter().find(|element|same(element,&live)&&element.value==live.value&&element.on==live.on&&element.stands(&live)).cloned() else{
                 note=Some(format!("The control for \"{shown}\" changed before it was used."));break;
             };
             // What a yes cannot cover: words that forbid this, and a window that is not allowed.
@@ -1985,7 +1997,7 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
             cancel.check()?;
             let (mut after,mut seen)=watch(surface,&screen,&live,&what,cancel,&mut clock)?;
             // The page moved under it. The control still holds what it held, so nothing was done, and once more is safe.
-            if result.as_ref().is_err_and(|error|!error.to_string().contains("uncertain"))&&seen==Effect::NotYet&&!live.private&&!matches!(what,Do::Press|Do::Enter)&&!inbox::waiting(){
+            if result.as_ref().is_err_and(|error|!error.to_string().contains("uncertain")&&!error.to_string().contains(NOT_DONE))&&seen==Effect::NotYet&&!live.private&&!matches!(what,Do::Press|Do::Enter)&&!inbox::waiting(){
                 if let Some(now)=after.iter().find(|now|same(now,&live)&&now.value==live.value&&now.on==live.on&&(now.value.is_some()||now.on.is_some())).cloned(){
                     result=surface.act(&now,&what);
                     cancel.check()?;
@@ -2023,6 +2035,12 @@ fn attempt(surface:&mut dyn Surface,session:&mut Session,first:String,heard:Inst
                 let short=result.as_ref().is_err_and(|error|error.to_string().contains("shorter text"));
                 note=Some(if short{format!("{:?} takes only a shorter text. Nothing was changed in it. Tell the user.",live.name)}else{format!("{:?} takes no text from here and can only be typed in by hand. Nothing was changed in it. Tell the user.",live.name)});
                 history.push(format!("{shown}: not possible, {}",if short{"this box takes only a shorter text"}else{"this box can only be typed in by hand"}));
+                repairs+=1;
+                break;
+            }else if let Some(error)=result.as_ref().err().filter(|error|error.to_string().contains(NOT_DONE)){
+                // What was meant may be somewhere else now, so it is found anew.
+                objective.accept_unclear();
+                note=Some(format!("\"{shown}\": {error}. Nothing was changed. Look at the screen again before you decide."));
                 repairs+=1;
                 break;
             }else{
@@ -2190,6 +2208,8 @@ fn pick(screen:&[Element],intent:&str)->Vec<usize>{
     order
 }
 
+/// A step that was refused before anything happened.
+const NOT_DONE:&str="it was not done";
 pub(super) struct PageSurface<'p,'d>{label:String,public:bool,terms:Vec<String>,page:&'p mut Page<'d>,controls:Vec<BrowserControl>}
 impl Surface for PageSurface<'_,'_>{
     fn place(&self)->String{self.label.clone()}
@@ -2203,7 +2223,7 @@ impl Surface for PageSurface<'_,'_>{
             let shown=|option:&str|control.option_text(option).unwrap_or(option).to_owned();
             Element{key:control.selector.clone(),at,sort,name:control.label.clone(),group:control.group.clone(),
                 value:match sort{Sort::Text=>Some(control.text.clone()),Sort::Field=>control.value.clone(),Sort::Choice=>control.value.as_deref().map(shown),_=>None},
-                on:control.checked,options:control.options.iter().map(|option|shown(option)).collect(),open:None,partial:false,twin:false,technical:false,private:false,web:self.public,tab:false,home:String::new()}
+                on:control.checked,options:control.options.iter().map(|option|shown(option)).collect(),open:None,partial:false,twin:false,technical:false,private:false,web:self.public,tab:false,home:String::new(),mark:control.mark.clone()}
         }).collect())
     }
     fn act(&mut self,element:&Element,what:&Do)->Result<()>{
@@ -2219,6 +2239,9 @@ impl Surface for PageSurface<'_,'_>{
             Do::Enter=>anyhow::bail!("Enter is not pressed on pages; use the button beside the field"),
         };
         let reply=(self.page.dispatch)(&action)?;
+        // The session goes on after either. The first means that nothing was done.
+        if let Some(reason)=reply["refused"].as_str(){anyhow::bail!("{NOT_DONE}: {reason}");}
+        if let Some(reason)=reply["uncertain"].as_str(){anyhow::bail!("the page reported a problem, the outcome is uncertain: {reason}");}
         if let (Do::Press,Some(url),Some(title))=(what,reply["url"].as_str(),reply["title"].as_str()){self.page.location=Some((url.to_owned(),title.to_owned()));}
         Ok(())
     }
@@ -2383,7 +2406,7 @@ impl Surface for LazyPage<'_,'_>{
 mod tests{
     use super::*;
     fn element(sort:Sort,name:&str,value:&str)->Element{
-        Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new()}
+        Element{key:name.to_owned(),at:0,sort,name:name.to_owned(),group:String::new(),value:Some(value.to_owned()),on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new(),mark:String::new()}
     }
     fn ask(said:&str,element:&Element,what:Do,public:bool)->Permit{judge(&[said.to_owned()],element,&what,public,false)}
     fn judge(said:&[String],element:&Element,what:&Do,public:bool,truncated:bool)->Permit{

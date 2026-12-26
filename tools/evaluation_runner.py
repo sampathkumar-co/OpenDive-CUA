@@ -81,6 +81,17 @@ public static class Fixture {
                 var box = new TextBox { Left = 160, Top = top, Width = 260, Text = value, AccessibleName = label };
                 box.TextChanged += (sender, e) => Report(label, box.Text);
                 form.Controls.Add(box);
+            } else if (args[i] == "marks") {
+                // The title shows that something was changed, as many editors do.
+                foreach (Control other in form.Controls) if (other is TextBox) other.TextChanged += (sender, e) => { if (!form.Text.StartsWith(value)) form.Text = value + form.Text; };
+            } else if (args[i] == "many") {
+                // Many equal fields: how many, how long and of which letter.
+                string[] part = value.Split(';');
+                var many = new Control[int.Parse(part[0])];
+                for (int n = 0; n < many.Length; n++) many[n] = int.Parse(part[1]) == 0
+                    ? (Control)new Label { Left = 15 + n % 40 * 11, Top = top + n / 40 * 14, Width = 10, Height = 12, Text = "x" }
+                    : new TextBox { Left = 15 + n % 20 * 22, Top = top + n / 20 * 22, Width = 20, Text = new string(part[2][0], int.Parse(part[1])), AccessibleName = label + " " + (n + 1) };
+                form.Controls.AddRange(many);
             } else if (args[i] == "checkbox") {
                 var box = new CheckBox { Left = 15, Top = top, Width = 300, Text = label, Checked = value == "true" };
                 box.CheckedChanged += (sender, e) => Report(label, box.Checked ? "true" : "false");
@@ -252,6 +263,7 @@ public static class Fixture {
         rows.Children.Add(row);
     }
     static void Shown(string text) { if (text != "" && state != null) { state.Text = text; } }
+    static UIElement Named(Control box, string name) { AutomationProperties.SetName(box, name); return box; }
     [STAThread]
     public static void Main(string[] args) {
         log = args[1];
@@ -271,6 +283,15 @@ public static class Fixture {
                     Report(label, many ? now.Length + " lines: " + string.Join("|", Array.FindAll(now, line => Array.IndexOf(first, line + "\r") < 0 && Array.IndexOf(first, line) < 0)) : box.Text);
                 };
                 Row(rows, label, box);
+            } else if (args[i] == "marks") {
+                rows.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((sender, e) => { var top = Window.GetWindow(rows); if (top != null && !top.Title.StartsWith(value)) top.Title = value + top.Title; }));
+            } else if (args[i] == "many") {
+                string[] part = value.Split(';');
+                var wrap = new WrapPanel();
+                for (int n = 0; n < int.Parse(part[0]); n++) wrap.Children.Add(int.Parse(part[1]) == 0
+                    ? (UIElement)new TextBlock { Text = "x", Width = 10 }
+                    : Named(new TextBox { Width = 20, Text = new string(part[2][0], int.Parse(part[1])) }, label + " " + (n + 1)));
+                rows.Children.Add(wrap);
             } else if (args[i] == "checkbox") {
                 var box = new CheckBox { Content = label, IsChecked = value == "true", Margin = new Thickness(8) };
                 box.Checked += (sender, e) => Report(label, "true");

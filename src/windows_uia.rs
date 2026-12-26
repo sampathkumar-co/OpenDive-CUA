@@ -104,12 +104,15 @@ pub fn change_verified(t:&UiaTarget,op:i32,expected:&str,value:&str,postconditio
     let old=wide(expected);let new=wide(value);let after=wide(postcondition);let mut dispatch=0;let mut prepare=0;let mut verify=0;let mut post_target=empty();
     let mut edit_route=0;
     check(unsafe{od_uia_change(hwnd(t.root.handle)? as usize,t.root.pid,&n,op,old.as_ptr(),new.as_ptr(),after.as_ptr(),witness.as_ref().map_or(std::ptr::null(),|w|w as *const Node),&mut dispatch,&mut prepare,&mut verify,&mut post_target,&mut edit_route)})?;
-    scope_check(&t.root,t.hosted.as_ref())?;ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
+    // The change is made. Only another window, not another title, makes it doubtful.
+    let hosted=t.hosted.as_ref().map(crate::windows_hosted::same).transpose()?;
+    let root=match &hosted{Some(scope)=>scope.child.clone(),None=>crate::windows_discovery::same_root(&t.root)?};
+    ensure!(unsafe{WaitForSingleObject(p.as_raw_handle(),0)}==258,"UIA target exited; outcome uncertain");
     let mut result=json!({"verified":true,"adapter":"native_uia","dispatch_us":dispatch,"prepare_us":prepare,"verify_us":verify,"value":postcondition});
     if edit_route==2{result["dispatch_route"]=json!("win32_auto_button");}
     if op==1{result["dispatch_route"]=json!(if edit_route==1{"win32_edit"}else{"uia_value"});}
     if op==5||op==6||(op!=3&&t.tree_path.is_some()){
-        let next=post_selector(t,&post_target)?;
+        let next=UiaTarget{root,hosted,..post_selector(t,&post_target)?};
         result["post_target"]=serde_json::to_value(next)?;
     }
     Ok(result)

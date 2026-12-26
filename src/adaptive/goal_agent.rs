@@ -1828,7 +1828,7 @@ mod tests{
     fn goal_uses_new_selector_only_for_a_unique_compatible_label(){
         let goal=FieldGoal::Select{label:"Priority".into(),value:"High".into()};
         let control=BrowserControl{selector:"dom_id:new".into(),kind:ControlKind::Select,label:"Priority".into(),
-            text:String::new(),options:vec!["H".into()],checked:None,option_labels:vec!["High".into()],group:"Billing".into(),twins:None,more_options:None,value:None,format:String::new()};
+            text:String::new(),options:vec!["H".into()],checked:None,option_labels:vec!["High".into()],group:"Billing".into(),twins:None,more_options:None,value:None,format:String::new(),mark:String::new()};
         let intent="Set Priority to High";
         assert_eq!(goal.resolve(std::slice::from_ref(&control),intent).unwrap().selector,"dom_id:new");
         assert_eq!(goal.act(std::slice::from_ref(&control),intent).unwrap().value,Some("High"));

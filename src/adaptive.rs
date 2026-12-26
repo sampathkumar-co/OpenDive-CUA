@@ -220,6 +220,8 @@ struct BrowserControl{
     #[serde(default,skip_serializing_if="Option::is_none")] value:Option<String>,
     /// The input type, where a page accepts only one written form.
     #[serde(default,skip_serializing_if="String::is_empty")] format:String,
+    /// Which element it was and what stood around it, for Live only.
+    #[serde(default,skip_serializing_if="String::is_empty")] mark:String,
 }
 impl BrowserControl{
     /// The value to send for an option named by its value or by its shown text.

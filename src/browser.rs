@@ -594,7 +594,7 @@ exec(compile(source,'<opendive-embedded-browser>','exec'),globals())
         ensure!(reply["ok"].as_bool()==Some(true),"browser action failed; no replay: {}",reply["error"]);
         #[cfg(windows)] ensure!(child.1.as_ref().context("missing browser job")?.contains_pid(*worker_pid)?,"browser worker left supervised job");
         #[cfg(target_os="linux")] ensure!(child.0.id()==*worker_pid,"browser worker identity mismatch");
-        ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&reply["observation"]["verified"].as_bool()==Some(true),"worker identity or verification mismatch");
+        ensure!(reply["worker_pid"].as_u64()==Some(*worker_pid as u64)&&reply["task"].as_u64()==Some(task_index as u64+1)&&reply["sequence"].as_u64()==Some(index as u64+1)&&reply["context_closed"].as_bool()==Some(last)&&(reply["observation"]["verified"].as_bool()==Some(true)||display.starts_with("live")&&["refused","uncertain"].iter().any(|kind|reply["observation"][kind].is_string())),"worker identity or verification mismatch");
         if let Some(g)=public{
             let current=reply["observation"]["current_url"].as_str().context("missing public URL")?;
             ensure!(current=="about:blank"||g.urls.iter().any(|u|u==current),"unapproved public URL");

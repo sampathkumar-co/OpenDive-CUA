@@ -2,6 +2,41 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: 163 findings of another reviewer, sorted and fixed for Live
+
+The list was made by reading an older version (`2a9f76d`, before Live existed). Each finding was sorted by whether Live uses the code at all.
+
+| Group | Number | What was done |
+|---|---|---|
+| Live, or code that Live runs on | 27 | fixed: F4, F10, F11, F12, F13, F15, F16, F17, F19, F24, F25, F34, F39, F42, F43, F52, F53, F55, F59, F60, F69, F88, F91, F101, F114, F118, F163 |
+| Fixed before | 7 | F2, F41, F68, F79, F89, F90, F92 |
+| Cannot do harm in Live | 2 | F84, F113 |
+| Old phases only | 127 | listed here, not checked one by one and not fixed, as this code may be removed: F1, F3, F5, F6, F7, F8, F9, F14, F18, F20, F21, F22, F23, F26, F27, F28, F29, F30, F31, F32, F33, F35, F36, F37, F38, F40, F44, F45, F46, F47, F48, F49, F50, F51, F54, F56, F57, F58, F61, F62, F63, F64, F65, F66, F67, F70, F71, F72, F73, F74, F75, F76, F77, F78, F80, F81, F82, F83, F85, F86, F87, F93, F94, F95, F96, F97, F98, F99, F100, F102, F103, F104, F105, F106, F107, F108, F109, F110, F111, F112, F115, F116, F117, F119, F120, F121, F122, F123, F124, F125, F126, F127, F128, F129, F130, F131, F132, F133, F134, F135, F136, F137, F138, F139, F140, F141, F142, F143, F144, F145, F146, F147, F148, F149, F150, F151, F152, F153, F154, F155, F156, F157, F158, F159, F160, F161, F162 |
+
+What was fixed, by kind:
+- **The page changed while the model was thinking** (serious, seen in a real browser before the fix): another button or field in the same place was used.
+  Now a control must be the same one with the same words around it, and the same check is made again right before the step. If not, nothing is done and Live looks again.
+- **One failed step ended the whole session on a page**: a step that was refused, or whose result is uncertain, is now noted and Live goes on. A press that leads to a
+  site it must not go to still ends the session.
+- **Page fields**: check boxes written in capitals, lists with two options of one value, editors with several lines.
+- **Windows**: a title that changes with the text ("*Notes"), windows with very much text, windows with hundreds of parts, windows full of photos.
+  A picture that is sent to a model has the same size limit as before, so a whole window full of photos is searched only on this computer.
+- **Voice**: words heard before a mute are not used after it, silence counts from the end of a mute, a microphone that does not close no longer keeps the session half open,
+  only the latest whole proposal and the latest question count, an answer that was cut off says so.
+- **App and settings**: clear messages for wrong vision settings, page addresses without a port and drafts that cannot be used; the text beside Approve stays; a space in the vision
+  settings no longer hides a saved key; the token count works without a total; learned routes are written before old ones go; links in the package's README.
+
+Tests: 16 new scripted cases and 8 new voice and app tests. The old program fails 9 of the 16, with a wrong step in three of them; the other seven keep what already worked. On the fixed code: 48 of 48 page cases, 336 of 336 window
+cases, all Rust tests with and without the model part, voice 43, bar 29, access 10, window 11, workbench 13. **All with a scripted model. No real model, microphone or
+public site was used.** The window cases ran on the build before the last change, which touched only the page script.
+Not run here: `test_site_session.py` (no working openssl) and `test_selective_perception.py` (a Python part is missing).
+Without a test of their own: the window full of hundreds of parts passed before the fix too, and the token count, the address check and the README links were only read or packaged.
+
+The online check of `74cda5b` failed because one test expects a question about the network, and a build without the model part refuses earlier. Nothing was sent. The test now knows both.
+
+Tests changed on purpose when Live began to ask by risk (`0fd6926`, `74cda5b`): `menu-limited-forms` and `menu-limited-wpf` (opening a menu is no longer asked), showing a "Format" menu
+under "change only the Note", two entries that look alike, and setting "Volume" when that was asked for.
+
 ## 2026-12-26: first score on ten unseen benchmark tasks: 1 of 10
 
 Tasks from Windows Agent Arena (`eb220c4`), code `5ede971`, real `gemini-3.5-flash-lite`, one run each, no code change, no rerun. **Not an official score**:

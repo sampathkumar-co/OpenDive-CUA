@@ -1535,7 +1535,7 @@ impl WindowSurface{
         for Pictured{handle,words,outcome,..} in &self.pictured{
             if *handle!=front.handle||self.spots.iter().any(|spot|spot.element.sort!=live::Sort::Text&&spot.element.name.eq_ignore_ascii_case(words)){continue;}
             self.spots.push(Spot{element:live::Element{key:format!("{handle}|picture|{words}"),at:self.spots.len(),sort:live::Sort::Button,name:words.clone(),group:String::new(),value:outcome.clone(),
-                on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new()},target:Target::Picture,press:Default::default()});
+                on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new(),mark:String::new()},target:Target::Picture,press:Default::default()});
         }
         Ok(())
     }
@@ -1638,7 +1638,7 @@ impl WindowSurface{
             if yes("unread"){unread.push(spots.len());}
             let (web,tab)=(sites.contains(&target.runtime)||outer.iter().any(|other|sites.contains(&other.runtime)),target.role==50019&&sort==Sort::Switch);
             let target=target.clone();
-            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin"),technical,private:false,web,tab,home:String::new()},target:Target::Uia(target),press});
+            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin"),technical,private:false,web,tab,home:String::new(),mark:String::new()},target:Target::Uia(target),press});
         }
         // Text beyond the length of one observation is read by itself.
         for at in unread{
@@ -1663,7 +1663,7 @@ impl WindowSurface{
         ensure!(read["verified"]==true,"unverified document text");
         let sort=if target.read_only{live::Sort::Text}else{live::Sort::Field};
         spots.push(Spot{element:live::Element{key:format!("{}|document|{}",window.handle,target.handle),at:spots.len(),sort,name:"Document text".into(),group:String::new(),
-            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false,technical:false,private:false,web:false,tab:false,home:String::new()},
+            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false,technical:false,private:false,web:false,tab:false,home:String::new(),mark:String::new()},
             target:Target::Document(target.clone()),press:Default::default()});
         Ok(())
     }

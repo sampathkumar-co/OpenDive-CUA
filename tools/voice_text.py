@@ -64,6 +64,8 @@ def answer(config, transcript, cancel):
     try:
         result = json.loads(payload)
         reply = clean_text(result["choices"][0]["message"]["content"], 1200)
+        if reply and result["choices"][0].get("finish_reason") == "length":
+            reply += " (The answer was cut off here.)"
         meta = result.get("usage")
         usage = {}
         if isinstance(meta, dict):
@@ -74,7 +76,7 @@ def answer(config, transcript, cancel):
         if not reply:
             raise VoiceError("Voice reasoning reply was empty")
         return reply, usage
-    except (ValueError, TypeError, KeyError, IndexError):
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         raise VoiceError("Voice reasoning reply was invalid") from None
 
 

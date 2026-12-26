@@ -100,7 +100,9 @@ fn cloud_opt_in_still_requires_exact_consent(){
     let d=tempfile::tempdir().unwrap();
     let o=cli(d.path(),&["--cloud","--intent","unknown intent"],"n\n");
     assert!(!o.status.success());
-    assert!(String::from_utf8_lossy(&o.stderr).contains("network consent denied"));
+    // A build without the model part has nothing it could send, and says so before it asks.
+    let refusal=if cfg!(feature="model"){"network consent denied"}else{"model feature not enabled"};
+    assert!(String::from_utf8_lossy(&o.stderr).contains(refusal));
 }
 #[test]
 fn cli_read_denied_no_payload(){

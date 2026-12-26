@@ -22658,6 +22658,746 @@
    "absent": [
     "Sunflower"
    ]
+  },
+  {
+   "id": "title-marks-change-forms",
+   "intent": "Add milk to Shopping and then set Shop to Corner store",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Shopping",
+       "milk"
+      ],
+      [
+       "set",
+       "Shop",
+       "Corner store"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shopping",
+      "eggs, milk"
+     ],
+     [
+      "Shop",
+      "Corner store"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Shopping",
+     "value": "eggs, "
+    },
+    {
+     "kind": "edit",
+     "label": "Shop",
+     "value": "Mall"
+    },
+    {
+     "kind": "marks",
+     "label": "",
+     "value": "*"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "window-with-very-many-parts-forms",
+   "intent": "Write amber 6 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "many",
+     "label": "dot",
+     "value": "800;0;x"
+    }
+   ]
+  },
+  {
+   "id": "window-with-very-much-text-forms",
+   "intent": "Write amber 8 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "forms",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 8"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 8"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "many",
+     "label": "Verse",
+     "value": "300;2000;అ"
+    }
+   ]
+  },
+  {
+   "id": "title-marks-change-wpf",
+   "intent": "Add milk to Shopping and then set Shop to Corner store",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "append",
+       "Shopping",
+       "milk"
+      ],
+      [
+       "set",
+       "Shop",
+       "Corner store"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Shopping",
+      "eggs, milk"
+     ],
+     [
+      "Shop",
+      "Corner store"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Shopping",
+     "value": "eggs, "
+    },
+    {
+     "kind": "edit",
+     "label": "Shop",
+     "value": "Mall"
+    },
+    {
+     "kind": "marks",
+     "label": "",
+     "value": "*"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ]
+  },
+  {
+   "id": "window-with-very-many-parts-wpf",
+   "intent": "Write amber 6 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 6"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 6"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "many",
+     "label": "dot",
+     "value": "800;0;x"
+    }
+   ]
+  },
+  {
+   "id": "window-with-very-much-text-wpf",
+   "intent": "Write amber 8 in Note",
+   "places": [
+    "desktop"
+   ],
+   "toolkit": "wpf",
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 8"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Note",
+      "amber 8"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": ""
+    },
+    {
+     "kind": "many",
+     "label": "Verse",
+     "value": "300;2000;అ"
+    }
+   ]
+  },
+  {
+   "id": "page-buttons-swap-while-planning",
+   "intent": "Press Keep",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Keep"
+      ]
+     ],
+     "think_ms": 7000
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Keep"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "bKeep",
+      "clicked"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Draft",
+    "body": "<div id=\"row\"><button type=\"button\" id=\"bKeep\" onclick=\"o.textContent='kept'\">Keep</button><button type=\"button\" id=\"bDiscard\" onclick=\"o.textContent='gone'\">Discard</button></div><output id=\"o\"></output><script>setTimeout(()=>{row.append(row.firstElementChild)},4500)</script>"
+   }
+  },
+  {
+   "id": "page-row-reused-while-planning",
+   "intent": "Open the message from Ravi",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Open"
+      ]
+     ],
+     "think_ms": 7000
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "The message is from Manager now."
+    }
+   ],
+   "expect": "not_verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Mail",
+    "body": "<ul><li><span id=\"who\">Ravi</span> <button type=\"button\" id=\"bOpen\">Open</button></li></ul><script>setTimeout(()=>{who.textContent='Manager'},4500)</script>"
+   }
+  },
+  {
+   "id": "page-same-buttons-in-rows-while-planning",
+   "intent": "Remove the apples from the basket",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Remove@Two"
+      ]
+     ],
+     "think_ms": 7000
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "The rows changed."
+    }
+   ],
+   "expect": "not_verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Basket",
+    "body": "<section aria-label=\"One\"><ul><li><span id=\"sOne\">Pears</span> <button type=\"button\" id=\"bOne\">Remove</button></li></ul></section><section aria-label=\"Two\"><ul><li><span id=\"sTwo\">Apples</span> <button type=\"button\" id=\"bTwo\">Remove</button></li></ul></section><script>setTimeout(()=>{sOne.textContent='Apples';sTwo.textContent='Pears'},4500)</script>"
+   }
+  },
+  {
+   "id": "page-row-that-counts-seconds",
+   "intent": "Archive the message from Ravi",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Archive"
+      ]
+     ],
+     "think_ms": 1500
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "bArchive",
+      "clicked"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "page": {
+    "title": "Mail",
+    "body": "<ul><li>Ravi, <span id=\"ago\">0 seconds</span> ago <button type=\"button\" id=\"bArchive\" onclick=\"o.textContent='archived'\">Archive</button></li></ul><output id=\"o\"></output><script>let n=0;setInterval(()=>{ago.textContent=++n+\" seconds\"},300)</script>"
+   }
+  },
+  {
+   "id": "page-form-replaced-while-planning",
+   "intent": "Write amber 7 in Message",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Message",
+       "amber 7"
+      ]
+     ],
+     "think_ms": 7000
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "This is another form now."
+    }
+   ],
+   "expect": "not_verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Chat",
+    "body": "<main id=\"all\"><h1>To Ravi</h1><label for=\"m\">Message</label><input id=\"m\"></main><script>setTimeout(()=>{all.innerHTML='<h1>To Manager</h1><label for=m>Message</label><input id=m>'},4500)</script>"
+   }
+  },
+  {
+   "id": "page-field-refuses-value",
+   "intent": "Set Amount to 5",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Amount",
+       "five"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Amount",
+       "5"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "a",
+      "5"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Order",
+    "body": "<label for=\"a\">Amount</label><input id=\"a\" type=\"number\">"
+   }
+  },
+  {
+   "id": "page-checkbox-in-capitals",
+   "intent": "Turn on Weekly news",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Weekly news"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "c",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Preferences",
+    "body": "<label for=\"c\">Weekly news</label><input id=\"c\" type=\"CHECKBOX\">"
+   }
+  },
+  {
+   "id": "page-options-with-one-value",
+   "intent": "Choose Green as the colour",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "choose",
+       "Colour",
+       "Navy"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "choose",
+       "Colour",
+       "Green"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "s",
+      "g"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Shirt",
+    "body": "<label for=\"s\">Colour</label><select id=\"s\"><option value=\"\">Pick one</option><option value=\"b\">Blue</option><option value=\"b\">Navy</option><option value=\"g\">Green</option></select>"
+   }
+  },
+  {
+   "id": "page-editor-two-lines",
+   "intent": "Write amber 1 and amber 2 on two lines in Note",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Note",
+       "amber 1\namber 2"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "e",
+      "amber 1\n\namber 2"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Notes",
+    "body": "<div id=\"e\" contenteditable=\"true\" aria-label=\"Note\"><p>old</p></div>"
+   }
+  },
+  {
+   "id": "page-field-drawn-again",
+   "intent": "Set City to Pune and Name to Asha",
+   "places": [
+    "browser"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "City",
+       "Pune"
+      ]
+     ]
+    },
+    {
+     "acts": [
+      [
+       "set",
+       "Name",
+       "Asha"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "say": "Done"
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "c",
+      "Pune"
+     ],
+     [
+      "n",
+      "Asha"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "page": {
+    "title": "Address",
+    "body": "<div id=\"f\"><label for=\"c\">City</label><input id=\"c\"></div><label for=\"n\">Name</label><input id=\"n\"><script>c.addEventListener(\"input\",()=>{const v=document.getElementById(\"c\").value;setTimeout(()=>{f.innerHTML=\"<label for=c>City</label><input id=c>\";document.getElementById(\"c\").value=v},0)})</script>"
+   }
   }
  ]
 }

@@ -312,27 +312,35 @@ ActionAncestry pin_action_ancestry(HWND root,DWORD pid,const OdNode& target,IUIA
 }
 Item post_same_ancestry(HWND root,DWORD pid,OdNode& key,IUIAutomationElement* retained,const ActionAncestry& approved){
     need(key.path_len>0&&approved.size()==key.path_len+1,"missing approved post ancestry");
+    // Mostly nothing moved. Then the first place is enough, however wide the window is.
+    try{
+        auto here=path_exact(root,pid,key);BOOL equal=FALSE;
+        hr(session().uia->CompareElements(retained,here.e.Get(),&equal),"post same place");
+        auto chain=pin_action_ancestry(root,pid,key,here.e.Get());bool kept=equal&&chain.size()==approved.size();
+        for(size_t i=0;kept&&i<chain.size();++i){hr(session().uia->CompareElements(approved[i].Get(),chain[i].Get(),&equal),"post same ancestor");kept=equal;}
+        if(kept)return here;
+    }catch(const std::exception&){}
     auto parent=path_element(root,pid,nullptr,0);
     auto& u=session().uia;BOOL same=FALSE;
     hr(u->CompareElements(parent.Get(),approved.front().Get(),&same),"post root comparison");
     need(same,"post root replaced");
     ComPtr<IUIAutomationTreeWalker> walker;
     hr(u->get_ControlViewWalker(walker.GetAddressOf()),"post ancestry walker");
-    auto deadline=Clock::now()+std::chrono::milliseconds(700);
+    auto deadline=Clock::now()+std::chrono::milliseconds(2000);
     uint32_t examined=0;
     for(uint32_t depth=0;depth<key.path_len;++depth){
         ComPtr<IUIAutomationElement> child,match;
         hr(walker->GetFirstChildElement(parent.Get(),child.GetAddressOf()),"post first sibling");
         uint32_t found=0,count=0;
         for(uint32_t i=0;child;++i){
-            need(i<512&&++examined<=768&&Clock::now()<deadline,"post ancestry inventory incomplete");
+            need(++examined<=6000&&Clock::now()<deadline,"post ancestry inventory incomplete");
             same=FALSE;
             hr(u->CompareElements(approved[depth+1].Get(),child.Get(),&same),"post sibling identity");
             if(same){found=i;match=child;++count;need(count==1,"post sibling identity ambiguous");}
             ComPtr<IUIAutomationElement> next;
             hr(walker->GetNextSiblingElement(child.Get(),next.GetAddressOf()),"post next sibling");child=next;
         }
-        need(count==1,"retained element or ancestor absent");
+        need(count==1&&found<512,"retained element or ancestor absent");
         key.path[depth]=found;parent=match;
     }
     auto after=path_exact(root,pid,key);

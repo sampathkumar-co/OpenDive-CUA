@@ -95,6 +95,8 @@ KEYS = {
     "Compatible vision fallback": "OPENDIVE_VISION_FALLBACK_COMPATIBLE_API_KEY",
 }
 
+VISION_KEYS = {key for name, key in KEYS.items() if "vision" in name}
+
 
 def function(dll, name, args, result):
     call = getattr(dll, name)
@@ -117,6 +119,18 @@ class Credential(ctypes.Structure):
     ]
 
 
+def settings_text(profile,key,title):
+    try:
+        return json.loads(profile[key])
+    except ValueError:
+        raise ValueError(f"{title} is not valid JSON. Correct it or leave it empty.") from None
+
+
+def older_target(key,profile):
+    """Where a vision key was kept when even a space in its settings counted."""
+    return f'OpenDive/{key}/{hashlib.sha256(profile.get("OPENDIVE_VISION_CONFIG","").encode("utf-8")).hexdigest()}'
+
+
 class Vault:
     def __init__(self):
         dll = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -133,6 +147,12 @@ class Vault:
         else:
             binding = (profile.get("OPENDIVE_PLANNING_ENDPOINT", "") if key == "OPENDIVE_PLANNING_API_KEY"
                    else "" if key in {"OPENDIVE_API_KEY", VOICE_KEY} else profile.get("OPENDIVE_VISION_CONFIG", ""))
+            if binding and key not in {"OPENDIVE_PLANNING_API_KEY","OPENDIVE_API_KEY",VOICE_KEY}:
+                # The same settings, however they are written.
+                try:
+                    binding=json.dumps(json.loads(binding),sort_keys=True,separators=(",",":"))
+                except ValueError:
+                    pass
         return f'OpenDive/{key}/{hashlib.sha256(binding.encode("utf-8")).hexdigest()}'
 
     def read(self, target):
@@ -614,12 +634,12 @@ class Workbench:
             url=url.strip()
             try:
                 parts=urlsplit(url)
-                local=parts.scheme=="http" and parts.hostname=="127.0.0.1" and not (parts.username or parts.password)
+                local=parts.scheme=="http" and parts.port is not None and parts.port>=1024 and parts.netloc==f"127.0.0.1:{parts.port}"
                 public=parts.scheme=="https" and parts.hostname and parts.netloc==parts.hostname and "." in parts.hostname
             except ValueError:
                 local=public=False
             if not (local or public):
-                self.status.set("Enter an https:// site, or a page on this computer at http://127.0.0.1")
+                self.status.set("Enter an https:// site, or a page on this computer with its port, such as http://127.0.0.1:8000/")
                 return
             if public and not (self.objective_mode.get() and self.cloud.get()):
                 self.status.set("Enable objective planning and model access for a public website")
@@ -795,7 +815,7 @@ class Workbench:
         if not re.fullmatch(r"\d+(\.\d+)?\s*,\s*\d+(\.\d+)?",profile.get("OPENDIVE_LIVE_PRICES","0,0")):
             raise ValueError("Enter Live prices as two numbers, for example 0.30,2.50")
         if "OPENDIVE_ESCALATION_CONFIG" in profile:
-            settings=json.loads(profile["OPENDIVE_ESCALATION_CONFIG"])
+            settings=settings_text(profile,"OPENDIVE_ESCALATION_CONFIG","The reasoning escalation")
             limits={"max_calls":(1,2),"failure_threshold":(1,3),"input_tokens":(512,65536),
                     "output_tokens":(32,8192),"input_microusd_per_million":(0,2**53),
                     "output_microusd_per_million":(0,2**53),"budget_microusd":(0,2**53)}
@@ -811,7 +831,7 @@ class Workbench:
                     (parts.scheme=="http" and parts.hostname in {"127.0.0.1","::1"})):
                 raise ValueError("Reasoning escalation requires HTTPS or literal loopback HTTP")
         if "OPENDIVE_VISION_CONFIG" in profile:
-            settings=json.loads(profile["OPENDIVE_VISION_CONFIG"])
+            settings=settings_text(profile,"OPENDIVE_VISION_CONFIG","The remote vision profile")
             fields={"provider","model","endpoint","timeout_ms","max_image_side","effort","detail","structured_schema","streaming"}
             if not isinstance(settings,dict) or "primary" not in settings or settings.keys()-{"primary","fallback"}:
                 raise ValueError("Enter a primary vision profile and an optional fallback")
@@ -821,6 +841,8 @@ class Workbench:
                 if (not isinstance(value,dict) or value.keys()-fields or
                         any(isinstance(field,(dict,list)) for field in value.values())):
                     raise ValueError("Use the vision profile fields. Save API keys in Credential Manager.")
+                if any(not isinstance(value.get(field),str) or not value[field].strip() for field in ("provider","model")):
+                    raise ValueError(f"The {name} vision profile needs a provider and a model")
                 if value.get("endpoint") is not None:
                     if not isinstance(value["endpoint"],str):
                         raise ValueError("Enter the vision endpoint as a URL")
@@ -844,6 +866,9 @@ class Workbench:
                 if not messagebox.askyesno("Remove key","Remove the selected provider credential?",parent=self.root):
                     return
                 self.vault.delete(target)
+                older=older_target(KEYS[self.key_slot.get()],self.validated_profile())
+                if KEYS[self.key_slot.get()] in VISION_KEYS and older!=target:
+                    self.vault.delete(older)
             else:
                 self.vault.write(target,self.key_entry.get())
             self.status.set("Credential Manager updated")
@@ -867,6 +892,8 @@ class Workbench:
         if models:
             for key in set(KEYS.values()) - {VOICE_KEY}:
                 value=self.vault.read(self.vault.target(key,profile))
+                if not value and key in VISION_KEYS and older_target(key,profile)!=self.vault.target(key,profile):
+                    value=self.vault.read(older_target(key,profile))
                 if value:
                     env[key]=value
             # The same Google key also covers pictures. Live asks once for each window before one is sent, Careful each time.
@@ -1161,7 +1188,10 @@ class Workbench:
 
     def inspect_skill(self):
         selected=self.skills.selection()
-        if selected:
+        if selected and self.pending:
+            # The text beside Approve must be the one that is asked about.
+            self.status.set("Answer the open question first")
+        elif selected:
             self.show(json.dumps(self.recipes[selected[0]],indent=2,ensure_ascii=True))
             self.tabs.select(0)
 
@@ -1521,8 +1551,10 @@ class Workbench:
         elif name=="planning_model_response":
             self.calls+=count(data,"calls")
             self.bytes+=count(data,"request_body_bytes")+count(data,"response_body_bytes")
-            self.tokens+=count(data,"total_tokens")
-            self.usage_reports+=int(data.get("total_tokens") is not None)
+            # Some services report only the two parts.
+            whole=data.get("total_tokens") is not None
+            self.tokens+=count(data,"total_tokens") if whole else count(data,"input_tokens")+count(data,"output_tokens")
+            self.usage_reports+=int(whole or data.get("input_tokens") is not None)
             cost=data.get("cost")
             estimate=data.get("estimated_cost_microusd")
             if data.get("escalated"):

@@ -275,13 +275,14 @@ impl PlanMemory{
             crate::approval::display_json(&wording(&recipe.template))?))?{return Ok(false);}
         let mut existing=recipes(&self.directory);
         existing.sort_by_key(|path|std::fs::metadata(path).and_then(|meta|meta.modified()).ok());
-        for path in existing.iter().take((existing.len()+1).saturating_sub(MAX_RECIPES)){
-            crate::memory::open_entry(path)?;
-            std::fs::remove_file(path)?;
-        }
         let name=hash(&json!([recipe.scope,recipe.template]))?;
         let path=self.directory.join(name).with_extension(EXTENSION);
         crate::memory::write_entry(&path,&raw).context("objective recipe could not be stored")?;
+        // Only after the new one is safe. What cannot be removed now goes next time.
+        existing.retain(|old|*old!=path);
+        for old in existing.iter().take((existing.len()+1).saturating_sub(MAX_RECIPES)){
+            if crate::memory::open_entry(old).is_ok(){let _=std::fs::remove_file(old);}
+        }
         println!("{}",json!({"event":"objective_plan_learned","steps":recipe.steps.len()}));
         Ok(true)
     }
@@ -318,8 +319,10 @@ pub(super) fn remember_route(directory:&Path,app:&str,names:&[String])->Result<(
     let known=ways(directory);
     let path=directory.join(hash(&json!([app,names]))?).with_extension(WAYS);
     if known.iter().any(|(there,_)|*there==path){return Ok(());}
-    for (old,_) in known.iter().take((known.len()+1).saturating_sub(MAX_WAYS)){std::fs::remove_file(old)?;}
-    crate::memory::write_entry(&path,&serde_json::to_vec(&Way{version:1,app:app.to_owned(),names:names.to_vec()})?)
+    crate::memory::write_entry(&path,&serde_json::to_vec(&Way{version:1,app:app.to_owned(),names:names.to_vec()})?)?;
+    // Only after the new one is safe. What cannot be removed now goes next time.
+    for (old,_) in known.iter().take((known.len()+1).saturating_sub(MAX_WAYS)){let _=std::fs::remove_file(old);}
+    Ok(())
 }
 /// At most two ways of this program that end at something the words speak of. Only a hint:
 /// every step of it is judged like any other.
@@ -345,6 +348,10 @@ mod tests{
         assert!(ask("Writer","please turn the rulers on").is_empty()&&ask("Painter","draw a circle").is_empty());
         std::fs::write(directory.path().join("x.route"),b"{\"version\":1,\"app\":\"Painter\",\"names\":[\"Send now\",\"C:/rulers\"]}").unwrap();
         assert_eq!(ask("Painter","rulers").len(),1);
+        // The oldest go when it is full, and only once the new one is there.
+        for at in 0..MAX_WAYS+3{remember_route(directory.path(),&format!("Writer {at}"),&names(&["Tools","Show rulers"])).unwrap();}
+        assert_eq!(ways(directory.path()).len(),MAX_WAYS);
+        assert_eq!(ask(&format!("Writer {}",MAX_WAYS+2),"show the rulers").len(),1);
     }
     use super::*;
 

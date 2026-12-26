@@ -4,13 +4,17 @@ import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import queue
+import subprocess
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from operator_voice import Controls, Conversation
-from voice_audio import Activity, FRAME_BYTES, WaveFormat, WaveHeader
+import operator_app
+from operator_voice import Controls, Conversation, VoicePanel
+from voice_audio import Activity, FRAME_BYTES, WasapiAecCapture, WaveFormat, WaveHeader
 from voice_live import ASR, Config, GeminiLive, VoiceError, clean_text, decode_audio, read_words, spoken_answer, stop_requested, usage_fields
 from voice_socket import ConnectionClosed, InvalidStatus, connect
 from voice_text import ChatConfig, answer
@@ -445,6 +449,141 @@ class VoiceTests(unittest.TestCase):
         self.assertIn("quiet", [call.args[0] for call in events.call_args_list])
         self.assertTrue(worker.controls.closed.is_set())
         client.audio.assert_not_called()
+
+    def test_silence_counts_anew_after_a_mute_and_the_end_comes_while_muted(self):
+        for limit, unmute, quiet in ((20, .5, True), (.4, None, False)):
+            events, client, devices = Mock(), Mock(active=False, handle=None), Mock()
+            client.read.side_effect = lambda _: time.sleep(.01)
+            client.config.transcribe = True
+            devices.return_value.read.return_value = []
+            worker = Conversation(client, Controls(), events, automatic=True, devices=devices, limit=limit, quiet=.3)
+            worker.controls.muted.set()
+            if unmute:
+                threading.Timer(unmute, worker.controls.muted.clear).start()
+            started = time.monotonic()
+            worker.run()
+            took = time.monotonic() - started
+            self.assertEqual("quiet" in [call.args[0] for call in events.call_args_list], quiet)
+            self.assertTrue(.75 < took < 5 if unmute else took < 3, took)
+
+    def test_a_microphone_that_does_not_close_ends_the_session_all_the_same(self):
+        class Stuck:
+            def read(self):
+                raise VoiceError("The microphone stopped")
+            def close(self):
+                raise subprocess.TimeoutExpired("mic", 2)
+        events, client = Mock(), Mock(active=False, handle=None)
+        client.config.transcribe = True
+        client.read.return_value = None
+        worker = Conversation(client, Controls(), events, automatic=True, devices=lambda capture: Stuck())
+        worker.run()
+        client.close.assert_called()
+        self.assertEqual(events.call_args.args[0], "done")
+        worker = Conversation(client, Controls(), events, automatic=True)
+        worker.mic = Stuck()
+        worker.stop()
+        self.assertTrue(worker.controls.closed.is_set())
+        capture = WasapiAecCapture.__new__(WasapiAecCapture)
+        capture.proc, capture.readers = Mock(), []
+        capture.proc.poll.return_value = None
+        capture.proc.wait.side_effect = subprocess.TimeoutExpired("mic", 2)
+        capture.close()
+        capture.proc.kill.assert_called_once()
+
+    def test_the_latest_whole_proposal_counts(self):
+        def after(*messages):
+            publish = Mock()
+            worker = Conversation(Mock(active=False, config=Config("gemini-4-live", task_drafts=True)), Controls(), publish)
+            worker.waiting = True
+            for message in messages:
+                worker.incoming(message)
+            worker.incoming({"serverContent": {"turnComplete": True, "interactionStatus": "IDLE"}})
+            return [call.args[1] for call in publish.call_args_list if call.args[0] == "proposal"]
+        call = lambda name, text: {"toolCall": {"functionCalls": [{"name": "draft_task", "id": name, "args": {"intent": text}}]}}
+        long = "Send the list to Ravi " * 30 + "but not the prices"
+        self.assertEqual(after(call("a", "List reports"), call("b", "List invoices")), ["List invoices"])
+        for bad in (long, "stop", ""):
+            self.assertEqual(after(call("a", "List reports"), call("b", bad)), [])
+        self.assertEqual(after(call("a", "List reports"), {"toolCallCancellation": {"ids": ["a"]}}), [""])
+        self.assertEqual(after(call("a", "List reports"), {"toolCallCancellation": {"ids": ["z"]}}), ["List reports"])
+
+    def panel(self):
+        panel = VoicePanel.__new__(VoicePanel)
+        panel.events, panel.stop_pending, panel.worker_done = queue.Queue(maxsize=96), threading.Event(), threading.Event()
+        panel.chat_cancel, panel.generation, panel.local_speech, panel.controls = threading.Event(), 0, None, Controls()
+        for name in ("mute_button", "transcript", "response", "usage", "draft", "proposal_button", "screen_status", "app", "state"):
+            setattr(panel, name, Mock())
+        panel.clear_screen_grant = Mock()
+        panel.draft_clock, panel.announcement = None, ""
+        return panel
+
+    def test_nothing_heard_before_a_mute_is_used_after_it(self):
+        panel = self.panel()
+        for event in (("spoken", ("Delete the file", 1.0)), ("draft", "Delete the file"), ("proposal", "Delete"), ("state", "Ready")):
+            panel.publish(*event)
+        panel.mute()
+        panel.mute()
+        panel.look()
+        panel.app.heard.assert_not_called()
+        panel.transcript.set.assert_called_with("")
+        self.assertEqual(panel.proposal, "")
+        panel.state.set.assert_called_with("Ready")
+
+    def test_only_the_latest_question_is_answered(self):
+        panel, asked, go = self.panel(), [], threading.Event()
+        panel.chat_cfg, panel.local_reply = object(), Mock()
+        def reply(config, words, cancel):
+            asked.append(words)
+            if words == "first":
+                go.wait(5)
+            return "answer to " + words, {}
+        with patch("operator_voice.answer", reply):
+            panel.request_reply("first")
+            first = panel.chat_thread
+            panel.request_reply("second")
+            go.set()
+            first.join(5)
+            panel.chat_thread.join(5)
+        self.assertEqual(asked, ["first", "second"])
+        panel.look()
+        panel.local_reply.assert_called_once_with("answer to second")
+        with patch("operator_voice.answer", reply):
+            panel.request_reply("third")
+            panel.chat_thread.join(5)
+        panel.interrupt()
+        panel.look()
+        panel.local_reply.assert_called_once()
+
+    def test_a_draft_that_cannot_be_used_says_why(self):
+        panel = self.panel()
+        for words in ("stop", "a" * 5000):
+            panel.usage.set.reset_mock()
+            panel.transcript.get.return_value = words
+            panel.use_draft()
+            panel.usage.set.assert_called_once()
+        panel.app.set_voice_draft.assert_not_called()
+
+    def test_settings_are_checked_with_clear_words(self):
+        app = lambda vision: SimpleNamespace(profile=lambda: {"OPENDIVE_VISION_CONFIG": vision})
+        good = '{"primary": {"provider": "gemini", "model": "m"}}'
+        self.assertIn("OPENDIVE_VISION_CONFIG", operator_app.Workbench.checked_profile(app(good)))
+        for bad, words in (("{", "not valid JSON"), ('{"primary":{}}', "needs a provider"), ('{"primary":{"provider":"gemini","model":" "}}', "needs a provider")):
+            with self.assertRaisesRegex(ValueError, words):
+                operator_app.Workbench.checked_profile(app(bad))
+        # A space in the settings must not hide a key that was saved. An older place is still read.
+        target = lambda text, key="OPENDIVE_GEMINI_API_KEY": operator_app.Vault.target(key, {"OPENDIVE_VISION_CONFIG": text})
+        other = '{"primary":{"model":"m","provider":"gemini"}}'
+        self.assertEqual(target(good), target(other))
+        self.assertNotEqual(target(good), target(good.replace('"m"', '"n"')))
+        self.assertNotEqual(operator_app.older_target("OPENDIVE_GEMINI_API_KEY", {"OPENDIVE_VISION_CONFIG": good}), target(good))
+        self.assertEqual(target(good, "OPENDIVE_PLANNING_API_KEY"), target("", "OPENDIVE_PLANNING_API_KEY"))
+
+    def test_the_text_beside_approve_stays_while_a_question_is_open(self):
+        for pending, shown in (({"id": 1}, False), (None, True)):
+            app = SimpleNamespace(skills=Mock(), recipes={"k": {}}, pending=pending, show=Mock(), tabs=Mock(), status=Mock())
+            app.skills.selection.return_value = ["k"]
+            operator_app.Workbench.inspect_skill(app)
+            self.assertEqual(app.show.called, shown)
 
     def test_the_connection_itself(self):
         import hashlib

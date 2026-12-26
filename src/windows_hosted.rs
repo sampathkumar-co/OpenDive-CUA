@@ -30,6 +30,17 @@ pub fn verify(s:&HostedScope)->Result<()>{
     ensure!(process(s.host.pid)?.1==s.host_created&&process(s.child.pid)?.1==s.child_created,"hosted process identity changed");
     Ok(())
 }
+/// After a change: the same host and child, whatever their titles say by now.
+pub(crate) fn same(s:&HostedScope)->Result<HostedScope>{
+    let host=crate::windows_discovery::same_root(&s.host)?;
+    let (h,c)=(hwnd(s.host.handle)?,hwnd(s.child.handle)?);
+    ensure!(unsafe{IsChild(h,c)!=0&&GetAncestor(c,2)==h},"hosted child escaped approved root");
+    let child=identify(c)?;
+    ensure!(child.handle==s.child.handle&&child.pid==s.child.pid&&child.class==s.child.class,"hosted child identity changed");
+    let now=HostedScope{host,child,..s.clone()};
+    ensure!(process(now.host.pid)?.1==s.host_created&&process(now.child.pid)?.1==s.child_created,"hosted process identity changed");
+    Ok(now)
+}
 pub(crate) fn mutation_ready(scope:&HostedScope)->Result<()>{
     verify(scope)?;
     crate::windows_discovery::mutation_ready(&scope.host)?;

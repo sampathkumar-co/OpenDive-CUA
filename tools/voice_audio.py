@@ -180,7 +180,11 @@ class WasapiAecCapture:
     def close(self):
         if self.proc.poll() is None:
             self.proc.terminate()
-            self.proc.wait(timeout=2)
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                # The microphone must not stay open because this program does not listen.
+                self.proc.kill()
         for reader in self.readers:
             reader.join(timeout=.25)
         self.proc.stdout.close()

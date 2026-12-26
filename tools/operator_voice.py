@@ -127,7 +127,7 @@ class Conversation:
         self.listen_until = self.last_audio = 0
         self.state = ""
         self.resume_attempts = 0
-        self.proposed_task = ""
+        self.proposed_task = self.proposed_by = ""
         self.utterance_started = None
         self.last_image = 0
         self.last_phrase = ""
@@ -174,7 +174,8 @@ class Conversation:
         if self.mic_use.acquire(timeout=.2):
             try:
                 self.let_go()
-            except VoiceError:
+            except Exception:
+                # The worker closes what is left.
                 pass
             finally:
                 self.mic_use.release()
@@ -260,14 +261,22 @@ class Conversation:
                 if call.get("name") != "draft_task" or not isinstance(call.get("id"), str):
                     continue
                 args = call.get("args")
+                # The latest one counts. One that cannot be used leaves nothing of the one before it.
+                self.proposed_task, self.proposed_by = "", call["id"]
                 if isinstance(args, dict) and set(args) == {"intent"}:
-                    text = clean_text(args["intent"], 512).strip()
-                    if text and not stop_requested(text):
+                    text = clean_text(args["intent"], 513).strip()
+                    # A draft without its end could mean something else.
+                    if len(text) <= 512 and not stop_requested(text):
                         self.proposed_task = text
                 self.client.send({"toolResponse": {"functionResponses": [{
                     "id": call["id"], "name": "draft_task",
                     "response": {"review_required": True, "executed": False}
                 }]}})
+        withdrawn = response.get("toolCallCancellation")
+        withdrawn = withdrawn.get("ids") if isinstance(withdrawn, dict) else None
+        if self.proposed_by and isinstance(withdrawn, list) and self.proposed_by in withdrawn:
+            self.proposed_task = self.proposed_by = ""
+            self.publish("proposal", "")
         if usage := usage_fields(response.get("usageMetadata")):
             self.publish("usage", usage)
         if "goAway" in response:
@@ -448,10 +457,12 @@ class Conversation:
                     self.set_state("Muted")
                     # Muting clears both buffered speech and remote turn context.
                     self.client.handle = None
-                    while self.controls.muted.is_set() and not self.controls.closed.wait(.02):
+                    while self.controls.muted.is_set() and time.monotonic() < expiration and not self.controls.closed.wait(.02):
                         pass
-                    if not self.controls.closed.is_set():
+                    if not self.controls.closed.is_set() and time.monotonic() < expiration:
                         self.reconnect(resume=False)
+                    # Silence counts from here, not from before the microphone was muted.
+                    self.heard = time.monotonic()
                     continue
                 if self.controls.interrupt.is_set():
                     self.controls.interrupt.clear()
@@ -522,11 +533,13 @@ class Conversation:
                 if device:
                     try:
                         device.close()
-                    except VoiceError as error:
-                        self.publish("error", str(error))
-            self.client.close()
+                    except Exception as error:
+                        self.publish("error", str(error) if isinstance(error, VoiceError) else "An audio device did not close properly")
             self.controls.closed.set()
-            self.publish("done", None)
+            try:
+                self.client.close()
+            finally:
+                self.publish("done", None)
 
 
 class VoicePanel:
@@ -901,10 +914,24 @@ class VoicePanel:
             else:
                 self.controls.held.clear()
                 self.controls.muted.set()
+                self.forget_words()
                 self.clear_screen_grant()
                 self.stop_local_speech()
                 self.mute_button.configure(text="Unmute")
                 self.clear()
+
+    def forget_words(self):
+        """What was heard before a mute must not be used after it."""
+        kept = []
+        while True:
+            try:
+                event = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if event[0] not in ("spoken", "draft", "proposal", "reply", "chat"):
+                kept.append(event)
+        for event in kept:
+            self.publish(*event)
 
     def toggle(self):
         """The Talk button and shortcut: start talking, or finish."""
@@ -923,6 +950,8 @@ class VoicePanel:
     def interrupt(self):
         self.stop_local_speech()
         self.chat_cancel.set()
+        # Also an answer that is already waiting to be shown.
+        self.generation += 1
         if self.controls:
             self.controls.interrupt.set()
 
@@ -953,8 +982,11 @@ class VoicePanel:
         self.local_reply("OpenDive verified the task outcome.")
 
     def request_reply(self, draft):
-        if not self.chat_cfg or (self.chat_thread and self.chat_thread.is_alive()):
+        if not self.chat_cfg:
             return
+        # The latest question counts. An answer to the one before it is not shown.
+        self.chat_cancel.set()
+        self.generation += 1
         self.chat_cancel = threading.Event()
         config, cancel, generation = self.chat_cfg, self.chat_cancel, self.generation
 
@@ -997,7 +1029,11 @@ class VoicePanel:
 
     def use_draft(self):
         value = self.transcript.get().strip()
-        if value and len(value.encode()) <= 4096 and not stop_requested(value):
+        if value and stop_requested(value):
+            self.usage.set("Those words mean stop, so they were not made a task.")
+        elif len(value.encode()) > 4096:
+            self.usage.set("That is too long for one task. Say or type a shorter one.")
+        elif value:
             self.app.set_voice_draft(value, self.draft_clock)
 
     def publish(self, kind, value):
@@ -1077,7 +1113,7 @@ class VoicePanel:
                     self.usage.set(value[1])
                 elif kind == "proposal" and not self.controls.muted.is_set():
                     self.proposal = value
-                    self.proposal_button.configure(state="normal")
+                    self.proposal_button.configure(state="normal" if value else "disabled")
                 elif kind == "screen_status":
                     self.screen_status.set(value)
                 elif kind == "screen_sent" and value[0] == self.controls.generation:

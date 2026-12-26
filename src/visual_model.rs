@@ -6,7 +6,10 @@ use serde::{Serialize,Deserialize};
 use serde_json::{json,Value};
 use crate::{semantic::{Window,Snapshot},visual_grounding::RegionInput,visual_delta::{Region,MAX_PIXELS}};
 pub const DEFAULT_MODEL:&str="gpt-6.2-sol";
+/// What a picture may weigh on its way to a model.
 const MAX_PNG:usize=320*1024;
+/// What it may weigh on this computer. A window full of photos is far above the other limit.
+const MAX_LOCAL_PNG:usize=5*1024*1024;
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImageRequest{pub window:Window,pub process_created:u64,#[serde(default,skip_serializing_if="Option::is_none")]pub region:Option<RegionInput>}
@@ -23,9 +26,15 @@ pub struct Image{pub width:u32,pub height:u32,pub png_base64:String}
 impl Image{
     pub fn validate(&self)->Result<()>{
         ensure!(self.width>0&&self.height>0&&self.width<=4096&&self.height<=4096&&u64::from(self.width)*u64::from(self.height)<=MAX_PIXELS as u64,"invalid model image dimensions");
-        ensure!(self.png_base64.len()<=MAX_PNG.div_ceil(3)*4,"model image budget");
+        ensure!(self.png_base64.len()<=MAX_LOCAL_PNG.div_ceil(3)*4,"image budget");
         let b=STANDARD.decode(&self.png_base64)?;
-        ensure!(b.len()>=33&&b.len()<=MAX_PNG&&&b[..8]==b"\x89PNG\r\n\x1a\n"&&&b[12..16]==b"IHDR"&&b[16..20]==self.width.to_be_bytes()&&b[20..24]==self.height.to_be_bytes(),"invalid model PNG");
+        ensure!(b.len()>=33&&b.len()<=MAX_LOCAL_PNG&&&b[..8]==b"\x89PNG\r\n\x1a\n"&&&b[12..16]==b"IHDR"&&b[16..20]==self.width.to_be_bytes()&&b[20..24]==self.height.to_be_bytes(),"invalid model PNG");
+        Ok(())
+    }
+    /// Small enough to be sent, also.
+    pub fn sendable(&self)->Result<()>{
+        self.validate()?;
+        ensure!(self.png_base64.len()<=MAX_PNG.div_ceil(3)*4,"model image exceeds transfer budget; request a smaller approved region");
         Ok(())
     }
 }
@@ -58,7 +67,7 @@ pub fn encode(w:u32,h:u32,bgra:&[u8])->Result<Image>{
     }
     let mut header=Vec::new();header.extend_from_slice(&w.to_be_bytes());header.extend_from_slice(&h.to_be_bytes());header.extend_from_slice(&[8,2,0,0,0]);
     chunk(&mut png,b"IHDR",&header);chunk(&mut png,b"IDAT",&compressed);chunk(&mut png,b"IEND",&[]);
-    ensure!(png.len()<=MAX_PNG,"model image exceeds transfer budget; request a smaller approved region");
+    ensure!(png.len()<=MAX_LOCAL_PNG,"image exceeds the budget of this computer; request a smaller approved region");
     Ok(Image{width:w,height:h,png_base64:STANDARD.encode(png)})
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
@@ -341,6 +350,9 @@ mod tests{
     use super::*;
     #[test]fn image_payload_and_proposal_contract(){
         let image=encode(16,16,&[255;1024]).unwrap();image.validate().unwrap();
+        // A window full of photos: usable on this computer, too big to be sent.
+        let mut seed=7u32;let noise:Vec<u8>=(0..900*700*4).map(|_|{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);(seed>>24) as u8}).collect();
+        let photo=encode(900,700,&noise).unwrap();photo.validate().unwrap();assert!(photo.sendable().is_err()&&image.sendable().is_ok());
         let fixture=|t:&str|json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":t}]}]});
         let p=parse_response(&fixture(r#"{"status":"target","box":[100,200,300,400]}"#)).unwrap();
         assert_eq!(p.map(RegionInput{x:100,y:50,width:200,height:100}).unwrap(),Some(Region{x:120,y:70,width:40,height:20}));

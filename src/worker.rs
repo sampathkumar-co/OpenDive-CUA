@@ -6,7 +6,8 @@ use serde_json::Value;
 use std::{io::{Read,Write},path::PathBuf,process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
 use crate::{desktop::NativeDesktop,engine::{Action,Cancel,Engine,Plan},policy::{Mode,Policy},workspace::Workspace};
 const MAX_REQUEST:usize=512*1024;
-const MAX_REPLY:usize=1024*1024;
+// A look at a large window holds the text of hundreds of fields, or a whole picture.
+const MAX_REPLY:usize=8*1024*1024;
 const POLL:Duration=Duration::from_millis(10);
 const REAP_GRACE:Duration=Duration::from_millis(100);
 #[derive(Serialize,Deserialize)]

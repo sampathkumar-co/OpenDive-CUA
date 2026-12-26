@@ -58,6 +58,9 @@ def package(exe, output, revision, *, source=ROOT):
     files = {"opendive.exe": data}
     for name, rel in FILES.items():
         files[name] = (source / rel).read_bytes()
+    # The guides are not in the package, so its links lead to them online.
+    place = f"https://github.com/sampathkumar-co/OpenDive-CUA/blob/{revision if re.fullmatch('[0-9a-f]{40}', revision) else 'main'}/"
+    files["README.md"] = re.sub(rb"\]\((?=(?:docs|gates)/)", b"](" + place.encode(), files["README.md"])
     files["START-HERE.txt"] = (
         "Unsigned OpenDive development package. Not production-qualified.\n"
         "Use a trusted 64-bit Python environment with Tk and Playwright installed.\n"

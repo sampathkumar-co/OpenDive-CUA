@@ -19,7 +19,27 @@ MAX_FRAMES=8
 # Fixed semantic inspection of one document, never model-generated JavaScript.
 # No current input values. Prefers what the instruction's words point to when a
 # page holds more than a planner should see, and reports what was left out.
+# What an editor with paragraphs holds, one line for each of them.
+RICH=r"""e=>{const parts=Array.from(e.childNodes);
+  return (parts.length&&parts.every(p=>p.tagName==='P')?parts.map(p=>p.innerText.replace(/\n$/,'')).join('\n'):e.innerText).replace(/\u00a0/g,' ');}"""
+# What tells a control from one that looks the same: its own state and the nearest words around it.
+# Numbers count only in a row of a list, because a clock beside a button goes on.
+AROUND=r"""e=>{
+  const flat=t=>(t||'').replace(/\s+/g,' ').trim(),own=flat(e.innerText),row=e.closest('tr,li,[role=row],[role=listitem]');
+  let near=row?flat(row.innerText):'';
+  for(let g=e.parentElement,up=0;!row&&g&&up<4&&(!near||near===own);g=g.parentElement,up++)near=flat(g.innerText);
+  // How long ago something was goes on by itself, also in a row.
+  near=near.replace(row?/\b\d{1,2}:\d{2}(:\d{2})?\b|\b\d+\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/gi:/\d+/g,'');
+  return JSON.stringify([near.length>600?'':near,e.getAttribute('aria-label'),e.isContentEditable?e.innerText:e.value??null,e.checked??e.getAttribute('aria-checked')]);
+}"""
 INVENTORY=r"""terms => {
+  const rich=RICH_TEXT,around=AROUND_IT,nodes=new Map();
+  // Which element this is, and what the page says around it, so that a later look can tell
+  // another one apart that has the same name and place. Only numbers leave the page.
+  const known=window.__opendive_ids??=Object.assign(new WeakMap(),{next:1}),number=t=>{let h=7;for(const c of t)h=(h*31+c.codePointAt(0))%9007199254740881%4294967291;return h;};
+  const plain=t=>(t||'').replace(/\d+/g,'').replace(/\s+/g,' ').trim();
+  const about=location.href+'|'+Array.from(document.querySelectorAll('h1,h2,h3')).slice(0,20).map(h=>plain(h.innerText)).join('|'),whole=number(plain(document.body?.innerText).slice(0,20000));
+  const mark=e=>{if(!known.has(e))known.set(e,known.next++);return [performance.timeOrigin+'.'+known.get(e),number(about+'|'+JSON.parse(around(e))[0]),whole].join(' ');};
   const interactive=[], texts=[], frames=[], picked=new Set();
   const clean=s=>String(s||'').replace(/[\x00-\x1f\x7f\u00a0\s]+/g,' ').trim();
   const fold=s=>clean(s).toLowerCase().replace(/(\s*(\*|:|\(required\)|\(optional\)))+$/,'');
@@ -107,10 +127,13 @@ INVENTORY=r"""terms => {
       kind='checkbox';checked=attribute(e,'aria-checked')==='true';label=controlName(e)||clean(e.innerText);picked.add(e);}
     else if(tag==='select'&&!e.multiple){
       kind='select';label=controlName(e);
-      let list=Array.from(e.options).filter(o=>!o.disabled&&!o.closest('optgroup[disabled]')&&o.value.length<=256);
+      // Only what can be told apart when it is chosen.
+      const every=Array.from(e.options),usable=every.filter(o=>!o.disabled&&!o.closest('optgroup[disabled]')&&o.value.length<=256);
+      let list=usable.filter(o=>every.filter(other=>other.value===o.value).length===1);
+      extra=usable.length-list.length;
       if(list.length>32){
         const ranked=list.map((o,i)=>[score(o.value,o.label),i,o]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,32).sort((a,b)=>a[1]-b[1]);
-        extra=list.length-32;list=ranked.map(r=>r[2]);
+        extra+=list.length-32;list=ranked.map(r=>r[2]);
       }
       options=list.map(o=>o.value);labels=list.map(o=>clean(o.label||o.text).slice(0,256));
       if(labels.every((l,i)=>l===options[i]))labels=[];
@@ -130,9 +153,10 @@ INVENTORY=r"""terms => {
       if(!label){const pair=/^\s*([^:\n]{1,80}):\s*\S/.exec(text);if(pair)label=clean(pair[1]);}
     }
     if(!kind)continue;
+    nodes.set(at.join('/'),e);
     const where=group(e);
     const row={at:at.join('/'),selector,kind,label:label.slice(0,256),text,options,checked};
-    if(kind==='edit')row.value=String(editable?e.innerText:e.value??e.innerText??'').slice(0,2000);
+    if(kind==='edit')row.value=String(editable?rich(e):e.value??e.innerText??'').slice(0,2000);
     if(kind==='select')row.value=e.value;
     if(labels.length)row.option_labels=labels;
     if(where)row.group=where;
@@ -146,8 +170,13 @@ INVENTORY=r"""terms => {
   for(const [,,r] of [...interactive,...texts]){const n=r.label?seen.get(r.kind+'|'+fold(r.label)):1;if(n>1)r.twins=n;}
   const best=(rows,n)=>rows.sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,n).sort((a,b)=>a[1]-b[1]);
   const controls=[...best(interactive.slice(),48),...best(texts.slice(),40)].sort((a,b)=>a[1]-b[1]);
+  for(const [,,r] of controls)if(r.kind!=='text')r.mark=mark(nodes.get(r.at));
+  // The elements that were shown, to tell later whether they are still the same ones.
+  Object.defineProperty(window,'__opendive_seen',{configurable:true,value:new Map(controls.filter(([,,r])=>r.kind!=='text').map(([,,r])=>[r.at,[nodes.get(r.at),around(nodes.get(r.at))]]))});
   return {controls,frames,sign_in:signIn,omitted:interactive.length+texts.length-controls.length};
-}"""
+}""".replace("RICH_TEXT",RICH).replace("AROUND_IT",AROUND)
+# Steps that Live takes on a page.
+STEPS=("press","fill","check","uncheck","select")
 
 # Lets the runtime wait out short timers a page starts in reaction to an edit.
 PENDING=r"""(()=>{
@@ -323,6 +352,9 @@ class Browser:
     def _initialize(self,transport,shared_browser,shared_proxy):
         self.stateless=None
         self.transport=transport
+        # Live looks again after every step, so a step that failed does not end its session.
+        self.gentle=self.acted=False
+        self.seen={}
         self.connection=None
         self.route_us=[]
         self.pw=None
@@ -731,6 +763,7 @@ class Browser:
         """Every frame's controls and text, most relevant first when trimmed."""
         rows=[];sign_in=False;omitted=0;seen=0;names={}
         fold=lambda row:(row["kind"],re.sub(r"(\s*(\*|:|\(required\)|\(optional\)))+$","",row["label"].lower()))
+        self.seen={}
         pending=[(self.page.main_frame,"",0)]
         while pending:
             frame,prefix,depth=pending.pop(0)
@@ -744,8 +777,10 @@ class Browser:
                 place=row.pop("at")
                 # What a field holds leaves this process only when it was asked for.
                 if not values:row.pop("value",None)
+                if not self.gentle:row.pop("mark",None)
                 # An ID is unique only within its own document.
                 if prefix:row["selector"]="path:"+prefix+place
+                self.seen[row["selector"]]=place
                 rows.append((score,len(rows),row))
             for at in found["frames"]:
                 if depth>=3 or seen+len(pending)>=MAX_FRAMES:omitted+=1;continue
@@ -780,6 +815,13 @@ class Browser:
         """Short visible text, to tell what a press changed."""
         found=self.inventory([])
         return [text for row in found["controls"] for text in ([row["text"][:200]] if row["text"] else [row["kind"]+" "+row["label"][:120]])]
+    def unchanged(self,s):
+        """The control is the very one that was last looked at, with the same words around it."""
+        node=self.locator(s)
+        try:
+            if s not in self.seen or not node.evaluate("(e,at)=>{const was=window.__opendive_seen?.get(at);return !!was&&was[0]===e&&was[1]===("+AROUND+")(e);}",self.seen[s]):
+                raise ValueError("the page changed since it was looked at")
+        finally:node.dispose()
     def press(self,action):
         """Press one pinned control and report what visibly changed."""
         node=self.locator(action["id"])
@@ -798,7 +840,7 @@ class Browser:
             before,url=self.visible_text(),self.page.url
             self.dialogs=[];self.opening_events=[]
             self.revalidate(node,action["id"])
-            start=time.perf_counter_ns()
+            start=time.perf_counter_ns();self.acted=True
             node.click(no_wait_after=True)
             dispatched=time.perf_counter_ns()
         finally:
@@ -1048,9 +1090,16 @@ class Browser:
 
     def execute(self,action,approve,pin="exact"):
         if self.bad:raise RuntimeError("poisoned session, no replay")
+        self.acted=False
         try:
             return self._execute(action,approve,pin)
-        except Exception:
+        except Exception as error:
+            from playwright.sync_api import TimeoutError as TooSlow
+            kind=action.get("type") if isinstance(action,dict) else None
+            if self.gentle and not self.bad and kind in STEPS:
+                if not self.acted:return {"verified":False,"type":kind,"refused":str(error)[:300]}
+                # It may have worked. A press that led somewhere it must not go still ends the session.
+                if kind!="press" or isinstance(error,TooSlow):return {"verified":False,"type":kind,"uncertain":str(error)[:300]}
             self.bad=True
             raise
     def _execute(self,a,approve,pin):
@@ -1130,6 +1179,7 @@ class Browser:
         route_start=len(self.route_us)
         proxy_start=self.proxy.counts() if self.proxy else None
         details={}
+        if self.gentle and kind in STEPS:self.unchanged(a["id"])
         if kind=="inspect_controls":
             details=self.inventory(a.get("terms",[]),a.get("values") is True)
             dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
@@ -1261,20 +1311,20 @@ class Browser:
             self.revalidate(loc,a["id"])
             self.control_pin(a,pin,loc)
             if loc.evaluate("(el,value)=>{if(el.tagName!=='INPUT')return false;const probe=el.cloneNode();probe.value=value;return probe.value!==value;}",a["value"]):raise ValueError("the field does not accept this value")
-            start=perf_counter_ns();loc.fill(a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+            start=perf_counter_ns();self.acted=True;loc.fill(a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
-            if not loc.evaluate("(el,value)=>(el.isContentEditable?el.innerText.trim():el.value)===value",a["value"]):raise RuntimeError("fill readback failed")
+            if not loc.evaluate("(el,value)=>el.isContentEditable?("+RICH+")(el).trim()===value.trim():el.value===value",a["value"]):raise RuntimeError("fill readback failed")
         elif kind in ("check","uncheck","check_key","uncheck_key"):
             loc=self.locator(a["id"])
-            native=loc.get_attribute("type") in ("checkbox","radio")
+            native=(loc.get_attribute("type") or "").lower() in ("checkbox","radio")
             if not (native or loc.evaluate("""el=>['checkbox','switch','radio','menuitemcheckbox','menuitemradio'].includes(el.getAttribute('role'))&&
                     /^(true|false)$/.test(el.getAttribute('aria-checked')||'')""")) or not loc.is_visible() or not loc.is_enabled():raise ValueError("unsafe checkbox")
             target=kind in ("check","check_key")
-            if not target and "radio" in (loc.get_attribute("type"),loc.get_attribute("role")):raise ValueError("choose another option instead of clearing a radio button")
+            if not target and "radio" in ((loc.get_attribute("type") or "").lower(),loc.get_attribute("role")):raise ValueError("choose another option instead of clearing a radio button")
             if loc.is_checked()==target:raise ValueError("checkbox postcondition already true")
             self.revalidate(loc,a["id"])
             self.control_pin(a,pin,loc)
-            start=perf_counter_ns()
+            start=perf_counter_ns();self.acted=True
             if kind.endswith("_key"):loc.press("Space")
             elif native:loc.set_checked(target)
             else:loc.click()
@@ -1289,7 +1339,7 @@ class Browser:
                 Array.from(el.options).filter(o=>o.value===value&&!o.disabled&&!o.closest('optgroup[disabled]')).length===1&&
                 Array.from(el.options).filter(o=>o.value===value).length===1""",a["value"]):
                 raise ValueError("select option absent, disabled or ambiguous")
-            start=perf_counter_ns();actual=loc.select_option(value=a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
+            start=perf_counter_ns();self.acted=True;actual=loc.select_option(value=a["value"]);dispatch_end=perf_counter_ns();dispatch=dispatch_end-start
             self.revalidate(loc,a["id"])
             if actual!=[a["value"]] or loc.input_value()!=a["value"]:raise RuntimeError("select readback failed")
         elif kind in ("click_transition","drag_transition","spa_transition"):
