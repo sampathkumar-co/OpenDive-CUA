@@ -16,6 +16,7 @@ PRIVATE = re.compile(r"(?i)\b(?:\w*bank(?:ing)?|passwords?|passwordmanager|passc
 DAMAGE = re.compile(r"(?i)^(?:pay|purchase|buy|place order|subscribe|send|share|post|publish|"
                     r"permanently delete|delete permanently|delete forever|empty recycle bin|install|"
                     r"(?:disable|turn off) (?:\w+ )*(?:protection|firewall|antivirus|security))\b")
+PROTECTION = re.compile(r"(?i)\b(protection|firewall|antivirus|safe browsing|safebrowsing|smart\s*screen|security)\b")
 APPS = ("Code","Chrome","Edge","Paint")
 
 
@@ -272,7 +273,19 @@ class Desktop:
                 target=uia.GetFocusedElement().CurrentName or ""
             if [16,46] in chords:
                 target="Delete forever"
-        if DAMAGE.match(target.strip()):
+        protected_switch=False
+        if c and PROTECTION.search(c.name):
+            protected_switch=(c.state("Toggle","ToggleState")==1 or
+                              c.state("SelectionItem","IsSelected") is True)
+        if name=="press_keys" and chords and chords[-1][-1] in (13,32):
+            focused=uia.GetFocusedElement()
+            if focused and PROTECTION.search(focused.CurrentName or ""):
+                from pywinauto.uia_defines import get_elem_interface
+                try:
+                    protected_switch=get_elem_interface(focused,"Toggle").CurrentToggleState==1
+                except Exception:
+                    pass
+        if DAMAGE.match(target.strip()) or protected_switch:
             self.questions+=1
             if not self.approve(target):
                 raise Stop("approval required")
