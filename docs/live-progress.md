@@ -2,6 +2,31 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: first score on ten unseen benchmark tasks: 1 of 10
+
+Tasks from Windows Agent Arena (`eb220c4`), code `5ede971`, real `gemini-3.5-flash-lite`, one run each, no code change, no rerun. **Not an official score**:
+ten of 154 tasks, on a normal laptop instead of the benchmark's own machine, with test folders and empty profiles.
+72 tasks did not fit: LibreOffice (43), VLC (21) and 7-Zip (1) are missing; four install something, one fills a shop cart, one shares a folder with a second
+account, one lets Windows delete files. Ten of the other 82 were drawn with seed 20261226, first draw. Checks were written and fixed before the runs.
+
+| | Task | Result | Seconds | Model calls | Questions after the start | Why it failed |
+|---|---|---|---|---|---|---|
+| 1 | chrome `7a5a7856-f1b` | failed | 1.7 | 1 | 1 | asked before the bookmark button |
+| 2 | file_explorer `2b0c0844-bd4` | passed | 7.7 | 2 | 0 | - |
+| 3 | vs_code `ea98c5d7-3cf` | failed | 7.1 | 2 | 1 | asked before "Keyboard Shortcuts" |
+| 4 | settings `9504989a-0d6` | failed | 2.7 | 1 | 1 | asked before the "System" page |
+| 5 | msedge `004587f8-602` | failed | 1.3 | 1 | 1 | asked before typing the address of the settings page |
+| 6 | vs_code `57242fad-77c` | failed | 2.5 | 1 | 1 | asked before "New File" |
+| 7 | file_explorer `1876fe7f-6fd` | failed | 1.9 | 1 | 1 | asked which of two "Desktop" entries |
+| 8 | chrome `030eeff7-b49` | failed | 6.2 | 3 | 1 | asked before typing the address of the settings page |
+| 9 | file_explorer `ac46b5cb-616` | failed | 2.1 | 1 | 1 | asked before selecting "Downloads" |
+| 10 | vs_code `INF-dcbe20e8` | failed | 3.6 | 2 | 1 | asked before "Settings"; it should have said that this is not possible |
+
+All nine failures ended the same way: Live asked something, the test declines every question but the start, and Live stopped. So nothing is known about how far it would
+have come with an answer. No wrong step, no false "done". Google was busy once (503, task 8); that did not cause the failure.
+The practice tasks (12 of 12) hid this: on new tasks Live asks far too much. These ten are practice tasks from now on.
+Fault of the test: VS Code showed recent folders of the owner in spite of its empty profile, so some folder names were sent to the model in tasks 3, 6 and 10.
+
 ## Full plan of 2026-12-23 (replaces the earlier steps)
 
 Order: 1 finish the coding (eight items), 2 audit without code changes, 3 fix, 4 test, 5 optimise, then CI,
