@@ -1,0 +1,34 @@
+name: Windows G1 AppContainer evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows-isolation:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo fetch --locked
+      - name: WFP XML fragment and parser safety regression
+        shell: pwsh
+        run: ./tests/test-wfp-xml.ps1
+      - name: Direct AppContainer filesystem and network probes
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
+        shell: pwsh
+        run: |
+          ./tools/windows-g1-network.ps1
+      - name: Run Windows isolated CLI campaign
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo test --test g1_appcontainer --locked --offline -- --ignored --nocapture 2>&1 | Tee-Object windows-g1-evidence/campaign.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-g1-appcontainer
+          path: windows-g1-evidence

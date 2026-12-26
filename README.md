@@ -17,7 +17,7 @@ Install stable Rust. Use an existing test directory, never a sensitive folder.
     cargo run -- ./sandbox --execute --intent "mkdir notes"
     cargo run -- ./sandbox --execute --trusted-workspace --desktop --intent "inspect desktop"
 
-Dry run is default. Every action needs interactive confirmation. Execution requires either --isolated (Linux Landlock ABI 4+, no cloud/desktop/cache) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
+Dry run is default. Every action needs interactive confirmation. Execution requires either --isolated (Linux Landlock ABI 4+ with seccomp, no cloud/desktop/cache or nested mutations) or --trusted-workspace (not hostile-workspace isolation). Launch is disabled pending window readiness verification. Desktop access is separately opt-in. Use --cache with a dedicated directory outside the workspace to enable read-only workflow caching. Use --cloud only when you intend to send the instruction to the configured provider; set OPENDIVE_API_KEY and OPENDIVE_MODEL in your environment. No key belongs in this repository.
 
 ## Implemented in source
 - Typed action schema, strict preflight, deterministic routing, per-step verification and fail-stop execution.
@@ -25,7 +25,7 @@ Dry run is default. Every action needs interactive confirmation. Execution requi
 - Windows UI Automation inspection and allowlisted application launch; process creation is verified, window readiness is not.
 - Optional model-to-plan adapter and offline intent planner.
 - Scope-specific, single-writer cache with a 1 MiB payload budget, 500-entry and 16 KiB entry limits. Stores successful list/exists plans only.
-- Ctrl+C checked between actions, not guaranteed to interrupt a blocking OS call.
+- CLI actions run in supervised workers with deadlines and cancellation; an interrupted operation may have already changed state. Direct library execution remains synchronous.
 - Regression tests and comparative local microbenchmark.
 
 ## Evidence and limits

@@ -22,6 +22,8 @@ pub struct Workspace {
     root: PathBuf,
     #[cfg(target_os = "linux")]
     directory: std::os::fd::OwnedFd,
+    #[cfg(windows)]
+    windows_root: fs::File,
 }
 #[cfg(target_os = "linux")]
 fn checked_linux_metadata(fd: &std::os::fd::OwnedFd) -> Result<rustix::fs::FileType> {
@@ -37,7 +39,11 @@ impl Workspace {
     pub fn open(root:&Path)->Result<Self>{
         let m=fs::symlink_metadata(root)?;
         ensure!(ordinary(&m)&&m.is_dir(),"workspace must be a real directory");
+        #[cfg(windows)]
+        let windows_root=crate::windows_fs::pin(root,Some(true))?;
         let root = fs::canonicalize(root)?;
+        #[cfg(windows)]
+        ensure!(crate::windows_fs::identity(&windows_root)?==crate::windows_fs::identity(&crate::windows_fs::pin(&root,Some(true))?)?,"root changed while opening");
         #[cfg(target_os = "linux")]
         let directory = {
             use rustix::fs::{fstat, open, Mode, OFlags};
@@ -51,10 +57,59 @@ impl Workspace {
             root,
             #[cfg(target_os = "linux")]
             directory,
+            #[cfg(windows)]
+            windows_root,
         })
     }
+    // A sandboxed child receives the already selected absolute root and its
+    // object identity from the trusted launcher. Canonicalizing the name may
+    // require inspecting ancestors outside the child's ACL. Do not widen ACLs
+    // for that purpose. The root itself is opened no-follow and every later
+    // operation is relative to this pinned handle.
+    #[cfg(windows)]
+    pub(crate) fn open_container_root(root:&Path,identity:[u64;2])->Result<Self>{
+        use anyhow::Context;
+        ensure!(root.is_absolute(),"container root must be absolute");
+        let windows_root=crate::windows_fs::pin(root,Some(true)).context("open authorized container root handle")?;
+        ensure!(crate::windows_fs::identity(&windows_root)?==identity,"container root object changed");
+        Ok(Self{root:root.to_owned(),windows_root})
+    }
     pub fn root(&self)->&Path{&self.root}
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os="linux")]
+    pub fn identity(&self)->Result<[u64;2]>{
+        let s=rustix::fs::fstat(&self.directory)?;
+        Ok([s.st_dev as u64,s.st_ino as u64])
+    }
+    #[cfg(windows)]
+    pub fn identity(&self)->Result<[u64;2]>{crate::windows_fs::identity(&self.windows_root)}
+    #[cfg(not(any(target_os="linux",windows)))]
+    pub fn identity(&self)->Result<[u64;2]>{anyhow::bail!("workspace identity unavailable")}
+    #[cfg(windows)]
+    fn windows_parents(&self,s:&str)->Result<Vec<fs::File>>{
+        validate_path(s)?;
+        // Retain each ancestor handle until the operation and verification
+        // finish. A renamed absolute-path ancestor cannot redirect traversal.
+        let mut pins=vec![self.windows_root.try_clone()?];
+        if let Some((parent,_))=s.rsplit_once('/'){
+            for p in parent.split('/'){
+                let next=crate::windows_fs::relative_pin(pins.last().unwrap(),p,Some(true))?;
+                pins.push(next);
+            }
+        }
+        Ok(pins)
+    }
+    #[cfg(windows)]
+    fn windows_target(&self,s:&str,directory:Option<bool>)->Result<(Vec<fs::File>,fs::File)>{
+        let pins=self.windows_parents(s)?;
+        let target=if s=="."{
+            let f=self.windows_root.try_clone()?;
+            crate::windows_fs::check(&f,directory)?;f
+        }else{
+            crate::windows_fs::relative_pin(pins.last().unwrap(),s.rsplit('/').next().unwrap(),directory)?
+        };
+        Ok((pins,target))
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     fn resolve(&self,s:&str,new:bool)->Result<PathBuf>{
         validate_path(s)?;
         if s=="."{ensure!(!new,"cannot create root");return Ok(self.root.clone());}
@@ -87,8 +142,10 @@ impl Workspace {
     pub fn exists(&self, s: &str) -> Result<()> {
         #[cfg(target_os = "linux")]
         checked_linux_metadata(&self.linux_open(s, rustix::fs::OFlags::PATH)?)?;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux",windows)))]
         self.resolve(s, false)?;
+        #[cfg(windows)]
+        {let (_pins,_target)=self.windows_target(s,None)?;}
         Ok(())
     }
     #[cfg(target_os = "linux")]
@@ -106,7 +163,12 @@ impl Workspace {
         out.sort();
         Ok(out)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn list(&self,s:&str)->Result<Vec<String>>{
+        let (_pins,dir)=self.windows_target(s,Some(true))?;
+        crate::windows_fs::list_handle(&dir)
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn list(&self,s:&str)->Result<Vec<String>>{
         let p=self.resolve(s,false)?;
         let mut out=Vec::new();
@@ -135,7 +197,13 @@ impl Workspace {
         ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");
         Ok(String::from_utf8(b)?)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn read(&self,s:&str)->Result<String>{
+        let (_pins,file)=self.windows_target(s,Some(false))?;
+        let mut b=Vec::new();file.take(MAX_READ+1).read_to_end(&mut b)?;
+        ensure!(b.len() as u64<=MAX_READ,"file exceeds read limit");Ok(String::from_utf8(b)?)
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn read(&self,s:&str)->Result<String>{
         let p=self.resolve(s,false)?;
         ensure!(fs::metadata(&p)?.is_file(),"not a file");
@@ -151,6 +219,8 @@ impl Workspace {
     pub fn restrict(&self)->Result<()>{
         crate::isolation::restrict_fd(&self.directory)
     }
+    #[cfg(target_os="linux")]
+    pub fn restrict_for_action(&self,write:bool)->Result<()>{crate::isolation::restrict_fd_access(&self.directory,write)}
     #[cfg(not(target_os = "linux"))]
     pub fn restrict(&self)->Result<()>{
         crate::isolation::restrict_workspace(&self.root)
@@ -189,12 +259,27 @@ impl Workspace {
         ensure!(checked_linux_metadata(&target)?==FileType::RegularFile&&(before.st_dev,before.st_ino)==(after.st_dev,after.st_ino),"created path changed before verification");
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub fn mkdir(&self,s:&str)->Result<()>{
+        let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
+        let _created=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),true)?;Ok(())
+    }
+    #[cfg(windows)]
+    pub fn create(&self,s:&str,text:&str)->Result<()>{
+        use std::io::{Seek,SeekFrom};
+        ensure!(text.len()<=65536,"payload exceeds limit");
+        let _pins=self.windows_parents(s)?;ensure!(s!=".","cannot create root");
+        let mut f=crate::windows_fs::relative_create(_pins.last().unwrap(),s.rsplit('/').next().unwrap(),false)?;
+        f.write_all(text.as_bytes())?;f.sync_all()?;f.seek(SeekFrom::Start(0))?;
+        let mut b=Vec::new();(&mut f).take(65537).read_to_end(&mut b)?;
+        ensure!(b==text.as_bytes(),"content verification failed");Ok(())
+    }
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn mkdir(&self,s:&str)->Result<()>{
         let p=self.resolve(s,true)?;fs::create_dir(&p)?;
         ensure!(self.resolve(s,false)?.is_dir(),"directory verification failed");Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux",windows)))]
     pub fn create(&self,s:&str,text:&str)->Result<()>{
         ensure!(text.len()<=65536,"payload exceeds limit");
         let p=self.resolve(s,true)?;

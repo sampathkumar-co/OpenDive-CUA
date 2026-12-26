@@ -18,11 +18,47 @@ pub fn await_reply(rx:mpsc::Receiver<Result<bool>>,cancel:&Cancel,deadline:Durat
         }
     }
 }
+#[cfg(target_os="linux")]
+pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
+    cancel.check()?;
+    eprintln!("{prompt} [y/N]");io::stderr().flush()?;
+    let start=Instant::now();let mut line=Vec::with_capacity(128);
+    // The one-shot CLI exclusively owns stdin. Poll and read at most one
+    // byte at a time: no speculative read of a later action's approval.
+    while line.len()<128{
+        cancel.check()?;
+        let remaining=DEADLINE.saturating_sub(start.elapsed());
+        ensure!(!remaining.is_zero(),"approval timed out");
+        let mut p=libc::pollfd{fd:libc::STDIN_FILENO,events:libc::POLLIN,revents:0};
+        let ms=remaining.min(POLL).as_millis().max(1) as libc::c_int;
+        let rc=unsafe{libc::poll(&mut p,1,ms)};
+        if rc<0{
+            let e=io::Error::last_os_error();
+            if e.kind()==io::ErrorKind::Interrupted{continue;}
+            return Err(e.into());
+        }
+        if rc==0{continue;}
+        cancel.check()?;
+        ensure!(p.revents & (libc::POLLERR|libc::POLLNVAL)==0,"approval input unavailable");
+        let mut byte=0u8;
+        let n=unsafe{libc::read(libc::STDIN_FILENO,(&mut byte as *mut u8).cast(),1)};
+        if n<0{
+            let e=io::Error::last_os_error();
+            if matches!(e.kind(),io::ErrorKind::Interrupted|io::ErrorKind::WouldBlock){continue;}
+            return Err(e.into());
+        }
+        ensure!(n==1,"approval input incomplete or too long");
+        line.push(byte);
+        if byte==b'\n'{cancel.check()?;return Ok(std::str::from_utf8(&line)?.trim()=="y");}
+    }
+    anyhow::bail!("approval input incomplete or too long")
+}
+#[cfg(not(target_os="linux"))]
 pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
     cancel.check()?;
     eprintln!("{prompt} [y/N]");io::stderr().flush()?;
     let (tx,rx)=mpsc::sync_channel(1);
-    std::thread::Builder::new().name("approval-reader".into()).spawn(move||{
+    let reader=std::thread::Builder::new().name("approval-reader".into()).spawn(move||{
         let result=(||->Result<bool>{
             let stdin=io::stdin();
             let mut reader=stdin.lock().take(128);
@@ -34,7 +70,9 @@ pub fn consent(prompt:&str,cancel:&Cancel)->Result<bool>{
         })();
         let _=tx.send(result);
     })?;
-    await_reply(rx,cancel,DEADLINE)
+    let result=await_reply(rx,cancel,DEADLINE);
+    if result.is_ok(){reader.join().map_err(|_|anyhow::anyhow!("approval reader panicked"))?;}
+    result
 }
 #[cfg(test)]
 mod tests{
