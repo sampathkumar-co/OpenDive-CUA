@@ -1,0 +1,20 @@
+{"app": "Chrome", "control": "Search fruit", "index": 0, "goal": "orange", "passed": true, "matches": 1, "center": [437, 363], "action": "Value"}
+{"app": "Chrome", "control": "Kiwi", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [223, 509], "action": "Select"}
+{"app": "Chrome", "control": "Choose", "index": 1, "goal": "Summer selected", "passed": true, "matches": 2, "center": [289, 762], "action": "Invoke"}
+{"app": "Chrome", "control": "Include seeds", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [119, 854], "action": "Toggle"}
+{"app": "Code", "control": "Find", "index": 0, "goal": "apple", "passed": true, "matches": 1, "center": [1362, 170], "action": "Value"}
+{"app": "Code", "control": "Replace", "index": 0, "goal": "berry", "passed": true, "matches": 1, "center": [1389, 205], "action": "Value"}
+{"app": "Code", "control": "Match Case (Alt+C)", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [1469, 171], "action": "Toggle"}
+{"app": "Code", "control": "Match Whole Word (Alt+W)", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [1496, 171], "action": "Toggle"}
+{"app": "Paint", "control": "Pencil", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [326, 111], "action": "Toggle"}
+{"app": "Paint", "control": "Oval", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [631, 105], "action": "Toggle"}
+{"app": "Paint", "control": "Eraser", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [326, 161], "action": "Toggle"}
+{"app": "Paint", "control": "Rectangle", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [659, 105], "action": "Toggle"}
+{"app": "Settings", "control": "Apps", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [194, 452], "action": "Select"}
+{"app": "Settings", "control": "Time & language", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [194, 552], "action": "Select"}
+{"app": "Settings", "control": "Accessibility", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [194, 652], "action": "Select"}
+{"app": "Settings", "control": "System", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [194, 252], "action": "Select"}
+{"app": "Edge", "control": "Search fruit", "index": 0, "goal": "orange", "passed": true, "matches": 1, "center": [442, 354], "action": "Value"}
+{"app": "Edge", "control": "Kiwi", "index": 0, "goal": "selected", "passed": true, "matches": 1, "center": [228, 500], "action": "Select"}
+{"app": "Edge", "control": "Choose", "index": 1, "goal": "Summer selected", "passed": true, "matches": 2, "center": [293, 752], "action": "Invoke"}
+{"app": "Edge", "control": "Include seeds", "index": 0, "goal": 1, "passed": true, "matches": 1, "center": [123, 844], "action": "Toggle"}
