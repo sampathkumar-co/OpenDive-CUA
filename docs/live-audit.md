@@ -117,3 +117,28 @@ Each finding came with a run that shows it. The lead repeated them on the fixed 
 | R10 | medium | Needless questions | partly: 18 of 118 on the old list |
 | W7 | medium | The user's own window is taken over right after a press | partly: not after the step is over and the user typed or clicked. Not tried with a person |
 | W8, W9 | medium | Late windows are not followed; renaming while the user types elsewhere | open, reported truthfully |
+
+## Third and last check, 2026-12-26 (two fresh agents, commit `3630862`)
+
+The examples of the second round held. New sentences and programs of the same kinds did not, so the third round found serious faults again.
+The rule was turned around where it could be: words around an order that take it back, or that are not known as "go on", lead to a question.
+The lead repeated the agents' own runs after the fixes. **No fourth agent has checked these fixes**: three rounds was the limit.
+
+| ID | Weight | What could happen | State |
+|---|---|---|---|
+| S1 | serious | "Pause Backup" said during "turn Backup on": the old order won | fixed, both toolkits |
+| S2 | serious | "Press Refresh but not yet", "I mean Export", "tomorrow", "vaddu" in the same request were ignored | fixed, both toolkits |
+| S3 | serious | "Don't change anything, just press Refresh" still let a wrong model step fill an empty box | fixed, both toolkits |
+| S4 | serious | "Print ayyinda" (has it printed?) pressed Print | fixed, both toolkits |
+| S5 | serious | "Thanks, that is all", "ok hang on", "55 is wrong" during a task counted as "go on" | fixed, both toolkits |
+| S6 | serious | "Verified" for a window that says "Connecting to Oslo" | fixed. Fewer results are called verified now |
+| S7 | serious | More forms of saying a password or code were sent | fixed for the forms found; "Password – Tiger" is still sent |
+| F1 | serious | The named document could not be opened, and the text was added to another one | asks now: Notepad, both toolkits |
+| F2 | serious | Rich boxes that cannot undo lost formatting and pictures | fixed |
+| F3 | serious | In a rich box with a picture the wrong words were replaced | refused now, nothing is changed |
+| F4 | medium | Boxes with a length limit kept half of a text | refused now, nothing is changed; also in Careful mode |
+| F5 | medium | The place where the user types in the same box was moved | put back. Not tried with a person |
+| F6 | medium | "Open Budget" went to "Budget holidays" if only that was open | asks before the first change |
+| F7 | medium | Boxes that change their own text were set back | the text stays, reported as not certain |
+| M1 | medium | Needless questions, most in Telugu-English | 79 of 198 of the agent's list before, 30 after; the everyday list is still 18 of 118 |
+| M2 | medium | "Week 1" to "Week 4", booking and employee codes were hidden | fixed |

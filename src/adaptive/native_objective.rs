@@ -1375,7 +1375,7 @@ pub(super) struct WindowSurface{
     /// The program behind the window, and the one that Live itself is run from.
     app:Option<super::app_access::App>,operator:Option<u32>,
     /// Choices of drop-downs that were opened, by control.
-    choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
+    loose:Option<String>,choices:std::collections::BTreeMap<String,Vec<String>>,_launched:Vec<ActivatedApplication>,
     /// Windows this session worked in, with the names they went by, oldest first.
     visited:Vec<(Window,u64,Vec<String>)>,said:String,
     /// Words found in a picture of a window, and what was seen after they were pressed.
@@ -1394,7 +1394,7 @@ struct Spot{element:live::Element,target:Target,press:crate::semantic::UiaPress}
 impl WindowSurface{
     const POLICY:Policy=Policy{mode:Mode::TrustedWorkspace,desktop:true,cloud:false,cache:false};
     pub(super) fn new(selected:Option<crate::skills::DesktopWindow>,operator:Option<u32>,cancel:&Cancel)->Result<Self>{
-        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,acted:None,settled:false,menu_from:None,keyboard:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
+        let mut surface=Self{app:None,operator,cancel:cancel.clone(),worker:None,place:None,known:BTreeSet::new(),hosted:None,spots:vec![],system:false,nameless:0,acted:None,settled:false,menu_from:None,keyboard:None,loose:None,choices:Default::default(),_launched:vec![],visited:vec![],said:String::new(),pictured:vec![],looked:Default::default()};
         if let Some(selected)=selected{
             let windows=surface.windows()?;
             let mut matching=windows.iter().filter(|w|w.pid==selected.pid&&w.class==selected.class&&w.name==selected.name);
@@ -1685,6 +1685,7 @@ impl WindowSurface{
 #[cfg(windows)]
 impl live::Surface for WindowSurface{
     fn place(&self)->String{self.place.as_ref().map_or_else(||"no application is open yet".into(),|(window,_)|format!("window {:?}",window.name))}
+    fn loosely(&self)->Option<String>{self.loose.clone()}
     fn hidden(&self)->usize{self.nameless}
     fn title(&self)->Option<(u64,String)>{self.place.as_ref().map(|(window,_)|(window.handle,window.name.clone()))}
     fn can_open(&self)->bool{true}
@@ -1752,6 +1753,7 @@ impl live::Surface for WindowSurface{
         Ok(false)
     }
     fn open(&mut self,name:&str,ask:&dyn Fn(&str)->Result<()>)->Result<()>{
+        self.loose=None;
         // "Budget" is the window of that name, also if "Budget holidays" was used before.
         let named:BTreeSet<u64>=self.windows()?.iter().filter(|window|titled(window,name)&&self.operator!=Some(window.pid)).map(|window|window.handle).collect();
         let fits=|window:&Window|named.is_empty()||named.contains(&window.handle);
@@ -1790,6 +1792,7 @@ impl live::Surface for WindowSurface{
                 ensure!(self.turn_to(&window,None)?,"that window was closed");
                 // A minimised Store program was known only by its title until now.
                 ensure!(window.class!="ApplicationFrameWindow"||chosen.is_none_or(|at|self.app.as_ref().is_some_and(|app|app.id==format!("package:{}",apps[at].app_id))),"this window belongs to another program");
+                self.loose=(chosen.is_none()&&!nearly_titled(&window,name)).then(||window.name.clone());
                 self.called(name);return Ok(());
             }
         }
@@ -1947,6 +1950,17 @@ fn titled(window:&Window,name:&str)->bool{
     if window.class=="CabinetWClass"&&!program.contains("Explorer"){return false;}
     // Edge names the profile as well.
     is(title)||program.contains("Edge")&&title.rsplit_once(" - ").is_some_and(|(title,_)|is(title))
+}
+/// "Budget 2026.xlsx - Excel" for "Budget", and a page that names its site: nothing else is meant by it.
+/// "Budget holidays" may well be another document.
+#[cfg(windows)]
+fn nearly_titled(window:&Window,name:&str)->bool{
+    if titled(window,name){return true;}
+    let words=|text:&str|text.split(|c:char|!c.is_alphanumeric()).filter(|word|!word.is_empty()&&!word.chars().any(|c|c.is_ascii_digit())).map(str::to_lowercase).collect::<Vec<_>>();
+    let title=window.name.rsplit_once(" - ").map_or(window.name.as_str(),|(title,_)|title);
+    let stem=title.rsplit_once('.').filter(|(_,kind)|kind.len()<=5&&!kind.contains(' ')).map_or(title,|(stem,_)|stem);
+    let page=window.class.starts_with("Chrome_WidgetWin")||window.class=="MozillaWindowClass";
+    words(stem)==words(name)||page&&window.name.split([':','|','\u{2022}','\u{b7}']).flat_map(|part|part.split(" - ")).any(|part|words(part)==words(name))
 }
 #[cfg(windows)]
 fn popup(window:&Window)->bool{let class=window.class.to_lowercase();class.contains("popup")||class.contains("flyout")||class=="#32768"}

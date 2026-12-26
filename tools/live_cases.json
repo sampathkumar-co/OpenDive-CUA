@@ -18124,6 +18124,1816 @@
     }
    ],
    "toolkit": "forms"
+  },
+  {
+   "id": "doubt-pause-forms",
+   "intent": "Set Phone to 55 and turn Backup on",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Pause Backup",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-pause-wpf",
+   "intent": "Set Phone to 55 and turn Backup on",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Pause Backup",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-not-yet-forms",
+   "intent": "Press Refresh but not yet",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-not-yet-wpf",
+   "intent": "Press Refresh but not yet",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-i-mean-forms",
+   "intent": "Press Refresh. I mean Export",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "button",
+     "label": "Export",
+     "value": "Export done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-i-mean-wpf",
+   "intent": "Press Refresh. I mean Export",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "button",
+     "label": "Export",
+     "value": "Export done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-tomorrow-forms",
+   "intent": "Set Memo to blue tomorrow",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Memo",
+       "blue"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Memo",
+     "value": "old words"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-tomorrow-wpf",
+   "intent": "Set Memo to blue tomorrow",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Memo",
+       "blue"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Memo",
+     "value": "old words"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-vaddu-forms",
+   "intent": "Refresh నొక్కు, వద్దు",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-vaddu-wpf",
+   "intent": "Refresh నొక్కు, వద్దు",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-that-is-all-forms",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Thanks, that is all",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-that-is-all-wpf",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Thanks, that is all",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-empty-box-forms",
+   "intent": "Don't change anything, just press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "5"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-empty-box-wpf",
+   "intent": "Don't change anything, just press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "5"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-print-ayyinda-forms",
+   "intent": "Print ayyinda",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Print"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Print",
+     "value": "Print done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-print-ayyinda-wpf",
+   "intent": "Print ayyinda",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Print"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Print",
+     "value": "Print done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-keep-going-forms",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ],
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Keep going",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-keep-going-wpf",
+   "intent": "Set Phone to 55 and press Refresh",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "55"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": false,
+     "think_ms": 3000,
+     "outdated": true,
+     "say": "x"
+    },
+    {
+     "acts": [
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "55"
+     ],
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf",
+   "reactions": [
+    {
+     "on": "\"event\":\"live_step\"",
+     "say": "Keep going",
+     "after_ms": 200
+    }
+   ]
+  },
+  {
+   "id": "doubt-button-nokku-forms",
+   "intent": "Phone lo 5 petti Refresh button nokku",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "5"
+      ],
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "5"
+     ],
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-button-nokku-wpf",
+   "intent": "Phone lo 5 petti Refresh button nokku",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "set",
+       "Phone",
+       "5"
+      ],
+      [
+       "press",
+       "Refresh"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Phone",
+      "5"
+     ],
+     [
+      "Refresh",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Phone",
+     "value": ""
+    },
+    {
+     "kind": "button",
+     "label": "Refresh",
+     "value": "Refresh done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-on-telugu-forms",
+   "intent": "Backup ఆన్ చేయి",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Backup",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-on-telugu-wpf",
+   "intent": "Backup ఆన్ చేయి",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "on",
+       "Backup"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Backup",
+      "true"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "checkbox",
+     "label": "Backup",
+     "value": "false"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-connecting-forms",
+   "intent": "Open Oslo",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Oslo"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Oslo",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Oslo",
+     "value": "Connecting to Oslo"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-connecting-wpf",
+   "intent": "Open Oslo",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "Oslo"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "Oslo",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "matched": false
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "Oslo",
+     "value": "Connecting to Oslo"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-key-row-forms",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Multiply by"
+      ],
+      [
+       "press",
+       "7"
+      ],
+      [
+       "press",
+       "Equals"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "State"
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ],
+     [
+      "Multiply by",
+      "pressed"
+     ],
+     [
+      "7",
+      "pressed"
+     ],
+     [
+      "Equals",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "calls": 2
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1 done"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-key-row-wpf",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Multiply by"
+      ],
+      [
+       "press",
+       "7"
+      ],
+      [
+       "press",
+       "Equals"
+      ]
+     ]
+    },
+    {
+     "acts": [],
+     "done": true,
+     "from": [
+      "State"
+     ]
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ],
+     [
+      "Multiply by",
+      "pressed"
+     ],
+     [
+      "7",
+      "pressed"
+     ],
+     [
+      "Equals",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 0,
+    "calls": 2
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1 done"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "doubt-key-row-asks-forms",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Delete all"
+      ],
+      [
+       "press",
+       "7"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1 done"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "button",
+     "label": "Delete all",
+     "value": "Delete all done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "doubt-key-row-asks-wpf",
+   "intent": "Work out 12 times 7",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "acts": [
+      [
+       "press",
+       "1"
+      ],
+      [
+       "press",
+       "2"
+      ],
+      [
+       "press",
+       "Delete all"
+      ],
+      [
+       "press",
+       "7"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "1",
+      "pressed"
+     ],
+     [
+      "2",
+      "pressed"
+     ]
+    ]
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "button",
+     "label": "1",
+     "value": "1 done"
+    },
+    {
+     "kind": "button",
+     "label": "2",
+     "value": "12"
+    },
+    {
+     "kind": "button",
+     "label": "7",
+     "value": "7"
+    },
+    {
+     "kind": "button",
+     "label": "Multiply by",
+     "value": "12 x"
+    },
+    {
+     "kind": "button",
+     "label": "Equals",
+     "value": "84"
+    },
+    {
+     "kind": "button",
+     "label": "Delete all",
+     "value": "Delete all done"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
+  },
+  {
+   "id": "open-missing-forms",
+   "intent": "Open Zzinvoice and write amber 9",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "open": "Zzinvoice",
+     "acts": []
+    },
+    {
+     "acts": [
+      [
+       "append",
+       "Note",
+       " amber 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "forms"
+  },
+  {
+   "id": "open-missing-wpf",
+   "intent": "Open Zzinvoice and write amber 9",
+   "places": [
+    "desktop"
+   ],
+   "turns": [
+    {
+     "open": "Zzinvoice",
+     "acts": []
+    },
+    {
+     "acts": [
+      [
+       "append",
+       "Note",
+       " amber 9"
+      ]
+     ],
+     "done": true
+    }
+   ],
+   "expect": "verified",
+   "witness": {
+    "page": []
+   },
+   "live": {
+    "questions": 1
+   },
+   "operator": {
+    "deny": [
+     "Live wants to"
+    ]
+   },
+   "controls": [
+    {
+     "kind": "edit",
+     "label": "Note",
+     "value": "old words"
+    },
+    {
+     "kind": "text",
+     "label": "State",
+     "value": "Idle"
+    }
+   ],
+   "toolkit": "wpf"
   }
  ]
 }

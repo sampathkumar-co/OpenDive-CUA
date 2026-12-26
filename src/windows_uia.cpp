@@ -496,6 +496,8 @@ void confirm_button(const AutoButton& a,const AutoButton& b,bool expected){
 }
 int box_kind(HWND box);
 bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part);
+bool box_fits(HWND box,int kind,size_t length);
+bool box_holds(HWND box,const wchar_t* text);
 extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* target,int op,const uint16_t* expected,const uint16_t* value,const uint16_t* postcondition,const OdNode* witness,uint64_t* dispatch,uint64_t* prepare,uint64_t* verify_us,OdNode* post_target,int* edit_route) noexcept {
     const char* phase="resolve";
     try{
@@ -549,6 +551,7 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 need(child_hwnd(root,pid,edit)&&GetWindowLongPtrW(edit,GWL_STYLE)==style&&IsWindowEnabled(edit)&&IsWindowVisible(edit)&&IsWindowUnicode(edit)==unicode,
                      "native edit changed");
                 DWORD_PTR accepted=0;*edit_route=1;
+                if(style&ES_MULTILINE)need(box_fits(edit,1,std::wcslen(v.p)),"this box takes only a shorter text");
                 start=Clock::now();
                 // A box with several lines tells its program nothing when its text is set.
                 if(style&ES_MULTILINE)need(whole_messages(edit,0,-1,v.p),"native edit failed or timed out");
@@ -558,10 +561,11 @@ extern "C" const char* od_uia_change(uintptr_t h,uint32_t pid,const OdNode* targ
                 DWORD_PTR marked=0;(void)SendMessageTimeoutW(edit,EM_SETMODIFY,TRUE,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&marked);
             }else if(edit&&target->role==50004&&box_kind(edit)==1&&child_hwnd(root,pid,edit)&&!(GetWindowLongPtrW(edit,GWL_STYLE)&(ES_READONLY|ES_PASSWORD))){
                 // A box of a toolkit. Its text is replaced as typing does, so its program learns of it.
+                need(box_fits(edit,1,std::wcslen(v.p)),"this box takes only a shorter text");
                 start=Clock::now();
                 need(whole_messages(edit,0,-1,v.p),"native edit failed or timed out; outcome uncertain");
                 DWORD_PTR undo=1;
-                if(std::wcscmp(reinterpret_cast<const wchar_t*>(expected),v.p)!=0&&SendMessageTimeoutW(edit,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo){
+                if(std::wcscmp(reinterpret_cast<const wchar_t*>(expected),v.p)!=0&&SendMessageTimeoutW(edit,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo&&box_holds(edit,v.p)){
                     (void)whole_messages(edit,0,-1,reinterpret_cast<const wchar_t*>(expected));
                     throw std::runtime_error("this box did not take the text and can only be typed in by hand");
                 }
@@ -2078,6 +2082,15 @@ bool whole_messages(HWND box,WPARAM from,LPARAM to,const wchar_t* part){
     DWORD_PTR done=0;auto ask=[&](UINT m,WPARAM a,LPARAM b){return SendMessageTimeoutW(box,m,a,b,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,3000,&done)!=0;};
     return ask(EM_SETSEL,from,to)&&ask(EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(part));
 }
+// A box with a limit would keep only the beginning of a longer text.
+bool box_fits(HWND box,int kind,size_t length){
+    DWORD_PTR most=0;
+    return !SendMessageTimeoutW(box,kind==2?WM_USER+37:EM_GETLIMITTEXT,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1000,&most)||!most||length<=size_t(most);
+}
+bool box_holds(HWND box,const wchar_t* text){
+    std::vector<wchar_t> own(60002);DWORD_PTR got=0;
+    return SendMessageTimeoutW(box,WM_GETTEXT,own.size(),reinterpret_cast<LPARAM>(own.data()),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1500,&got)&&got+1<own.size()&&std::wcscmp(own.data(),text)==0;
+}
 // Whether the name of an entry is being typed in this box, right in its list or tree.
 bool names_entry(IUIAutomationElement* e,HWND box){
     GUITHREADINFO info{sizeof(info)};
@@ -2138,10 +2151,44 @@ extern "C" const char* od_uia_write(uintptr_t h,uint32_t pid,const OdNode* targe
             }
             auto place=[&](size_t n){return kind==1?at[n]:n;};
             std::wstring part;for(size_t i=from;i<fresh_text.size()-end;++i){if(fresh_text[i]==10)part+=line;else part+=wchar_t(fresh_text[i]);}
+            const size_t kept=kind==1?at.back():old.size();
+            need(box_fits(box,kind,kept-(place(old.size()-end)-place(from))+part.size()),"this box takes only a shorter text. Nothing was changed");
+            // Where the user is in this box, to be there again afterwards.
+            DWORD caret_from=0,caret_to=0;DWORD_PTR asked=0;GUITHREADINFO focus{sizeof(focus)};
+            const bool in_use=!naming&&GetGUIThreadInfo(GetWindowThreadProcessId(box,nullptr),&focus)&&focus.hwndFocus==box
+                &&SendMessageTimeoutW(box,EM_GETSEL,reinterpret_cast<WPARAM>(&caret_from),reinterpret_cast<LPARAM>(&caret_to),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,500,&asked);
+            auto select=[&](size_t a,size_t b){DWORD_PTR done=0;return SendMessageTimeoutW(box,EM_SETSEL,a,LPARAM(b),SMTO_BLOCK|SMTO_ABORTIFHUNG|SMTO_ERRORONEXIT,1000,&done)!=0;};
+            // A picture or another object counts as one place in the box and as a word in its text.
+            // So the words there and a little around them are read back from the places themselves.
+            size_t near_from=from>4?from-4:0,near_to=std::min(old.size(),old.size()-end+4);
+            while(near_from&&old[near_from]>=0xdc00&&old[near_from]<=0xdfff)--near_from;
+            while(near_to<old.size()&&old[near_to]>=0xdc00&&old[near_to]<=0xdfff)++near_to;
+            if(kind==2&&near_to>near_from){
+                auto shown=pattern<IUIAutomationTextPattern>(t.e.Get(),UIA_TextPatternId);
+                if(shown){
+                    std::vector<uint16_t> marked;
+                    if(select(near_from,near_to)){
+                        ComPtr<IUIAutomationTextRangeArray> ranges;ComPtr<IUIAutomationTextRange> range;Bstr words;
+                        if(SUCCEEDED(shown->GetSelection(ranges.GetAddressOf()))&&ranges&&SUCCEEDED(ranges->GetElement(0,range.GetAddressOf()))&&range&&SUCCEEDED(range->GetText(60002,&words.p))&&words.p)
+                            marked=lines(reinterpret_cast<const uint16_t*>(words.p),SysStringLen(words.p));
+                    }
+                    if(marked.size()!=near_to-near_from||!std::equal(marked.begin(),marked.end(),old.begin()+ptrdiff_t(near_from))){
+                        (void)select(in_use?caret_from:0,in_use?caret_to:0);
+                        return "this box holds a picture or another object, so the place of the text is not certain. Nothing was changed, and it can only be typed in by hand";
+                    }
+                }
+            }
             if(!whole_messages(box,WPARAM(place(from)),LPARAM(place(old.size()-end)),part.c_str()))throw std::runtime_error("the field did not take the text; outcome uncertain");
             // Text that was taken like typing can be undone. If not, only the picture of the box changed.
             DWORD_PTR undo=0;
-            if(toolkit&&old!=fresh_text&&SendMessageTimeoutW(box,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo){
+            if(in_use){
+                const size_t gone=place(old.size()-end),grown=place(from)+(kind==1?part.size():fresh_text.size()-end-from);
+                auto moved=[&](size_t spot){return spot>=gone?spot-gone+grown:spot<=place(from)?spot:grown;};
+                (void)select(moved(caret_from),moved(caret_to));
+            }
+            std::wstring whole;for(const auto c:fresh_text){if(c==10)whole+=line;else whole+=wchar_t(c);}
+            // A program that writes capitals or takes out spaces did learn of the text. A rich box has no fixed pattern.
+            if(toolkit&&kind==1&&old!=fresh_text&&box_holds(box,whole.c_str())&&SendMessageTimeoutW(box,EM_CANUNDO,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1000,&undo)&&!undo){
                 // Only its picture changed. Show again what the program really holds.
                 std::wstring was;for(size_t i=0;i<now.size();++i)was+=wchar_t(now[i]);
                 bool full=false;std::vector<uint16_t> shown;

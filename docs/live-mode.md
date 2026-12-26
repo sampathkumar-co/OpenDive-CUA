@@ -5,7 +5,7 @@ actions, does them, looks again and continues. Careful mode is unchanged and sta
 
 | | Careful | Live |
 |---|---|---|
-| Plans | the whole request first | the next one to three actions |
+| Plans | the whole request first | the next one to three actions, up to six for plain typing or a row of buttons |
 | Asks | for each destination, plan and change, as configured | once to start, then only for the cases below |
 | Correction | cancel and start again | type or say it; the next step uses the new words |
 | Result | verified requirement by requirement | every change is read back; the request itself is called matched only when its words account for every step |
