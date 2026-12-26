@@ -2,6 +2,27 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: second ten unseen benchmark tasks, seven run so far: 1 of 7
+
+Windows Agent Arena tasks drawn with seed 20261227, code `baea2d1`, real `gemini-3.5-flash-lite`, one run each, no code change, no rerun. **Not an official score.**
+The test says no to every question but the start. Tasks 1, 2 and 9 (File Explorer and Notepad) wait for the owner, because the names of two folders of theirs would be sent.
+
+| | Task | Result | Seconds | Model calls | Questions after the start | Why it failed |
+|---|---|---|---|---|---|---|
+| 3 | VS Code, replace a word everywhere | failed | 4.5 | 3 | 1 | asked before "Replace All", which was the change asked for |
+| 4 | Clock, add a city | failed | 2.9 | 2 | 1 | asked before "Add a new city", which opens a dialog |
+| 5 | Chrome, performance display | failed | 1.1 | 1 | 0 | said that it is not possible, which is wrong |
+| 6 | Settings, notifications off | passed | 2.5 | 2 | 0 | - |
+| 7 | VS Code, two workspaces in one window | failed | 1.7 | 1 | 1 | asked before the list of commands; it should have said that this is not possible |
+| 8 | Paint, canvas size | failed | 1.5 | 1 | 1 | asked before "Resize and skew", which opens a dialog |
+| 10 | VS Code, line length | failed | 4.8 | 2 | 1 | asked before "Settings" |
+
+Five needless questions, one wrong "not possible", no wrong action, no false "done", no busy Google. Asking by risk was meant to end such questions and does so far too little:
+a button that only opens a dialog is still "not certain" when its name does not end in "…" and the words do not mention it. The scripted cases did not show this.
+Changes to the test before the first run, none to OpenDive: ordinary words such as "Download" no longer count as private names (every task would have been stopped by that),
+and VS Code ran from a copy, so that its path does not show the account name. An earlier start of task 1 hung in the test program and left no
+result and no log, so it is not counted; whether it reached the model is not known.
+
 ## 2026-12-26: 163 findings of another reviewer, sorted and fixed for Live
 
 The list was made by reading an older version (`2a9f76d`, before Live existed). Each finding was sorted by whether Live uses the code at all.
