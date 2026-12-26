@@ -35,3 +35,9 @@ Real models, synthetic 1280 × 800 screens. Answers, pictures and checker fixed 
 Live used a fresh connection and a one-second frame interval included in the timing. Live totals are the last reported usage per session including tool acknowledgments. Flash-Lite reports one generation per screen. These totals have different scopes. The checker counted Return as a miss for Enter on screen 12, unchanged. The first Live session stopped locally before sending the prompt because the voice helper caps feedback at 256 characters. The same prompt then went through realtimeInput directly.
 
 3.8 Flash LOW returned no answer on screen 1 with waits of 60, 60 and 150 seconds. Unscored, cause unknown. No paid setup. Stage 3 used 21 Live session attempts, 40 Flash-Lite and 3 Flash requests. Only design A qualified.
+
+## 4 · Live only
+
+Design A qualified. No other model qualified, so no five-task comparison. Real Live read a synthetic tool-response picture correctly on the second of two probes. In a fresh Chrome window it entered the requested 14 characters without submitting. The local field value matched. A final acknowledgement was needed to collect usage, verified in one more synthetic Live session. Two scripted checks gave no action for no tool and a stale frame. Four real Live sessions in this stage, 40 Live session attempts overall so far.
+
+Run `python -B one_brain/agent.py Chrome "Focus the address bar"` or use Code, Edge or Paint. For microphone input replace the goal with `--voice`. Voice is untested. F8 or moving the mouse halts input. The command opens a new test window and requests its closure afterwards. Use disposable data only. The scope is deliberately limited to these test windows. Shortcuts that could access other files, tabs or the clipboard are restricted. Risk detection is incomplete and relies on visible names. This build is unsuitable for real accounts or sensitive data.

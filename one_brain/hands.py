@@ -22,7 +22,7 @@ class Stop(Exception):
 
 def guard(h=None):
     global stopped
-    if stopped or api.GetAsyncKeyState(0x1b) & 0x8000:
+    if stopped or api.GetAsyncKeyState(0x77) & 0x8000 or api.GetAsyncKeyState(0x1b) & 0x8000:
         stopped = True
         raise Stop("stopped")
     if mouse != api.GetCursorPos():
@@ -64,7 +64,7 @@ class Control:
         return ((l+r)//2, (t+b)//2)
 
 
-def read_controls(h):
+def read_controls(h, private=False):
     root = uia.ElementFromHandle(h)
     found = root.FindAll(4, uia.CreateTrueCondition())
     l,t,r,b = gui.GetWindowRect(h)
@@ -72,7 +72,11 @@ def read_controls(h):
     for i in range(found.Length):
         e = found.GetElement(i)
         try:
-            if e.CurrentIsOffscreen or e.CurrentIsPassword:
+            if e.CurrentIsOffscreen:
+                continue
+            if e.CurrentIsPassword:
+                if private:
+                    raise Stop("password window")
                 continue
             rect = e.CurrentBoundingRectangle
             box = max(l,rect.left), max(t,rect.top), min(r,rect.right), min(b,rect.bottom)
@@ -80,6 +84,8 @@ def read_controls(h):
                 continue
             result.append(Control(e, e.CurrentName or "", e.CurrentLocalizedControlType,
                                   box, tuple(e.GetRuntimeId())))
+        except Stop:
+            raise
         except Exception:
             continue  # element vanished during enumeration
     return result

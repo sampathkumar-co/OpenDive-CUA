@@ -40,7 +40,7 @@ def belongs(h, profile):
     return any(str(profile).lower() in (r.CommandLine or "").lower() for r in records)
 
 
-def launch(app, root):
+def launch(app, root, page=None):
     before = visible()
     if app in ("Settings","Paint"):
         if any(gui.GetWindowText(h) == app or gui.GetWindowText(h).endswith(" - "+app) for h in before):
@@ -72,14 +72,15 @@ def launch(app, root):
             path = root / "orchard.html"
             path.write_text(PAGE)
             args += ["--no-first-run","--no-default-browser-check","--disable-sync",
-                     "--force-renderer-accessibility","--disable-background-networking",path.as_uri()]
+                     "--force-renderer-accessibility","--disable-background-networking",page or path.as_uri()]
         proc = subprocess.Popen([str(exe), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     until = time.monotonic()+20
     while time.monotonic()<until:
         wait(.2)
         for h in visible()-before:
             title = gui.GetWindowText(h)
-            if proc and ("Orchard fixture" in title or "orchard.txt" in title) and (proc.pid==pid(h) or belongs(h,profile)):
+            if proc and (("Orchard fixture" in title or "orchard.txt" in title) or
+                         (page and gui.GetClassName(h)=="Chrome_WidgetWin_1" and title)) and (proc.pid==pid(h) or belongs(h,profile)):
                 return h
             if app=="Settings" and title=="Settings" and gui.GetClassName(h)=="ApplicationFrameWindow":
                 return h
