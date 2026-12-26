@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 import re
 import tempfile
+from comtypes import COMError
 
 import hands
 from hands import (C, api, gui, uia, guard, wait, Stop, read_controls, Control,
@@ -215,6 +216,14 @@ class Desktop:
             raise ValueError("target gone or different")
         return current
 
+    def retry_stale(self,h,old):
+        now=inspect(h)
+        matches=[c for c in now if c.name==old.name and c.role==old.role and c.box==old.box]
+        self.details["stale_matches"]=len(matches)
+        if len(matches)!=1:
+            raise ValueError("stale target has no single name, type and place match")
+        return matches[0]
+
     def at_point(self,p,now):
         x,y=p
         def hit(items):
@@ -303,7 +312,13 @@ class Desktop:
                 selected=c.state("SelectionItem","IsSelected")
                 def selected_now(items):
                     return any(v.rid==c.rid and v.state("SelectionItem","IsSelected") for v in items)
-                return press(h,c,now,selected_now,idempotent=selected==0)
+                try:
+                    return press(h,c,now,selected_now,idempotent=selected==0)
+                except COMError as exc:
+                    if exc.hresult != -2147220992:
+                        raise
+                    c=self.retry_stale(h,c)
+                    return press(h,c,inspect(h),selected_now,idempotent=selected==0)
             elif name=="press_keys":
                 for chord in chords:
                     keys(h,*chord)
