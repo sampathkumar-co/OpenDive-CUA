@@ -28,7 +28,8 @@ OUTPUT.mkdir(parents=True,exist_ok=True)
 
 
 def tabs(h):
-    return [c.name.lower() for c in read_controls(h) if c.role in ("tab","tab item")]
+    # Count actual tab items only. The tab strip itself has the role "tab".
+    return [c.name.lower() for c in read_controls(h) if c.role=="tab item" and c.center[1]<70]
 
 
 def address(h):
@@ -153,15 +154,18 @@ def run(n):
         if report is not None:
             if n in (1,3,4,6,7):
                 try:
-                    wait(1.6)
-                    ok=saved(n,root)
+                    for _ in range(6):
+                        wait(.8)
+                        ok=saved(n,root)
+                        if ok:
+                            break
                 except Exception as exc:
                     report["check_error"]=type(exc).__name__
             row=dict(n=n,passed=ok,**report)
             with LOG.open("a",encoding="utf8") as out:
                 print(json.dumps(row),file=out)
             print("Result",n,ok,report["end"],report["seconds"],len(report["steps"]),flush=True)
-            if report["end"] in ("VoiceError","ConnectionClosed","paused on mouse movement","stopped"):
+            if report["end"] in ("VoiceError","ConnectionClosed","paused on mouse movement","stopped","low image token count"):
                 raise Stop(report["end"])
 
 
