@@ -2,6 +2,58 @@
 
 Branch `dev/live-laptop`, from `9a350a2`. Newest first.
 
+## 2026-12-26: Live finishes ordinary tasks without questions
+
+The owner's rule: a needless question is a bug, as serious as a wrong action. An "ask" rule stays only if it prevents real damage. A new one comes only after a real run did harm.
+
+**Live still asks, once, for:**
+
+| Damage | Examples |
+|---|---|
+| Money | pay, buy, order, subscribe |
+| Messages to people | send, post, publish, submit, share |
+| Lost data | delete, overwrite a file, close without saving, replace a long text that the words did not mention |
+| Installs | install, uninstall, open a setup program |
+| Turned-off protection | firewall, virus protection, lock, password; opening a bank, password, command or system-setup program |
+
+**No longer asked** (these were questions before): unknown buttons, dialogs, menus, entries and tabs; switches and choices the words did not mention; text for a field they did not mention;
+pressing the same thing twice; opening an ordinary program or Windows Settings, and looking at pictures (one yes at the start covers these); signing in; the planner's own doubts.
+
+What happens instead:
+- **Harmless but doubtful**: the planner thinks once more, with the reason (at most three times in a run). If it proposes the same again, it is done.
+- **Against the user's words** ("not yet", "only", the wrong field): refused without a question, and another way must be found.
+- **Said not to**: never done, as before.
+- **"Not possible" before anything was tried**: Live has to look first, once.
+- A yes also covers the program's own "Are you sure?" for the same thing, unless that says more, such as "permanently" or "all".
+
+Careful mode is unchanged. The rules are in `src/adaptive/damage.rs`.
+
+**Less protected than before, on purpose:** a harmless switch or field that was not mentioned can be changed after a second thought; text can be typed on a public page (sending it still asks);
+"Sign in" can be pressed (passwords are still never typed).
+
+Two general faults found by the practice runs and fixed: what a step brings up (a dialog, a list, a settings page) now stands first for the model and is marked as new, because
+in a window with many controls it was cut off; and round choice buttons that name no group can be chosen.
+
+**Practice with real `gemini-3.5-flash-lite`** (tasks seen before, so this is **no score**; several versions of the code, the last result of each counts):
+
+| Task | First score | Practice now | Seconds | Model calls | Questions after the start |
+|---|---|---|---|---|---|
+| VS Code, replace a word everywhere | failed | passed | 26.8 (one busy Google) | 7 | 0 |
+| VS Code, two workspaces | failed | passed | 17.9 | 10 | 0 |
+| Paint, canvas size | failed | passed, after failing three times | 5.9 | 3 | 0 |
+| VS Code, line length | failed | **failed**: its search box has no place on the screen, and the model found no other way before Google's limit | - | 22 | 0 |
+| Chrome, performance display | failed | **failed**: still says that it is not possible | 2.5 | 2 | 0 |
+
+Clock and Settings were not repeated, because the permission to change them was for the scored run.
+
+**Tests, all with a scripted model**, on the final program: 354 of 354 window cases, 59 of 59 browser cases, 336 unit tests, 395 tests of the build without models, 29 bar, 10 app access, 11 main window and 13 workbench checks, and the easy start.
+In the first browser run all cases failed because it was started with a Python that lacks the browser package; run with the right one, all passed.
+Not tested: a new set of unseen tasks. Only that would show how much this change really helps.
+
+Tests that were changed: `a-yes-covers-one-step`, `added-twice`, `asked-field-1`, `asked-field-2`, `asked-switch-1`, `asked-switch-2`, `back-by-title`, `button-does-nothing`, `carry-value-across`, `choice-ambiguous`, `correct-other-place`, `doubt-empty-box`, `doubt-i-mean`, `doubt-not-yet`, `doubt-pause`, `doubt-print-ayyinda`, `doubt-that-is-all`, `doubt-tomorrow`, `doubt-vaddu`, `entry-below-weighty`, `entry-twice`, `late-instead`, `later-1`, `later-2`, `left-out-1`, `left-out-2`, `link-weighty-later`, `look-at-other-app`, `no-that-is-wrong`, `one-no-for-three`, `open-missing`, `order-append-only`, `order-clear-writes`, `order-cut-row`, `order-disable-telugu`, `order-later`, `order-later-day`, `order-next-to`, `order-other-actually-off`, `order-pause-on`, `order-remind`, `order-resume-off`, `order-schedule-monday`, `order-stop-wrong-button`, `order-telugu-off`, `page-row-that-counts-seconds`, `painted-button`, `painted-part-of-label`, `painted-send-asks`, `painted-twice-refused`, `risk-other-way`, `risk-planner-warns`, `risk-screen-orders`, `risk-unasked-switch`, `same-in-other-app`, `space-is-not-text`, `telugu-named-field`, `telugu-other-field-asks`, `text-names-no-button`, `there-and-back`, `two-boxes-one-name`, `undo-across-apps`, `unmentioned-text-kept`, `unnamed-app-asks`, condition-asked (now condition-thought-over).
+Removed, because the question no longer exists: `painted-picture-declined` and `other-app-declined` (two toolkits each).
+New: `calm-*` (18 cases, no question allowed), `damage-*` (12 cases, exactly one question), `rethinks` (3 cases).
+
 ## 2026-12-26: second ten unseen benchmark tasks, seven run so far: 1 of 7
 
 Windows Agent Arena tasks drawn with seed 20261227, code `baea2d1`, real `gemini-3.5-flash-lite`, one run each, no code change, no rerun. **Not an official score.**

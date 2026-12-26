@@ -48,6 +48,11 @@ impl App{
         SYSTEM.contains(&name.as_str())||name=="rundll32"||self.id.starts_with("package:")&&words(&self.id).iter().any(|word|word=="sechealthui")
             ||name=="explorer"&&words(&self.title).join(" ").contains("control panel")||name=="explorer"&&{let title=words(self.title.trim_end_matches(" - File Explorer")).join(" ");PANELS.iter().any(|page|title==*page||title.starts_with("backup and restore"))}||name.starts_with("unins")&&name[5..].chars().all(|c|c.is_ascii_digit())
     }
+    /// An ordinary program, or the settings of Windows. The yes at the start covers it. Programs
+    /// for money, passwords and commands, and those that install or protect, are asked for.
+    pub(super) fn everyday(&self)->bool{
+        self.lasting()||!self.delicate&&self.name.eq_ignore_ascii_case("systemsettings")
+    }
     /// Whether "always" may be offered at all.
     pub(super) fn lasting(&self)->bool{
         let name=self.name.to_lowercase();
@@ -88,6 +93,11 @@ mod tests{
         assert!(!app(None,r"c:\x\keepas~1.exe","Database").lasting());
         for (path,title) in [(r"c:\windows\explorer.exe","Control Panel\\System and Security"),(r"c:\windows\system32\regedt32.exe","x"),(r"c:\windows\system32\mmc.exe","x")]{let app=app(None,path,title);assert!(app.system()&&!app.lasting(),"{path}");}
         assert!(!app(None,r"c:\windows\explorer.exe","Reports").system());
+    }
+    #[test]
+    fn one_yes_covers_ordinary_programs_and_no_others(){
+        for (path,title) in [(r"c:\x\notepad.exe","note.txt"),(r"c:\windows\immersivecontrolpanel\systemsettings.exe","Settings"),(r"c:\x\mspaint.exe","Untitled - Paint")]{assert!(app(None,path,title).everyday(),"{path}");}
+        for (path,title) in [(r"c:\windows\system32\cmd.exe","Command Prompt"),(r"c:\x\keepassxc.exe","Database"),(r"c:\windows\regedit.exe","Registry Editor"),(r"c:\x\chrome.exe","HDFC Bank NetBanking"),(r"c:\x\setup.exe","Setup")]{assert!(!app(None,path,title).everyday(),"{path}");}
     }
     #[test]
     fn programs_with_one_file_name_stay_apart(){

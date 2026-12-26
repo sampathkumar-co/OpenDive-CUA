@@ -9,6 +9,7 @@ pub(crate) mod coordinator;
 mod workspace_authorization;
 mod planning;
 mod plan_memory;
+mod damage;
 mod risk;
 mod wording;
 mod journal;

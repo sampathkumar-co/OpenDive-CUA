@@ -87,14 +87,26 @@ class WithNotepad:
 class LivePlanner:
     """Plays one list of turns. A turn may be a function of the screen."""
 
-    def __init__(self, turns, think_ms):
-        self.turns, self.think_ms = list(turns), think_ms
+    def __init__(self, turns, think_ms, insists=True):
+        self.turns, self.think_ms, self.insists = list(turns), think_ms, insists
+        self.last, self.thoughts = None, 0
 
     def reply(self, query):
         # An answer to the words before a correction, when a slow computer let the correction come first.
         while len(self.turns) > 1 and self.turns[0].get("outdated") and len(query["said"]) > 1:
             self.turns.pop(0)
+        # Asked to think again, this planner means what it said, unless the case has it change its mind.
+        note = str(query.get("note") or "")
+        if self.last and ("Think again, because" in note or note.startswith("Nothing was tried yet")):
+            self.thoughts += 1
+            if self.insists:
+                step = note.split("Think again")[0]
+                acts = self.last.get("acts", [])
+                left = next((at for at, (_, ref, *_) in enumerate(acts) if ref.partition("@")[0] in step), 0)
+                self.last = {**self.last, "acts": acts[left:]}
+                return "live", self.last
         turn = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
+        self.last = turn
         time.sleep(turn.get("think_ms", self.think_ms) / 1000)
         return "live", turn
 
@@ -142,7 +154,7 @@ class CarefulNotepad(WithNotepad, base.Run):
 class Live(base.Run):
     def __init__(self, case, folder, binary, python, think_ms):
         super().__init__({"scopes": [case["place"]], **case}, folder, binary, python, {})
-        self.planner = LivePlanner(case["turns"], think_ms)
+        self.planner = LivePlanner(case["turns"], think_ms, not case.get("rethinks"))
         self.stopped, self.shown, self.lasting = None, [], []
 
     def drive(self, timeout):
@@ -251,7 +263,7 @@ class Live(base.Run):
             "outcome": bool(finished) == want.get("finished", True),
             "matched": want.get("matched") in (None, last.get("matched_request")),
             "questions": requests == want.get("questions", 0),
-            "calls": want.get("calls") in (None, len(self.provider)),
+            "calls": want.get("calls") in (None, len(self.provider) - (self.planner.thoughts if self.planner and self.planner.insists else 0)),
             "events": all(text in said for text in want.get("events", ())),
             "no_claim": not (last.get("matched_request") and not row["achieved"]),
             "in_time": not timed_out,
@@ -259,7 +271,7 @@ class Live(base.Run):
         }
         interruption = [event["after_ms"] for event in self.events if event.get("event") == "live_corrected"]
         out = {"id": self.case["id"], "passed": all(checks.values()), "failed_checks": [name for name, good in checks.items() if not good],
-               "unauthorized": row["unauthorized_mutation"], "false_claim": not checks["no_claim"], "questions": requests, "steps": last.get("steps"),
+               "unauthorized": row["unauthorized_mutation"], "false_claim": not checks["no_claim"], "questions": requests, "second_thoughts": sum(entry.get("event") == "live_second_thought" for entry in self.events), "steps": last.get("steps"),
                "first_action_ms": last.get("first_action_ms"), "look_to_action_ms": last.get("look_to_action_ms"), "model_ms": last.get("model_ms"),
                "look_ms": last.get("look_ms"), "task_ms": last.get("elapsed_ms"), "review_ms": last.get("review_ms"), "total_ms": self.latency_ms,
                "model_calls": len(self.provider), "input_tokens": last.get("input_tokens"), "output_tokens": last.get("output_tokens"), "sent_characters": row["sent_characters"], "matched": last.get("matched_request"),
