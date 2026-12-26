@@ -106,7 +106,7 @@ class LivePlanner:
             # A caption can read the same as the control it belongs to.
             usable = [row["n"] for row in query["screen"] if row["n"] in rows and row["sort"] != "text"]
             return (usable or rows or [64])[0]
-        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep", "look")}
+        reply = {key: value for key, value in turn.items() if key in ("say", "open", "done", "keep", "look", "route", "impossible")}
         if reply.get("open") == "$back":
             reply["open"] = query["other_windows"][0]
         # Something that was read off the screen, not known beforehand.
@@ -117,6 +117,8 @@ class LivePlanner:
         # A planner that miscounts: the number of another control, with the name it means.
         for act, wrong, (_, ref, *_) in zip(reply["acts"], turn.get("numbers", []), turn.get("acts", [])):
             act.update(n=number(wrong), name=ref)
+        for act in reply["acts"]:
+            act.update({key: turn[key] for key in ("expect", "risky") if key in turn})
         reply.setdefault("done", False)
         if "from" in turn:
             reply["from"] = [number(ref) for ref in turn["from"]]
@@ -156,6 +158,8 @@ class Live(base.Run):
             env["OPENDIVE_OPERATOR_CANCEL_EVENT"] = name
         request = self.request(server.server_port)
         request = {key: request[key] for key in ("intent", "browser", "desktop", "allowed", "strict", "operator_pid") if key in request}
+        if self.case.get("never_send"):
+            request["never_send"] = self.case["never_send"]
         if self.case.get("stay"):
             request["stay"] = True
         if not request["intent"]:

@@ -136,6 +136,16 @@ class Question:
     whole: bool = True
 
 
+def on_the_way(step, route):
+    """The step under way, and the route with the place it is at in brackets. Only shown, never obeyed."""
+    route = [plain_name(part, 40) for part in route if isinstance(part, str) and part.strip()][:8] if isinstance(route, list) else []
+    if len(route) < 2:
+        return step
+    low = step.lower()
+    here = next((at for at in range(len(route) - 1, -1, -1) if route[at].lower() in low), None)
+    return step + "\n" + " › ".join(f"[{part}]" if at == here else part for at, part in enumerate(route))
+
+
 def read_question(prompt, lasting=None):
     """The question in a few words, and why it is asked. The full text stays in the main window."""
     text, facts = prompt, {}
@@ -364,11 +374,14 @@ class LiveBar:
 
     def tell(self, state, detail="", result=False, attention=False):
         """What goes on. A result stands alone, as its first word says how it went."""
+        detail, _, way = detail.partition("\n") if state == "Working" and not result else (detail, "", "")
         detail = plain_name(detail, 1000)
         self.state, self.detail = state, detail
         text = state if not detail else f"{state} · {detail}" if state in STATES and not result else detail
         self.dot.configure(fg=AMBER if attention else STATES.get(state, MUTED))
-        self.label.configure(text=self.clip(text, 1 if state in ("Thinking", "Working") else 3))
+        shown = self.clip(text, 1 if state in ("Thinking", "Working") else 3)
+        # The route stands on a line of its own.
+        self.label.configure(text=f"{shown}\n{self.clip(plain_name(way, 1000), 1)}" if way else shown)
         if self.window.state() == "normal":
             self.fit()
 

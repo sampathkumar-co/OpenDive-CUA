@@ -10,7 +10,7 @@ import tkinter as tk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluation_runner as base
-from live_bar import AllowedApps, plain_question
+from live_bar import AllowedApps, on_the_way, plain_question
 from live_check import LivePlanner
 import operator_app
 from test_app_access import find
@@ -35,6 +35,10 @@ class Memory:
 
 
 def words():
+    # The route is shown with the place it is at. It is never obeyed, only cut to size.
+    assert on_the_way('press "Tools"', ["View", "Tools", "Ruler"]) == 'press "Tools"\nView › [Tools] › Ruler'
+    assert on_the_way('press "Tools"', ["Tools"]) == on_the_way('press "Tools"', {"a": 1}) == on_the_way('press "Tools"', [1, None]) == 'press "Tools"'
+    assert len(on_the_way("press", ["x" * 900] * 30)) < 500
     question, why = plain_question('Live wants to put "a {b} c" in "Note". Allow it? Reason for asking: this replaces text you did not mention. {"now":"old","section":"","where":"x"}')
     assert question == 'Put "a {b} c" in "Note"?' and why == "In x. Asking because this replaces text you did not mention. It holds “old” now.", (question, why)
     question, why = plain_question('Start Live here? While it is on. {"planning_destination":{"endpoint":"https://models.example/v1/chat"},"scope":{"application":"charmap","window":"Character Map"}}')

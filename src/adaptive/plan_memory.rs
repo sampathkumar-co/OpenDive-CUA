@@ -203,12 +203,13 @@ pub(crate) fn stored(directory:&Path)->Vec<(String,Value)>{
         let recipe=load(&path).ok()?;
         let phases=recipe.steps.iter().map(|step|step.phase.clone()).collect::<Vec<_>>();
         Some((key,json!({"route":"objective","operations":phases,"slots":[wording(&recipe.template)]})))
-    }).collect()
+    }).chain(ways(directory).into_iter().filter_map(|(path,way)|Some((path.file_stem()?.to_str()?.to_owned(),json!({"route":"objective","operations":["way"],"slots":[format!("{}: {}",way.app,way.names.join(" > "))]}))))).collect()
 }
 
 pub(crate) fn remove(directory:&Path,key:&str)->Result<()>{
     ensure!(key.len()==64&&key.bytes().all(|byte|byte.is_ascii_hexdigit()),"invalid objective plan key");
-    let path=directory.join(key).with_extension(EXTENSION);
+    let mut path=directory.join(key).with_extension(EXTENSION);
+    if !path.exists(){path.set_extension(WAYS);}
     crate::memory::open_entry(&path)?;
     Ok(std::fs::remove_file(path)?)
 }
@@ -286,8 +287,65 @@ impl PlanMemory{
     }
 }
 
+/// A way through a program that Live used with success: the program and the names of the
+/// controls, in order. Nothing the user said, wrote or saw is in it.
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Way{version:u8,app:String,names:Vec<String>}
+const WAYS:&str="route";
+const MAX_WAYS:usize=128;
+fn ways(directory:&Path)->Vec<(PathBuf,Way)>{
+    let Ok(entries)=std::fs::read_dir(directory) else{return vec![];};
+    let mut found:Vec<_>=entries.flatten().map(|entry|entry.path()).filter(|path|path.extension().is_some_and(|extension|extension==WAYS)).filter_map(|path|{
+        let mut raw=Vec::new();
+        crate::memory::open_entry(&path).ok()?.take(8193).read_to_end(&mut raw).ok()?;
+        let way:Way=serde_json::from_slice(&raw).ok()?;
+        (way.version==1&&(2..=16).contains(&way.names.len())&&way.names.iter().all(|name|plain_name(name))).then_some((path,way))
+    }).collect();
+    found.sort_by(|left,right|left.0.cmp(&right.0));
+    found
+}
+/// A name that a program gives its own controls. Names of files, people, places and numbers
+/// look different, or are kept out by the kind of control they stand on.
+pub(super) fn plain_name(name:&str)->bool{
+    let name=name.trim();
+    !name.is_empty()&&name.chars().count()<=60&&name.split_whitespace().count()<=8&&!name.chars().any(|c|c.is_ascii_digit()||c.is_control()||matches!(c,'\\'|'/'|'@'|':'|'"'|'“'|'”'|'_'))
+        &&!name.rsplit_once('.').is_some_and(|(_,end)|!end.is_empty()&&end.len()<=5&&end.chars().all(char::is_alphanumeric))
+}
+pub(super) fn remember_route(directory:&Path,app:&str,names:&[String])->Result<()>{
+    ensure!((2..=16).contains(&names.len())&&names.iter().all(|name|plain_name(name)),"this way is not kept");
+    std::fs::create_dir_all(directory)?;
+    let known=ways(directory);
+    let path=directory.join(hash(&json!([app,names]))?).with_extension(WAYS);
+    if known.iter().any(|(there,_)|*there==path){return Ok(());}
+    for (old,_) in known.iter().take((known.len()+1).saturating_sub(MAX_WAYS)){std::fs::remove_file(old)?;}
+    crate::memory::write_entry(&path,&serde_json::to_vec(&Way{version:1,app:app.to_owned(),names:names.to_vec()})?)
+}
+/// At most two ways of this program that end at something the words speak of. Only a hint:
+/// every step of it is judged like any other.
+pub(super) fn routes(directory:&Path,app:&str,said:&[String])->Vec<String>{
+    let mut found:Vec<(usize,String)>=ways(directory).into_iter().filter(|(_,way)|way.app==app).filter_map(|(_,way)|{
+        let fit=way.names.iter().rev().take(2).map(|name|super::risk::shared(said,name)).max().unwrap_or(0);
+        (fit>0).then(||(fit,way.names.join(" > ")))
+    }).collect();
+    found.sort_by(|left,right|right.0.cmp(&left.0).then_with(||left.1.cmp(&right.1)));
+    found.into_iter().take(2).map(|(_,way)|way).collect()
+}
+
 #[cfg(test)]
 mod tests{
+    #[test]
+    fn a_way_keeps_names_of_controls_and_nothing_else(){
+        let directory=tempfile::tempdir().unwrap();
+        let names=|list:&[&str]|list.iter().map(|name|(*name).to_owned()).collect::<Vec<_>>();
+        remember_route(directory.path(),"Painter",&names(&["Tools","Preferences","Show rulers"])).unwrap();
+        for bad in [&["Open","C:\\Users\\Ravi"][..],&["Open","report.docx"],&["Open","Order 4821"],&["Mail","ravi@example.com"],&["Tools"]]{assert!(remember_route(directory.path(),"Painter",&names(bad)).is_err(),"{bad:?}");}
+        let ask=|app:&str,said:&str|routes(directory.path(),app,&[said.to_owned()]);
+        assert_eq!(ask("Painter","please turn the rulers on"),["Tools > Preferences > Show rulers"]);
+        assert!(ask("Writer","please turn the rulers on").is_empty()&&ask("Painter","draw a circle").is_empty());
+        std::fs::write(directory.path().join("x.route"),b"{\"version\":1,\"app\":\"Painter\",\"names\":[\"Send now\",\"C:/rulers\"]}").unwrap();
+        assert_eq!(ask("Painter","rulers").len(),1);
+    }
     use super::*;
 
     fn step(proposal:Value)->Step{Step{phase:"p".into(),shape:"s".into(),proposal}}

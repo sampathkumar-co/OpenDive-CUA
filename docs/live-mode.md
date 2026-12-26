@@ -34,20 +34,38 @@ saying it that Live does not know leads to a question as well, never to a press.
 **If you type in another program meanwhile**, the keyboard stays with you. Before Live opens a menu, which would take
 every key, it waits for a pause in your typing.
 
-**Then what you say covers the ordinary steps it takes**: menus, lists, tabs, links, ordinary buttons, empty
-fields. Live still asks before:
+**Then what you ask for covers every ordinary step towards it.** Live sorts each step by what it does:
 
-- anything whose name suggests sending, spending, submitting, publishing, removing, installing, signing in or sharing
-- Close, Exit, Print and Download, unless you said so yourself
-- Yes, OK or Continue, when the question it answers is about one of these, or cannot be read
+| What the step does | What Live does |
+|---|---|
+| Looks or moves around: menus, tabs, lists, links, selecting an entry, the browser's own pages, a search of a few plain words, a command that ends in "…" | goes on, never asks |
+| Makes the change you asked for, also if the program calls it something else, and also a setting of Windows | does it |
+| Sends, pays, submits, publishes, removes, overwrites, installs, signs in, shares, closes, or makes a lasting change you did not ask for | asks once |
+| Something you said not to touch | refuses |
+| Cannot be judged: no readable name, or a button of a web page that has nothing to do with your words | asks |
+
+It decides from the kind of control, where it stands, what you asked for and what it did before. The program knows many
+words such as "send", "delete" or "sync", but they only ever add a question. So does the model: it may warn that a step cannot
+be taken back, and it can never lift a question. Neither can text on the screen: a button that the screen tells the reader to press is asked about.
+
+Live also still asks before:
+
+- turning off something that protects the computer, such as a firewall, even if you asked for it
 - replacing or adding to existing text you did not mention, or emptying a field
-- a switch or a drop-down list you did not mention, and any setting of Windows itself
+- Yes, OK or Continue, when the question it answers is about one of these, or cannot be read
 - opening an entry that is a program, a script or a shortcut
-- a button without a readable name, one in a script that cannot be judged and was not mentioned, or one that did nothing the first time
+- searching with words that were read off the screen, with numbers you did not say, or an address you did not name
 - typing text that is not in your words on a public site
-- a request that depends on a condition, or when two things could be meant
-- anything not mentioned, when you limited the request ("only", "nothing else", "don't touch the rest", also in Telugu)
+- a change that depends on a condition, or two entries of one name in the same list
+- any change not mentioned, when you limited the request ("only", "nothing else", "don't touch the rest", also in Telugu)
 - the same button once more for one request, unless you asked for that
+
+**Finding the way.** Live uses, in this order: the window you are in, what you said, routes that worked before, and what the model
+knows about common programs. The route and the place it is at stand in the bar. If something else comes up than expected,
+it goes back and tries another way, three times at most. If a program cannot do what you ask, Live says so and changes nothing.
+
+**Learned routes** hold the name of the program and the names of its buttons, in order: no words of yours, no names of files,
+pages or people. They are hints only, and every step on them is judged like any other. *Forget learned routes* under **Models & privacy** removes them.
 
 A yes covers exactly the steps in the question, once.
 
@@ -73,8 +91,8 @@ Google may use what is sent to improve its products.
 In window titles, names of controls, choices and rows, a code or password that the words around it give away
 ("Code 839201", "Your password is ...") is sent as "(private)". One that nothing gives away cannot be recognised.
 
-The button check goes by names. A button with a harmless name that sends something is pressed without
-a question only if the user named it.
+What a button does is not visible from outside. In a program on this computer, a button whose name says nothing of a deed is
+pressed without a question. One that sends something under such a name would not be noticed. On web pages such a button is asked about.
 
 ## Using it (Windows)
 

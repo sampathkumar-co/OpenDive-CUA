@@ -1535,7 +1535,7 @@ impl WindowSurface{
         for Pictured{handle,words,outcome,..} in &self.pictured{
             if *handle!=front.handle||self.spots.iter().any(|spot|spot.element.sort!=live::Sort::Text&&spot.element.name.eq_ignore_ascii_case(words)){continue;}
             self.spots.push(Spot{element:live::Element{key:format!("{handle}|picture|{words}"),at:self.spots.len(),sort:live::Sort::Button,name:words.clone(),group:String::new(),value:outcome.clone(),
-                on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,home:String::new()},target:Target::Picture,press:Default::default()});
+                on:None,options:vec![],open:None,partial:false,twin:false,technical:false,private:false,web:false,tab:false,home:String::new()},target:Target::Picture,press:Default::default()});
         }
         Ok(())
     }
@@ -1560,6 +1560,9 @@ impl WindowSurface{
         let labelled:BTreeSet<&str>=rows.iter().filter(|(target,_)|target.role!=50020).map(|(target,_)|target.name.as_str()).collect();
         let framed=rows.iter().any(|(target,_)|target.role==50000&&target.name=="Minimize");
         let fields=rows.iter().filter(|(target,_)|matches!(target.role,50004|50030)).count();
+        // Pages of sites. One that does not say where it comes from counts as one.
+        let browser=window.class.starts_with("Chrome_")||window.class.starts_with("Mozilla");
+        let sites:BTreeSet<Vec<i32>>=rows.iter().filter(|(target,row)|target.role==50030&&match row["text"].as_str().map(str::trim){Some(text) if text.contains(':')=>elsewhere(text),_=>browser}).map(|(target,_)|target.runtime.clone()).collect();
         let (mut spots,mut nth)=(Vec::new(),std::collections::BTreeMap::new());
         let mut unread=vec![];
         for (target,row) in &rows{
@@ -1633,8 +1636,9 @@ impl WindowSurface{
             let key=format!("{base}|{count}");
             let options=self.choices.get(&key).cloned().unwrap_or_default();
             if yes("unread"){unread.push(spots.len());}
+            let (web,tab)=(sites.contains(&target.runtime)||outer.iter().any(|other|sites.contains(&other.runtime)),target.role==50019&&sort==Sort::Switch);
             let target=target.clone();
-            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin"),technical,private:false,home:String::new()},target:Target::Uia(target),press});
+            spots.push(Spot{element:live::Element{key,at:spots.len(),sort,name,group,value:value.filter(|_|matches!(sort,Sort::Field|Sort::Text|Sort::Choice|Sort::Area)),on,options,open,partial:false,twin:yes("twin"),technical,private:false,web,tab,home:String::new()},target:Target::Uia(target),press});
         }
         // Text beyond the length of one observation is read by itself.
         for at in unread{
@@ -1659,7 +1663,7 @@ impl WindowSurface{
         ensure!(read["verified"]==true,"unverified document text");
         let sort=if target.read_only{live::Sort::Text}else{live::Sort::Field};
         spots.push(Spot{element:live::Element{key:format!("{}|document|{}",window.handle,target.handle),at:spots.len(),sort,name:"Document text".into(),group:String::new(),
-            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false,technical:false,private:false,home:String::new()},
+            value:Some(read["text"].as_str().context("missing document text")?.to_owned()),on:None,options:vec![],open:None,twin:false,partial:read["truncated"]!=false,technical:false,private:false,web:false,tab:false,home:String::new()},
             target:Target::Document(target.clone()),press:Default::default()});
         Ok(())
     }
@@ -1927,17 +1931,20 @@ impl live::Surface for WindowSurface{
     }
     /// A page of a site that others run can read what is typed as it is typed.
     fn public(&self)->bool{
-        self.spots.iter().any(|spot|matches!(&spot.target,Target::Uia(target)|Target::DocumentValue(target) if target.role==50030)&&spot.element.value.as_deref().is_some_and(|value|{
-            let value=value.trim().to_lowercase();
-            value.strip_prefix("https://").or_else(||value.strip_prefix("http://")).is_some_and(|rest|{
-                let host=rest.split(['/','?','#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default();
-                let name=if host.starts_with('['){host}else{host.split(':').next().unwrap_or_default()};
-                !matches!(name,"localhost"|"127.0.0.1")&&!name.starts_with("[::1]")&&!name.ends_with(".localhost")&&!name.ends_with(".test")
-            })
-        }))
+        self.spots.iter().any(|spot|matches!(&spot.target,Target::Uia(target)|Target::DocumentValue(target) if target.role==50030)&&spot.element.value.as_deref().is_some_and(elsewhere))
     }
     fn system(&self)->bool{self.system}
     fn app(&self)->Option<super::app_access::App>{self.app.clone()}
+}
+/// An address of a site that others run.
+#[cfg(windows)]
+fn elsewhere(value:&str)->bool{
+    let value=value.trim().to_lowercase();
+    value.strip_prefix("https://").or_else(||value.strip_prefix("http://")).is_some_and(|rest|{
+        let host=rest.split(['/','?','#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default();
+        let name=if host.starts_with('['){host}else{host.split(':').next().unwrap_or_default()};
+        !matches!(name,"localhost"|"127.0.0.1")&&!name.starts_with("[::1]")&&!name.ends_with(".localhost")&&!name.ends_with(".test")
+    })
 }
 /// Whether the title says exactly this, apart from the kind of file, the program and the mark for unsaved changes.
 #[cfg(windows)]

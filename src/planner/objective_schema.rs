@@ -82,8 +82,8 @@ impl Proposal{
         let (name,schema)=match self{
             Self::Browser{..}=>return format("browser_objective",semantic_plan(self)),
             Self::Native{..}=>return format("native_objective",semantic_plan(self)),
-            Self::Live=>return format("live_step",object(&[("acts",array(object(&[("n",number()),("do",kinds(&["set","append","replace","on","off","choose","press","find","enter"]))],&[("text",text()),("old",text())]))),("done",flag())],
-                &[("say",text()),("open",text()),("from",array(number())),("keep",text()),("look",text())])),
+            Self::Live=>return format("live_step",object(&[("acts",array(object(&[("n",number()),("do",kinds(&["set","append","replace","on","off","choose","press","find","enter"]))],&[("text",text()),("old",text()),("name",text()),("expect",text()),("risky",flag())]))),("done",flag())],
+                &[("route",array(text())),("impossible",flag()),("say",text()),("open",text()),("from",array(number())),("keep",text()),("look",text())])),
             Self::Research=>("research_excerpts",choices(vec![
                 variant("research",&[("per_page",array(array(number())))],&[("answer",text())]),abstain(),
             ])),

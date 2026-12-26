@@ -506,6 +506,50 @@ pub(super) fn orders(clause:&str)->Vec<std::collections::BTreeSet<String>>{
     parts.retain(|part|!part.is_empty());
     parts
 }
+/// One word without its ending, so that "bookmarks" and "bookmark" are the same.
+pub(super) fn stem(word:&str)->String{
+    let word=word.trim_end_matches("'s");
+    for end in ["ings","ing","ies","ed","es","s"]{
+        if let Some(start)=word.strip_suffix(end).filter(|start|start.chars().count()>=3&&!(end=="s"&&start.ends_with(['s','u']))){
+            let start=if end=="ies"{format!("{start}y")}else{start.to_owned()};
+            // "Saving" and "save", "stopped" and "stop".
+            let start=start.trim_end_matches('e').to_owned();
+            let twice=start.chars().rev().take(2).collect::<Vec<_>>();
+            return if end!="s"&&end!="es"&&end!="ies"&&twice.len()==2&&twice[0]==twice[1]&&!matches!(twice[0],'l'|'s'){start[..start.len()-twice[0].len_utf8()].to_owned()}else{start};
+        }
+    }
+    word.trim_end_matches('e').to_owned()
+}
+/// Everything the request speaks of, by part of the sentence, without text to write and
+/// without what it leaves out.
+pub(super) fn parts(clause:&str)->Vec<Vec<String>>{
+    let list=words(clause);
+    let text=dictated(&list);
+    let (mut all,mut part)=(vec![],vec![]);
+    for at in 0..list.len(){
+        if at>0&&(list[at-1].ends||matches!(list[at].plain.as_str(),"and"|"then"|"but")){all.push(std::mem::take(&mut part));}
+        let quoted=list[at].text.starts_with(['"','“','\'','‘'])||list[at].text.trim_end_matches(['.',',','!','?',';']).ends_with(['"','”','\'','’']);
+        if (!text[at]||quoted&&!list.iter().any(|word|WRITES.contains(&word.plain.as_str())))&&said_at(&list,&text,&(at..at+1),true,true)!=Said::Excluded{
+            part.extend(list[at].plain.split(|c:char|!c.is_alphanumeric()&&c!='\'').filter(|word|!word.is_empty()).map(str::to_lowercase));
+        }
+    }
+    all.push(part);
+    all.retain(|part|!part.is_empty());
+    all
+}
+/// "Can you ...?", "I need to ...": polite forms of an order.
+pub(super) fn requests(clause:&str)->bool{
+    let list=words(clause);
+    let word=|at:usize|list.get(at).map_or("",|word|word.plain.as_str());
+    (0..list.len()).any(|at|(at==0||list[at-1].text.ends_with(['.','!','?',',']))&&matches!((word(at),word(at+1)),("can"|"could"|"would"|"will","you")|("i","need"|"want"|"would"|"like")|("i'd","like"|"love"|"want")|("help","me")|("please",_)))
+}
+/// Whether a part of a request wants something on or off, if it says only one of them.
+pub(super) fn direction(part:&[String])->Option<bool>{
+    let has=|wanted:&[&str]|part.iter().any(|word|wanted.contains(&word.as_str()));
+    let off=has(&["off","disable","deactivate","stop","hide","without","no","mute","block","prevent","untick","uncheck","remove","avoid","never","pause","kill","quit"]);
+    let on=has(&["on","enable","activate","allow","tick","start","resume","show","unmute","unblock"]);
+    match (on,off){(true,false)=>Some(true),(false,true)=>Some(false),(true,true)=>None,_=>has(&["change","set","make","switch","choose","select","pick","use","prefer","want"]).then_some(true)}
+}
 /// What a step does to the control that the words name.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum Aim{Press,/// A link, a menu or an entry: it leads somewhere.
@@ -910,11 +954,21 @@ pub(super) fn conditional(text:&str)->bool{
 /// Like `conditional`, for a mode that enforces limits such as "only" and "except" by
 /// themselves, and that also hears conditions in Telugu.
 pub(super) fn depends(text:&str)->bool{
-    let text=without_quotations(text);
+    let text=without_purpose(&without_quotations(text));
     // Telugu puts "if" and "do not" at the end of a word or phrase, so the parts are looked for.
     if ["ఉంటే","అయితే","లేకపోతే"].iter().any(|part|text.contains(part))
         ||words(&text).iter().any(|word|matches!(word.plain.as_str(),"unte"|"vunte"|"aite"|"aithe"|"ayithe"|"lekapote"|"lekapothe")){return true;}
     condition(&text,false)||postpones(&text)
+}
+/// "Save this so I can come back to it later" says why, and sets no condition.
+fn without_purpose(text:&str)->String{
+    let lower=text.to_lowercase();
+    if lower.len()!=text.len(){return text.to_owned();}
+    let Some(at)=[" so that i "," so that we "," so i "," so we "," so it "," so that it "].iter().filter_map(|start|lower.find(start)).min() else{return text.to_owned();};
+    let end=lower[at..].find(['.','!','?',';',',']).map_or(text.len(),|end|at+end);
+    // "... so I can check if it works" still only says why, but "only if" or "unless" may mean the order.
+    if words(&lower[at..end]).iter().any(|word|matches!(word.plain.as_str(),"if"|"unless"|"until"|"when"|"only"|"not"|"wait"|"after"|"before"|"once")){return text.to_owned();}
+    format!("{}{}",&text[..at],&text[end..])
 }
 /// "As soon as", "at 5 pm", "ayyaka": it is to happen later, or only if something else does.
 fn postpones(text:&str)->bool{
@@ -946,6 +1000,8 @@ fn condition(text:&str,limits:bool)->bool{
         // "Nothing else" limits the request. Only "or else" depends on something.
         "except" if !limits=>false,
         "else" if !limits&&index>0&&matches!(list[index-1].plain.as_str(),"nothing"|"anything"|"something"|"everything"|"nobody"|"anybody"|"somebody"|"nowhere"|"anywhere"|"somewhere"|"one"|"what"|"where"|"who")=>false,
+        // "While keeping the order" says how.
+        "while" if !limits&&index>0&&list.get(index+1).is_some_and(|next|next.plain.len()>5&&next.plain.ends_with("ing"))=>false,
         "should"=>index==0||list[index-1].ends&&!list[index-1].plain.is_empty(),
         // "as long as", "so long as", "in case", "either ... or".
         "long"=>list.get(index+1).is_some_and(|next|next.plain=="as"),

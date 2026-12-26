@@ -20,7 +20,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import uuid
 from urllib.parse import urlsplit
 
-from live_bar import START, AllowedApps, LiveBar, count, plain_name, read_question, read_result, several, short_step
+from live_bar import START, AllowedApps, LiveBar, count, on_the_way, plain_name, read_question, read_result, several, short_step
 from operator_console import Console
 from operator_voice import VOICE_KEY, VoicePanel
 from voice_live import plain_words, read_words
@@ -264,6 +264,8 @@ class Workbench:
         self.data.mkdir(parents=True, exist_ok=True)
         self.vault = Vault()
         self.allowed = AllowedApps(self.data,self.vault)
+        # The route of the instruction under way, as far as it is known.
+        self.way = []
         self.closed_question = 0
         self.started = time.monotonic()
         broken = []
@@ -509,7 +511,8 @@ class Workbench:
         self.allowed_list=tk.Listbox(row,height=5,bg=FIELD,fg=FG,relief="flat",selectbackground=PRESSED,exportselection=False)
         self.allowed_list.pack(side="left",fill="x",expand=True)
         ttk.Button(row,text="Remove",command=self.forget_app).pack(side="left",padx=8)
-        ttk.Label(pane,text="You add an app here by choosing \"Always allow this app\" when Live asks. Command windows, password managers, banking and Windows settings always ask.",
+        ttk.Button(row,text="Forget learned routes",command=self.forget_routes).pack(side="left")
+        ttk.Label(pane,text="You add an app here by choosing \"Always allow this app\" when Live asks. Command windows, password managers, banking and Windows settings always ask. Learned routes hold only app names and the names of their buttons.",
                   style="Muted.TLabel",wraplength=700).grid(row=base+2,column=0,columnspan=2,sticky="w",pady=(6,0))
         self.show_allowed()
 
@@ -518,6 +521,16 @@ class Workbench:
         self.allowed_list.delete(0,"end")
         for app in self.allowed_shown:
             self.allowed_list.insert("end",f'{plain_name(app["name"])}  ·  {plain_name(app["id"].split(":",1)[-1],400)}')
+
+    def forget_routes(self):
+        """Ways through programs that worked. Live only gets them as hints."""
+        try:
+            for path in (self.data/"live-routes").glob("*.route"):
+                path.unlink()
+        except OSError as error:
+            self.status.set(str(error))
+            return
+        self.status.set("Learned routes were forgotten")
 
     def forget_app(self):
         chosen=self.allowed_list.curselection()
@@ -1042,7 +1055,7 @@ class Workbench:
             self.not_started("Live works in one page or one window. With neither selected, name the application to open.")
             return
         request={"stay":True,"visible":True,"strict":APPROVALS[self.approvals.get()]=="strict","operator_pid":os.getpid(),
-                 "allowed":[app["id"] for app in self.allowed.read()],**offer}
+                 "allowed":[app["id"] for app in self.allowed.read()],"routes":str(self.data/"live-routes"),**offer}
         if instruction:
             request["intent"]=" ".join(instruction.split())
         self.start(["adaptive","--operator-live"],initial=request,workflow=True)
@@ -1543,7 +1556,7 @@ class Workbench:
         # Any field may be missing. What is not there is never taken for good news.
         text=lambda key:str(data.get(key) or "")
         if name in {"live_finished","live_stopped","live_ready","live_idle"}:
-            self.halting=None
+            self.halting,self.way=None,[]
         if name=="live_question_closed":
             # New words or a stop withdrew it. An answer would come too late.
             self.closed_question=max(self.closed_question,count(data,"id"))
@@ -1554,7 +1567,14 @@ class Workbench:
         elif name=="live_doing":
             self.working=True
             if not self.halting:
-                self.bar.tell("Working",short_step(text("step")))
+                self.bar.tell("Working",on_the_way(short_step(text("step")),self.way))
+        elif name=="live_route":
+            self.way=data.get("steps") if isinstance(data.get("steps"),list) else []
+            self.line("Live",("Route: "+" › ".join(plain_name(str(part),40) for part in self.way))[:300])
+        elif name=="live_wrong_turn":
+            self.line("Live",f'Something else came up after {text("step")}. Trying another way.'[:200])
+        elif name=="live_withheld":
+            self.line("Live","Nothing was sent, as a name on the screen must stay here.")
         elif name=="live_app_allowed":
             self.line("Live",f'Using {plain_name(text("name"))}, which you always allow')
         elif name=="live_step":
