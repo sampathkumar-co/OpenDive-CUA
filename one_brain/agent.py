@@ -24,7 +24,7 @@ deleting permanently, installing or turning off protection.
 Call exactly one tool. Include a short cumulative checklist, completed and left,
 so the next step can continue in a fresh session. Check actual results on screen.
 Use done only when the goal is satisfied. If impossible explain why in words.
-After receiving the tool receipt, say only OK and end this turn."""
+After each tool result wait for the updated picture and control list before acting."""
 CONTINUE="Continue with one tool, call done if finished, or say why the task is impossible."
 READ_ONLY={"read_controls","find_on_screen","done"}
 
@@ -145,6 +145,8 @@ def run_task(desk,goal,voice=False,make_client=None):
     mic=speaker=None
     vad=Activity()
     empty=0
+    client=None
+    session_steps=0
     try:
         if stop_requested(goal):
             raise Stop("stopped")
@@ -159,8 +161,16 @@ def run_task(desk,goal,voice=False,make_client=None):
                 prompt["instruction"]=CONTINUE
             turn=dict(frame=desk.frame,words="",heard="")
             report["turns"].append(turn)
-            client=picture_session(png,turn,desk,make_client or new_client)
+            if client is None:
+                if not report["turns"][:-1]:
+                    client=picture_session(png,turn,desk,make_client or new_client)
+                else:
+                    client=(make_client or new_client)()
+                    client.connect()
+                session_steps=0
             try:
+                if not turn.get("checks"):
+                    client.send({"realtimeInput":{"video":{"mimeType":"image/png","data":png}}})
                 if not voice or checklist["goal"]:
                     client.send({"realtimeInput":{"text":json.dumps(prompt,separators=(",",":"))}})
                 calls=listen(client,turn,desk,mic,speaker,vad,time.monotonic()+60)
@@ -178,6 +188,7 @@ def run_task(desk,goal,voice=False,make_client=None):
                     if len(report["steps"])>=40 or report["done"]:
                         break
                     step=perform(desk,report,call,turn)
+                    session_steps+=1
                     args=step["args"]
                     checklist=dict(goal=checklist["goal"],done=str(args.get("completed",checklist["done"]))[:350],
                                    left=str(args.get("left",checklist["left"]))[:350],
@@ -185,25 +196,19 @@ def run_task(desk,goal,voice=False,make_client=None):
                                              "result":step.get("reason",step.get("result"))})
                     recent.append(checklist.pop("previous"))
                     replies.append({"id":call["id"],"name":call["name"],
-                                    "response":{"output":"Step recorded. End this session now."}})
-                # No pictures in a tool reply. End the session to discard the entire old control list.
+                                    "response":{"output":"Step recorded. Wait for the updated picture and controls."}})
                 guard()
                 client.send({"toolResponse":{"functionResponses":replies}})
-                try:
-                    more=listen(client,turn,desk,mic,speaker,vad,time.monotonic()+6)
-                    if more:
-                        turn["after_receipt"]=more
-                        turn["reason"]="The decision already executed. No new picture was provided in this session."
-                except TimeoutError:
-                    turn["receipt_timeout"]=True
                 if report["done"]:
                     break
+                if session_steps>=8:
+                    client.close()
+                    client=None
             finally:
-                client.close()
                 if turn.get("usage"):
                     u=turn["usage"]
                     report["usage"].append(u)
-                else:
+                elif turn.get("checks") and turn["checks"][-1].get("usage"):
                     report["usage"].append(turn["checks"][-1]["usage"])
         report.setdefault("end","step limit")
     except Stop as exc:
@@ -211,6 +216,8 @@ def run_task(desk,goal,voice=False,make_client=None):
     except Exception as exc:
         report["end"]=type(exc).__name__
     finally:
+        if client:
+            client.close()
         for device in (mic,speaker):
             if device:
                 device.close()
