@@ -1,0 +1,13 @@
+{
+  "id": "sampathk150/opendive-g4-accuracy-7b-dev",
+  "title": "OpenDive G4 7B accuracy development",
+  "code_file": "accuracy.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": []
+}

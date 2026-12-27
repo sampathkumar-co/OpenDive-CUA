@@ -1,0 +1,81 @@
+{
+  "source_revision": "2c598103a008fd0dcef21733dd26f12c13c1d492",
+  "hosted_workflow": 50731660464,
+  "installer_lifecycle": {
+    "installed": true,
+    "upgraded": true,
+    "uninstalled": true,
+    "qualification": false
+  },
+  "package_manifest": {
+    "architecture": "x64",
+    "build_revision_reported_by_caller": "2c598103a008fd0dcef21733dd26f12c13c1d492",
+    "files": {
+      "README.md": {
+        "sha256": "6f2629b9d2ebb6b5ec16009cc67cf9db6c6f954b805060f651477c37aec16154",
+        "size": 3346
+      },
+      "START-HERE.txt": {
+        "sha256": "ef324b904bd409e18e1a1ac07942374989b6a431c5baf66ee3c4bbf80b4db35b",
+        "size": 433
+      },
+      "gate-contract.json": {
+        "sha256": "b697f2b1467ccd5d93d59be13d6acd5da34b47cd9d29c14ca55ae705150b5e4a",
+        "size": 11324
+      },
+      "opendive.exe": {
+        "sha256": "65834cf90479bb1f69285a8d16b9b14451c3b647b2e536a2ea0d7cb7456d7fce",
+        "size": 12264960
+      },
+      "operator_app.py": {
+        "sha256": "a615e7647788fc249fee92394766ea7cc7745c60a0dea5ff172dbec685a6ef93",
+        "size": 50061
+      },
+      "operator_console.py": {
+        "sha256": "f1d8c1fbf4f1772ea4f04a623b65aa246c34cf9e40523d4826195944d9cd9feb",
+        "size": 11022
+      },
+      "operator_voice.py": {
+        "sha256": "53c048b858085b0377b3c5d7290374df73296d7311fd6549ca71d3392e2245d5",
+        "size": 34572
+      },
+      "voice/bridge.py": {
+        "sha256": "5fa6af48b9e997b266f014e3713b6d3bb9132dbff977011bba00e8496656b93c",
+        "size": 1490
+      },
+      "voice/client.html": {
+        "sha256": "61c67983f7edc7710ce6adbda342d0f27c823b6a513def23d3784b80791c5668",
+        "size": 4277
+      },
+      "voice/live.py": {
+        "sha256": "9076b326dd2eabcfe3dcad34a5ef251351189ae63cae171077b584aaad637d19",
+        "size": 6266
+      },
+      "voice/voice_pipeline.py": {
+        "sha256": "3e0a2eb1997ade9dfa33bda569ca1ad26affaf4891ac28d7b4cf413107d4696b",
+        "size": 4718
+      },
+      "voice_audio.py": {
+        "sha256": "2741685a6660faee69cac61a7da3f9aae6e150e887dfdde654993e55024c69bf",
+        "size": 7820
+      },
+      "voice_live.py": {
+        "sha256": "f344350356b9c800639d970513cb02d931eade9254198563149c141fd888a5af",
+        "size": 9735
+      },
+      "voice_text.py": {
+        "sha256": "f6974490f852a6d17e9c4680f0ff559e60665584c4c09372f179967d7a1d4719",
+        "size": 4767
+      }
+    },
+    "qualification": false,
+    "signed": false
+  },
+  "artifacts": {
+    "hosted-preview/opendive.exe": "65834cf90479bb1f69285a8d16b9b14451c3b647b2e536a2ea0d7cb7456d7fce",
+    "hosted-preview/OpenDive.zip": "8c43cc160011799de3da651f944b97fd86610404e5578d2b2ec6b7f14e8d7155",
+    "hosted-preview/OpenDive-Setup-Unsigned.exe": "dccfc90f1b0b470e87953c0fe5da18e7cd1d80db9c50a51eaa29f30ba473578e",
+    "opendive-milestone.exe": "baf2cadb2fec65a89236bcf60b6c51ab0c18a6f0b0cb68d778bf4eb9f9915e65",
+    "OpenDive-Milestone1-Local.zip": "218581e46941151198f6baf6806d88c13b1599dc3b1f0e6e41d8bd850930709a"
+  }
+}

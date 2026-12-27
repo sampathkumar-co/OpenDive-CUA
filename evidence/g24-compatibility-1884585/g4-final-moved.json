@@ -1,0 +1,1206 @@
+{
+  "exit": 0,
+  "approvals": [
+    {
+      "name": "Inspect desktop for selected window",
+      "allowed": true
+    },
+    {
+      "name": "Inspect exact selected window controls",
+      "allowed": true
+    },
+    {
+      "name": "Capture selected window for local candidate inventory",
+      "allowed": true
+    },
+    {
+      "name": "Inspect desktop for selected window",
+      "allowed": true
+    },
+    {
+      "name": "Inspect exact selected window controls",
+      "allowed": true
+    },
+    {
+      "name": "Capture selected window for local candidate inventory",
+      "allowed": true
+    },
+    {
+      "name": "Inspect desktop for selected window",
+      "allowed": true
+    },
+    {
+      "name": "Inspect exact selected window controls",
+      "allowed": true
+    },
+    {
+      "name": "Capture selected window for local candidate inventory",
+      "allowed": true
+    }
+  ],
+  "events": [
+    {
+      "event": "semantic_miss",
+      "input_dispatched": false,
+      "scope": "supported observed UIA control subset"
+    },
+    {
+      "authority": "review_only",
+      "authorization": "proposal_only",
+      "candidates": [
+        {
+          "id": "c1",
+          "region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "sources": [
+            "query_text",
+            "text_word"
+          ]
+        },
+        {
+          "id": "c2",
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          },
+          "sources": [
+            "surface"
+          ]
+        },
+        {
+          "id": "c3",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 691,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c4",
+          "region": {
+            "height": 13,
+            "width": 27,
+            "x": 36,
+            "y": 13
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c5",
+          "region": {
+            "height": 18,
+            "width": 71,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c6",
+          "region": {
+            "height": 12,
+            "width": 26,
+            "x": 141,
+            "y": 14
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c7",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c8",
+          "region": {
+            "height": 25,
+            "width": 51,
+            "x": 140,
+            "y": 155
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c9",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c10",
+          "region": {
+            "height": 25,
+            "width": 53,
+            "x": 138,
+            "y": 263
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c11",
+          "region": {
+            "height": 32,
+            "width": 98,
+            "x": 55,
+            "y": 376
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c12",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 632,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c13",
+          "region": {
+            "height": 27,
+            "width": 90,
+            "x": 406,
+            "y": 257
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c14",
+          "region": {
+            "height": 28,
+            "width": 19,
+            "x": 436,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c15",
+          "region": {
+            "height": 28,
+            "width": 18,
+            "x": 479,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c16",
+          "region": {
+            "height": 27,
+            "width": 18,
+            "x": 405,
+            "y": 150
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c17",
+          "region": {
+            "height": 21,
+            "width": 15,
+            "x": 466,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c18",
+          "region": {
+            "height": 21,
+            "width": 17,
+            "x": 420,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c19",
+          "region": {
+            "height": 29,
+            "width": 34,
+            "x": 404,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c20",
+          "region": {
+            "height": 18,
+            "width": 102,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c21",
+          "region": {
+            "height": 18,
+            "width": 131,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c22",
+          "region": {
+            "height": 18,
+            "width": 100,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c23",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c24",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_group"
+          ]
+        }
+      ],
+      "capture_profile": {
+        "device_us": 161306,
+        "first_frame_us": 10445,
+        "item_us": 62959,
+        "readback_us": 1419,
+        "session_us": 6824,
+        "teardown_us": 1018
+      },
+      "capture_us": 244711,
+      "elapsed_us": 359681,
+      "encode_us": 1236,
+      "event": "locate_observation",
+      "executable_target": false,
+      "height": 457,
+      "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+      "input_dispatched": false,
+      "inventory_truncated": false,
+      "model_calls": 0,
+      "ocr_status": "complete",
+      "perception": {
+        "authority": "review_only",
+        "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+        "input_dispatched": false,
+        "observed_region": {
+          "height": 457,
+          "width": 729,
+          "x": 0,
+          "y": 0
+        },
+        "process_created": 134422496954035084,
+        "provider_kind": "expanded_inventory",
+        "source": {
+          "height": 457,
+          "width": 729,
+          "x": 188,
+          "y": 120
+        },
+        "task_outcome_verified": false,
+        "version": 1,
+        "window": {
+          "class": "ODProceduralFixture",
+          "handle": 2361938,
+          "name": "UEP procedural test",
+          "pid": 4800
+        }
+      },
+      "query_match_count": 1,
+      "query_relation": "right_of",
+      "route": "visual_inventory",
+      "shape_region": {
+        "height": 139,
+        "width": 248,
+        "x": 327,
+        "y": 93
+      },
+      "shape_scope_complete": false,
+      "shortlist": [
+        {
+          "candidate_id": "c2",
+          "evidence": "enclosing_surface",
+          "label_region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          }
+        }
+      ],
+      "shortlist_status": "one_label_requires_review",
+      "task_completed": false,
+      "task_outcome_verified": false,
+      "timings_us": {
+        "decode": 1380,
+        "ocr": 25074,
+        "shape": 813,
+        "total": 27349
+      },
+      "unfiltered_label_matches": 2,
+      "width": 729
+    },
+    {
+      "event": "semantic_miss",
+      "input_dispatched": false,
+      "scope": "supported observed UIA control subset"
+    },
+    {
+      "authority": "review_only",
+      "authorization": "proposal_only",
+      "candidates": [
+        {
+          "id": "c1",
+          "region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "sources": [
+            "query_text",
+            "text_word"
+          ]
+        },
+        {
+          "id": "c2",
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          },
+          "sources": [
+            "surface"
+          ]
+        },
+        {
+          "id": "c3",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 691,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c4",
+          "region": {
+            "height": 13,
+            "width": 27,
+            "x": 36,
+            "y": 13
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c5",
+          "region": {
+            "height": 18,
+            "width": 71,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c6",
+          "region": {
+            "height": 12,
+            "width": 26,
+            "x": 141,
+            "y": 14
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c7",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c8",
+          "region": {
+            "height": 25,
+            "width": 51,
+            "x": 140,
+            "y": 155
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c9",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c10",
+          "region": {
+            "height": 25,
+            "width": 53,
+            "x": 138,
+            "y": 263
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c11",
+          "region": {
+            "height": 32,
+            "width": 98,
+            "x": 55,
+            "y": 376
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c12",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 632,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c13",
+          "region": {
+            "height": 27,
+            "width": 90,
+            "x": 406,
+            "y": 257
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c14",
+          "region": {
+            "height": 28,
+            "width": 19,
+            "x": 436,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c15",
+          "region": {
+            "height": 28,
+            "width": 18,
+            "x": 479,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c16",
+          "region": {
+            "height": 27,
+            "width": 18,
+            "x": 405,
+            "y": 150
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c17",
+          "region": {
+            "height": 21,
+            "width": 15,
+            "x": 466,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c18",
+          "region": {
+            "height": 21,
+            "width": 17,
+            "x": 420,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c19",
+          "region": {
+            "height": 29,
+            "width": 34,
+            "x": 404,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c20",
+          "region": {
+            "height": 18,
+            "width": 102,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c21",
+          "region": {
+            "height": 18,
+            "width": 131,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c22",
+          "region": {
+            "height": 18,
+            "width": 100,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c23",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c24",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_group"
+          ]
+        }
+      ],
+      "capture_profile": {
+        "device_us": 4,
+        "first_frame_us": 3256,
+        "item_us": 51998,
+        "readback_us": 1145,
+        "session_us": 6534,
+        "teardown_us": 773
+      },
+      "capture_us": 64470,
+      "elapsed_us": 89643,
+      "encode_us": 1031,
+      "event": "locate_observation",
+      "executable_target": false,
+      "height": 457,
+      "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+      "input_dispatched": false,
+      "inventory_truncated": false,
+      "model_calls": 0,
+      "ocr_status": "complete",
+      "perception": {
+        "authority": "review_only",
+        "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+        "input_dispatched": false,
+        "observed_region": {
+          "height": 457,
+          "width": 729,
+          "x": 0,
+          "y": 0
+        },
+        "process_created": 134422496954035084,
+        "provider_kind": "expanded_inventory",
+        "source": {
+          "height": 457,
+          "width": 729,
+          "x": 188,
+          "y": 120
+        },
+        "task_outcome_verified": false,
+        "version": 1,
+        "window": {
+          "class": "ODProceduralFixture",
+          "handle": 2361938,
+          "name": "UEP procedural test",
+          "pid": 4800
+        }
+      },
+      "query_match_count": 1,
+      "query_relation": "right_of",
+      "route": "visual_inventory",
+      "shape_region": {
+        "height": 139,
+        "width": 248,
+        "x": 327,
+        "y": 93
+      },
+      "shape_scope_complete": false,
+      "shortlist": [
+        {
+          "candidate_id": "c2",
+          "evidence": "enclosing_surface",
+          "label_region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          }
+        }
+      ],
+      "shortlist_status": "one_label_requires_review",
+      "task_completed": false,
+      "task_outcome_verified": false,
+      "timings_us": {
+        "decode": 1329,
+        "ocr": 14570,
+        "shape": 850,
+        "total": 16816
+      },
+      "unfiltered_label_matches": 2,
+      "width": 729
+    },
+    {
+      "event": "semantic_miss",
+      "input_dispatched": false,
+      "scope": "supported observed UIA control subset"
+    },
+    {
+      "authority": "review_only",
+      "authorization": "proposal_only",
+      "candidates": [
+        {
+          "id": "c1",
+          "region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "sources": [
+            "query_text",
+            "text_word"
+          ]
+        },
+        {
+          "id": "c2",
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          },
+          "sources": [
+            "surface"
+          ]
+        },
+        {
+          "id": "c3",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 691,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c4",
+          "region": {
+            "height": 13,
+            "width": 27,
+            "x": 36,
+            "y": 13
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c5",
+          "region": {
+            "height": 18,
+            "width": 71,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c6",
+          "region": {
+            "height": 12,
+            "width": 26,
+            "x": 141,
+            "y": 14
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c7",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c8",
+          "region": {
+            "height": 25,
+            "width": 51,
+            "x": 140,
+            "y": 155
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c9",
+          "region": {
+            "height": 27,
+            "width": 73,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c10",
+          "region": {
+            "height": 25,
+            "width": 53,
+            "x": 138,
+            "y": 263
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c11",
+          "region": {
+            "height": 32,
+            "width": 98,
+            "x": 55,
+            "y": 376
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c12",
+          "region": {
+            "height": 14,
+            "width": 14,
+            "x": 632,
+            "y": 12
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c13",
+          "region": {
+            "height": 27,
+            "width": 90,
+            "x": 406,
+            "y": 257
+          },
+          "sources": [
+            "text_word"
+          ]
+        },
+        {
+          "id": "c14",
+          "region": {
+            "height": 28,
+            "width": 19,
+            "x": 436,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c15",
+          "region": {
+            "height": 28,
+            "width": 18,
+            "x": 479,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c16",
+          "region": {
+            "height": 27,
+            "width": 18,
+            "x": 405,
+            "y": 150
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c17",
+          "region": {
+            "height": 21,
+            "width": 15,
+            "x": 466,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c18",
+          "region": {
+            "height": 21,
+            "width": 17,
+            "x": 420,
+            "y": 156
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c19",
+          "region": {
+            "height": 29,
+            "width": 34,
+            "x": 404,
+            "y": 149
+          },
+          "sources": [
+            "contrast_edge"
+          ]
+        },
+        {
+          "id": "c20",
+          "region": {
+            "height": 18,
+            "width": 102,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c21",
+          "region": {
+            "height": 18,
+            "width": 131,
+            "x": 36,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c22",
+          "region": {
+            "height": 18,
+            "width": 100,
+            "x": 67,
+            "y": 12
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c23",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 154
+          },
+          "sources": [
+            "text_group"
+          ]
+        },
+        {
+          "id": "c24",
+          "region": {
+            "height": 27,
+            "width": 134,
+            "x": 57,
+            "y": 262
+          },
+          "sources": [
+            "text_group"
+          ]
+        }
+      ],
+      "capture_profile": {
+        "device_us": 3,
+        "first_frame_us": 8889,
+        "item_us": 74694,
+        "readback_us": 764,
+        "session_us": 6010,
+        "teardown_us": 760
+      },
+      "capture_us": 91793,
+      "elapsed_us": 117142,
+      "encode_us": 986,
+      "event": "locate_observation",
+      "executable_target": false,
+      "height": 457,
+      "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+      "input_dispatched": false,
+      "inventory_truncated": false,
+      "model_calls": 0,
+      "ocr_status": "complete",
+      "perception": {
+        "authority": "review_only",
+        "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+        "input_dispatched": false,
+        "observed_region": {
+          "height": 457,
+          "width": 729,
+          "x": 0,
+          "y": 0
+        },
+        "process_created": 134422496954035084,
+        "provider_kind": "expanded_inventory",
+        "source": {
+          "height": 457,
+          "width": 729,
+          "x": 188,
+          "y": 120
+        },
+        "task_outcome_verified": false,
+        "version": 1,
+        "window": {
+          "class": "ODProceduralFixture",
+          "handle": 2361938,
+          "name": "UEP procedural test",
+          "pid": 4800
+        }
+      },
+      "query_match_count": 1,
+      "query_relation": "right_of",
+      "route": "visual_inventory",
+      "shape_region": {
+        "height": 139,
+        "width": 248,
+        "x": 327,
+        "y": 93
+      },
+      "shape_scope_complete": false,
+      "shortlist": [
+        {
+          "candidate_id": "c2",
+          "evidence": "enclosing_surface",
+          "label_region": {
+            "height": 27,
+            "width": 88,
+            "x": 407,
+            "y": 149
+          },
+          "region": {
+            "height": 68,
+            "width": 200,
+            "x": 351,
+            "y": 128
+          }
+        }
+      ],
+      "shortlist_status": "one_label_requires_review",
+      "task_completed": false,
+      "task_outcome_verified": false,
+      "timings_us": {
+        "decode": 1438,
+        "ocr": 14332,
+        "shape": 823,
+        "total": 16659
+      },
+      "unfiltered_label_matches": 2,
+      "width": 729
+    }
+  ],
+  "diagnostics": [],
+  "observed_clicks": 0,
+  "expected_box": [
+    539,
+    248,
+    739,
+    316
+  ]
+}

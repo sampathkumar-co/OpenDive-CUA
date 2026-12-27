@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "date": "2026-12-17",
+  "repository": "sampathkumar-co/opendive",
+  "scope": "R0 recovery inventory, no gate certification",
+  "starting_revision": "eee0e3fcad1d6530b1acb61c3c2e85a3ea276cbb",
+  "starting_branch": "recovery/opendive-v1",
+  "selection": "Provisional base: G2 provider-transfer revision with eight observed successful workflows. Latest source branch head differs by provider-transfer harness only; review separately. Preserve G4, G6, G7 and G5 unique work; do not assume this base is certified.",
+  "original_branches": [
+    {
+      "branch": "audit/g1-frozen-d0d2cf4",
+      "sha": "d0d2cf4080711bf0d19b832a59b245ed48c5fe1e"
+    },
+    {
+      "branch": "cloud/g0-g1-foundation",
+      "sha": "acee6dad03e205b6a91ef3430e8363e03a1821be"
+    },
+    {
+      "branch": "development/g2-application-discovery",
+      "sha": "25ec81ffae815498274481fd92687f42ac19bc8c"
+    },
+    {
+      "branch": "development/g2-semantic",
+      "sha": "6a776b53835a32d496b45c0f4e095611b5706ba2"
+    },
+    {
+      "branch": "development/g2-uep-v2",
+      "sha": "b428a0ed93d833780ebd032af48c484abe39beb2"
+    },
+    {
+      "branch": "development/g3-browser-api",
+      "sha": "9a434044249b381da8d0ef94843af74211a4b4b2"
+    },
+    {
+      "branch": "development/g3-model-interface",
+      "sha": "883683c3e36940f68f523d335a8b18a130715547"
+    },
+    {
+      "branch": "development/g4-visual-fallback",
+      "sha": "0e102eb9e5e4ffb4d4321bcfc9ebcbacec6eb41f"
+    },
+    {
+      "branch": "development/g5-pipecat",
+      "sha": "b069dfcc811763920bb235d62c8fdbb59a37cb4b"
+    },
+    {
+      "branch": "development/g5-voice",
+      "sha": "d23f1e60f6835e2412c18eb653ffb32ecbb35c75"
+    },
+    {
+      "branch": "development/g6-workflow-learning",
+      "sha": "6248f54fb170ecf41f9264c064dcca0b6110480b"
+    },
+    {
+      "branch": "development/g7-adaptive-planner",
+      "sha": "0d6fd0928bf86a04821fe8efc05573c5235ee623"
+    },
+    {
+      "branch": "integration/g0-g1",
+      "sha": "b0fa186ff69a15acceae30b35f7d2ccbc6d76283"
+    },
+    {
+      "branch": "integration/g0-g3-candidate",
+      "sha": "270ffa2628f2de647d36fcb238ba4e38f35e792d"
+    },
+    {
+      "branch": "integration/g1-g5-voice-visual",
+      "sha": "ec924b45482f9dcc87e22382901705bd3a1f66b1"
+    },
+    {
+      "branch": "integration/g1-worker-isolation",
+      "sha": "d0d2cf4080711bf0d19b832a59b245ed48c5fe1e"
+    },
+    {
+      "branch": "integration/g2-on-g1-candidate",
+      "sha": "c2f0aef443c43f20add7354fd760ec976d11c40d"
+    },
+    {
+      "branch": "integration/g3-on-g1-candidate",
+      "sha": "fafcb64ee70986e4102cbcb9194691efe2360759"
+    },
+    {
+      "branch": "integration/unified-remediation-v1",
+      "sha": "21ed30674b9238178af15f49baa9606265dbc4f5"
+    },
+    {
+      "branch": "main",
+      "sha": "97aee551110601ebef74ced0b347edf17b5ce33c"
+    },
+    {
+      "branch": "research/g0-g4-laptop-validation",
+      "sha": "b6f4c1b2891aaa719e985c7a9c29234c723b8c29"
+    },
+    {
+      "branch": "research/g2-adaptive-20261217",
+      "sha": "3ada4c7947128e851a7baa17b42cc7c75c935a47"
+    },
+    {
+      "branch": "research/g2-generalization-holdout-v1",
+      "sha": "df91210886f3e9ed2227be73a8bc2f3bb98c1348"
+    },
+    {
+      "branch": "research/g2-generalized-control-20261217",
+      "sha": "782df392aabd8a94af4d3338d22ee3987b4747e5"
+    },
+    {
+      "branch": "research/g2-generalized-local-20261217",
+      "sha": "af1f9f63936a99660bd7c000ebff51ee44a1e71c"
+    },
+    {
+      "branch": "research/g2-live-model-pilot-v1",
+      "sha": "5478e68e008c8aed95edc64fe330b77530b12e7a"
+    },
+    {
+      "branch": "research/g2-provider-transfer-20261217",
+      "sha": "122ded8fd863ab324c5541640ef37b679797f414"
+    },
+    {
+      "branch": "research/g2-qualification-20261216",
+      "sha": "480fd4f8c46b62e56320cd4e3932274d119f3cab"
+    },
+    {
+      "branch": "research/g2-registered-20261216",
+      "sha": "c55d79d7b9a05bc5756f9952e673f72c5791e5d8"
+    },
+    {
+      "branch": "research/g2-replay-diagnosis-20261217",
+      "sha": "e85153f84f7ebafadc3b251130e88188b91e05c9"
+    },
+    {
+      "branch": "research/osworld-baseline",
+      "sha": "c946b0860e4b4fc1b3d09b27aab2b2b0b426cc5c"
+    },
+    {
+      "branch": "research/physical-validation-20261216",
+      "sha": "f72e4a123a4d3841c5eaa7bcee1198b8e3c42228"
+    }
+  ],
+  "observed_runs": [
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "G2 provider transfer",
+      "id": 49977326196,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326196"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Linux G1",
+      "id": 49977326233,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326233"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Linux G2",
+      "id": 49977326237,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326237"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Gate checker",
+      "id": 49977326274,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326274"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Windows G1",
+      "id": 49977326375,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326375"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Windows G2",
+      "id": 49977326303,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326303"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "G3",
+      "id": 49977326217,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326217"
+    },
+    {
+      "revision": "eee0e3fcad",
+      "workflow": "Rust",
+      "id": 49977326228,
+      "conclusion": "success",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49977326228"
+    },
+    {
+      "revision": "21ed30674b",
+      "workflow": "Windows G2",
+      "id": 49739780028,
+      "conclusion": "failure",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49739780028"
+    },
+    {
+      "revision": "0d6fd0928b",
+      "workflow": "Linux G2",
+      "id": 49978361015,
+      "conclusion": "failure",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49978361015"
+    },
+    {
+      "revision": "6fa6a0a546",
+      "workflow": "G5 broker",
+      "id": 49979890219,
+      "conclusion": "failure",
+      "url": "https://github.com/sampathkumar-co/Opendive/actions/runs/49979890219"
+    }
+  ],
+  "limitations": [
+    "Branch references recorded, not independent backup of Git objects or artifact ZIPs.",
+    "CI status metadata inspected; raw logs not yet independently verified.",
+    "No gates certified, no contract changes."
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "revision": "eb07ebad85646efefe7420da4cebdfe4d4fa15c5",
+  "ci_run": 50638869871,
+  "installer_lifecycle": {
+    "installed": true,
+    "upgraded": true,
+    "uninstalled": true,
+    "qualification": false
+  },
+  "files": {
+    "hosted-preview/opendive.exe": "a310625e78de9efcfc80b765ec2c00a1a61db5c0ffad4f35b2947795ce7b9136",
+    "hosted-preview/OpenDive.zip": "5d4f6b391c81d695bf424722d253186aa2410831c55739ad9072a9c27f970dfd",
+    "hosted-preview/OpenDive-Setup-Unsigned.exe": "3d7c757f0230a11c07f1d27bf037d46839239e5b474e68853c931973dd67a46c",
+    "opendive-product-preview.exe": "6510f1020cb1fa3afc111b5dd4bf024db2d3f1ffffacd5c7838f85e254ee894a",
+    "OpenDive-Product-Preview-Local.zip": "46b7f67b698e6375afd66922ec5f27407ba5e432fdba808ce3550cd92c30fb5a"
+  }
+}

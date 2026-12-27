@@ -1,0 +1,587 @@
+{
+  "independent_observer": {
+    "state": "unavailable",
+    "diagnostics": [
+      {
+        "kind": "desktop_session",
+        "session_id": 1,
+        "console_session_id": 1,
+        "remote_session_metric": false,
+        "wts_client_protocol": 0
+      },
+      {
+        "kind": "output_adapter",
+        "vendor_id": 4318,
+        "device_id": 9645,
+        "adapter_flags": 0,
+        "device_matches_output": true,
+        "display_mode_known": true,
+        "bits_per_pixel": 32,
+        "refresh_hz": 144,
+        "output_width": 1920,
+        "output_height": 1080
+      },
+      {
+        "kind": "duplication_attempt",
+        "api": "DuplicateOutput",
+        "hresult": 2289696772
+      },
+      {
+        "kind": "duplication_attempt",
+        "api": "DuplicateOutput1",
+        "hresult": 2289696772
+      }
+    ],
+    "error": "DuplicateOutput1 HRESULT=2289696772",
+    "hresult": "0x887A0004",
+    "code": "DXGI_ERROR_UNSUPPORTED"
+  },
+  "dxgi_metadata_proves_pulse_pixels_were_presented": false,
+  "missing_in_both_paths_proves_no_presentation": false,
+  "qualification": false,
+  "pulse_trials": [
+    {
+      "tile": [
+        64,
+        224
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8089725999600,
+        8089739193800
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        12678,
+        33508
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        128,
+        224
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8089980892700,
+        8089995254000
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        14543,
+        21487
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        192,
+        224
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8090231594200,
+        8090272388700
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        6977,
+        55582
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        256,
+        224
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8090474851100,
+        8090550582200
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        6580,
+        82962
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        320,
+        224
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8090723661700,
+        8090730572800
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7804,
+        14747
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        384,
+        224
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8090973303300,
+        8090987557600
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8097,
+        21984
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        448,
+        224
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8091223279000,
+        8091251126800
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8099,
+        35872
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        512,
+        224
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8091473294100,
+        8091528805300
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8069,
+        63617
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        64,
+        288
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8091723244400,
+        8091730204900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8104,
+        15048
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        128,
+        288
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8091973277200,
+        8091986965700
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8064,
+        21951
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        192,
+        288
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8092223254600,
+        8092250904700
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8006,
+        35780
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        256,
+        288
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8092473205600,
+        8092531199600
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        8038,
+        77475
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        320,
+        288
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8092723416800,
+        8092725330200
+      ],
+      "wgc_observed_tile_edges": 0,
+      "wgc_captured_tile_edge_offsets_us": [],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        384,
+        288
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8092974396000,
+        8092989592000
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        6700,
+        27531
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        448,
+        288
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8093223523200,
+        8093253176900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        14615,
+        42389
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        512,
+        288
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8093473817700,
+        8093529380800
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7304,
+        62852
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        64,
+        352
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8093723762200,
+        8093730847700
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7339,
+        14282
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        128,
+        352
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8093973879500,
+        8093987214000
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7132,
+        21019
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        192,
+        352
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8094224308400,
+        8094259862300
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        6674,
+        48336
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        256,
+        352
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8094474605300,
+        8094554934800
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        20292,
+        89728
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        320,
+        352
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8094731105200,
+        8094743850600
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        6553,
+        27384
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        384,
+        352
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8094973492500,
+        8094987419100
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7443,
+        21330
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        448,
+        352
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8095223316800,
+        8095251059600
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7607,
+        35382
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        512,
+        352
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8095473716200,
+        8095529170100
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7145,
+        62694
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        64,
+        416
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8095723240400,
+        8095730068100
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7531,
+        14475
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        128,
+        416
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8095973017400,
+        8095986826900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7795,
+        21682
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        192,
+        416
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8096222908300,
+        8096250737200
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7866,
+        35640
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        256,
+        416
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8096473118900,
+        8096528432200
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7590,
+        63139
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        320,
+        416
+      ],
+      "producer_periods": 1,
+      "producer_marker_interval_ns": [
+        8096722871700,
+        8096729762900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7884,
+        14828
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        384,
+        416
+      ],
+      "producer_periods": 2,
+      "producer_marker_interval_ns": [
+        8096972982300,
+        8096986659900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7729,
+        21616
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        448,
+        416
+      ],
+      "producer_periods": 4,
+      "producer_marker_interval_ns": [
+        8097222856100,
+        8097250617900
+      ],
+      "wgc_observed_tile_edges": 2,
+      "wgc_captured_tile_edge_offsets_us": [
+        7823,
+        35597
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    },
+    {
+      "tile": [
+        512,
+        416
+      ],
+      "producer_periods": 8,
+      "producer_marker_interval_ns": [
+        8097473747100,
+        8097549379400
+      ],
+      "wgc_observed_tile_edges": 4,
+      "wgc_captured_tile_edge_offsets_us": [
+        6894,
+        69385,
+        76328,
+        83272
+      ],
+      "finding": "independent_pixel_observation_unavailable"
+    }
+  ]
+}

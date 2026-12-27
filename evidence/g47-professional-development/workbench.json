@@ -1,0 +1,25 @@
+{
+  "cases": 10,
+  "passed": 10,
+  "verified": [
+    "declined Gemini consent creates no voice session",
+    "voice transcript fills draft without starting execution",
+    "paused consent, approved execution and stored skill",
+    "verified new local binding",
+    "live skill library, inspect and consented deletion",
+    "cooperative cancellation while awaiting consent",
+    "final voice stop cancels the actual broker during consent",
+    "history persists only result metadata",
+    "Windows Credential Manager round trip and deletion",
+    "perception configuration from production runtime"
+  ],
+  "verified_timings": [
+    {
+      "submission_to_verified_ms": 338.451
+    },
+    {
+      "submission_to_verified_ms": 294.91
+    }
+  ],
+  "qualification": false
+}

@@ -1,0 +1,7 @@
+G2_CALCULATOR_TRIAL {"case": "square", "rep": 0, "verified": true, "dispatch_us": [3923, 8270], "goal_us": [227674, 237030], "elapsed_us": 2644400}
+G2_CALCULATOR_TRIAL {"case": "square_root", "rep": 0, "verified": true, "dispatch_us": [4133, 12005], "goal_us": [241446, 233535], "elapsed_us": 2629927}
+G2_CALCULATOR_TRIAL {"case": "reciprocal", "rep": 0, "verified": true, "dispatch_us": [4586, 6958], "goal_us": [248064, 232105], "elapsed_us": 2633308}
+G2_CALCULATOR_TRIAL {"case": "negate", "rep": 0, "verified": true, "dispatch_us": [4727, 3329], "goal_us": [255104, 219666], "elapsed_us": 2614747}
+G2_CALCULATOR_TRIAL {"case": "backspace", "rep": 0, "verified": true, "dispatch_us": [3891, 3697, 3490], "goal_us": [240071, 224973, 236035], "elapsed_us": 3285413}
+G2_CALCULATOR_TRIAL {"case": "clear_entry", "rep": 0, "verified": true, "dispatch_us": [3738, 3684], "goal_us": [254520, 229396], "elapsed_us": 2623455}
+G2_CALCULATOR_RESULT {"planned": 6, "attempted": 6, "verified": 6, "distinct_verified": 6, "dispatch_p95_us": 12005, "scope": "test-owned packaged Calculator, production hosted UIA actions; not production activation"}

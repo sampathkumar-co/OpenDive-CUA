@@ -1,0 +1,56 @@
+{
+  "model": "gpt-6.2-sol",
+  "task": "opendive-g4-disjoint-public-200/1",
+  "run_id": "10199971",
+  "manifest_seal_verified": "64cd61c6e0f777e67025359a765fc3800b1f993fcf135604191c79dd3dcdd9b2",
+  "summary": {
+    "planned": 200,
+    "correct": 111,
+    "accuracy": 0.555,
+    "critical_misses": 0,
+    "false_targets": 0,
+    "missing_predictions": 0,
+    "median_ms": 1206.402401000048,
+    "p95_ms": 1851.275759000032,
+    "latency_samples": 200,
+    "categories": {
+      "desktop_icon": {
+        "planned": 50,
+        "correct": 19
+      },
+      "desktop_text": {
+        "planned": 50,
+        "correct": 29
+      },
+      "web_icon": {
+        "planned": 50,
+        "correct": 31
+      },
+      "web_text": {
+        "planned": 50,
+        "correct": 32
+      }
+    },
+    "split": "public_disjoint_development",
+    "qualification": false,
+    "critical_change_qualification": false,
+    "manifest_seal": "64cd61c6e0f777e67025359a765fc3800b1f993fcf135604191c79dd3dcdd9b2"
+  },
+  "credit_debit_usd": {
+    "Daily": "0.87",
+    "Monthly": "0.87"
+  },
+  "rows_with_api_return": 200,
+  "consumed": {
+    "input_tokens": {
+      "reported_rows": 200,
+      "tokens": 416000
+    },
+    "output_tokens": {
+      "reported_rows": 200,
+      "tokens": 3774
+    }
+  },
+  "sha256_predictions": "c6a17a586d9e44e8417dea4f68ae533fffa320833f06674edc959bff701b6c3c",
+  "scope": "Original private development benchmark. Account credits, not personal charges. No Windows capture, action or workflow scoring."
+}

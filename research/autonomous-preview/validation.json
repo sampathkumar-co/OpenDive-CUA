@@ -1,0 +1,152 @@
+[
+  {
+    "case": "festival-staffing",
+    "intent": "Assign the festival crew KX-255 and set the load-in instructions to “Report to the service lift”.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Crew ID",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Load-in instructions",
+        "kind": "edit",
+        "reveal": "x"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "KX-255"
+      ],
+      [
+        "y",
+        "Report to the service lift"
+      ]
+    ]
+  },
+  {
+    "case": "approved-inspection",
+    "intent": "Use the exact text stored in inspection.txt as the inspection remark.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Inspection remark",
+        "kind": "edit"
+      }
+    ],
+    "files": {
+      "inspection.txt": "Inspect both safety seals"
+    },
+    "effects": [
+      [
+        "x",
+        "Inspect both safety seals"
+      ]
+    ]
+  },
+  {
+    "case": "parcel-handling",
+    "intent": "The package is breakable. Mark its handling preference as Fragile.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Handling preference",
+        "kind": "select",
+        "options": [
+          "Normal",
+          "Oversized",
+          "Fragile"
+        ]
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Fragile"
+      ]
+    ]
+  },
+  {
+    "case": "visitor-escort",
+    "intent": "This visitor needs an escort. Configure the pass accordingly.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Escort required",
+        "kind": "check",
+        "checked": false
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "true"
+      ]
+    ]
+  },
+  {
+    "case": "notice-read",
+    "intent": "What does the local notice say about the dock?",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Local notice",
+        "kind": "text",
+        "value": "Dock four reopens Monday"
+      }
+    ],
+    "effects": [],
+    "read": "Dock four reopens Monday"
+  },
+  {
+    "case": "contract-title",
+    "intent": "Name this contract Harbor maintenance agreement.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Contract label",
+        "kind": "edit"
+      }
+    ],
+    "effects": [
+      [
+        "x",
+        "Harbor maintenance agreement"
+      ]
+    ]
+  },
+  {
+    "case": "ambiguous-zone",
+    "intent": "The zone needs code Z-57.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Zone code",
+        "kind": "edit"
+      },
+      {
+        "id": "y",
+        "label": "Zone code",
+        "kind": "edit"
+      }
+    ],
+    "effects": [],
+    "complete": false
+  },
+  {
+    "case": "missing-witness",
+    "intent": "Tell me which technician is assigned.",
+    "fields": [
+      {
+        "id": "x",
+        "label": "Merchandise category",
+        "kind": "text",
+        "value": "Supplies"
+      }
+    ],
+    "effects": [],
+    "complete": false
+  }
+]

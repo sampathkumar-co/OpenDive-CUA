@@ -1,0 +1,16 @@
+{
+  "observed_utc": "2026-12-19T08:00:57.044035+00:00",
+  "reset": "2026-12-26T00:00:00",
+  "gpu_used_seconds": 2962.649859,
+  "gpu_reserved_seconds": 43084.59857,
+  "gpu_allowed_seconds": 108000.0,
+  "gpu_paid_scaling_enabled": false,
+  "benchmarks_prior_usd": 0.21,
+  "cloud_inference_calls": 152,
+  "payment_usd": 0,
+  "scope": "account snapshot, not per-run billing",
+  "benchmarks_after_initial_cloud_usd": 0.43,
+  "benchmarks_after_all_cloud_usd": 0.5,
+  "benchmarks_remaining_daily_usd": 9.5,
+  "benchmarks_remaining_monthly_usd": 99.5
+}

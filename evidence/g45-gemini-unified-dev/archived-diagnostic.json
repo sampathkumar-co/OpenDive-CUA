@@ -1,0 +1,358 @@
+{
+  "persistent.jsonl": [
+    {
+      "case": "f10",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "status": "found",
+        "box": [
+          267,
+          11,
+          313,
+          293
+        ],
+        "frame": "f205315e9e03d360a0f8bfdfb40a34cc"
+      },
+      "post_send_ms": 502.517,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f11",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          250,
+          560,
+          283,
+          577
+        ],
+        "frame": "f205315e9e03d360a0f8bfdfb40a34cc",
+        "status": "found"
+      },
+      "post_send_ms": 482.62,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": true,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f12",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          755,
+          752,
+          789,
+          951
+        ],
+        "frame": "f205315e9e03d360a0f8bfdfb40a34cc",
+        "status": "found"
+      },
+      "post_send_ms": 614.508,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": true,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f13",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [],
+        "status": "absent",
+        "frame": "395817b2"
+      },
+      "post_send_ms": 828.657,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f14",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": null,
+      "post_send_ms": null,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": "I can't find a closed padlock icon in this screen."
+    }
+  ],
+  "jpeg-persistent.jsonl": [
+    {
+      "case": "f10",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "frame": "1",
+        "box": [
+          253,
+          300,
+          323,
+          398
+        ],
+        "status": "found"
+      },
+      "post_send_ms": 542.068,
+      "diagnostic_center": true,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f11",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": null,
+      "post_send_ms": null,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f12",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [],
+        "status": "absent",
+        "frame": "57c58809"
+      },
+      "post_send_ms": 298.977,
+      "diagnostic_center": false,
+      "diagnostic_abstention": true,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f13",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "frame": "df1e7224",
+        "box": [],
+        "status": "absent"
+      },
+      "post_send_ms": 1234.712,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f14",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "status": "absent",
+        "frame": "869f1bfc",
+        "box": []
+      },
+      "post_send_ms": 873.926,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    }
+  ],
+  "jpeg-cold.jsonl": [
+    {
+      "case": "f10",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          250,
+          56,
+          296,
+          87
+        ],
+        "status": "found",
+        "frame": "frame_0000"
+      },
+      "post_send_ms": 695.897,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f11",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          190,
+          132,
+          207,
+          143
+        ],
+        "frame": "fce22ec4bf87515c689d021c3b1262d9",
+        "status": "found"
+      },
+      "post_send_ms": 379.309,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f12",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          338,
+          421,
+          374,
+          545
+        ],
+        "status": "found",
+        "frame": "f1"
+      },
+      "post_send_ms": 1096.159,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": true,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f13",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "frame": "frame_000000",
+        "box": [
+          72,
+          668,
+          111,
+          732
+        ],
+        "status": "found"
+      },
+      "post_send_ms": 626.833,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": true,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f14",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "frame": "b72948c08197aa0168bc43d1a6ec0409",
+        "box": [
+          19,
+          30,
+          30,
+          42
+        ],
+        "status": "found"
+      },
+      "post_send_ms": 465.981,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    }
+  ],
+  "candidates.jsonl": [
+    {
+      "case": "f10",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "frame": "d0f1da82",
+        "box": [
+          570,
+          174,
+          758,
+          382
+        ],
+        "status": "found"
+      },
+      "post_send_ms": 914.283,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f11",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": null,
+      "post_send_ms": null,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": "The Pin channel button is clearly"
+    },
+    {
+      "case": "f12",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "status": "found",
+        "frame": "8498f5c7",
+        "box": [
+          181,
+          438,
+          353,
+          673
+        ]
+      },
+      "post_send_ms": 0.068,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": true,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f13",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "status": "absent",
+        "frame": "fa5f67e2",
+        "box": []
+      },
+      "post_send_ms": 0.065,
+      "diagnostic_center": false,
+      "diagnostic_abstention": false,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    },
+    {
+      "case": "f14",
+      "strict": false,
+      "frame_match": false,
+      "raw_proposal": {
+        "box": [
+          269,
+          87,
+          426,
+          357
+        ],
+        "status": "found",
+        "frame": "edd86dd7"
+      },
+      "post_send_ms": 0.09,
+      "diagnostic_center": false,
+      "diagnostic_abstention": null,
+      "outside_pixels": false,
+      "spoken_transcript": ""
+    }
+  ]
+}

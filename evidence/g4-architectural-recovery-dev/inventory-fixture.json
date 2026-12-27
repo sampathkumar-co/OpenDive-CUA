@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "approvals": [
+    {
+      "name": "Inspect desktop for selected window",
+      "allowed": true
+    },
+    {
+      "name": "Inspect exact selected window controls",
+      "allowed": true
+    }
+  ],
+  "events": [],
+  "diagnostics": [
+    "Error: missing observed process identity"
+  ],
+  "observed_clicks": 0
+}

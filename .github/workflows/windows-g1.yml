@@ -1,0 +1,55 @@
+name: Windows G1 AppContainer evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows-isolation:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo fetch --locked
+      - name: WFP XML fragment and parser safety regression
+        shell: pwsh
+        run: ./tests/test-wfp-xml.ps1
+      - name: Direct AppContainer filesystem and network probes
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
+        shell: pwsh
+        run: |
+          ./tools/windows-g1-network.ps1
+      - name: Audit Windows isolated CLI campaign with calibrated WFP events
+        if: ${{ !cancelled() }}
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
+        shell: pwsh
+        run: ./tools/windows-g1-cli-audit.ps1
+      - name: Verify AppContainer IPv6 endpoints and causal denial on disposable runner
+        if: ${{ !cancelled() }}
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G1: '1'
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline -- --ignored --exact windows_appcontainer::tests::direct_ipv6_boundaries --nocapture 2>&1 | Tee-Object windows-g1-evidence/ipv6.txt
+          exit $LASTEXITCODE
+      - name: Confirm live AppContainer child cancellation and kernel exit
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force windows-g1-evidence | Out-Null
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::active_appcontainer_cancellation --nocapture 2>&1 | Tee-Object windows-g1-evidence/active-container-cancel.txt
+          exit $LASTEXITCODE
+      - name: Confirm active AppContainer cancellation under bounded CPU load
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo test --lib --locked --offline -- --ignored --exact worker::windows_container_cancel::active_appcontainer_cancellation_under_load --nocapture 2>&1 | Tee-Object windows-g1-evidence/active-container-cancel-load.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-g1-appcontainer
+          path: windows-g1-evidence

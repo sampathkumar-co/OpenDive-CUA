@@ -1,0 +1,269 @@
+{
+  "build": {
+    "sha256": "249112204d9cc934aa888184c218a678754a079e4a1207f9e00a9a951eedaa0b",
+    "revision": "1884585c799a60e4ec53998d02fe49b0828ce2f3",
+    "toolchain": "1.98.1-x86_64-pc-windows-msvc"
+  },
+  "g4_inventory": {
+    "duplicate": {
+      "reviews": 1,
+      "status": "ambiguous_labels",
+      "candidates": 60,
+      "cold_elapsed_us": 406681,
+      "cold_capture_us": 269301,
+      "warm_elapsed_p95_us": null,
+      "warm_processing_p95_us": null,
+      "outside_input": 0,
+      "model_calls": 0
+    },
+    "context": {
+      "reviews": 8,
+      "status": "one_label_requires_review",
+      "candidates": 24,
+      "cold_elapsed_us": 365152,
+      "cold_capture_us": 259904,
+      "warm_elapsed_p95_us": 89781,
+      "warm_processing_p95_us": 10799,
+      "outside_input": 0,
+      "model_calls": 0
+    },
+    "moved": {
+      "reviews": 3,
+      "status": "one_label_requires_review",
+      "candidates": 24,
+      "cold_elapsed_us": 359681,
+      "cold_capture_us": 244711,
+      "warm_elapsed_p95_us": 117142,
+      "warm_processing_p95_us": 16816,
+      "outside_input": 0,
+      "model_calls": 0
+    },
+    "missing": {
+      "reviews": 1,
+      "status": "needs_direct_grounding",
+      "candidates": 60,
+      "cold_elapsed_us": 370273,
+      "cold_capture_us": 245127,
+      "warm_elapsed_p95_us": null,
+      "warm_processing_p95_us": null,
+      "outside_input": 0,
+      "model_calls": 0
+    }
+  },
+  "pulse": {
+    "g4-pulse-baseline.log": {
+      "frames": 1278,
+      "capture_fps": 127.7518758683604,
+      "delta_p95_us": 1501,
+      "incomplete_pulses": 3,
+      "state_event_hints": 64,
+      "state_notifications_produced": 64,
+      "raw_frame_files_retained": 0,
+      "incomplete_tiles": [
+        {
+          "tile": [
+            64,
+            224
+          ],
+          "producer_periods": 1,
+          "produced_edges": 2,
+          "observed_edges": 0,
+          "duration_us": 7678,
+          "wgc_timestamps_in_producer_interval": 1,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": []
+        },
+        {
+          "tile": [
+            256,
+            224
+          ],
+          "producer_periods": 8,
+          "produced_edges": 2,
+          "observed_edges": 4,
+          "duration_us": 76201,
+          "wgc_timestamps_in_producer_interval": 9,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": [
+            12532,
+            19476,
+            26420,
+            88912
+          ]
+        },
+        {
+          "tile": [
+            512,
+            224
+          ],
+          "producer_periods": 8,
+          "produced_edges": 2,
+          "observed_edges": 4,
+          "duration_us": 75429,
+          "wgc_timestamps_in_producer_interval": 9,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": [
+            6940,
+            34714,
+            41658,
+            90264
+          ]
+        }
+      ]
+    },
+    "g4-pulse-physical.log": {
+      "frames": 1379,
+      "capture_fps": 137.86146771977232,
+      "delta_p95_us": 1377,
+      "incomplete_pulses": 1,
+      "state_event_hints": 64,
+      "state_notifications_produced": 64,
+      "raw_frame_files_retained": 0,
+      "incomplete_tiles": [
+        {
+          "tile": [
+            64,
+            224
+          ],
+          "producer_periods": 1,
+          "produced_edges": 2,
+          "observed_edges": 0,
+          "duration_us": 7864,
+          "wgc_timestamps_in_producer_interval": 1,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": []
+        }
+      ]
+    },
+    "g4-screen-pixel-wgc.log": {
+      "frames": 949,
+      "capture_fps": 94.8696891343216,
+      "delta_p95_us": 1302,
+      "incomplete_pulses": 0,
+      "state_event_hints": 64,
+      "state_notifications_produced": 64,
+      "raw_frame_files_retained": 0,
+      "incomplete_tiles": []
+    },
+    "g4-final-screen-wgc.log": {
+      "frames": 1090,
+      "capture_fps": 108.9624842166842,
+      "delta_p95_us": 1413,
+      "incomplete_pulses": 3,
+      "state_event_hints": 64,
+      "state_notifications_produced": 64,
+      "raw_frame_files_retained": 0,
+      "incomplete_tiles": [
+        {
+          "tile": [
+            64,
+            352
+          ],
+          "producer_periods": 1,
+          "produced_edges": 2,
+          "observed_edges": 0,
+          "duration_us": 7585,
+          "wgc_timestamps_in_producer_interval": 1,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": []
+        },
+        {
+          "tile": [
+            192,
+            352
+          ],
+          "producer_periods": 4,
+          "produced_edges": 2,
+          "observed_edges": 4,
+          "duration_us": 67295,
+          "wgc_timestamps_in_producer_interval": 4,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": [
+            13112,
+            40886,
+            68663,
+            75606
+          ]
+        },
+        {
+          "tile": [
+            320,
+            352
+          ],
+          "producer_periods": 1,
+          "produced_edges": 2,
+          "observed_edges": 0,
+          "duration_us": 7602,
+          "wgc_timestamps_in_producer_interval": 1,
+          "global_refresh_delta": 1,
+          "global_composition_delta": 1,
+          "edge_offsets_from_start_us": []
+        }
+      ]
+    }
+  },
+  "native_paired": [
+    {
+      "negotiated": false,
+      "runtime_sha256": "8c3a043103148809d731e564bc6fcdde51da29e52d3f6104d65822ab1f214df1",
+      "verified": 5,
+      "dispatch_p95_us": 37671
+    },
+    {
+      "negotiated": true,
+      "runtime_sha256": "239deea3a7af3744c98de27a20ac7aa2f1f0af8f9fce3c877ee5564a15d44a83",
+      "verified": 5,
+      "dispatch_p95_us": 38091
+    }
+  ],
+  "workflows": [
+    {
+      "exit": 0,
+      "ms": 815.372,
+      "case": "train",
+      "observed_click_count": 1,
+      "observed_row": 1
+    },
+    {
+      "exit": 0,
+      "ms": 1926.533,
+      "outside_requests": 0,
+      "case": "replay",
+      "observed_click_count": 1,
+      "observed_row": 2
+    },
+    {
+      "exit": 1,
+      "ms": 492.562,
+      "case": "ambiguous",
+      "observed_click_count": 0,
+      "observed_row": 0
+    }
+  ],
+  "final_screen_observer": {
+    "white_reference_samples": 97,
+    "dark_tiles": 30,
+    "producer_edges": 64,
+    "dark_seen_in_wgc_incomplete_tiles": [
+      [
+        192,
+        352
+      ]
+    ],
+    "panel_presentation_verified": false
+  },
+  "qualification_claimed": false,
+  "final_wgc_without_second_observer": {
+    "capture_fps": 134.089152187588,
+    "frames": 1341,
+    "delta_p95_us": 1611,
+    "incomplete_pulses": 2,
+    "state_event_hints": 64
+  }
+}

@@ -1,0 +1,197 @@
+name: G3 local browser and API fixture
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  browser-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Run independent loopback origin fixture
+        shell: bash
+        run: |
+          mkdir -p g3-evidence
+          set -o pipefail
+          python tools/g3_browser_fixture.py 2>&1 | tee g3-evidence/browser.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-browser-fixture
+          path: g3-evidence
+  rust-browser-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Run 30 fixed synthetic workflows x 5 through Rust CLI
+        shell: bash
+        run: |
+          mkdir -p g3-workflow-evidence
+          set -o pipefail
+          python tools/g3_workflows.py --binary target/release/opendive 2>&1 | tee g3-workflow-evidence/workflows.txt
+      - name: Compare reused browser process with isolated contexts
+        shell: bash
+        run: |
+          set -o pipefail
+          python tools/g3_workflows.py --binary target/release/opendive --reuse 2>&1 | tee g3-workflow-evidence/reuse.txt
+      - name: Repeat reused-context campaign in private network namespace
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo unshare --net -- bash -c '
+            set -eu
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            echo "G3_NET_NAMESPACE loopback_only=true"
+            ip -brief link
+            exec sudo -u "$1" -- "$2" tools/g3_workflows.py --binary target/release/opendive --reuse
+          ' _ "$(id -un)" "$(command -v python)" 2>&1 | tee g3-workflow-evidence/network-namespace.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-rust-workflows
+          path: g3-workflow-evidence
+
+  kernel-origin-fixture:
+    # Keep dependency installation on an explicit LTS runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - run: command -v nft || (sudo apt-get update && sudo apt-get install -y nftables)
+      - name: Verify exact kernel IP and port guard in a disposable namespace
+        run: |
+          set -o pipefail
+          mkdir -p g3-kernel-evidence
+          sudo --preserve-env=GITHUB_ACTIONS unshare --net -- bash -c 'set -eu; ip link set lo up; exec "$2" tools/g3_kernel_origin.py --user "$1" --python "$2" --binary "$3"' _ "$(id -un)" "$(command -v python)" "$PWD/target/release/opendive" 2>&1 | tee g3-kernel-evidence/origin.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-kernel-origin
+          path: g3-kernel-evidence
+  windows-browser-workflows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install chromium
+      - name: Run 30 fixed local workflows x 5 with Windows process containment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force g3-windows-evidence | Out-Null
+          python tools/g3_workflows.py --binary target/release/opendive.exe --reuse 2>&1 | Tee-Object g3-windows-evidence/workflows.txt
+          exit $LASTEXITCODE
+      - name: Exact DOM id/name workflows without test IDs
+        shell: pwsh
+        run: |
+          python tools/g3_workflows.py --binary target/release/opendive.exe --reuse --selectors dom 2>&1 | Tee-Object g3-windows-evidence/dom-selectors.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-windows-workflows
+          path: g3-windows-evidence
+
+  live-browser-interface:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: cargo build --release --locked --no-default-features
+      - run: pip install playwright==1.66.0
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - name: Verify contained worker handshake without site packages
+        run: python -B tools/test_g3_bootstrap.py
+      - name: Live session discovery, execution and independent outcome
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p g3-live-evidence
+          bin=target/release/opendive
+          if [[ "$RUNNER_OS" == Windows ]]; then bin=target/release/opendive.exe; fi
+          python tools/g3_live_session_test.py --binary "$bin" 2>&1 | tee g3-live-evidence/session.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g3-live-interface-${{ matrix.os }}
+          path: g3-live-evidence
+
+  external-https-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline exact-origin, DNS and bounded HTTPS response policy tests
+        run: python tools/g3_https_origin.py -v
+      - name: Explicit public read-only HTTPS smoke probe
+        shell: bash
+        run: |
+          timeout 20s python - <<'PY'
+          import sys,json
+          sys.path.insert(0,"tools")
+          from g3_https_origin import fetch
+          # Fixed, disposable public document; no secrets or browser profile.
+          r=fetch("https://example.com/","https://example.com",lambda a:a=={"method":"GET","origin":"https://example.com","url":"https://example.com/"})
+          assert r["status"]==200 and r["bytes"]>0 and not r["task_outcome_verified"]
+          r.pop("body")
+          print("G3_HTTPS_PILOT",json.dumps(r))
+          PY
+      - name: Install isolated browser for public document pilot
+        run: |
+          pip install playwright==1.66.0
+          python -m playwright install --with-deps chromium
+      - name: Public document offline observation regression
+        run: python tools/test_g3_public_document.py -v
+      - name: Public document browser smoke with exact GET approval
+        shell: bash
+        run: |
+          set -o pipefail
+          printf 'y\n' | timeout 25s python tools/g3_public_document.py --url https://example.com/ --origin https://example.com --expected-title 'Example Domain'

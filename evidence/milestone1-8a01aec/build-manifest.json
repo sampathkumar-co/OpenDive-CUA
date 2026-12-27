@@ -1,0 +1,149 @@
+{
+  "revision": "8a01aec939ac01664827a69391c4852e4b1840df",
+  "installer_signed": false,
+  "hosted_run": 50742530395,
+  "installer_lifecycle": {
+    "installed": true,
+    "upgraded": true,
+    "uninstalled": true,
+    "qualification": false
+  },
+  "artifacts": {
+    "opendive-document-local-copy.exe": "45ea716721afe58d2790dfbc152c8630b82f873046f46d2c61d62205577ca190",
+    "OpenDive-Document-Final-Local.zip": "11522c95f5a78f2fc6d1cc58b7ee5cd9bc3642cd659d63dec4c8188b04b6a3e1",
+    "final-hosted/opendive.exe": "bb238b3005f9e7788506854b6705611fc6e45f7bb546a79b09b5a8b78a1a5d23",
+    "final-hosted/OpenDive.zip": "df241bf4d784c5f5de21d4972140207b04eba34163e1ade8ad7a183cc475398d",
+    "final-hosted/OpenDive-Setup-Unsigned.exe": "4e24ff490765516a536eb8fbdfc5540c9ab1dd0d51a235bde7c888e940757009"
+  },
+  "package_manifests": {
+    "OpenDive-Document-Final-Local.zip": {
+      "architecture": "x64",
+      "build_revision_reported_by_caller": "8a01aec939ac01664827a69391c4852e4b1840df",
+      "files": {
+        "README.md": {
+          "sha256": "51c978dccc87049d723baa12ad743f0bcfde8fdc20773455fbab565be0622cb5",
+          "size": 3312
+        },
+        "START-HERE.txt": {
+          "sha256": "ef324b904bd409e18e1a1ac07942374989b6a431c5baf66ee3c4bbf80b4db35b",
+          "size": 433
+        },
+        "gate-contract.json": {
+          "sha256": "ab67d0bee594334869ab4103893f61b1de39625d6cba7ada9afd67a627d250f3",
+          "size": 10812
+        },
+        "opendive.exe": {
+          "sha256": "45ea716721afe58d2790dfbc152c8630b82f873046f46d2c61d62205577ca190",
+          "size": 12426240
+        },
+        "operator_app.py": {
+          "sha256": "9ce7e860be0b910a26d9df902b990ca5688dda0923b76fa7a20ff52becd81f6d",
+          "size": 50526
+        },
+        "operator_console.py": {
+          "sha256": "01d744103665bf5df5fcc447e70d2bfa74d95f9071ea85614043793a060bcc46",
+          "size": 10793
+        },
+        "operator_voice.py": {
+          "sha256": "4d91478acd8b918457bb7f7d46eebafe6b7cdd79053059cbdce47adfb4e43390",
+          "size": 33888
+        },
+        "voice/bridge.py": {
+          "sha256": "adf0e039a93bdabd231d291b65ded64fe32a7afcfac25513f7a11c395635a603",
+          "size": 1444
+        },
+        "voice/client.html": {
+          "sha256": "a172d090fffa0d2d817f26ca41084e342004e8af14d88320d0770fa028ea97d1",
+          "size": 4210
+        },
+        "voice/live.py": {
+          "sha256": "fbe9e932d822feae20f4262ad1f8f0c8a4db00188842d38ddc0cf9759c28228e",
+          "size": 6150
+        },
+        "voice/voice_pipeline.py": {
+          "sha256": "1be1c7ed8f7567034518d81fe7e18e5d420b9c5cd04e178ea73458bfbc648eb9",
+          "size": 4627
+        },
+        "voice_audio.py": {
+          "sha256": "34860cff5fcaf5cc0d4f2eedabf210e320a83f5ece329d301c0021134ff72113",
+          "size": 7606
+        },
+        "voice_live.py": {
+          "sha256": "d34c541ff259e6334dc199e9b5381faa5f182ba74a3270a3707fd4b4a5a9fe43",
+          "size": 9511
+        },
+        "voice_text.py": {
+          "sha256": "132622b5dd7c3e3b5eaeb636f006879354f6b38edb4e0b09f49dd4997b41a765",
+          "size": 4665
+        }
+      },
+      "qualification": false,
+      "signed": false
+    },
+    "final-hosted/OpenDive.zip": {
+      "architecture": "x64",
+      "build_revision_reported_by_caller": "8a01aec939ac01664827a69391c4852e4b1840df",
+      "files": {
+        "README.md": {
+          "sha256": "6f2629b9d2ebb6b5ec16009cc67cf9db6c6f954b805060f651477c37aec16154",
+          "size": 3346
+        },
+        "START-HERE.txt": {
+          "sha256": "ef324b904bd409e18e1a1ac07942374989b6a431c5baf66ee3c4bbf80b4db35b",
+          "size": 433
+        },
+        "gate-contract.json": {
+          "sha256": "b697f2b1467ccd5d93d59be13d6acd5da34b47cd9d29c14ca55ae705150b5e4a",
+          "size": 11324
+        },
+        "opendive.exe": {
+          "sha256": "bb238b3005f9e7788506854b6705611fc6e45f7bb546a79b09b5a8b78a1a5d23",
+          "size": 12475392
+        },
+        "operator_app.py": {
+          "sha256": "01a1cb0d017b370f577b206078f8e14b0c156e7cf297e43facd80b4ddc007e46",
+          "size": 51524
+        },
+        "operator_console.py": {
+          "sha256": "f1d8c1fbf4f1772ea4f04a623b65aa246c34cf9e40523d4826195944d9cd9feb",
+          "size": 11022
+        },
+        "operator_voice.py": {
+          "sha256": "53c048b858085b0377b3c5d7290374df73296d7311fd6549ca71d3392e2245d5",
+          "size": 34572
+        },
+        "voice/bridge.py": {
+          "sha256": "5fa6af48b9e997b266f014e3713b6d3bb9132dbff977011bba00e8496656b93c",
+          "size": 1490
+        },
+        "voice/client.html": {
+          "sha256": "61c67983f7edc7710ce6adbda342d0f27c823b6a513def23d3784b80791c5668",
+          "size": 4277
+        },
+        "voice/live.py": {
+          "sha256": "9076b326dd2eabcfe3dcad34a5ef251351189ae63cae171077b584aaad637d19",
+          "size": 6266
+        },
+        "voice/voice_pipeline.py": {
+          "sha256": "3e0a2eb1997ade9dfa33bda569ca1ad26affaf4891ac28d7b4cf413107d4696b",
+          "size": 4718
+        },
+        "voice_audio.py": {
+          "sha256": "2741685a6660faee69cac61a7da3f9aae6e150e887dfdde654993e55024c69bf",
+          "size": 7820
+        },
+        "voice_live.py": {
+          "sha256": "f344350356b9c800639d970513cb02d931eade9254198563149c141fd888a5af",
+          "size": 9735
+        },
+        "voice_text.py": {
+          "sha256": "f6974490f852a6d17e9c4680f0ff559e60665584c4c09372f179967d7a1d4719",
+          "size": 4767
+        }
+      },
+      "qualification": false,
+      "signed": false
+    }
+  },
+  "qualification": false
+}

@@ -1,0 +1,3 @@
+# Observed-transition live fixture campaign
+
+Eight predeclared native Win32 checkbox cases exercise the explicit observed-state operation: retained element, two actual HWND replacements, wrong replacement state, duplicate before dispatch, duplicate after dispatch, stale preapproval target, and strict-mode replacement refusal. Independent fixture HWND inventory, BM_GETCHECK and action counter verify outcome and single dispatch. No app-specific production logic or automatic replay. Exact nonempty automation ID required for observed state contract; no identity-free success. The real expansion route remains unverified until live tests. CI pending; no physical-machine access.

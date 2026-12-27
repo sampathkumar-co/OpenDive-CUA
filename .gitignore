@@ -2,3 +2,4 @@
 /.opendive
 /.env
 *.skill
+__pycache__/

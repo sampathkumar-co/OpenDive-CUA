@@ -1,2 +1,5 @@
 # Identical dependency lockfile bytes across all platforms.
 /Cargo.lock text eol=lf
+
+# The original public development predictions and scorer inputs retain their byte hashes.
+/research/g4_accuracy/archive-261219/** -text -diff

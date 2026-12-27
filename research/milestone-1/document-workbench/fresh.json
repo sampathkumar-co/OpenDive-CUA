@@ -1,0 +1,31 @@
+[
+  {
+    "id": "gate-log",
+    "text": "Gate M2 opens at 22:10. Use the far loading bay.",
+    "intent": "Copy the complete open document to a new workspace text file called gate-log.txt.",
+    "filename": "gate-log.txt"
+  },
+  {
+    "id": "water-delivery",
+    "text": "Reserve 18 crates for the sailing club.",
+    "intent": "In the open document replace \"18 crates\" with \"23 crates\". Export a new workspace copy named water-delivery.txt.",
+    "filename": "water-delivery.txt",
+    "old": "18 crates",
+    "new": "23 crates"
+  },
+  {
+    "id": "handoff",
+    "text": "Route the evening inspection team to stairwell C.",
+    "intent": "From the approved source editor, transfer the complete document text into Receiving note in the approved receiving application.",
+    "filename": "unused.txt"
+  },
+  {
+    "id": "duplicate",
+    "text": "Central gate at 10:10. Annex gate at 10:10.",
+    "intent": "Replace \"10:10\" with \"11:25\" in this document.",
+    "filename": "unused.txt",
+    "old": "10:10",
+    "new": "11:25",
+    "ambiguous": true
+  }
+]

@@ -1,0 +1,11 @@
+[
+  {
+    "id": "rack-duplicate",
+    "text": "Outbound crate to Rack 8. Return crate to Rack 8.",
+    "intent": "Replace \"Rack 8\" with \"Rack 4\" in this document.",
+    "filename": "unused.txt",
+    "old": "Rack 8",
+    "new": "Rack 4",
+    "ambiguous": true
+  }
+]

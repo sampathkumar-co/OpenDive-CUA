@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "pid": 15024,
+    "class": "TkTopLevel",
+    "name": "OpenDive Nimbus Calibration"
+  },
+  "raw_frame_files_retained": 0,
+  "qualification": false,
+  "rows": [],
+  "capture": {
+    "mode": "allowed",
+    "capture_approvals": 1,
+    "upload_approvals": 0,
+    "frames_released": 0,
+    "watch_approvals": 0,
+    "events": [],
+    "qualification": false,
+    "error": "Error: reference observation refused at scope: visual scope requires approved foreground window",
+    "exit": 1,
+    "elapsed_ms": 282.982
+  }
+}

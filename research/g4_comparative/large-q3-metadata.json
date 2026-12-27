@@ -1,0 +1,13 @@
+{
+ "id": "sampathk150/opendive-g4-large-q3",
+ "title": "OpenDive G4 Large Q3",
+ "code_file": "large-q3.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": [],
+ "competition_sources": [],
+ "kernel_sources": []
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "bridge-memo",
+    "text": "The bridge review moved to room H3.",
+    "intent": "In the open document replace \"room H3\" with \"room P2\" and save the revised document as a new workspace copy named bridge-memo.txt.",
+    "filename": "bridge-memo.txt",
+    "old": "room H3",
+    "new": "room P2"
+  }
+]

@@ -1,0 +1,3 @@
+# Outcome-state benchmark readiness increment
+
+Align Rust plan validation with native exact nonempty automation ID requirement; no observed-state fallback for empty IDs. Allow explicit observed expansion/toggle and witnessed disappearance in native-first assisted goal mode without changing strict goal or mandatory-visual mode. Add two real Win32 ComboBox fixture runs, each checks expand/collapse separately via independent CB_GETDROPPEDSTATE and unchanged selected index. UIA-provider incompatibility remains a failure. Prior 8 replacement cases still required. No application-specific production rules, no changes to frozen physical tasks, no acceptance changes. Fresh CI required before physical readiness.

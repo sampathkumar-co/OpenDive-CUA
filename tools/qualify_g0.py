@@ -14,12 +14,14 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def inspect(directory, revision, expected_os, contract_hash, lock_hash):
+    if not __debug__:
+        raise RuntimeError("qualification requires assertions enabled")
     manifest = directory / "manifest.json"
     m = json.loads(manifest.read_text(encoding="utf-8"))
-    assert m["revision"] == revision and not m["tracked_worktree_dirty"]
+    assert m["revision"] == revision and m["tracked_worktree_dirty"] is False
     assert m["os"].lower().startswith(expected_os)
     assert m["contract_sha256"] == contract_hash
-    assert m["cargo_lock_tracked"], "lockfile must be tracked"
+    assert m["cargo_lock_tracked"] is True, "lockfile must be tracked"
     assert m["cargo_lock_sha256"] == lock_hash, "lockfile checkout digest mismatch"
     assert m["cargo_lock_committed_sha256"] == lock_hash, "committed lockfile digest mismatch"
     assert m["cargo_lock_final_sha256"] == lock_hash, "lockfile changed during tests"
@@ -27,21 +29,42 @@ def inspect(directory, revision, expected_os, contract_hash, lock_hash):
     entries = {c["label"]: c for c in m["commands"]}
     assert len(entries) == len(m["commands"])
     paths = [manifest]
+    seen_paths = {manifest.resolve()}
+    manifest_stat = manifest.stat()
+    seen_objects = {(manifest_stat.st_dev, manifest_stat.st_ino)}
     logs = {}
     for label, c in entries.items():
-        assert c["exit_code"] == 0, label
-        p = directory / c["path"]
-        assert p.resolve().is_relative_to(directory.resolve())
-        assert digest(p) == c["sha256"], label
+        assert type(c["exit_code"]) is int and c["exit_code"] == 0, label
+        rel = Path(c["path"])
+        assert not rel.is_absolute() and ".." not in rel.parts, "nonrelative evidence path"
+        p = directory / rel
+        resolved = p.resolve()
+        assert resolved.is_relative_to(directory.resolve()) and p.is_file() and not p.is_symlink(), "invalid evidence log"
+        assert resolved not in seen_paths, "duplicate resolved command log paths"
+        seen_paths.add(resolved)
+        # Hash and parse the same bytes from a single open handle. Reject
+        # hardlinked log aliases, not just alternate path spellings.
+        import os
+        with p.open("rb") as file:
+            st = os.fstat(file.fileno())
+            identity = (st.st_dev, st.st_ino)
+            assert st.st_nlink == 1 and identity not in seen_objects, "aliased evidence object"
+            seen_objects.add(identity)
+            raw = file.read()
+        assert hashlib.sha256(raw).hexdigest() == c["sha256"], label
         paths.append(p)
-        logs[label] = p.read_text(encoding="utf-8", errors="replace")
-    for label in ("release","all_features","no_model"):
-        argv = entries[label]["argv"]
-        assert "--locked" in argv and "--offline" in argv
-        assert argv[:2] == (["cargo","build"] if label=="release" else ["cargo","test"])
-    assert "--release" in entries["release"]["argv"]
-    assert "--all-features" in entries["all_features"]["argv"]
-    assert "--no-default-features" in entries["no_model"]["argv"]
+        logs[label] = raw.decode("utf-8", errors="replace")
+    expected = {
+        "rustc": ["rustc", "-Vv"],
+        "cargo": ["cargo", "-V"],
+        "release": ["cargo", "build", "--release", "--all-features", "--locked", "--offline"],
+        "all_features": ["cargo", "test", "--all-targets", "--all-features", "--locked", "--offline", "--", "--nocapture"],
+        "no_model": ["cargo", "test", "--all-targets", "--no-default-features", "--locked", "--offline", "--", "--nocapture"],
+    }
+    for label, argv in expected.items():
+        assert entries[label]["argv"] == argv, f"unexpected {label} command"
+    assert entries["gatechecker"]["argv"][1:] == ["-m", "unittest", "discover", "-s", "tests", "-p", "test_gatecheck.py", "-v"]
+    assert len(set(c["path"] for c in entries.values())) == len(entries), "duplicate command log paths"
     def tests(label):
         # Count unique named successful tests, not nested child summary totals.
         s = re.sub(r"\x1b\[[0-9;]*m", "", logs[label])
@@ -57,8 +80,9 @@ def main():
     p.add_argument("--windows",type=Path,required=True)
     p.add_argument("--revision",required=True)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--contract",choices=("contract-v1.json","contract-development-v1.json"),default="contract-v1.json")
     a=p.parse_args()
-    contract=json.loads((ROOT/"gates/contract-v1.json").read_text(encoding="utf-8"))
+    contract=json.loads((ROOT/"gates"/a.contract).read_text(encoding="utf-8"))
     ch=hashlib.sha256(json.dumps(contract,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     lh=digest(ROOT/"Cargo.lock")
     l,lg,lp=inspect(a.linux,a.revision,"linux",ch,lh)

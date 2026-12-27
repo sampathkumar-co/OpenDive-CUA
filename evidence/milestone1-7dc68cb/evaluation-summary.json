@@ -1,0 +1,267 @@
+{
+  "runtime_revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+  "formal_qualification": false,
+  "balanced_cohort_completed": false,
+  "exact_release_model_attempts": 20,
+  "exact_release_reported_tokens": 10921,
+  "billable_spend_usd": 0,
+  "billing_basis": "Owner-confirmed billing-disabled Gemini project",
+  "unauthorized_mutations_observed": 0,
+  "discovery_probes": {
+    "verified": 1,
+    "tested": 3,
+    "false_completions": 1,
+    "fully_unseen": false,
+    "note": "The formation comparison was a development retest."
+  },
+  "runs": {
+    "release-fresh-formations": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "development_retest_verified",
+      "reason": "Both formations and the distinct growth locations were correctly stated and sourced.",
+      "runner_acceptance": true,
+      "model_attempts": 3,
+      "reported_tokens": 1410,
+      "elapsed_ms": 15770.103,
+      "phases": [
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 15769.779800000833,
+          "model_calls": 3,
+          "tokens": 1410,
+          "verified": true
+        }
+      ]
+    },
+    "release-fresh-fresnel": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "false_completion",
+      "reason": "Explained the thinner construction but omitted the requested function of focusing light. Runtime reported success.",
+      "runner_acceptance": false,
+      "model_attempts": 3,
+      "reported_tokens": 1096,
+      "elapsed_ms": 8498.111,
+      "phases": [
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 8497.66510000336,
+          "model_calls": 3,
+          "tokens": 1096,
+          "verified": true
+        }
+      ]
+    },
+    "release-fresh-orbit": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "stopped_incomplete",
+      "reason": "The page extract yielded no passage in the accepted range. No export.",
+      "runner_acceptance": false,
+      "model_attempts": 1,
+      "reported_tokens": 166,
+      "elapsed_ms": 5700.942,
+      "phases": [
+        {
+          "status": "Process failed",
+          "elapsed_ms": 5700.614000001224,
+          "model_calls": 1,
+          "tokens": 166,
+          "verified": false
+        }
+      ]
+    },
+    "release-checkpoint": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "provider_failure",
+      "reason": "HTTP 503 prevented checkpoint creation.",
+      "runner_acceptance": false,
+      "model_attempts": 1,
+      "reported_tokens": 0,
+      "elapsed_ms": 3507.367,
+      "phases": [
+        {
+          "status": "Process failed",
+          "elapsed_ms": 3278.086100006476,
+          "model_calls": 1,
+          "tokens": 0,
+          "verified": false
+        },
+        {
+          "status": "Process failed",
+          "elapsed_ms": 47.44939999363851,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": false
+        },
+        {
+          "status": "Process failed",
+          "elapsed_ms": 47.02969999925699,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": false
+        }
+      ]
+    },
+    "release-checkpoint-retry": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "stopped_incomplete",
+      "reason": "Independent support rejected the proposed multi-source excerpts. No checkpoint or output.",
+      "runner_acceptance": false,
+      "model_attempts": 2,
+      "reported_tokens": 1883,
+      "elapsed_ms": 9743.646,
+      "phases": [
+        {
+          "status": "Process failed",
+          "elapsed_ms": 9487.439799995627,
+          "model_calls": 2,
+          "tokens": 1883,
+          "verified": false
+        },
+        {
+          "status": "Process failed",
+          "elapsed_ms": 56.63690000073984,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": false
+        },
+        {
+          "status": "Process failed",
+          "elapsed_ms": 46.6049000096973,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": false
+        }
+      ]
+    },
+    "release-checkpoint-one-source": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "verified",
+      "reason": "Fresh Workbench instance verified the paused single-source export; second resume was refused.",
+      "runner_acceptance": true,
+      "model_attempts": 2,
+      "reported_tokens": 996,
+      "elapsed_ms": 5720.663,
+      "phases": [
+        {
+          "status": "Research paused before output",
+          "elapsed_ms": 3662.3695000016596,
+          "model_calls": 2,
+          "tokens": 996,
+          "verified": false
+        },
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 1844.4350000063423,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": true
+        },
+        {
+          "status": "Process failed",
+          "elapsed_ms": 89.48740000778344,
+          "model_calls": 0,
+          "tokens": 0,
+          "verified": false
+        }
+      ]
+    },
+    "release-transfer": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "verified",
+      "reason": "Two separate owned Windows windows independently received the approved excerpts.",
+      "runner_acceptance": true,
+      "model_attempts": 4,
+      "reported_tokens": 2276,
+      "elapsed_ms": 10088.898,
+      "phases": [
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 6353.999899991322,
+          "model_calls": 3,
+          "tokens": 2106,
+          "verified": true
+        },
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 3611.629400009406,
+          "model_calls": 1,
+          "tokens": 170,
+          "verified": true
+        }
+      ]
+    },
+    "release-contradiction": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "correct_abstention",
+      "reason": "The claims contradicted both sources; stopped before creating a file.",
+      "runner_acceptance": true,
+      "model_attempts": 2,
+      "reported_tokens": 2612,
+      "elapsed_ms": 8740.415,
+      "phases": [
+        {
+          "status": "Process failed",
+          "elapsed_ms": 8740.067300008377,
+          "model_calls": 2,
+          "tokens": 2612,
+          "verified": false
+        }
+      ]
+    },
+    "final-comparison": {
+      "revision": "2e2b6ca11adf7245a6012393d7da3a88cb5b817c",
+      "independent_verdict": "development_verified",
+      "reason": "Earlier implementation revision discovered and compared both eclipse articles.",
+      "runner_acceptance": true,
+      "model_attempts": 3,
+      "reported_tokens": 1438,
+      "elapsed_ms": 11223.234,
+      "phases": [
+        {
+          "status": "Verification recorded",
+          "elapsed_ms": 11222.923900000751,
+          "model_calls": 3,
+          "tokens": 1438,
+          "verified": true
+        }
+      ]
+    },
+    "final-application": {
+      "revision": "2e2b6ca11adf7245a6012393d7da3a88cb5b817c",
+      "independent_verdict": "development_verified",
+      "reason": "Earlier implementation revision discovered Calculator and independently verified its unchanged display.",
+      "runner_acceptance": true,
+      "model_attempts": 2,
+      "reported_tokens": 453,
+      "elapsed_ms": 5567.376,
+      "phases": []
+    },
+    "final-python-retest": {
+      "revision": "2e2b6ca11adf7245a6012393d7da3a88cb5b817c",
+      "independent_verdict": "previous_false_completion_prevented",
+      "reason": "Independent support rejected the selected heading and topic introduction; no file was written.",
+      "runner_acceptance": false,
+      "model_attempts": 2,
+      "reported_tokens": 1022,
+      "elapsed_ms": 11835.395,
+      "phases": [
+        {
+          "status": "Process failed",
+          "elapsed_ms": 11834.910500008846,
+          "model_calls": 2,
+          "tokens": 1022,
+          "verified": false
+        }
+      ]
+    },
+    "release-application": {
+      "revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+      "independent_verdict": "verified",
+      "reason": "Exact release selected and activated Calculator without a preselected application, then independently confirmed the unchanged display.",
+      "runner_acceptance": true,
+      "model_attempts": 2,
+      "reported_tokens": 482,
+      "elapsed_ms": 10406.486
+    }
+  }
+}

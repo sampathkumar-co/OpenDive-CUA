@@ -1,0 +1,14 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "text_from_live_asr": "Check if north.txt exists.",
+  "paid": false,
+  "reply": "I can't directly check your files, but if you'd like me to draft a command for you to run, let me know!",
+  "usage": {
+    "prompt_tokens": 43,
+    "completion_tokens": 29,
+    "total_tokens": 72
+  },
+  "reasoning_ms": 1197.904,
+  "tts_exit_code": 0,
+  "tts_elapsed_ms": 7723.344
+}

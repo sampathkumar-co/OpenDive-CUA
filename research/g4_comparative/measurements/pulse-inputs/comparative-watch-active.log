@@ -1,0 +1,2 @@
+    assert gui.GetForegroundWindow()==hwnd,"foreground unavailable; no capture"
+AssertionError: foreground unavailable; no capture

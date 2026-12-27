@@ -1,0 +1,26 @@
+{
+  "runtime_revision": "917fb58219d061651e89183db622eb870f5ad91f",
+  "qualification": false,
+  "artifacts": {
+    "local": {
+      "portable_sha256": "a6ce5f146e9529b01761fceb3a0b70a9f4c1fb938946625229624f28c3f388cf",
+      "exe_sha256": "f5e151c8b0439a60f987bee9040d220d57c42a1aad835c907eecf2c8e4b2f6ce"
+    },
+    "hosted": {
+      "portable_sha256": "2df7194342a29a0579799b167b62a1c7041b091fb19d2c0d4d3901e0cb671474",
+      "exe_sha256": "d088827161955d5896a61d65af372dce5cac99816ae40178fd57b733973b7368"
+    }
+  },
+  "hosted_workflow": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50760095267",
+  "installer": {
+    "sha256": "2b89b773e59d63f16ff58a16175ee3332e7293fb45c68c017b45ce35af91bbc5",
+    "signature_status": "NotSigned",
+    "lifecycle": {
+      "installed": true,
+      "upgraded": true,
+      "uninstalled": true,
+      "qualification": false
+    }
+  },
+  "frozen_contract_lf_sha256": "ab67d0bee594334869ab4103893f61b1de39625d6cba7ada9afd67a627d250f3"
+}

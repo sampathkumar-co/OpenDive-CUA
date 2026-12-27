@@ -1,0 +1,30 @@
+{
+  "runtime_revision": "7dc68cbe9949e576f81a6201e1543448ab9cc0f2",
+  "qualification": false,
+  "artifacts": {
+    "local": {
+      "portable_sha256": "e366727a51fb5f7131f04698839b52f5a421c66c684790c6e3c53d32f896fd9a",
+      "exe_sha256": "a701fb2483d57253834b50ec889dec83ad844fa5c3b6fed37e88d09da8702f9b"
+    },
+    "hosted": {
+      "portable_sha256": "6bee72edbcaa6a9df5ce8012d9eeb4d1a6482007c2a3b74df76047dac0c79ed7",
+      "exe_sha256": "e6b5a114450fa97d0f7988b44adcaaa8b60ff4ff45ce30d2d6d45cd56d4c56fa"
+    }
+  },
+  "frozen_contract_lf_sha256": "ab67d0bee594334869ab4103893f61b1de39625d6cba7ada9afd67a627d250f3",
+  "hosted_workflow": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50753353668",
+  "installer": {
+    "sha256": "0d1f1f5d76bc33125b455ddd38e2add8bb867e7a0d9c14a06ad810bc113bd61a",
+    "signature_status": "NotSigned",
+    "lifecycle": {
+      "installed": true,
+      "upgraded": true,
+      "uninstalled": true,
+      "qualification": false
+    }
+  },
+  "toolchains": {
+    "local": "Rust 1.98.1 MSVC x64 Windows SDK 10.0.22621.0",
+    "hosted": "Rust 1.100.1 Windows 2022"
+  }
+}

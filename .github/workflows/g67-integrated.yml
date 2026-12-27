@@ -1,0 +1,49 @@
+name: Integrated G6 G7 development regression
+on:
+  push:
+    branches: [recovery/opendive-v1]
+    paths:
+      - 'src/**'
+      - 'tools/g7/integrated_workflow.py'
+      - 'tools/g3_workflows.py'
+      - 'tools/g3_browser.py'
+      - 'tools/g3_embedded_worker.py'
+      - '.github/workflows/g67-integrated.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  workflow:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            binary: target/release/opendive
+            acl: ''
+          - os: windows-2022
+            binary: target/release/opendive.exe
+            acl: --windows-fixture-acl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - run: cargo build --release --locked --features model
+      - run: python -m pip install playwright==1.66.0
+      - run: python -m playwright install chromium
+      - run: python -B tools/g7/integrated_workflow.py "${{ matrix.binary }}" g67-evidence ${{ matrix.acl }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g67-development-${{ matrix.os }}
+          path: g67-evidence

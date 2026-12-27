@@ -1,0 +1,25 @@
+name: Workbench design preview
+on:
+  push:
+    branches: [design/workbench-professional]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow==13.0.0
+      - run: python -B tools/test_workbench_visual.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workbench-preview
+          path: ui-preview

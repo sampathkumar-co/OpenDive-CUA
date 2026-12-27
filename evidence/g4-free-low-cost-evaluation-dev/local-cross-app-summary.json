@@ -1,0 +1,33 @@
+{
+  "success": true,
+  "qualification": false,
+  "review_model_calls": 0,
+  "rows": [
+    {
+      "case": "train",
+      "exit": 0,
+      "ms": 827.12,
+      "observed_click_count": 1,
+      "observed_row": 1,
+      "retained_pixels": 0
+    },
+    {
+      "case": "replay",
+      "exit": 0,
+      "ms": 1916.502,
+      "observed_click_count": 1,
+      "observed_row": 2,
+      "outside_requests": 0,
+      "source_unchanged": true,
+      "retained_pixels": 0
+    },
+    {
+      "case": "ambiguous",
+      "exit": 1,
+      "ms": 488.973,
+      "observed_click_count": 0,
+      "observed_row": 0,
+      "retained_pixels": 0
+    }
+  ]
+}

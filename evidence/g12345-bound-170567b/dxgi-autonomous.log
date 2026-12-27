@@ -1,0 +1,5 @@
+{"kind":"desktop_session","session_id":1,"console_session_id":1,"remote_session_metric":false,"wts_client_protocol":0}
+{"kind":"output_adapter","vendor_id":4318,"device_id":9645,"adapter_flags":0,"device_matches_output":true,"display_mode_known":true,"bits_per_pixel":32,"refresh_hz":144,"output_width":1920,"output_height":1080}
+{"kind":"duplication_attempt","api":"DuplicateOutput","hresult":2289696772}
+{"kind":"duplication_attempt","api":"DuplicateOutput1","hresult":2289696772}
+DXGI timing probe: DuplicateOutput1 HRESULT=2289696772

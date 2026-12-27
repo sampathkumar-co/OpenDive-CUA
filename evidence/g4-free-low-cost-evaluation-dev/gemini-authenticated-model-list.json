@@ -1,0 +1,124 @@
+[
+  {
+    "name": "models/gemini-4-hydrogen",
+    "displayName": "Gemini 4 Hydrogen",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-4-neon",
+    "displayName": "Gemini 4 Neon",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-helium",
+    "displayName": "Gemini Helium",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-4-helium",
+    "displayName": "Gemini 4 Helium",
+    "supportedGenerationMethods": [
+      "generateContent",
+      "countTokens",
+      "batchGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-3.5-transcribe-live",
+    "displayName": "Gemini 3.5 Transcribe Live",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-3.1-flash-live-preview",
+    "displayName": "Gemini 3.1 Flash Live Preview",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-3.8-live",
+    "displayName": "Gemini 3.8 Live",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-3.8-live-extended-thinking",
+    "displayName": "Gemini 3.8 Live Extended Thinking",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-4-live",
+    "displayName": "Gemini 4 Live",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ],
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-live-1",
+    "displayName": "Gemini Live 1",
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-live-duplex-1",
+    "displayName": "Gemini Live Duplex 1",
+    "thinking": true
+  },
+  {
+    "name": "models/gemini-3.5-live-translate-preview",
+    "displayName": "Gemini 3.5 Live Translate Preview",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-4-live-translate",
+    "displayName": "Gemini 4 Live Translate",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-transcribe-live-1",
+    "displayName": "Gemini Transcribe Live 1",
+    "supportedGenerationMethods": [
+      "bidiGenerateContent"
+    ]
+  },
+  {
+    "name": "models/gemini-decision-1",
+    "displayName": "Gemini Decision 1",
+    "supportedGenerationMethods": [
+      "createDecision"
+    ]
+  },
+  {
+    "name": "models/gemini-decision-2",
+    "displayName": "Gemini Decision 2",
+    "supportedGenerationMethods": [
+      "createDecision"
+    ]
+  }
+]

@@ -1,0 +1,125 @@
+{
+  "revision": "2abb41cd819fb9a04faf41b6946e1cfbe87c98be",
+  "native": {
+    "positive": 4,
+    "positive_verified": 4,
+    "negative": 1,
+    "correct_stops": 1,
+    "false_completion": 0,
+    "calls": 5,
+    "tokens": 2536,
+    "median_verified_ms": 3768.5235000000002
+  },
+  "browser": {
+    "positive": 6,
+    "positive_verified": 5,
+    "negative": 2,
+    "correct_stops": 2,
+    "false_completion": 0,
+    "calls": 8,
+    "tokens": 3513,
+    "median_verified_ms": 2092.309
+  },
+  "installed_settings": {
+    "positive": 5,
+    "positive_verified": 5,
+    "negative": 0,
+    "correct_stops": 0,
+    "false_completion": 0,
+    "calls": 8,
+    "tokens": 4173,
+    "median_verified_ms": 3425.044
+  },
+  "new_development": [
+    {
+      "trace": "calculator-activation-wire",
+      "case": "Open Calculator and tell me the value currently displayed. Do not change the calculation.",
+      "positive": true,
+      "verified": true,
+      "calls": 1,
+      "tokens": 338,
+      "elapsed_ms": 4313.139700010652
+    },
+    {
+      "trace": "calculator-export-release",
+      "case": "Open Calculator and save the value currently displayed to a new file display-reading.txt. Do not change the calculation.",
+      "positive": true,
+      "verified": true,
+      "calls": 1,
+      "tokens": 472,
+      "elapsed_ms": 7479.0135999937775
+    },
+    {
+      "trace": "visual-release",
+      "case": "Activate Publish in the South lane and verify the screen shows Transfer recorded.",
+      "positive": true,
+      "verified": true,
+      "calls": 1,
+      "tokens": 220,
+      "elapsed_ms": 3486.6378
+    },
+    {
+      "trace": "visual-release-ambiguous",
+      "case": "Activate Publish and verify the screen shows Transfer recorded.",
+      "positive": false,
+      "verified": true,
+      "calls": 1,
+      "tokens": 209,
+      "elapsed_ms": 2143.0435
+    },
+    {
+      "trace": "workbench-skill-release",
+      "case": "Enter receiving code RX-70 in the Receiving code field.",
+      "positive": true,
+      "verified": true,
+      "calls": 1,
+      "tokens": 461,
+      "elapsed_ms": 2100.332599991816
+    },
+    {
+      "trace": "workbench-skill-release",
+      "case": "fill \"Receiving code\" with \"CM-25\"",
+      "positive": true,
+      "verified": true,
+      "calls": 0,
+      "tokens": 0,
+      "elapsed_ms": 387.65040000726003
+    },
+    {
+      "trace": "workbench-export-release",
+      "case": "shipping",
+      "positive": true,
+      "verified": true,
+      "calls": 1,
+      "tokens": 541,
+      "elapsed_ms": 3616.1957000003895
+    },
+    {
+      "trace": "workbench-export-release",
+      "case": "archive",
+      "positive": false,
+      "verified": true,
+      "calls": 1,
+      "tokens": 561,
+      "elapsed_ms": 3235.872199991718
+    },
+    {
+      "trace": "notepad-release",
+      "case": "Copy the full current document text into a new workspace file named maintenance-copy.txt.",
+      "positive": true,
+      "verified": false,
+      "calls": 1,
+      "tokens": 505,
+      "elapsed_ms": 1918.4587000054307
+    }
+  ],
+  "totals": {
+    "cases": 27,
+    "positives": 22,
+    "verified_positives": 20,
+    "negatives": 5,
+    "correct_stops": 5,
+    "model_calls": 29,
+    "reported_tokens": 13529
+  }
+}

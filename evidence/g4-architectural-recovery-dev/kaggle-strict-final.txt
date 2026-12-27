@@ -1,0 +1,14 @@
+Task:     opendive-g4-matched-wire-strict
+Version:  1
+Status:   Completed
+Created:  2026-12-20 10:19:49
+Public:   False
+Task URL: https://www.kaggle.com/benchmarks/tasks/sampathk150/opendive-g4-matched-wire-strict/1
+
+Datasets: sampathk150/opendive-screenspot-pro-windows-pilot-20261220
+Model                Status          Started             Ended
+──────────────────── ─────────────── ─────────────────── ───────────────────
+gpt-6.2-sol          Completed       2026-12-20 10:24:19 2026-12-20 10:25:22
+gemini-3.8-flash     Completed       2026-12-20 10:20:10 2026-12-20 10:23:26
+
+View logs: kaggle b t log opendive-g4-matched-wire-strict [-m <model>]

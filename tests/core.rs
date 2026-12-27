@@ -123,3 +123,56 @@ fn linux_writes_follow_pinned_root_not_replacement() {
     assert!(!root.join("newdir").exists());
     assert_eq!(std::fs::read_to_string(saved.join("newdir/file")).unwrap(),"original");
 }
+
+
+#[test]
+fn existence_is_boolean_but_invalid_paths_fail_closed(){
+    let d=tempfile::tempdir().unwrap();
+    let mut e=Engine{workspace:Workspace::open(d.path()).unwrap(),desktop:Fake(true),allow_desktop:false,cancel:Cancel::default()};
+    e.workspace.create("present","data").unwrap();
+    for (path,expected) in [(".",true),("present",true),("missing",false),("missing/child",false)]{
+        let mut events=Vec::new();
+        e.run(&plan(vec![Action::Exists{path:path.into()}]),|_|Ok(true),|event|events.push(event)).unwrap();
+        assert_eq!(events.len(),1);
+        assert!(events[0].ok);
+        assert_eq!(events[0].observation["exists"],json!(expected));
+    }
+    assert!(e.workspace.probe("../outside").is_err());
+    assert!(e.workspace.probe("present/child").is_err());
+}
+#[cfg(unix)]
+#[test]
+fn existence_rejects_links_instead_of_reporting_absence(){
+    let d=tempfile::tempdir().unwrap();
+    let w=Workspace::open(d.path()).unwrap();
+    std::os::unix::fs::symlink(d.path().join("missing"),d.path().join("dangling")).unwrap();
+    assert!(w.probe("dangling").is_err());
+    assert!(w.probe("dangling/child").is_err());
+}
+#[test]
+fn largest_accepted_file_can_be_read_back(){
+    let d=tempfile::tempdir().unwrap();
+    let w=Workspace::open(d.path()).unwrap();
+    let text="x".repeat(opendive::workspace::MAX_FILE_BYTES);
+    w.create("max",&text).unwrap();
+    assert_eq!(w.read("max").unwrap(),text);
+    std::fs::write(d.path().join("too-large"),"x".repeat(opendive::workspace::MAX_FILE_BYTES+1)).unwrap();
+    assert!(w.read("too-large").is_err());
+}
+
+
+#[cfg(unix)]
+#[test]
+fn list_does_not_invent_lossy_names_or_hide_unsupported_count(){
+    use std::os::unix::ffi::OsStringExt;
+    let d=tempfile::tempdir().unwrap();
+    for name in ["safe.txt","a:b.txt","a\u{202E}b","trailing."]{
+        std::fs::write(d.path().join(name),"x").unwrap();
+    }
+    std::fs::write(d.path().join(std::ffi::OsString::from_vec(vec![b'x',0xff])),"x").unwrap();
+    let mut e=Engine{workspace:Workspace::open(d.path()).unwrap(),desktop:Fake(true),allow_desktop:false,cancel:Cancel::default()};
+    let mut events=Vec::new();
+    e.run(&plan(vec![Action::List{path:".".into()}]),|_|Ok(true),|ev|events.push(ev)).unwrap();
+    assert_eq!(events[0].observation,json!({"entries":["safe.txt"],"unsupported":4}));
+    assert!(e.workspace.list(".").is_err());
+}

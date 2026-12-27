@@ -1,0 +1,2035 @@
+{
+  "planned": 200,
+  "correct": 0,
+  "accuracy": 0.0,
+  "critical_misses": 0,
+  "false_targets": 0,
+  "missing_predictions": 0,
+  "median_ms": 4462.275229000028,
+  "p95_ms": 12824.810737999996,
+  "latency_samples": 200,
+  "categories": {
+    "desktop_icon": {
+      "planned": 50,
+      "correct": 0
+    },
+    "desktop_text": {
+      "planned": 50,
+      "correct": 0
+    },
+    "web_icon": {
+      "planned": 50,
+      "correct": 0
+    },
+    "web_text": {
+      "planned": 50,
+      "correct": 0
+    }
+  },
+  "split": "public_disjoint_development",
+  "qualification": false,
+  "rows": [
+    {
+      "id": "H000",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4106.499815999996,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H001",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5381.45777699998,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H002",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3294.678667000028,
+      "category": "web_icon"
+    },
+    {
+      "id": "H003",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3137.1069439999815,
+      "category": "web_text"
+    },
+    {
+      "id": "H004",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3100.6543480000346,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H005",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6334.792280999977,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H006",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5062.644089000003,
+      "category": "web_icon"
+    },
+    {
+      "id": "H007",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4077.956300999972,
+      "category": "web_text"
+    },
+    {
+      "id": "H008",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5932.705675000023,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H009",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6034.03571399997,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H010",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3305.2853039999945,
+      "category": "web_icon"
+    },
+    {
+      "id": "H011",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3191.5088670000387,
+      "category": "web_text"
+    },
+    {
+      "id": "H012",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4275.177164000013,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H013",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 19971.56781900003,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H014",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 13845.659367000053,
+      "category": "web_icon"
+    },
+    {
+      "id": "H015",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4270.591972000034,
+      "category": "web_text"
+    },
+    {
+      "id": "H016",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3709.1703579999944,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H017",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5255.206662000035,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H018",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4260.407364000002,
+      "category": "web_icon"
+    },
+    {
+      "id": "H019",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3718.0564490000165,
+      "category": "web_text"
+    },
+    {
+      "id": "H020",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 12824.810737999996,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H021",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4293.9271050000225,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H022",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6948.852829000032,
+      "category": "web_icon"
+    },
+    {
+      "id": "H023",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 10025.919650999982,
+      "category": "web_text"
+    },
+    {
+      "id": "H024",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5158.922306999955,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H025",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4106.633944000009,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H026",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6564.653358999976,
+      "category": "web_icon"
+    },
+    {
+      "id": "H027",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2670.723242000008,
+      "category": "web_text"
+    },
+    {
+      "id": "H028",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5171.511247000012,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H029",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3615.211761000012,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H030",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5988.071992000016,
+      "category": "web_icon"
+    },
+    {
+      "id": "H031",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4346.115752999993,
+      "category": "web_text"
+    },
+    {
+      "id": "H032",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4581.825130000027,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H033",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 30628.20353999996,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H034",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3906.024983000009,
+      "category": "web_icon"
+    },
+    {
+      "id": "H035",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 12008.156310999993,
+      "category": "web_text"
+    },
+    {
+      "id": "H036",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4481.914891000031,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H037",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4376.594417999968,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H038",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5627.330422999989,
+      "category": "web_icon"
+    },
+    {
+      "id": "H039",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3352.457751999964,
+      "category": "web_text"
+    },
+    {
+      "id": "H040",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6526.681808999911,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H041",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4843.103449999944,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H042",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3151.043495000067,
+      "category": "web_icon"
+    },
+    {
+      "id": "H043",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3045.5203539999047,
+      "category": "web_text"
+    },
+    {
+      "id": "H044",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5345.011480000039,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H045",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4022.9490300000634,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H046",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3341.4400859999205,
+      "category": "web_icon"
+    },
+    {
+      "id": "H047",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3513.4305950000453,
+      "category": "web_text"
+    },
+    {
+      "id": "H048",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5866.947240999934,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H049",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 30481.85759599994,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H050",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4040.898541000047,
+      "category": "web_icon"
+    },
+    {
+      "id": "H051",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3879.0807180000684,
+      "category": "web_text"
+    },
+    {
+      "id": "H052",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3807.6265280000143,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H053",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 15145.68042399992,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H054",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4589.013158000057,
+      "category": "web_icon"
+    },
+    {
+      "id": "H055",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3743.8843549999774,
+      "category": "web_text"
+    },
+    {
+      "id": "H056",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7744.309424999983,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H057",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4162.394252000013,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H058",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5126.353349999931,
+      "category": "web_icon"
+    },
+    {
+      "id": "H059",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3254.290934999972,
+      "category": "web_text"
+    },
+    {
+      "id": "H060",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3514.519034999921,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H061",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3976.8263760000764,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H062",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6993.959118000021,
+      "category": "web_icon"
+    },
+    {
+      "id": "H063",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3897.1582399999534,
+      "category": "web_text"
+    },
+    {
+      "id": "H064",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4371.066401999997,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H065",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7111.515653000083,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H066",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3518.9378379999425,
+      "category": "web_icon"
+    },
+    {
+      "id": "H067",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3646.0164630000236,
+      "category": "web_text"
+    },
+    {
+      "id": "H068",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3928.818805999981,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H069",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4821.186460000035,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H070",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4135.220720000007,
+      "category": "web_icon"
+    },
+    {
+      "id": "H071",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 24003.634078999996,
+      "category": "web_text"
+    },
+    {
+      "id": "H072",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4283.742201999985,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H073",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4919.682116999979,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H074",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3337.979216000008,
+      "category": "web_icon"
+    },
+    {
+      "id": "H075",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3159.3148360000214,
+      "category": "web_text"
+    },
+    {
+      "id": "H076",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "missed_target",
+      "elapsed_ms": 10699.941882999952,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H077",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3112.3972840000533,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H078",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6036.182353999948,
+      "category": "web_icon"
+    },
+    {
+      "id": "H079",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3563.9362219999384,
+      "category": "web_text"
+    },
+    {
+      "id": "H080",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3357.817639000018,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H081",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5560.235368000008,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H082",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 22956.603818999953,
+      "category": "web_icon"
+    },
+    {
+      "id": "H083",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4822.1776750000345,
+      "category": "web_text"
+    },
+    {
+      "id": "H084",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4401.86810900002,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H085",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4661.066211000048,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H086",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4077.393035,
+      "category": "web_icon"
+    },
+    {
+      "id": "H087",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5386.1029949999875,
+      "category": "web_text"
+    },
+    {
+      "id": "H088",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5644.135494000011,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H089",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4151.637910999966,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H090",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4063.6223110000174,
+      "category": "web_icon"
+    },
+    {
+      "id": "H091",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4356.420383,
+      "category": "web_text"
+    },
+    {
+      "id": "H092",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4254.995886000074,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H093",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5189.807723000058,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H094",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3749.720711000009,
+      "category": "web_icon"
+    },
+    {
+      "id": "H095",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7740.434484000048,
+      "category": "web_text"
+    },
+    {
+      "id": "H096",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7663.744307999991,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H097",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 8388.907894,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H098",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2865.102789000048,
+      "category": "web_icon"
+    },
+    {
+      "id": "H099",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3819.2223060000288,
+      "category": "web_text"
+    },
+    {
+      "id": "H100",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4935.815785000045,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H101",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3664.907974000016,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H102",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5020.282615000042,
+      "category": "web_icon"
+    },
+    {
+      "id": "H103",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4709.138781999968,
+      "category": "web_text"
+    },
+    {
+      "id": "H104",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4243.716004000021,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H105",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3931.5530139999737,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H106",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4230.376507999949,
+      "category": "web_icon"
+    },
+    {
+      "id": "H107",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4844.709907000038,
+      "category": "web_text"
+    },
+    {
+      "id": "H108",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6518.105427000023,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H109",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4993.800508999925,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H110",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5798.616344999914,
+      "category": "web_icon"
+    },
+    {
+      "id": "H111",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4835.444561999907,
+      "category": "web_text"
+    },
+    {
+      "id": "H112",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4612.455555999986,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H113",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4305.957182000043,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H114",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6501.64901200003,
+      "category": "web_icon"
+    },
+    {
+      "id": "H115",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3714.6843399999625,
+      "category": "web_text"
+    },
+    {
+      "id": "H116",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6897.40743699997,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H117",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5632.053816999928,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H118",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5161.628163000046,
+      "category": "web_icon"
+    },
+    {
+      "id": "H119",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3295.5513990000327,
+      "category": "web_text"
+    },
+    {
+      "id": "H120",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6622.250140000006,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H121",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3643.2189210000843,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H122",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4123.505166999962,
+      "category": "web_icon"
+    },
+    {
+      "id": "H123",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3174.659270999996,
+      "category": "web_text"
+    },
+    {
+      "id": "H124",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4829.124763999971,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H125",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 12768.89965800001,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H126",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5171.343565000029,
+      "category": "web_icon"
+    },
+    {
+      "id": "H127",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7039.541952000036,
+      "category": "web_text"
+    },
+    {
+      "id": "H128",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7341.28377400009,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H129",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4681.933256000093,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H130",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4035.5015590000676,
+      "category": "web_icon"
+    },
+    {
+      "id": "H131",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4438.030971999979,
+      "category": "web_text"
+    },
+    {
+      "id": "H132",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3433.7257239999417,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H133",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3502.456463000044,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H134",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 25123.613174999948,
+      "category": "web_icon"
+    },
+    {
+      "id": "H135",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4590.776561999974,
+      "category": "web_text"
+    },
+    {
+      "id": "H136",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4849.551886000199,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H137",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3689.2896389999805,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H138",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3842.3075739999604,
+      "category": "web_icon"
+    },
+    {
+      "id": "H139",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2600.1746150000145,
+      "category": "web_text"
+    },
+    {
+      "id": "H140",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4883.670273999996,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H141",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4996.197447999975,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H142",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4409.385740000062,
+      "category": "web_icon"
+    },
+    {
+      "id": "H143",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4391.910239000026,
+      "category": "web_text"
+    },
+    {
+      "id": "H144",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5083.690822000108,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H145",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2841.3512699999046,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H146",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4498.215844000015,
+      "category": "web_icon"
+    },
+    {
+      "id": "H147",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4844.809952999867,
+      "category": "web_text"
+    },
+    {
+      "id": "H148",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3649.275491000026,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H149",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 20389.77328100009,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H150",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3728.931363000129,
+      "category": "web_icon"
+    },
+    {
+      "id": "H151",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4122.263912000108,
+      "category": "web_text"
+    },
+    {
+      "id": "H152",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 15925.827817000027,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H153",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2799.9096170001394,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H154",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5008.301868999979,
+      "category": "web_icon"
+    },
+    {
+      "id": "H155",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5011.1897699998735,
+      "category": "web_text"
+    },
+    {
+      "id": "H156",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3012.337430999878,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H157",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 9964.13295299999,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H158",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4442.635567000025,
+      "category": "web_icon"
+    },
+    {
+      "id": "H159",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3525.5919119999817,
+      "category": "web_text"
+    },
+    {
+      "id": "H160",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5882.986652,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H161",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5344.183621999946,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H162",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5844.669117999956,
+      "category": "web_icon"
+    },
+    {
+      "id": "H163",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3310.029088999954,
+      "category": "web_text"
+    },
+    {
+      "id": "H164",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6073.863393000011,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H165",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3523.301814999968,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H166",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6445.130846000211,
+      "category": "web_icon"
+    },
+    {
+      "id": "H167",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 9459.858727999972,
+      "category": "web_text"
+    },
+    {
+      "id": "H168",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5269.560876000014,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H169",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3414.0089339998667,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H170",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4030.486050000036,
+      "category": "web_icon"
+    },
+    {
+      "id": "H171",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "missed_target",
+      "elapsed_ms": 5491.88193100008,
+      "category": "web_text"
+    },
+    {
+      "id": "H172",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3934.493866000139,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H173",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4488.273746999994,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H174",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4751.457609999989,
+      "category": "web_icon"
+    },
+    {
+      "id": "H175",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3805.233932999954,
+      "category": "web_text"
+    },
+    {
+      "id": "H176",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4572.15581100013,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H177",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3404.748925999911,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H178",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 5917.980261000139,
+      "category": "web_icon"
+    },
+    {
+      "id": "H179",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6613.922647999971,
+      "category": "web_text"
+    },
+    {
+      "id": "H180",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3890.126539999983,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H181",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3557.6774480000495,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H182",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 7033.462397999983,
+      "category": "web_icon"
+    },
+    {
+      "id": "H183",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 6746.641687999954,
+      "category": "web_text"
+    },
+    {
+      "id": "H184",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3595.7822469999883,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H185",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4066.7272579999008,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H186",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3992.3908000000665,
+      "category": "web_icon"
+    },
+    {
+      "id": "H187",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 12348.438935000104,
+      "category": "web_text"
+    },
+    {
+      "id": "H188",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4628.274848000046,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H189",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3437.497950999841,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H190",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 9264.237161999972,
+      "category": "web_icon"
+    },
+    {
+      "id": "H191",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3388.8154140001916,
+      "category": "web_text"
+    },
+    {
+      "id": "H192",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4319.8937230001775,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H193",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 2896.2937589999456,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H194",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4934.8052059999645,
+      "category": "web_icon"
+    },
+    {
+      "id": "H195",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": 0.0,
+      "reason": "incorrect_geometry",
+      "elapsed_ms": 5561.652067000068,
+      "category": "web_text"
+    },
+    {
+      "id": "H196",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3325.6678790000933,
+      "category": "desktop_icon"
+    },
+    {
+      "id": "H197",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3573.5810920000404,
+      "category": "desktop_text"
+    },
+    {
+      "id": "H198",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 3708.0762779999077,
+      "category": "web_icon"
+    },
+    {
+      "id": "H199",
+      "correct": false,
+      "critical_miss": false,
+      "false_target": false,
+      "iou": null,
+      "reason": "invalid_response",
+      "elapsed_ms": 4606.827040000098,
+      "category": "web_text"
+    }
+  ],
+  "critical_change_qualification": false,
+  "manifest_seal": "64cd61c6e0f777e67025359a765fc3800b1f993fcf135604191c79dd3dcdd9b2"
+}

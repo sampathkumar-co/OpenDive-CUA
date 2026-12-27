@@ -1,0 +1,1 @@
+{"status": 1, "events": [], "diagnostics": ["Error: workflow graph denied"], "prompts": [], "model_reviews": [], "stale_injected": false, "image_upload_approved": false, "wall_ms": 58.586, "case": "initial", "model": "gemini-3.5-flash-lite", "expected_row": 1, "observed_clicks": 0, "observed_row": 0, "raw_frames_retained": 0, "qualification": false}

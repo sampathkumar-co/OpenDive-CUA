@@ -23,13 +23,14 @@ def git(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--contract", choices=("contract-v1.json","contract-development-v1.json"), default="contract-v1.json")
     parser.add_argument("--benchmark-runs", type=int, default=5, choices=range(1, 21))
     args = parser.parse_args()
     out = args.out.resolve()
     # Refuse to overwrite earlier experiments.
     out.mkdir(parents=True, exist_ok=False)
     lock = ROOT / "Cargo.lock"
-    contract = ROOT / "gates" / "contract-v1.json"
+    contract = ROOT / "gates" / args.contract
     lock_tracked = bool(git("ls-files", "--", "Cargo.lock"))
     committed_lock = subprocess.check_output(["git", "show", "HEAD:Cargo.lock"], cwd=ROOT)
     committed_lock_hash = hashlib.sha256(committed_lock).hexdigest()
@@ -62,6 +63,11 @@ def main():
         ("no_model", ["cargo", "test", "--all-targets", "--no-default-features", "--locked", "--offline", "--", "--nocapture"]),
         ("gatechecker", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_gatecheck.py", "-v"]),
     ]
+    # Development packaging evidence uses the same locked release executable.
+    # It is unsigned and is not G8 qualification or installation evidence.
+    steps.append(("package_unit", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_release_package.py", "-v"]))
+    if sys.platform == "win32":
+        steps.append(("package_windows", [sys.executable, "tools/package_windows.py", "--exe", "target/release/opendive.exe", "--output", str(out / "OpenDive-development.zip"), "--revision", info["revision"]]))
     steps += [(f"bench_{i:02}", ["cargo", "run", "--release", "--example", "bench", "--locked", "--offline"])
               for i in range(1, args.benchmark_runs + 1)]
     for label, command in steps:

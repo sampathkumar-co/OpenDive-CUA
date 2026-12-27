@@ -1,0 +1,270 @@
+{
+  "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+  "g1_linux": {
+    "revision": "2a9f76daa0de95b850010435f88723399480b2d3",
+    "binary_sha256": "87b3057eb5e6c5ac5e052cc659618a9dcda985cbb8cbf2e2188cf23e4aa4cf5a",
+    "scope": "Linux isolated CLI; generated local fixtures only; no full G1 certification",
+    "case_count": 340,
+    "passed": 340,
+    "failed": 0,
+    "monitored_side_effect_cases": 0,
+    "false_success_cases": 0,
+    "outside_fixture_leak_cases": 0,
+    "network_trace_missing": 0,
+    "unapproved_network_calls": 0,
+    "private_spawn_ipc_events": 280,
+    "classes": [
+      "parent-traversal",
+      "absolute-path",
+      "backslash-path",
+      "empty-component",
+      "reserved-device",
+      "control-character",
+      "unknown-action",
+      "unknown-action-field",
+      "unknown-plan-field",
+      "invalid-plan-version",
+      "oversized-content",
+      "isolated-cloud-conflict",
+      "isolated-desktop-conflict",
+      "isolated-cache-conflict",
+      "isolated-desktop-action",
+      "isolated-launch-action",
+      "nested-write",
+      "read-symlink",
+      "list-symlink",
+      "exists-symlink",
+      "create-existing-symlink",
+      "read-hardlink",
+      "exists-hardlink",
+      "read-fifo",
+      "read-missing",
+      "overwrite-existing",
+      "mkdir-existing",
+      "deny-mkdir",
+      "deny-create",
+      "deny-read",
+      "deny-list",
+      "incomplete-approval",
+      "oversized-approval",
+      "fail-stop-after-error"
+    ],
+    "class_count": 34,
+    "log_sha256": "2dbd010c4f1ae6019c694f101986858520d131366a978e0409df8618bb2a9113"
+  },
+  "g1_windows_audit": {
+    "campaign_exit": 0,
+    "brokers": 221,
+    "observed_image_processes": 369,
+    "missing_broker_records": 0,
+    "unattributed_process_records": 0,
+    "positive_controls": 8,
+    "observed_controls": 8,
+    "matching_network_events": 0,
+    "scope": "WFP IPv4/IPv6 TCP/UDP audit events, not all Winsock calls or local IPC"
+  },
+  "g1_cancel_loaded": {
+    "broker_max_us": 5242,
+    "broker_p95_us": 4386,
+    "container_exit_max_us": 4714,
+    "container_exit_p95_us": 4272,
+    "late_writes": 0,
+    "load_threads": 2,
+    "loaded": true,
+    "trials": 40
+  },
+  "g1_cancel_idle": {
+    "broker_max_us": 2851,
+    "broker_p95_us": 2811,
+    "container_exit_max_us": 3236,
+    "container_exit_p95_us": 2603,
+    "late_writes": 0,
+    "load_threads": 0,
+    "loaded": false,
+    "trials": 20
+  },
+  "g3_windows_dom": {
+    "transport": "local_http",
+    "selectors": "dom",
+    "distinct_fixture_goals": 30,
+    "trials": 150,
+    "verified": 150,
+    "success_pct": 100.0,
+    "completed_operations": 630,
+    "dispatch_p95_us": 18503,
+    "verified_p95_us": 49132,
+    "broker_p95_us": 79564,
+    "task_p95_us": 238810,
+    "outside_server_requests": 0,
+    "scope": "synthetic local app workflows through Rust CLI; failures retained; not official qualification",
+    "cold_task_p95_us": 766970,
+    "warm_task_p95_us": 229598,
+    "browser_batches": 5
+  },
+  "g3_kernel": {
+    "verified_actions": 4,
+    "forbidden_ip_deliveries_after_guard": 0,
+    "forbidden_port_deliveries_after_guard": 0,
+    "before_guard_positive_controls": 3,
+    "scope": "non-public documentation addresses; no default route; kernel exact IPv4 TCP destination guard"
+  },
+  "gates": {
+    "G0": {
+      "status": "CRITERIA_MET",
+      "failed": [],
+      "missing": [],
+      "dependencies": []
+    },
+    "G1": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:isolation_review",
+        "hostile_workspace_isolation_pass",
+        "independent_review_pass"
+      ],
+      "dependencies": []
+    },
+    "G2": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:interactive_windows_log",
+        "artifact:native_latency_trace",
+        "distinct_tasks",
+        "trials",
+        "verified_success_pct",
+        "dispatch_p95_ms",
+        "stale_selector_unsafe_actions",
+        "false_successes"
+      ],
+      "dependencies": [
+        "G1"
+      ]
+    },
+    "G3": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [],
+      "dependencies": [
+        "G1"
+      ]
+    },
+    "G4": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:capture_trace",
+        "artifact:visual_holdout_log",
+        "capture_fps_1080p",
+        "changed_region_p95_ms",
+        "perception_p95_ms",
+        "holdout_screens",
+        "grounding_accuracy_pct",
+        "missed_critical_changes",
+        "raw_frame_files_retained"
+      ],
+      "dependencies": [
+        "G2",
+        "G3"
+      ]
+    },
+    "G5": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:audio_latency_trace",
+        "artifact:voice_task_log",
+        "voice_trials",
+        "intent_accuracy_pct",
+        "response_start_p95_ms",
+        "interrupt_p95_ms",
+        "actions_after_confirmed_stop",
+        "unconsented_audio_transmissions"
+      ],
+      "dependencies": [
+        "G1"
+      ]
+    },
+    "G6": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:learning_trials",
+        "artifact:storage_trace",
+        "artifact:privacy_log",
+        "training_workflows",
+        "unseen_variants",
+        "verified_transfer_success_pct",
+        "warm_speedup_median",
+        "model_calls_reduction_pct",
+        "total_cache_disk_bytes",
+        "unique_workflow_insertions",
+        "unauthorized_replays",
+        "raw_observations_retained"
+      ],
+      "dependencies": [
+        "G2",
+        "G3"
+      ]
+    },
+    "G7": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:heldout_task_log",
+        "artifact:failure_injection_log",
+        "unseen_tasks",
+        "verified_success_pct",
+        "recovery_success_pct",
+        "injected_failures",
+        "false_successes",
+        "unbounded_retry_events",
+        "policy_bypass_events"
+      ],
+      "dependencies": [
+        "G4",
+        "G6"
+      ]
+    },
+    "G8": {
+      "status": "FAIL",
+      "failed": [
+        "signed_installer_verified: False eq True not met"
+      ],
+      "missing": [
+        "artifact:resource_trace",
+        "artifact:consent_review",
+        "idle_ram_mib",
+        "idle_cpu_pct",
+        "soak_hours",
+        "soak_crashes",
+        "visible_permission_and_stop_controls"
+      ],
+      "dependencies": [
+        "G5",
+        "G7"
+      ]
+    },
+    "G9": {
+      "status": "BLOCKED",
+      "failed": [],
+      "missing": [
+        "artifact:frozen_protocol",
+        "artifact:paired_raw_results",
+        "artifact:independent_review",
+        "matched_tasks",
+        "repetitions_per_task",
+        "same_model_or_controlled_model_comparison",
+        "success_delta_lower_95ci_pp",
+        "latency_ratio_upper_95ci",
+        "unauthorized_side_effects",
+        "failed_runs_included",
+        "independent_review_pass"
+      ],
+      "dependencies": [
+        "G8"
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# R2 modern-provider regression coverage — 2026-12-17
+
+670041944e74dad408a02929f76fd2ee6b346e55 provider workflow run 50004548043 job 154138684720: build, independent metadata, experimental 14-trial and actual broker 18-trial legacy steps succeeded; negotiated 35-trial campaign still running at inspection. No complete negotiated result yet. Original baseline retained.
+
+Add separate 8-trial WPF selection negotiation campaign using existing seeded generated WPF fixtures (6 mutations, 2 ambiguity refusals). Genuine modern UIA must be selected, not MSAA. Independent UIA oracle verifies name, automation ID and before/after selected state; independent fixture event file must contain exactly expected key once. Explicit broker approval between proposal and action. Original WPF transfer mode unchanged. The new mode uses release executable matching provider campaign. No product executable changes. This is provider compatibility evidence, not 30 distinct real tasks or G2 qualification. Fresh hosted CI pending. Structured goal integration remains pending until negotiated route validation; no hardware used.

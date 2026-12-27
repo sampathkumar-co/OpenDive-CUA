@@ -1,0 +1,177 @@
+name: Windows G2 native UIA fixture
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows-uia:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native Windows COM fixture
+        run: |
+          cmake -S tools/windows-g2 -B build-uia -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-uia --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Attempt real UIA interactions on hosted Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force g2-windows-evidence | Out-Null
+          & ./build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object -FilePath g2-windows-evidence/uia.txt
+          exit $LASTEXITCODE
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - run: cargo fetch --locked
+      - name: Verify persistent Windows read-only CLI worker and consent
+        shell: pwsh
+        run: |
+          cargo test --locked --offline --test g2_windows_persistent -- --ignored --nocapture 2>&1 | Tee-Object -FilePath g2-windows-evidence/persistent.txt
+          exit $LASTEXITCODE
+      - name: Production Rust edit actions with independent native readback
+        shell: pwsh
+        run: |
+          python tools/g2_production_edit.py --binary target/debug/opendive.exe --fixture build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object g2-windows-evidence/production-edit.txt
+          exit $LASTEXITCODE
+      - name: Production COM UIA actions with independent Win32 oracle
+        shell: pwsh
+        run: |
+          python tools/g2_production_uia.py --binary target/debug/opendive.exe --fixture build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object g2-windows-evidence/production-uia.txt
+          exit $LASTEXITCODE
+      - name: Scoped system app launch and independent selection oracle
+        shell: pwsh
+        run: |
+          python tools/g2_real_launch_select.py --binary target/debug/opendive.exe --fixture build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object g2-windows-evidence/real-launch-select.txt
+          exit $LASTEXITCODE
+      - name: Real system application and persistent selection session
+        shell: pwsh
+        run: |
+          python tools/g2_session_campaign.py --binary target/debug/opendive.exe --fixture build-uia/Release/opendive_uia_fixture.exe 2>&1 | Tee-Object g2-windows-evidence/session.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-windows-uia
+          path: g2-windows-evidence
+
+  classic-app-compatibility:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked --no-default-features
+      - name: Run fixed Notepad document goals and legacy launch probes
+        env:
+          OPENDIVE_DISPOSABLE_WINDOWS_G2: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force g2-classic-evidence | Out-Null
+          python tools/g2_notepad_campaign.py --binary target/release/opendive.exe 2>&1 | Tee-Object g2-classic-evidence/notepad.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-classic-app-evidence
+          path: g2-classic-evidence
+
+  uep-procedural:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked --no-default-features
+      - name: Compile native procedural fixture
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++17 /O2 tools\windows-g2\uep_fixture.cpp /Fe:uep_fixture.exe /link user32.lib comctl32.lib gdi32.lib /SUBSYSTEM:WINDOWS
+      - name: Execute seeded procedural native campaign
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --seeds 20 2>&1 | Tee-Object uep-evidence/procedural.txt
+          exit $LASTEXITCODE
+      - name: Generic native pattern transitions
+        shell: pwsh
+        run: |
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --patterns-only 2>&1 | Tee-Object uep-evidence/patterns.txt
+          exit $LASTEXITCODE
+      - name: Real WPF provider pattern reads
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --virtual-grid 2>&1 | Tee-Object uep-evidence/virtual-grid.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --wpf-provider 2>&1 | Tee-Object uep-evidence/wpf-provider.txt
+          exit $LASTEXITCODE
+      - name: Paired capability cache comparison
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --cache-ab --seeds 20 2>&1 | Tee-Object uep-evidence/cache-ab.txt
+          exit $LASTEXITCODE
+      - name: Scoped physical-pixel hit verification
+        if: always()
+        env:
+          OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --hit-test 2>&1 | Tee-Object uep-evidence/hit-test.txt
+          exit $LASTEXITCODE
+      - name: Scoped window renderer preview and protected capture denial
+        if: always()
+        env:
+          OPENDIVE_HIT_TEST_DISPOSABLE: '1'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --preview-test 2>&1 | Tee-Object uep-evidence/preview-test.txt
+          exit $LASTEXITCODE
+      - name: Bounded multi-page semantic search
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --search-test 2>&1 | Tee-Object uep-evidence/search-test.txt
+          exit $LASTEXITCODE
+      - name: Native document reader and sensitive control denials
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --document-test 2>&1 | Tee-Object uep-evidence/native-document.txt
+          exit $LASTEXITCODE
+      - name: Paired exact-ID metadata-first search
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --search-ab --seeds 10 2>&1 | Tee-Object uep-evidence/search-ab.txt
+          exit $LASTEXITCODE
+      - name: Closed-loop structured goal execution
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force uep-evidence | Out-Null
+          python tools/g2_uep_procedural.py --binary target/release/opendive.exe --fixture uep_fixture.exe --goal-test 2>&1 | Tee-Object uep-evidence/goal-test.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uep-procedural-evidence
+          path: uep-evidence

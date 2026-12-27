@@ -1,0 +1,52 @@
+[
+  {
+    "app": "wordpad",
+    "exe": "wordpad.exe",
+    "available": false
+  },
+  {
+    "app": "sevenzip",
+    "exe": "7zFM.exe",
+    "available": false
+  },
+  {
+    "app": "powershell_ise",
+    "exe": "powershell_ise.exe",
+    "available": true
+  },
+  {
+    "app": "task_manager",
+    "exe": "Taskmgr.exe",
+    "available": true
+  },
+  {
+    "app": "resource_monitor",
+    "exe": "resmon.exe",
+    "available": true
+  },
+  {
+    "app": "event_viewer",
+    "exe": "mmc.exe",
+    "available": true
+  },
+  {
+    "app": "services",
+    "exe": "mmc.exe",
+    "available": true
+  },
+  {
+    "app": "system_configuration",
+    "exe": "msconfig.exe",
+    "available": true
+  },
+  {
+    "app": "odbc_admin",
+    "exe": "odbcad32.exe",
+    "available": true
+  },
+  {
+    "app": "internet_options",
+    "exe": "rundll32.exe",
+    "available": true
+  }
+]

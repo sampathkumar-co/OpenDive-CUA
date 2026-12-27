@@ -1,0 +1,2 @@
+{"model": "Hcompany/Holo-3.1-35B-A3B-GGUF", "revision": "95dd5447a6f101de041c7f03821dafac2bac19a4", "error": "RuntimeError", "detail": "Task error: File reconstruction error: IO Error: No space left on device (os error 28)"}
+{"model": "Hcompany/Holo4-35B-A3B-GGUF", "revision": "93400a4734519493de4f49910de1f6e0e24be46b", "error": "RuntimeError", "detail": "Task error: File reconstruction error: IO Error: No space left on device (os error 28)"}

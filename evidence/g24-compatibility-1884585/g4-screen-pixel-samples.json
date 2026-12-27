@@ -1,0 +1,1032 @@
+{
+  "producer_events": [
+    {
+      "tile_index": 0,
+      "phase": "on",
+      "at_ns": 34622307033600
+    },
+    {
+      "tile_index": 0,
+      "phase": "off",
+      "at_ns": 34622330674400
+    },
+    {
+      "tile_index": 1,
+      "phase": "on",
+      "at_ns": 34622556675200
+    },
+    {
+      "tile_index": 1,
+      "phase": "off",
+      "at_ns": 34622607661900
+    },
+    {
+      "tile_index": 2,
+      "phase": "on",
+      "at_ns": 34622806521400
+    },
+    {
+      "tile_index": 2,
+      "phase": "off",
+      "at_ns": 34622856401000
+    },
+    {
+      "tile_index": 3,
+      "phase": "on",
+      "at_ns": 34623056133300
+    },
+    {
+      "tile_index": 3,
+      "phase": "off",
+      "at_ns": 34623158530300
+    },
+    {
+      "tile_index": 4,
+      "phase": "on",
+      "at_ns": 34623306431000
+    },
+    {
+      "tile_index": 4,
+      "phase": "off",
+      "at_ns": 34623322648400
+    },
+    {
+      "tile_index": 5,
+      "phase": "on",
+      "at_ns": 34623556229700
+    },
+    {
+      "tile_index": 5,
+      "phase": "off",
+      "at_ns": 34623579180800
+    },
+    {
+      "tile_index": 6,
+      "phase": "on",
+      "at_ns": 34623807382300
+    },
+    {
+      "tile_index": 6,
+      "phase": "off",
+      "at_ns": 34623863447600
+    },
+    {
+      "tile_index": 7,
+      "phase": "on",
+      "at_ns": 34624056181100
+    },
+    {
+      "tile_index": 7,
+      "phase": "off",
+      "at_ns": 34624146549400
+    },
+    {
+      "tile_index": 8,
+      "phase": "on",
+      "at_ns": 34624306807100
+    },
+    {
+      "tile_index": 8,
+      "phase": "off",
+      "at_ns": 34624319622700
+    },
+    {
+      "tile_index": 9,
+      "phase": "on",
+      "at_ns": 34624556121200
+    },
+    {
+      "tile_index": 9,
+      "phase": "off",
+      "at_ns": 34624593173600
+    },
+    {
+      "tile_index": 10,
+      "phase": "on",
+      "at_ns": 34624805986100
+    },
+    {
+      "tile_index": 10,
+      "phase": "off",
+      "at_ns": 34624847579200
+    },
+    {
+      "tile_index": 11,
+      "phase": "on",
+      "at_ns": 34625062246700
+    },
+    {
+      "tile_index": 11,
+      "phase": "off",
+      "at_ns": 34625130881600
+    },
+    {
+      "tile_index": 12,
+      "phase": "on",
+      "at_ns": 34625311412900
+    },
+    {
+      "tile_index": 12,
+      "phase": "off",
+      "at_ns": 34625329083600
+    },
+    {
+      "tile_index": 13,
+      "phase": "on",
+      "at_ns": 34625557012900
+    },
+    {
+      "tile_index": 13,
+      "phase": "off",
+      "at_ns": 34625606926700
+    },
+    {
+      "tile_index": 14,
+      "phase": "on",
+      "at_ns": 34625807573700
+    },
+    {
+      "tile_index": 14,
+      "phase": "off",
+      "at_ns": 34625863060000
+    },
+    {
+      "tile_index": 15,
+      "phase": "on",
+      "at_ns": 34626063686100
+    },
+    {
+      "tile_index": 15,
+      "phase": "off",
+      "at_ns": 34626166974400
+    },
+    {
+      "tile_index": 16,
+      "phase": "on",
+      "at_ns": 34626307703200
+    },
+    {
+      "tile_index": 16,
+      "phase": "off",
+      "at_ns": 34626331286200
+    },
+    {
+      "tile_index": 17,
+      "phase": "on",
+      "at_ns": 34626563651200
+    },
+    {
+      "tile_index": 17,
+      "phase": "off",
+      "at_ns": 34626606787300
+    },
+    {
+      "tile_index": 18,
+      "phase": "on",
+      "at_ns": 34626807729300
+    },
+    {
+      "tile_index": 18,
+      "phase": "off",
+      "at_ns": 34626862955900
+    },
+    {
+      "tile_index": 19,
+      "phase": "on",
+      "at_ns": 34627056907000
+    },
+    {
+      "tile_index": 19,
+      "phase": "off",
+      "at_ns": 34627153909200
+    },
+    {
+      "tile_index": 20,
+      "phase": "on",
+      "at_ns": 34627306665900
+    },
+    {
+      "tile_index": 20,
+      "phase": "off",
+      "at_ns": 34627335984500
+    },
+    {
+      "tile_index": 21,
+      "phase": "on",
+      "at_ns": 34627557197000
+    },
+    {
+      "tile_index": 21,
+      "phase": "off",
+      "at_ns": 34627606663500
+    },
+    {
+      "tile_index": 22,
+      "phase": "on",
+      "at_ns": 34627806680900
+    },
+    {
+      "tile_index": 22,
+      "phase": "off",
+      "at_ns": 34627862985100
+    },
+    {
+      "tile_index": 23,
+      "phase": "on",
+      "at_ns": 34628057176300
+    },
+    {
+      "tile_index": 23,
+      "phase": "off",
+      "at_ns": 34628168002200
+    },
+    {
+      "tile_index": 24,
+      "phase": "on",
+      "at_ns": 34628307238500
+    },
+    {
+      "tile_index": 24,
+      "phase": "off",
+      "at_ns": 34628337016700
+    },
+    {
+      "tile_index": 25,
+      "phase": "on",
+      "at_ns": 34628556390400
+    },
+    {
+      "tile_index": 25,
+      "phase": "off",
+      "at_ns": 34628606776700
+    },
+    {
+      "tile_index": 26,
+      "phase": "on",
+      "at_ns": 34628807194200
+    },
+    {
+      "tile_index": 26,
+      "phase": "off",
+      "at_ns": 34628862639100
+    },
+    {
+      "tile_index": 27,
+      "phase": "on",
+      "at_ns": 34629056636900
+    },
+    {
+      "tile_index": 27,
+      "phase": "off",
+      "at_ns": 34629167667200
+    },
+    {
+      "tile_index": 28,
+      "phase": "on",
+      "at_ns": 34629307175900
+    },
+    {
+      "tile_index": 28,
+      "phase": "off",
+      "at_ns": 34629335820000
+    },
+    {
+      "tile_index": 29,
+      "phase": "on",
+      "at_ns": 34629556992200
+    },
+    {
+      "tile_index": 29,
+      "phase": "off",
+      "at_ns": 34629606600600
+    },
+    {
+      "tile_index": 30,
+      "phase": "on",
+      "at_ns": 34629806588700
+    },
+    {
+      "tile_index": 30,
+      "phase": "off",
+      "at_ns": 34629862658600
+    },
+    {
+      "tile_index": 31,
+      "phase": "on",
+      "at_ns": 34630056356100
+    },
+    {
+      "tile_index": 31,
+      "phase": "off",
+      "at_ns": 34630154071800
+    }
+  ],
+  "desktop_pixel_sample_intervals": [
+    {
+      "tile_index": 0,
+      "producer_phase": "on",
+      "read_start_ns": 34622314174700,
+      "read_end_ns": 34622330425700,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 0,
+      "producer_phase": "off",
+      "read_start_ns": 34622332041200,
+      "read_end_ns": 34622350187000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 0,
+      "producer_phase": "off",
+      "read_start_ns": 34622358668400,
+      "read_end_ns": 34622378048100,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 1,
+      "producer_phase": "on",
+      "read_start_ns": 34622559986500,
+      "read_end_ns": 34622579187100,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 1,
+      "producer_phase": "on",
+      "read_start_ns": 34622584982800,
+      "read_end_ns": 34622607451500,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 1,
+      "producer_phase": "off",
+      "read_start_ns": 34622620071600,
+      "read_end_ns": 34622641860700,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 2,
+      "producer_phase": "on",
+      "read_start_ns": 34622808562000,
+      "read_end_ns": 34622829238100,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 2,
+      "producer_phase": "on",
+      "read_start_ns": 34622835973500,
+      "read_end_ns": 34622850023900,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 2,
+      "producer_phase": "off",
+      "read_start_ns": 34622864005500,
+      "read_end_ns": 34622884700500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 3,
+      "producer_phase": "on",
+      "read_start_ns": 34623059167000,
+      "read_end_ns": 34623072252600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 3,
+      "producer_phase": "on",
+      "read_start_ns": 34623078004600,
+      "read_end_ns": 34623100307400,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 3,
+      "producer_phase": "off",
+      "read_start_ns": 34623164705500,
+      "read_end_ns": 34623183315200,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 4,
+      "producer_phase": "on",
+      "read_start_ns": 34623307264800,
+      "read_end_ns": 34623322375800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 4,
+      "producer_phase": "off",
+      "read_start_ns": 34623328475700,
+      "read_end_ns": 34623343005400,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 4,
+      "producer_phase": "off",
+      "read_start_ns": 34623348889800,
+      "read_end_ns": 34623364113000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 5,
+      "producer_phase": "on",
+      "read_start_ns": 34623563996500,
+      "read_end_ns": 34623578912000,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 5,
+      "producer_phase": "off",
+      "read_start_ns": 34623584852800,
+      "read_end_ns": 34623599998800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 5,
+      "producer_phase": "off",
+      "read_start_ns": 34623605834300,
+      "read_end_ns": 34623620877200,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 6,
+      "producer_phase": "on",
+      "read_start_ns": 34623814037500,
+      "read_end_ns": 34623836321500,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 6,
+      "producer_phase": "off",
+      "read_start_ns": 34623873136700,
+      "read_end_ns": 34623884583500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 6,
+      "producer_phase": "off",
+      "read_start_ns": 34623889611200,
+      "read_end_ns": 34623903532400,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 7,
+      "producer_phase": "on",
+      "read_start_ns": 34624063997900,
+      "read_end_ns": 34624080058600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 7,
+      "producer_phase": "on",
+      "read_start_ns": 34624084732600,
+      "read_end_ns": 34624100029700,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 7,
+      "producer_phase": "off",
+      "read_start_ns": 34624147277000,
+      "read_end_ns": 34624162453000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 7,
+      "producer_phase": "off",
+      "read_start_ns": 34624164847000,
+      "read_end_ns": 34624176335400,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 8,
+      "producer_phase": "off",
+      "read_start_ns": 34624321009200,
+      "read_end_ns": 34624343052800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 8,
+      "producer_phase": "off",
+      "read_start_ns": 34624348575700,
+      "read_end_ns": 34624363870300,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 9,
+      "producer_phase": "on",
+      "read_start_ns": 34624560342300,
+      "read_end_ns": 34624572219500,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 9,
+      "producer_phase": "on",
+      "read_start_ns": 34624577680000,
+      "read_end_ns": 34624592823700,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 9,
+      "producer_phase": "off",
+      "read_start_ns": 34624594711600,
+      "read_end_ns": 34624606759900,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 9,
+      "producer_phase": "off",
+      "read_start_ns": 34624612428700,
+      "read_end_ns": 34624628839800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 10,
+      "producer_phase": "on",
+      "read_start_ns": 34624813897800,
+      "read_end_ns": 34624829842600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 10,
+      "producer_phase": "off",
+      "read_start_ns": 34624849770900,
+      "read_end_ns": 34624863715700,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 10,
+      "producer_phase": "off",
+      "read_start_ns": 34624869482900,
+      "read_end_ns": 34624884597200,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 11,
+      "producer_phase": "on",
+      "read_start_ns": 34625070113900,
+      "read_end_ns": 34625083259200,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 11,
+      "producer_phase": "on",
+      "read_start_ns": 34625089198000,
+      "read_end_ns": 34625099731600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 11,
+      "producer_phase": "off",
+      "read_start_ns": 34625139479100,
+      "read_end_ns": 34625151781700,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 11,
+      "producer_phase": "off",
+      "read_start_ns": 34625154027200,
+      "read_end_ns": 34625169088100,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 12,
+      "producer_phase": "on",
+      "read_start_ns": 34625313724300,
+      "read_end_ns": 34625328754400,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 12,
+      "producer_phase": "off",
+      "read_start_ns": 34625330124800,
+      "read_end_ns": 34625342751000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 12,
+      "producer_phase": "off",
+      "read_start_ns": 34625348502300,
+      "read_end_ns": 34625363673100,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 13,
+      "producer_phase": "on",
+      "read_start_ns": 34625559230200,
+      "read_end_ns": 34625578908600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 13,
+      "producer_phase": "on",
+      "read_start_ns": 34625584611700,
+      "read_end_ns": 34625606723700,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 13,
+      "producer_phase": "off",
+      "read_start_ns": 34625612397500,
+      "read_end_ns": 34625636197800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 14,
+      "producer_phase": "on",
+      "read_start_ns": 34625814972400,
+      "read_end_ns": 34625836809600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 14,
+      "producer_phase": "off",
+      "read_start_ns": 34625869262800,
+      "read_end_ns": 34625891230500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 15,
+      "producer_phase": "on",
+      "read_start_ns": 34626070694300,
+      "read_end_ns": 34626092738600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 15,
+      "producer_phase": "off",
+      "read_start_ns": 34626175038600,
+      "read_end_ns": 34626197238500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 16,
+      "producer_phase": "on",
+      "read_start_ns": 34626308125200,
+      "read_end_ns": 34626330795800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 16,
+      "producer_phase": "off",
+      "read_start_ns": 34626338067400,
+      "read_end_ns": 34626356773800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 17,
+      "producer_phase": "on",
+      "read_start_ns": 34626566211400,
+      "read_end_ns": 34626586977900,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 17,
+      "producer_phase": "on",
+      "read_start_ns": 34626591404400,
+      "read_end_ns": 34626606514500,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 17,
+      "producer_phase": "off",
+      "read_start_ns": 34626612334200,
+      "read_end_ns": 34626636190500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 18,
+      "producer_phase": "on",
+      "read_start_ns": 34626813982300,
+      "read_end_ns": 34626835849200,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 18,
+      "producer_phase": "off",
+      "read_start_ns": 34626869371400,
+      "read_end_ns": 34626891242900,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 19,
+      "producer_phase": "on",
+      "read_start_ns": 34627072043100,
+      "read_end_ns": 34627092563900,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 19,
+      "producer_phase": "off",
+      "read_start_ns": 34627154818000,
+      "read_end_ns": 34627175867800,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 19,
+      "producer_phase": "off",
+      "read_start_ns": 34627181633700,
+      "read_end_ns": 34627203769400,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 20,
+      "producer_phase": "on",
+      "read_start_ns": 34627313616400,
+      "read_end_ns": 34627335679400,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 20,
+      "producer_phase": "off",
+      "read_start_ns": 34627341367400,
+      "read_end_ns": 34627363973600,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 21,
+      "producer_phase": "on",
+      "read_start_ns": 34627558913500,
+      "read_end_ns": 34627578538000,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 21,
+      "producer_phase": "on",
+      "read_start_ns": 34627584437900,
+      "read_end_ns": 34627606457800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 21,
+      "producer_phase": "off",
+      "read_start_ns": 34627612135700,
+      "read_end_ns": 34627634426300,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 22,
+      "producer_phase": "on",
+      "read_start_ns": 34627813517000,
+      "read_end_ns": 34627835828000,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 22,
+      "producer_phase": "off",
+      "read_start_ns": 34627868000300,
+      "read_end_ns": 34627884428000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 23,
+      "producer_phase": "on",
+      "read_start_ns": 34628059069700,
+      "read_end_ns": 34628078592200,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 23,
+      "producer_phase": "on",
+      "read_start_ns": 34628084254500,
+      "read_end_ns": 34628106808600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 23,
+      "producer_phase": "off",
+      "read_start_ns": 34628174725500,
+      "read_end_ns": 34628196738700,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 24,
+      "producer_phase": "on",
+      "read_start_ns": 34628313399300,
+      "read_end_ns": 34628336887800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 24,
+      "producer_phase": "off",
+      "read_start_ns": 34628341114600,
+      "read_end_ns": 34628363484100,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 25,
+      "producer_phase": "on",
+      "read_start_ns": 34628561727400,
+      "read_end_ns": 34628578532200,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 25,
+      "producer_phase": "on",
+      "read_start_ns": 34628584299700,
+      "read_end_ns": 34628606574100,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 25,
+      "producer_phase": "off",
+      "read_start_ns": 34628611972200,
+      "read_end_ns": 34628634275600,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 26,
+      "producer_phase": "on",
+      "read_start_ns": 34628813383000,
+      "read_end_ns": 34628835584000,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 26,
+      "producer_phase": "off",
+      "read_start_ns": 34628869065700,
+      "read_end_ns": 34628890875600,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 26,
+      "producer_phase": "off",
+      "read_start_ns": 34628892199400,
+      "read_end_ns": 34628911874500,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 27,
+      "producer_phase": "on",
+      "read_start_ns": 34629058986000,
+      "read_end_ns": 34629078545600,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 27,
+      "producer_phase": "on",
+      "read_start_ns": 34629084262500,
+      "read_end_ns": 34629106495800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 27,
+      "producer_phase": "off",
+      "read_start_ns": 34629174597600,
+      "read_end_ns": 34629196785000,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 28,
+      "producer_phase": "on",
+      "read_start_ns": 34629313546700,
+      "read_end_ns": 34629335478800,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 28,
+      "producer_phase": "off",
+      "read_start_ns": 34629336356600,
+      "read_end_ns": 34629356214300,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 29,
+      "producer_phase": "on",
+      "read_start_ns": 34629565976100,
+      "read_end_ns": 34629578518700,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 29,
+      "producer_phase": "on",
+      "read_start_ns": 34629583994600,
+      "read_end_ns": 34629606294400,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 29,
+      "producer_phase": "off",
+      "read_start_ns": 34629618864600,
+      "read_end_ns": 34629641094300,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 30,
+      "producer_phase": "on",
+      "read_start_ns": 34629813413900,
+      "read_end_ns": 34629836708400,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 30,
+      "producer_phase": "off",
+      "read_start_ns": 34629869124100,
+      "read_end_ns": 34629891150100,
+      "color": "white",
+      "white_reference": true
+    },
+    {
+      "tile_index": 31,
+      "producer_phase": "on",
+      "read_start_ns": 34630063240700,
+      "read_end_ns": 34630086595300,
+      "color": "black",
+      "white_reference": true
+    },
+    {
+      "tile_index": 31,
+      "producer_phase": "off",
+      "read_start_ns": 34630163119600,
+      "read_end_ns": 34630182596300,
+      "color": "white",
+      "white_reference": true
+    }
+  ],
+  "raw_frame_files_retained": 0,
+  "physical_panel_presentation_proven": false
+}

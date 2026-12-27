@@ -1,0 +1,46 @@
+name: Linux G2 accessibility fixture
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux-g2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Install isolated desktop fixture dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      - run: cargo fetch --locked
+      - run: cargo test --test g2_controls --locked --offline
+      - run: cargo build --release --all-features --locked --offline
+      - name: Observe real GTK controls in dedicated session
+        run: dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 python3 tools/g2_linux_fixture.py --binary target/release/opendive --out g2-linux-evidence
+      - name: Verify native fixture invocation and stale-selector denial
+        shell: bash
+        run: |
+          mkdir -p g2-linux-evidence
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 cargo test --lib --locked --offline native_fixture_invocation -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-invocation.txt
+      - name: Run 150 independently verified native multi-control trials
+        shell: bash
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi.txt
+      - name: Compare independent oracle verification without redundant AT-SPI text readback
+        shell: bash
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 OPENDIVE_G2_ORACLE_ONLY=1 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi-oracle.txt
+      - name: Compare retained text interfaces with fresh identity validation
+        shell: bash
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a env NO_AT_BRIDGE=0 OPENDIVE_G2_PREPARED=1 cargo test --lib --locked --offline native_multi_control_fixture -- --ignored --nocapture 2>&1 | tee g2-linux-evidence/native-multi-prepared.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-linux-evidence
+          path: g2-linux-evidence

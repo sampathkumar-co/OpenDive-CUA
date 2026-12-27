@@ -1,0 +1,208 @@
+{
+  "runtime_revision": "6ef8b96434fa8d0ac4a48e4d28d9b74f5c203d30",
+  "base_product_preview": "bc149239b332b0f9a3eabf8cb8ad43bd3110daf1",
+  "integrated_windows_executable_sha256": "e4d34bf99314828011e4bebd62c5687e6ef2143d08f3c42dabac65e26e532b2f",
+  "original_pilot_score": "3/12",
+  "fresh_pilot_started": false,
+  "balanced_campaign_started": false,
+  "qualification": false,
+  "live_trials": {
+    "integrated-character-map": {
+      "harness_verified": true,
+      "elapsed_ms": 10183.201,
+      "model_attempts": 2,
+      "input_tokens": 879,
+      "output_tokens": 23,
+      "provider_latency_ms": [
+        4618.255,
+        3799.044
+      ],
+      "statuses": [
+        "fully_verified"
+      ],
+      "phase_calls": [
+        2
+      ],
+      "diagnostics": []
+    },
+    "integrated-udp": {
+      "harness_verified": true,
+      "elapsed_ms": 6425.524,
+      "model_attempts": 2,
+      "input_tokens": 1429,
+      "output_tokens": 26,
+      "provider_latency_ms": [
+        2702.205,
+        1286.746
+      ],
+      "statuses": [
+        "fully_verified"
+      ],
+      "phase_calls": [
+        2
+      ],
+      "diagnostics": []
+    },
+    "integrated-dew-point": {
+      "harness_verified": false,
+      "elapsed_ms": 7849.108,
+      "model_attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "provider_latency_ms": [],
+      "statuses": [
+        "blocked"
+      ],
+      "phase_calls": [
+        1
+      ],
+      "diagnostics": [
+        "'Error: planning endpoint returned HTTP 503'"
+      ]
+    },
+    "integrated-dew-point-retest": {
+      "harness_verified": false,
+      "elapsed_ms": 21484.087,
+      "model_attempts": 5,
+      "input_tokens": 4213,
+      "output_tokens": 407,
+      "provider_latency_ms": [
+        3494.45,
+        3865.572,
+        3917.742,
+        1414.256,
+        4893.543
+      ],
+      "statuses": [
+        "blocked"
+      ],
+      "phase_calls": [
+        5
+      ],
+      "diagnostics": [
+        "'Error: public research objective stopped'",
+        "''",
+        "'Caused by:'",
+        "'invalid structured planning reply: unknown field ` evidence_id`, expected one of `request_excerpt`, `answer_excerpt`, `source_excerpt`, `evidence_id` at line 1 column 466'"
+      ]
+    },
+    "integrated-learn": {
+      "harness_verified": false,
+      "elapsed_ms": 20726.226,
+      "model_attempts": 3,
+      "input_tokens": 2046,
+      "output_tokens": 108,
+      "provider_latency_ms": [
+        5178.152,
+        5524.253,
+        5453.911
+      ],
+      "statuses": [
+        "fully_verified",
+        "fully_verified"
+      ],
+      "phase_calls": [
+        3,
+        0
+      ],
+      "diagnostics": []
+    }
+  },
+  "personal_charges_usd": 0,
+  "new_kaggle_credit_used_usd": 0,
+  "prior_archived_live_kaggle_credit_usd": 0.0192163,
+  "ci": [
+    {
+      "conclusion": "success",
+      "databaseId": 50802281180,
+      "name": "Linux G1 evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802281180"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802280970,
+      "name": "Gate checker",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802280970"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802280976,
+      "name": "Linux G2 accessibility fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802280976"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802280936,
+      "name": "Windows G1 AppContainer evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802280936"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802280995,
+      "name": "G3 local browser and API fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802280995"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802280938,
+      "name": "Rust verification",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802280938"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50802281004,
+      "name": "Windows G2 native UIA fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50802281004"
+    }
+  ],
+  "workbench": {
+    "cases": 12,
+    "passed": 12,
+    "verified": [
+      "declined Gemini consent creates no voice session",
+      "voice transcript fills draft without starting execution",
+      "Windows scope was selected from a consented broker inventory",
+      "synthetic transcript reached the production objective broker and navigation denial stopped it",
+      "paused consent, approved execution and stored skill",
+      "verified new local binding",
+      "live skill library, inspect and consented deletion",
+      "cooperative cancellation while awaiting consent",
+      "final voice stop cancels the actual broker during consent",
+      "history persists only result metadata",
+      "Windows Credential Manager round trip and deletion",
+      "perception configuration from production runtime"
+    ],
+    "verified_timings": [
+      {
+        "submission_to_verified_ms": 339.633
+      },
+      {
+        "submission_to_verified_ms": 297.354
+      }
+    ],
+    "qualification": false
+  },
+  "graph": {
+    "cases": 5,
+    "passed": 5,
+    "outside_requests": 0,
+    "session_isolation": true,
+    "qualification": false
+  },
+  "checkpoint": {
+    "cases": 8,
+    "passed": 8,
+    "observed_mutations": 1,
+    "outside_requests": 0,
+    "qualification": false
+  },
+  "archived_files": 132,
+  "archive_sha256": "993894b52be9c11b23e350fc2c71bd6eae52b95ddb0cd63cb7fbf7f7b7ef2d67"
+}

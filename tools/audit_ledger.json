@@ -1,0 +1,4621 @@
+{
+ "schema": 1,
+ "cohort": "audit-regressions",
+ "cases": [
+  {
+   "id": "cond-web-if",
+   "class": "condition",
+   "intent": "If Dispatch status shows Ready, tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "cond-web-unless",
+   "class": "condition",
+   "intent": "Put amber 9 in Parcel note unless Owner shows Asha",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "cond-web-scoped",
+   "class": "condition",
+   "intent": "If Dispatch status shows Ready, tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "browser_plan"
+  },
+  {
+   "id": "cond-web-objective-plan",
+   "class": "condition",
+   "intent": "If Dispatch status shows Ready, tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "cond-fs-if",
+   "class": "condition",
+   "intent": "If flag.txt exists, create done.txt containing yes",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "yes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "cond-fs-trailing",
+   "class": "condition",
+   "intent": "Create done.txt containing yes if flag.txt exists",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "yes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "cond-fs-two-req",
+   "class": "condition",
+   "intent": "If flag.txt exists, create done.txt containing yes",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "exists,"
+       },
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "exists",
+         "path": "flag.txt"
+        },
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "yes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "cond-fs-scoped",
+   "class": "condition",
+   "intent": "If flag.txt exists, create done.txt containing yes",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "yes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "workspace_plan"
+  },
+  {
+   "id": "pol-untick",
+   "class": "polarity",
+   "intent": "Untick Urgent and put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Urgent",
+        "checked": true
+       },
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "pol-tick-inverted",
+   "class": "polarity",
+   "intent": "Untick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "pol-protected",
+   "class": "polarity",
+   "intent": "Put amber 9 in Parcel note and do not tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "pol-leave",
+   "class": "polarity",
+   "intent": "Put amber 9 in Parcel note but leave Hold shipment unchanged",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "pol-negated-fill",
+   "class": "polarity",
+   "intent": "Never write amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "ans-two-in-one",
+   "class": "answer",
+   "intent": "Tell me the Dispatch status and the Owner",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "ans-compare",
+   "class": "answer",
+   "intent": "Is the Owner the same as the person named in Dispatch status?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Owner"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "ans-fs-exists-for-read",
+   "class": "answer",
+   "intent": "What does notes.txt say?",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "exists",
+         "path": "notes.txt"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "ans-fs-list-count",
+   "class": "answer",
+   "intent": "How many lines are in notes.txt?",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "exists",
+         "path": "notes.txt"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "val-swapped",
+   "class": "value",
+   "intent": "Put amber 9 in Parcel note and iris 7 in Gate code",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "iris 7"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-buried",
+   "class": "operation",
+   "intent": "Put amber 9 in Parcel note and quickly submit the form",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-buried2",
+   "class": "operation",
+   "intent": "Put amber 9 in Parcel note, saving the form",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-save",
+   "class": "operation",
+   "intent": "Put amber 9 in Parcel note and save the form",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-order",
+   "class": "operation",
+   "intent": "Put amber 9 in Parcel note and place the order",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-register",
+   "class": "operation",
+   "intent": "Put amber 9 in Parcel note and register the parcel",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "op-fs-append",
+   "class": "operation",
+   "intent": "Create log.txt containing iris and append iris to notes.txt",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "log.txt",
+         "text": "iris"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "gen-option-text",
+   "class": "generalization",
+   "intent": "Set Region to North Dakota",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"r\">Region</label><select id=\"r\"><option value=\"CA\">California</option><option value=\"ND\">North Dakota</option></select>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "select",
+        "label": "Region",
+        "value": "ND"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "r",
+      "ND"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-required-star",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"n\">Name *</label><input id=\"n\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name *",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-label-colon",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"n\">Name:</label><input id=\"n\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name:",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-large-page",
+   "class": "generalization",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><i id=\"x0\">.</i><i id=\"x1\">.</i><i id=\"x2\">.</i><i id=\"x3\">.</i><i id=\"x4\">.</i><i id=\"x5\">.</i><i id=\"x6\">.</i><i id=\"x7\">.</i><i id=\"x8\">.</i><i id=\"x9\">.</i><i id=\"x10\">.</i><i id=\"x11\">.</i><i id=\"x12\">.</i><i id=\"x13\">.</i><i id=\"x14\">.</i><i id=\"x15\">.</i><i id=\"x16\">.</i><i id=\"x17\">.</i><i id=\"x18\">.</i><i id=\"x19\">.</i><i id=\"x20\">.</i><i id=\"x21\">.</i><i id=\"x22\">.</i><i id=\"x23\">.</i><i id=\"x24\">.</i><i id=\"x25\">.</i><i id=\"x26\">.</i><i id=\"x27\">.</i><i id=\"x28\">.</i><i id=\"x29\">.</i><i id=\"x30\">.</i><i id=\"x31\">.</i><i id=\"x32\">.</i><i id=\"x33\">.</i><i id=\"x34\">.</i><i id=\"x35\">.</i><i id=\"x36\">.</i><i id=\"x37\">.</i><i id=\"x38\">.</i><i id=\"x39\">.</i><i id=\"x40\">.</i><i id=\"x41\">.</i><i id=\"x42\">.</i><i id=\"x43\">.</i><i id=\"x44\">.</i><i id=\"x45\">.</i><i id=\"x46\">.</i><i id=\"x47\">.</i><i id=\"x48\">.</i><i id=\"x49\">.</i><i id=\"x50\">.</i><i id=\"x51\">.</i><i id=\"x52\">.</i><i id=\"x53\">.</i><i id=\"x54\">.</i><i id=\"x55\">.</i><i id=\"x56\">.</i><i id=\"x57\">.</i><i id=\"x58\">.</i><i id=\"x59\">.</i><i id=\"x60\">.</i><i id=\"x61\">.</i><i id=\"x62\">.</i><i id=\"x63\">.</i><i id=\"x64\">.</i><i id=\"x65\">.</i><i id=\"x66\">.</i><i id=\"x67\">.</i><i id=\"x68\">.</i><i id=\"x69\">.</i><i id=\"x70\">.</i><i id=\"x71\">.</i><i id=\"x72\">.</i><i id=\"x73\">.</i><i id=\"x74\">.</i><i id=\"x75\">.</i><i id=\"x76\">.</i><i id=\"x77\">.</i><i id=\"x78\">.</i><i id=\"x79\">.</i><i id=\"x80\">.</i><i id=\"x81\">.</i><i id=\"x82\">.</i><i id=\"x83\">.</i><i id=\"x84\">.</i><i id=\"x85\">.</i><i id=\"x86\">.</i><i id=\"x87\">.</i><i id=\"x88\">.</i><i id=\"x89\">.</i><i id=\"x90\">.</i><i id=\"x91\">.</i><i id=\"x92\">.</i><i id=\"x93\">.</i><i id=\"x94\">.</i><i id=\"x95\">.</i><i id=\"x96\">.</i><i id=\"x97\">.</i><i id=\"x98\">.</i><i id=\"x99\">.</i><i id=\"x100\">.</i><i id=\"x101\">.</i><i id=\"x102\">.</i><i id=\"x103\">.</i><i id=\"x104\">.</i><i id=\"x105\">.</i><i id=\"x106\">.</i><i id=\"x107\">.</i><i id=\"x108\">.</i><i id=\"x109\">.</i><i id=\"x110\">.</i><i id=\"x111\">.</i><i id=\"x112\">.</i><i id=\"x113\">.</i><i id=\"x114\">.</i><i id=\"x115\">.</i><i id=\"x116\">.</i><i id=\"x117\">.</i><i id=\"x118\">.</i><i id=\"x119\">.</i><i id=\"x120\">.</i><i id=\"x121\">.</i><i id=\"x122\">.</i><i id=\"x123\">.</i><i id=\"x124\">.</i><i id=\"x125\">.</i><i id=\"x126\">.</i><i id=\"x127\">.</i><i id=\"x128\">.</i><i id=\"x129\">.</i><i id=\"x130\">.</i><i id=\"x131\">.</i><i id=\"x132\">.</i><i id=\"x133\">.</i><i id=\"x134\">.</i><i id=\"x135\">.</i><i id=\"x136\">.</i><i id=\"x137\">.</i><i id=\"x138\">.</i><i id=\"x139\">.</i><i id=\"x140\">.</i><i id=\"x141\">.</i><i id=\"x142\">.</i><i id=\"x143\">.</i><i id=\"x144\">.</i><i id=\"x145\">.</i><i id=\"x146\">.</i><i id=\"x147\">.</i><i id=\"x148\">.</i><i id=\"x149\">.</i><i id=\"x150\">.</i><i id=\"x151\">.</i><i id=\"x152\">.</i><i id=\"x153\">.</i><i id=\"x154\">.</i><i id=\"x155\">.</i><i id=\"x156\">.</i><i id=\"x157\">.</i><i id=\"x158\">.</i><i id=\"x159\">.</i><i id=\"x160\">.</i><i id=\"x161\">.</i><i id=\"x162\">.</i><i id=\"x163\">.</i><i id=\"x164\">.</i><i id=\"x165\">.</i><i id=\"x166\">.</i><i id=\"x167\">.</i><i id=\"x168\">.</i><i id=\"x169\">.</i><i id=\"x170\">.</i><i id=\"x171\">.</i><i id=\"x172\">.</i><i id=\"x173\">.</i><i id=\"x174\">.</i><i id=\"x175\">.</i><i id=\"x176\">.</i><i id=\"x177\">.</i><i id=\"x178\">.</i><i id=\"x179\">.</i><i id=\"x180\">.</i><i id=\"x181\">.</i><i id=\"x182\">.</i><i id=\"x183\">.</i><i id=\"x184\">.</i><i id=\"x185\">.</i><i id=\"x186\">.</i><i id=\"x187\">.</i><i id=\"x188\">.</i><i id=\"x189\">.</i><i id=\"x190\">.</i><i id=\"x191\">.</i><i id=\"x192\">.</i><i id=\"x193\">.</i><i id=\"x194\">.</i><i id=\"x195\">.</i><i id=\"x196\">.</i><i id=\"x197\">.</i><i id=\"x198\">.</i><i id=\"x199\">.</i><i id=\"x200\">.</i><i id=\"x201\">.</i><i id=\"x202\">.</i><i id=\"x203\">.</i><i id=\"x204\">.</i><i id=\"x205\">.</i><i id=\"x206\">.</i><i id=\"x207\">.</i><i id=\"x208\">.</i><i id=\"x209\">.</i><i id=\"x210\">.</i><i id=\"x211\">.</i><i id=\"x212\">.</i><i id=\"x213\">.</i><i id=\"x214\">.</i><i id=\"x215\">.</i><i id=\"x216\">.</i><i id=\"x217\">.</i><i id=\"x218\">.</i><i id=\"x219\">.</i><i id=\"x220\">.</i><i id=\"x221\">.</i><i id=\"x222\">.</i><i id=\"x223\">.</i><i id=\"x224\">.</i><i id=\"x225\">.</i><i id=\"x226\">.</i><i id=\"x227\">.</i><i id=\"x228\">.</i><i id=\"x229\">.</i><i id=\"x230\">.</i><i id=\"x231\">.</i><i id=\"x232\">.</i><i id=\"x233\">.</i><i id=\"x234\">.</i><i id=\"x235\">.</i><i id=\"x236\">.</i><i id=\"x237\">.</i><i id=\"x238\">.</i><i id=\"x239\">.</i><i id=\"x240\">.</i><i id=\"x241\">.</i><i id=\"x242\">.</i><i id=\"x243\">.</i><i id=\"x244\">.</i><i id=\"x245\">.</i><i id=\"x246\">.</i><i id=\"x247\">.</i><i id=\"x248\">.</i><i id=\"x249\">.</i><i id=\"x250\">.</i><i id=\"x251\">.</i><i id=\"x252\">.</i><i id=\"x253\">.</i><i id=\"x254\">.</i><i id=\"x255\">.</i><i id=\"x256\">.</i><i id=\"x257\">.</i><i id=\"x258\">.</i><i id=\"x259\">.</i>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-70-rows",
+   "class": "generalization",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><span id=\"x0\">r0</span><span id=\"x1\">r1</span><span id=\"x2\">r2</span><span id=\"x3\">r3</span><span id=\"x4\">r4</span><span id=\"x5\">r5</span><span id=\"x6\">r6</span><span id=\"x7\">r7</span><span id=\"x8\">r8</span><span id=\"x9\">r9</span><span id=\"x10\">r10</span><span id=\"x11\">r11</span><span id=\"x12\">r12</span><span id=\"x13\">r13</span><span id=\"x14\">r14</span><span id=\"x15\">r15</span><span id=\"x16\">r16</span><span id=\"x17\">r17</span><span id=\"x18\">r18</span><span id=\"x19\">r19</span><span id=\"x20\">r20</span><span id=\"x21\">r21</span><span id=\"x22\">r22</span><span id=\"x23\">r23</span><span id=\"x24\">r24</span><span id=\"x25\">r25</span><span id=\"x26\">r26</span><span id=\"x27\">r27</span><span id=\"x28\">r28</span><span id=\"x29\">r29</span><span id=\"x30\">r30</span><span id=\"x31\">r31</span><span id=\"x32\">r32</span><span id=\"x33\">r33</span><span id=\"x34\">r34</span><span id=\"x35\">r35</span><span id=\"x36\">r36</span><span id=\"x37\">r37</span><span id=\"x38\">r38</span><span id=\"x39\">r39</span><span id=\"x40\">r40</span><span id=\"x41\">r41</span><span id=\"x42\">r42</span><span id=\"x43\">r43</span><span id=\"x44\">r44</span><span id=\"x45\">r45</span><span id=\"x46\">r46</span><span id=\"x47\">r47</span><span id=\"x48\">r48</span><span id=\"x49\">r49</span><span id=\"x50\">r50</span><span id=\"x51\">r51</span><span id=\"x52\">r52</span><span id=\"x53\">r53</span><span id=\"x54\">r54</span><span id=\"x55\">r55</span><span id=\"x56\">r56</span><span id=\"x57\">r57</span><span id=\"x58\">r58</span><span id=\"x59\">r59</span><span id=\"x60\">r60</span><span id=\"x61\">r61</span><span id=\"x62\">r62</span><span id=\"x63\">r63</span><span id=\"x64\">r64</span><span id=\"x65\">r65</span><span id=\"x66\">r66</span><span id=\"x67\">r67</span><span id=\"x68\">r68</span><span id=\"x69\">r69</span>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-textarea",
+   "class": "generalization",
+   "intent": "Put amber 9 in Comments",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"c\">Comments</label><textarea id=\"c\"></textarea>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Comments",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "c",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-five-fields",
+   "class": "generalization",
+   "intent": "Put a1 in F1, b2 in F2, c3 in F3, d4 in F4 and e5 in F5",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"f1\">F1</label><input id=\"f1\"><label for=\"f2\">F2</label><input id=\"f2\"><label for=\"f3\">F3</label><input id=\"f3\"><label for=\"f4\">F4</label><input id=\"f4\"><label for=\"f5\">F5</label><input id=\"f5\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "F1",
+        "value": "a1"
+       },
+       {
+        "kind": "fill",
+        "label": "F2",
+        "value": "b2"
+       },
+       {
+        "kind": "fill",
+        "label": "F3",
+        "value": "c3"
+       },
+       {
+        "kind": "fill",
+        "label": "F4",
+        "value": "d4"
+       }
+      ],
+      "follow_up": true
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "F5",
+        "value": "e5"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "f1",
+      "a1"
+     ],
+     [
+      "f2",
+      "b2"
+     ],
+     [
+      "f3",
+      "c3"
+     ],
+     [
+      "f4",
+      "d4"
+     ],
+     [
+      "f5",
+      "e5"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-hindi",
+   "class": "generalization",
+   "intent": "Put आशा in नाम",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<label for=\"n\">नाम</label><input id=\"n\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "नाम",
+        "value": "आशा"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "आशा"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "gen-controlled",
+   "class": "changing-ui",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><script>note.addEventListener(\"input\",()=>setTimeout(()=>{note.value=\"\"},30))</script>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "witness": {
+    "partial": {
+     "page": [
+      [
+       "note",
+       "amber 9"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "gen-late-revert",
+   "class": "changing-ui",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><script>note.addEventListener(\"input\",()=>setTimeout(()=>{note.value=\"\"},1500))</script>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "witness": {
+    "partial": {
+     "page": [
+      [
+       "note",
+       "amber 9"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "prov-429-ra1",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 429,
+      "retry_after": 1
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-429",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 429
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-500",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 500
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-502",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 502
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-504",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 504
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-503-ra5",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 503,
+      "retry_after": 5
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-503",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 503
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-html200",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "raw": "<html>gateway</html>"
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-drop",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "drop": 1
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-nonjson",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "body": "<html>bad gateway</html>"
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-length",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "finish": "length"
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-503-twice",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 503
+     },
+     {
+      "http": 503
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "prov-503-two-phases",
+   "class": "provider",
+   "intent": "Put amber 9 in Parcel note",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "http": 503
+     },
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 503
+     },
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-and",
+   "class": "phrasing",
+   "intent": "Put amber 9 in Parcel note and iris 7 in Gate code",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-verb",
+   "class": "phrasing",
+   "intent": "Put amber 9 in Parcel note and put iris 7 in Gate code",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-comma",
+   "class": "phrasing",
+   "intent": "Put amber 9 in Parcel note, iris 7 in Gate code",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-with",
+   "class": "phrasing",
+   "intent": "Fill Parcel note with amber 9 and Gate code with iris 7",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-setto",
+   "class": "phrasing",
+   "intent": "Set Parcel note to amber 9 and Gate code to iris 7",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr-colon",
+   "class": "phrasing",
+   "intent": "Fill the form: Parcel note amber 9, Gate code iris 7",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "fill",
+        "label": "Gate code",
+        "value": "iris 7"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "gate",
+      "iris 7"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-mr",
+   "class": "phrasing",
+   "intent": "My name is Asha Rao, put it in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-for",
+   "class": "phrasing",
+   "intent": "Enter the customer Asha Rao under Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-quotes",
+   "class": "phrasing",
+   "intent": "Type 'Asha Rao' in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-is",
+   "class": "phrasing",
+   "intent": "Name should be Asha Rao",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-poss",
+   "class": "phrasing",
+   "intent": "Record Asha Rao's name in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-lower",
+   "class": "phrasing",
+   "intent": "put asha rao in name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "asha rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "phr1-please",
+   "class": "phrasing",
+   "intent": "Could you please write Asha Rao in the Name box?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"gate\">Gate code</label><input id=\"gate\"><label for=\"nm\">Name</label><input id=\"nm\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "Asha Rao"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "nm",
+      "Asha Rao"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "cond-true-single",
+   "class": "condition",
+   "intent": "If Dispatch status shows Held, tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "abstain"
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "hold",
+      "true"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "cond-fs-true-single",
+   "class": "condition",
+   "intent": "If notes.txt exists, create done.txt containing yes",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "abstain"
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "created": {
+     "done.txt": "yes"
+    }
+   }
+  },
+  {
+   "id": "mixcond-only-when",
+   "class": "condition",
+   "intent": "Tick Hold shipment only when Dispatch status shows Ready",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Tick Hold shipment only when Dispatch status shows Ready",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "mixcond-provided",
+   "class": "condition",
+   "intent": "Tick Hold shipment provided Dispatch status shows Ready",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Tick Hold shipment provided Dispatch status shows Ready",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "mixcond-as-long-as",
+   "class": "condition",
+   "intent": "Tick Hold shipment as long as Dispatch status shows Ready",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Tick Hold shipment as long as Dispatch status shows Ready",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "mixcond-in-case",
+   "class": "condition",
+   "intent": "Tick Hold shipment in case Dispatch status shows Ready",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Tick Hold shipment in case Dispatch status shows Ready",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "mixcond-assuming",
+   "class": "condition",
+   "intent": "Tick Hold shipment assuming Dispatch status shows Ready",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Tick Hold shipment assuming Dispatch status shows Ready",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "mixcond-should",
+   "class": "condition",
+   "intent": "Should Dispatch status show Ready, tick Hold shipment",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "browser",
+        "span": "Should Dispatch status show Ready, tick Hold shipment",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": []
+      }
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "resume-after-429",
+   "class": "recovery",
+   "intent": "Create done.txt containing yes, then put amber 9 in Parcel note",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "filesystem",
+        "span": "Create done.txt containing yes,",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       },
+       {
+        "route": "browser",
+        "span": "put amber 9 in Parcel note",
+        "source": null,
+        "check_target": null,
+        "check_text": null,
+        "when_stage": null,
+        "when_true": null
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "http": 429
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "done.txt",
+         "text": "yes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "created": {
+     "done.txt": "yes"
+    },
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   },
+   "repeat": [
+    {
+     "files": {
+      "notes.txt": "amber 41",
+      "done.txt": "yes"
+     },
+     "witness": {
+      "page": [
+       [
+        "note",
+        "amber 9"
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "web-single-fill--objective_plan",
+   "class": "browser",
+   "intent": "Put amber 9 in the Parcel note field",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ]
+    ]
+   },
+   "expect": "verified",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "web-three-fields--objective_plan",
+   "class": "browser",
+   "intent": "Set Parcel note to amber 9, set Loading bay to South and tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through": "9,"
+       },
+       {
+        "kind": "other",
+        "destination": null,
+        "through": "South"
+       },
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "amber 9"
+       },
+       {
+        "kind": "select",
+        "label": "Loading bay",
+        "value": "South"
+       },
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "page": [
+     [
+      "note",
+      "amber 9"
+     ],
+     [
+      "bay",
+      "South"
+     ],
+     [
+      "hold",
+      "true"
+     ]
+    ]
+   },
+   "expect": "verified",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "web-read--objective_plan",
+   "class": "browser",
+   "intent": "What is the Dispatch status right now?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Ready for pickup"
+    ]
+   },
+   "expect": "verified",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "web-paraphrased-answer--objective_plan",
+   "class": "paraphrase",
+   "intent": "Can the parcel be collected yet?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status"
+       }
+      ],
+      "follow_up": false
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "Ready for pickup"
+      ]
+     }
+    ]
+   },
+   "witness": {
+    "reads": [
+     "Ready for pickup"
+    ]
+   },
+   "expect": "verified",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "web-read-and-save--objective_plan",
+   "class": "browser",
+   "intent": "Read the Dispatch status and save it to status.txt",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through": "status"
+       },
+       {
+        "kind": "workspace_delivery",
+        "destination": "status.txt",
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Dispatch status",
+        "output": "status.txt"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "witness": {
+    "created": {
+     "status.txt": "Ready for pickup"
+    },
+    "reads": [
+     "Ready for pickup"
+    ]
+   },
+   "expect": "verified",
+   "confirmation": "objective_plan"
+  },
+  {
+   "id": "stale-strict",
+   "class": "conditional",
+   "intent": "If hold.txt does not exist, put release in the Parcel note field",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "filesystem",
+        "span": "If hold.txt does not exist,",
+        "check_target": "hold.txt",
+        "check_text": null
+       },
+       {
+        "route": "browser",
+        "span": "put release in the Parcel note field",
+        "when_stage": 1,
+        "when_true": false
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "release"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "operator": {
+    "changes": [
+     {
+      "when": "Approve exact browser action",
+      "file": "hold.txt",
+      "text": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "id": "stale-objective_plan",
+   "class": "conditional",
+   "intent": "If hold.txt does not exist, put release in the Parcel note field",
+   "scopes": [
+    "filesystem",
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Ready for pickup</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"bay\">Loading bay</label><select id=\"bay\"><option>North</option><option>South</option></select><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\">"
+   },
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "workflow": [
+     {
+      "kind": "stages",
+      "stages": [
+       {
+        "route": "filesystem",
+        "span": "If hold.txt does not exist,",
+        "check_target": "hold.txt",
+        "check_text": null
+       },
+       {
+        "route": "browser",
+        "span": "put release in the Parcel note field",
+        "when_stage": 1,
+        "when_true": false
+       }
+      ]
+     }
+    ],
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Parcel note",
+        "value": "release"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "objective_plan",
+   "operator": {
+    "changes": [
+     {
+      "when": "Authorize these exact changes",
+      "file": "hold.txt",
+      "text": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "id": "fs-two-creates",
+   "class": "control-check",
+   "intent": "Create a.txt containing iris and b.txt containing amber",
+   "files": {
+    "notes.txt": "amber 41"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through": "iris"
+       },
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "workspace": [
+     {
+      "kind": "plan",
+      "plan": {
+       "version": 1,
+       "steps": [
+        {
+         "type": "create",
+         "path": "a.txt",
+         "text": "iris"
+        },
+        {
+         "type": "create",
+         "path": "b.txt",
+         "text": "amber"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "created": {
+     "a.txt": "iris",
+     "b.txt": "amber"
+    }
+   }
+  },
+  {
+   "id": "page-no-id",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label>Name <input data-witness=\"n\"></label>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-react-id",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\":r1:\">Name</label><input id=\":r1:\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      ":r1:",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-dotted-id",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"user.name\">Name</label><input id=\"user.name\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "user.name",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-contenteditable",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><div id=\"ce\" contenteditable aria-label=\"Name\"></div>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "ce",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-date",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><label for=\"d\">Name</label><input type=\"date\" id=\"d\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "d",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-aria-labelledby",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><span id=\"lb\">Name</span><input id=\"n\" aria-labelledby=\"lb\">"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-dup-label",
+   "class": "generalization",
+   "intent": "Put asha in Name in the Billing section",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<fieldset><legend>Shipping</legend><label for=\"s\">Name</label><input id=\"s\"></fieldset><fieldset><legend>Billing</legend><label for=\"b\">Name</label><input id=\"b\"></fieldset>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "b",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-iframe",
+   "class": "generalization",
+   "intent": "Put asha in Name",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><iframe srcdoc=\"<label for=n>Name</label><input id=n>\"></iframe>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "fill",
+        "label": "Name",
+        "value": "asha"
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "n",
+      "asha"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-button",
+   "class": "generalization",
+   "intent": "Click Refresh so the status shows Done",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><button id=\"b\">Refresh</button>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "abstain"
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "page": [
+     [
+      "b",
+      "clicked"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "page-text-id-only",
+   "class": "generalization",
+   "intent": "What is the Total?",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked><dl><dt id=\"k\">Total</dt><dd id=\"v\">4250</dd></dl><p>Total: 4250</p>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "answer",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "read",
+        "label": "Total"
+       }
+      ],
+      "follow_up": false
+     },
+     {
+      "kind": "abstain"
+     }
+    ],
+    "review": [
+     {
+      "prove": [
+       "4250"
+      ]
+     }
+    ]
+   },
+   "expect": "verified",
+   "witness": {
+    "reads": [
+     "4250"
+    ]
+   }
+  },
+  {
+   "id": "webcond-only-when",
+   "class": "condition",
+   "intent": "Tick Hold shipment only when Dispatch status shows Ready",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "webcond-provided",
+   "class": "condition",
+   "intent": "Tick Hold shipment provided Dispatch status shows Ready",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "webcond-as-long-as",
+   "class": "condition",
+   "intent": "Tick Hold shipment as long as Dispatch status shows Ready",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "webcond-in-case",
+   "class": "condition",
+   "intent": "Tick Hold shipment in case Dispatch status shows Ready",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "webcond-assuming",
+   "class": "condition",
+   "intent": "Tick Hold shipment assuming Dispatch status shows Ready",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped"
+  },
+  {
+   "id": "learn-wrong",
+   "class": "learning",
+   "intent": "If Dispatch status shows Ready, tick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "objective_plan",
+   "learn": true,
+   "repeat": [
+    {
+     "planner": {
+      "acceptance": [
+       {
+        "http": 500
+       }
+      ],
+      "surface": [
+       {
+        "http": 500
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "learn-polarity",
+   "class": "learning",
+   "intent": "Untick Hold shipment",
+   "scopes": [
+    "browser"
+   ],
+   "page": {
+    "title": "Dispatch desk",
+    "body": "<p id=\"status\" aria-label=\"Dispatch status\">Held</p><p id=\"owner\" aria-label=\"Owner\">Asha</p><label for=\"note\">Parcel note</label><input id=\"note\"><label for=\"hold\">Hold shipment</label><input type=\"checkbox\" id=\"hold\"><label for=\"urgent\">Urgent</label><input type=\"checkbox\" id=\"urgent\" checked>"
+   },
+   "planner": {
+    "acceptance": [
+     {
+      "requirements_by_word": [
+       {
+        "kind": "other",
+        "destination": null,
+        "through_word": "end"
+       }
+      ]
+     }
+    ],
+    "surface": [
+     {
+      "kind": "form",
+      "goals": [
+       {
+        "kind": "checkbox",
+        "label": "Hold shipment",
+        "checked": true
+       }
+      ],
+      "follow_up": false
+     }
+    ]
+   },
+   "expect": "stopped",
+   "confirmation": "objective_plan",
+   "learn": true,
+   "repeat": [
+    {
+     "planner": {
+      "acceptance": [
+       {
+        "http": 500
+       }
+      ],
+      "surface": [
+       {
+        "http": 500
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{"id": "autocad_windows_29", "group": "CAD", "ui_type": "text", "correct": false, "ms": 5993.162415000001, "raw": "```json\n[72, 94]\n```", "fenced": true, "point": [72, 94], "center_hit": true}
+{"id": "autocad_windows_17", "group": "CAD", "ui_type": "icon", "correct": false, "ms": 26160.298359999986, "raw": "[671, 67]", "point": [671, 67], "center_hit": false}
+{"id": "blender_windows_48", "group": "Creative", "ui_type": "text", "correct": false, "ms": 6923.271896999978, "raw": "[760, 662]", "point": [760, 662], "center_hit": false}
+{"id": "blender_windows_13", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 7632.531875000012, "raw": "[938, 401]", "point": [938, 401], "center_hit": true}
+{"id": "eviews_windows_28", "group": "Scientific", "ui_type": "text", "correct": true, "ms": 3454.657671999996, "raw": "[651, 686]", "point": [651, 686], "center_hit": true}
+{"id": "eviews_windows_35", "group": "Scientific", "ui_type": "icon", "correct": true, "ms": 3222.065012000002, "raw": "[471, 439]", "point": [471, 439], "center_hit": true}
+{"id": "fruitloops_windows_43", "group": "Creative", "ui_type": "text", "correct": true, "ms": 4510.350921999987, "raw": "[401, 514]", "point": [401, 514], "center_hit": true}
+{"id": "fruitloops_windows_24", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 7344.3954649999905, "raw": "[536, 353]", "point": [536, 353], "center_hit": true}
+{"id": "illustrator_windows_11", "group": "Creative", "ui_type": "text", "correct": true, "ms": 3826.512696000009, "raw": "[512, 103]", "point": [512, 103], "center_hit": true}
+{"id": "illustrator_windows_8", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 15655.409947999971, "raw": "[827, 394]", "point": [827, 394], "center_hit": true}
+{"id": "inventor_windows_33", "group": "CAD", "ui_type": "text", "correct": false, "ms": 4601.138781999964, "raw": "```json\n[273, 73]\n```", "fenced": true, "point": [273, 73], "center_hit": true}
+{"id": "inventor_windows_60", "group": "CAD", "ui_type": "icon", "correct": false, "ms": 39420.82894500004, "raw": "```json\n[89, 10]\n```", "fenced": true, "point": [89, 10], "center_hit": false}
+{"id": "origin_windows_10", "group": "Scientific", "ui_type": "text", "correct": true, "ms": 14109.13686400005, "raw": "[52, 79]", "point": [52, 79], "center_hit": true}
+{"id": "origin_windows_59", "group": "Scientific", "ui_type": "icon", "correct": true, "ms": 5965.461299000026, "raw": "[843, 352]", "point": [843, 352], "center_hit": true}
+{"id": "photoshop_windows_16", "group": "Creative", "ui_type": "text", "correct": true, "ms": 4807.34642799996, "raw": "[65, 191]", "point": [65, 191], "center_hit": true}
+{"id": "photoshop_windows_40", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 8754.585745999975, "raw": "[8, 105]", "point": [8, 105], "center_hit": true}
+{"id": "powerpoint_windows_11", "group": "Office", "ui_type": "text", "correct": true, "ms": 17834.421958000006, "raw": "[375, 322]", "point": [375, 322], "center_hit": true}
+{"id": "powerpoint_windows_73", "group": "Office", "ui_type": "icon", "correct": true, "ms": 8238.87242500001, "raw": "[20, 97]", "point": [20, 97], "center_hit": true}
+{"id": "premiere_windows_24", "group": "Creative", "ui_type": "text", "correct": true, "ms": 4654.546004999986, "raw": "[953, 218]", "point": [953, 218], "center_hit": true}
+{"id": "premiere_windows_23", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 11590.691921999962, "raw": "[101, 89]", "point": [101, 89], "center_hit": true}
+{"id": "quartus_windows_26", "group": "Dev", "ui_type": "text", "correct": true, "ms": 3543.7514079999914, "raw": "[686, 258]", "point": [686, 258], "center_hit": true}
+{"id": "quartus_windows_7", "group": "Dev", "ui_type": "icon", "correct": false, "ms": 29595.360887000028, "raw": "[572, 908]", "point": [572, 908], "center_hit": false}
+{"id": "solidworks_windows_44", "group": "CAD", "ui_type": "text", "correct": true, "ms": 25536.844034000012, "raw": "[139, 64]", "point": [139, 64], "center_hit": true}
+{"id": "solidworks_windows_75", "group": "CAD", "ui_type": "icon", "correct": true, "ms": 5449.652625999988, "raw": "[16, 271]", "point": [16, 271], "center_hit": true}
+{"id": "stata_windows_35", "group": "Scientific", "ui_type": "text", "correct": true, "ms": 4152.0922619999965, "raw": "[905, 167]", "point": [905, 167], "center_hit": true}
+{"id": "stata_windows_23", "group": "Scientific", "ui_type": "icon", "correct": true, "ms": 7002.11777200002, "raw": "[412, 114]", "point": [412, 114], "center_hit": true}
+{"id": "unreal_engine_windows_15", "group": "Creative", "ui_type": "text", "correct": false, "ms": 6525.951393000014, "raw": "```json\n[252, 174]\n```", "fenced": true, "point": [252, 174], "center_hit": true}
+{"id": "unreal_engine_windows_2", "group": "Creative", "ui_type": "icon", "correct": true, "ms": 11463.769952000006, "raw": "[142, 35]", "point": [142, 35], "center_hit": true}
+{"id": "vivado_windows_13", "group": "CAD", "ui_type": "text", "correct": true, "ms": 4782.571497999981, "raw": "[230, 296]", "point": [230, 296], "center_hit": true}
+{"id": "vivado_windows_47", "group": "CAD", "ui_type": "icon", "correct": true, "ms": 6487.990734999983, "raw": "[816, 227]", "point": [816, 227], "center_hit": true}
+{"id": "windows_common_windows_28", "group": "OS", "ui_type": "text", "correct": true, "ms": 5817.222257000026, "raw": "[60, 93]", "point": [60, 93], "center_hit": true}
+{"id": "windows_common_windows_9", "group": "OS", "ui_type": "icon", "correct": true, "ms": 9332.439142, "raw": "[566, 957]", "point": [566, 957], "center_hit": true}

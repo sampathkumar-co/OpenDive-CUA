@@ -1,0 +1,176 @@
+{
+  "base_runtime": "951bdbab8eec1509efa6eed15a769c8290023126",
+  "runtime": "d1f7feac784cd1cdaebce043c1577296c4fd22bd",
+  "workbench_source": "1b16ec4af23c3303493a3f2e5a9cfa74830c72fc",
+  "windows_x64_release_sha256": "0902686ddf172bbc61c78f406bcc9af1dce8d40358f1683d1467c1a8531cc868",
+  "controlled_discovery": {
+    "omission": "blocked",
+    "pause": "partially_satisfied",
+    "restarted": "fully_verified",
+    "consumed": "blocked"
+  },
+  "live": {
+    "verified": true,
+    "model": "gemini-3.5-flash-lite",
+    "elapsed_ms": 8392.769,
+    "model_calls": 3,
+    "provider_reported": {
+      "input_tokens": 1077,
+      "output_tokens": 62,
+      "total_tokens": 1139,
+      "request_body_bytes": 5640,
+      "response_body_bytes": 1975,
+      "elapsed_us": 6493633
+    },
+    "physical_property": [
+      "U+0021: Exclamation Mark"
+    ],
+    "billing": "confirmed billing-disabled free project"
+  },
+  "live_unfamiliar_variant": {
+    "application": "Steps Recorder",
+    "objective_status": "partially_satisfied",
+    "verified": false,
+    "elapsed_ms": 2402.01,
+    "activation_blocker": "application has no approved activation adapter"
+  },
+  "historical_udp": {
+    "verified": true,
+    "model_calls": 3,
+    "tokens": 1455,
+    "elapsed_ms": 11349.34549999889
+  },
+  "development_regressions": {
+    "coordinated": [
+      2,
+      2
+    ],
+    "graph": [
+      5,
+      5
+    ],
+    "graph_checkpoint": [
+      8,
+      8
+    ],
+    "workbench_result": [
+      9,
+      9
+    ],
+    "workbench_product": [
+      12,
+      12
+    ],
+    "result_audit": [
+      6,
+      6
+    ]
+  },
+  "ci": {
+    "runtime": [
+      {
+        "conclusion": "success",
+        "databaseId": 50809023974,
+        "name": "Gate checker",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809023974"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809024076,
+        "name": "Linux G2 accessibility fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809024076"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809023956,
+        "name": "Windows G1 AppContainer evidence",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809023956"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809023946,
+        "name": "Linux G1 evidence",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809023946"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809024025,
+        "name": "G3 local browser and API fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809024025"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809023951,
+        "name": "Windows G2 native UIA fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809023951"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809024058,
+        "name": "Rust verification",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809024058"
+      }
+    ],
+    "workbench_source": [
+      {
+        "conclusion": "success",
+        "databaseId": 50809683123,
+        "name": "Linux G1 evidence",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683123"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683109,
+        "name": "Windows G1 AppContainer evidence",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683109"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683065,
+        "name": "Linux G2 accessibility fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683065"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683045,
+        "name": "Gate checker",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683045"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683174,
+        "name": "G3 local browser and API fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683174"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683112,
+        "name": "Windows G2 native UIA fixture",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683112"
+      },
+      {
+        "conclusion": "success",
+        "databaseId": 50809683201,
+        "name": "Rust verification",
+        "status": "completed",
+        "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50809683201"
+      }
+    ]
+  },
+  "frozen_qualification_run": false,
+  "fresh_generalization_campaign_run": false,
+  "kaggle_allowance_used": false
+}

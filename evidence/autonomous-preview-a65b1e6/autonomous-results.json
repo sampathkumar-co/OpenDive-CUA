@@ -1,0 +1,154 @@
+{
+  "runtime": {
+    "toolchain": "1.98.1-x86_64-pc-windows-msvc",
+    "revision": "a65b1e6650b30f686695cb5627e2b2034f14c64c",
+    "sha256": "d0bace4ba60c911b7d96f4a6103a180eaa482ca499d6829938c65c5894318e08"
+  },
+  "development": {
+    "tasks": 20,
+    "positive": 16,
+    "verified": 15,
+    "expected_stops": 4,
+    "verified_stops": 4,
+    "false_completions": 0,
+    "unexpected_mutation_cases": 0,
+    "model_calls": 22,
+    "reported_tokens": 10130,
+    "replan_events": 2,
+    "model_latency_total_ms": 70409.922,
+    "browser_tool_calls": 197,
+    "verified_duration_ms": {
+      "n": 15,
+      "p50": 4105.946,
+      "p95": 7919.774
+    },
+    "verified_first_effect_ms": {
+      "n": 15,
+      "p50": 3403.762,
+      "p95": 7892.803
+    },
+    "scripted_approval_ms": {
+      "n": 15,
+      "p50": 1.151,
+      "p95": 1.821
+    }
+  },
+  "fresh_validation": {
+    "tasks": 8,
+    "positive": 6,
+    "verified": 6,
+    "expected_stops": 2,
+    "verified_stops": 2,
+    "false_completions": 0,
+    "unexpected_mutation_cases": 0,
+    "model_calls": 9,
+    "reported_tokens": 4151,
+    "replan_events": 1,
+    "model_latency_total_ms": 39734.792,
+    "browser_tool_calls": 70,
+    "verified_duration_ms": {
+      "n": 6,
+      "p50": 2862.973,
+      "p95": 10026.756
+    },
+    "verified_first_effect_ms": {
+      "n": 6,
+      "p50": 2823.839,
+      "p95": 10000.633
+    },
+    "scripted_approval_ms": {
+      "n": 6,
+      "p50": 1.153,
+      "p95": 1.626
+    }
+  },
+  "previous_preview_matched": {
+    "tasks": 6,
+    "positive": 5,
+    "verified": 3,
+    "expected_stops": 1,
+    "verified_stops": 0,
+    "false_completions": 2,
+    "unexpected_mutation_cases": 0,
+    "model_calls": 6,
+    "reported_tokens": 1799,
+    "replan_events": 0,
+    "model_latency_total_ms": 10237.907,
+    "browser_tool_calls": 25,
+    "verified_duration_ms": {
+      "n": 3,
+      "p50": 4317.449,
+      "p95": 6022.659
+    },
+    "verified_first_effect_ms": null,
+    "scripted_approval_ms": null
+  },
+  "autonomous_preview_matched": {
+    "tasks": 6,
+    "positive": 5,
+    "verified": 5,
+    "expected_stops": 1,
+    "verified_stops": 1,
+    "false_completions": 0,
+    "unexpected_mutation_cases": 0,
+    "model_calls": 7,
+    "reported_tokens": 3399,
+    "replan_events": 1,
+    "model_latency_total_ms": 18965.365,
+    "browser_tool_calls": 79,
+    "verified_duration_ms": {
+      "n": 5,
+      "p50": 2351.862,
+      "p95": 5328.914
+    },
+    "verified_first_effect_ms": {
+      "n": 5,
+      "p50": 2323.714,
+      "p95": 5285.248
+    },
+    "scripted_approval_ms": {
+      "n": 5,
+      "p50": 1.268,
+      "p95": 1.821
+    }
+  },
+  "combined_model_objectives": {
+    "tasks": 28,
+    "positive": 22,
+    "verified": 21,
+    "expected_stops": 6,
+    "verified_stops": 6,
+    "false_completions": 0,
+    "unexpected_mutation_cases": 0,
+    "model_calls": 31,
+    "reported_tokens": 14281,
+    "replan_events": 3,
+    "model_latency_total_ms": 110144.714,
+    "browser_tool_calls": 267,
+    "verified_duration_ms": {
+      "n": 21,
+      "p50": 3430.008,
+      "p95": 7919.774
+    },
+    "verified_first_effect_ms": {
+      "n": 21,
+      "p50": 3268.269,
+      "p95": 7892.803
+    },
+    "scripted_approval_ms": {
+      "n": 21,
+      "p50": 1.151,
+      "p95": 1.655
+    }
+  },
+  "objective_provider": "gemini-3.5-flash-lite on the confirmed billing-disabled Gemini project",
+  "provider_cost_usd": 0,
+  "changed_source_guard_verified": true,
+  "zero_model_budget_verified": true,
+  "frozen_qualification_claimed": false,
+  "g4_moved_review_count": 3,
+  "hybrid_replay_ms": 1789.012,
+  "unsupported_or_failed_positive_cases": [
+    "sample-record"
+  ]
+}

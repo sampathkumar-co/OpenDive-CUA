@@ -1,0 +1,633 @@
+**********************************************************************
+** Visual Studio 2022 Developer Command Prompt v17.14.47
+** Copyright (c) 2025 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+warning: use of deprecated method `cc::Tool::env`: use `get_envs` instead
+  --> build.rs:38:21
+   |
+38 |     for(k,v)in tool.env(){if k.to_string_lossy().eq_ignore_ascii_case("INCLUDE"){lists.push(v.clone());}}
+   |                     ^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `opendive` (build script) generated 1 warning
+   Compiling opendive v0.1.0 (C:\Users\SAMPATH\Documents\Codex\2026-12-17\new-chat\work\OpenDive-qualification-followup)
+warning: opendive@0.1.0: visual-ocr WinRT headers: C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\cppwinrt
+warning: unused import: `OpenOptions`
+ --> src\workspace.rs:2:22
+  |
+2 | use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
+  |                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `json`
+   --> src\visual_grounding.rs:372:26
+    |
+372 |         use serde_json::{json,Value};
+    |                          ^^^^
+
+warning: variable does not need to be mutable
+   --> src\worker.rs:109:25
+    |
+109 | pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
+    |                         ----^^^^^^^
+    |                         |
+    |                         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read` is never used
+  --> src\windows_fs.rs:40:8
+   |
+40 | pub fn read(path:&Path)->Result<File>{
+   |        ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `create` is never used
+  --> src\windows_fs.rs:44:8
+   |
+44 | pub fn create(path:&Path)->Result<File>{
+   |        ^^^^^^
+
+warning: function `list_handle` is never used
+   --> src\windows_fs.rs:107:8
+    |
+107 | pub fn list_handle(dir:&File)->Result<Vec<String>>{
+    |        ^^^^^^^^^^^
+
+warning: function `request_for_text` is never used
+  --> src\voice.rs:28:4
+   |
+28 | fn request_for_text(text:&str,allow_cloud:bool)->Option<VoiceRequest>{
+   |    ^^^^^^^^^^^^^^^^
+
+warning: function `events` is never used
+  --> src\voice.rs:41:4
+   |
+41 | fn events(input:impl BufRead,tx:mpsc::SyncSender<VoiceRequest>,stop:Cancel,allow_cloud:bool) {
+   |    ^^^^^^
+
+warning: fields `value` and `custom_surface` are never read
+    --> src\adaptive.rs:1238:83
+     |
+1238 | struct LocateInvoke{#[serde(default)] witness_name:Option<String>,expected:String,value:String,#[serde(default)] custom_surface:bool}
+     |        ------------ fields in this struct                                         ^^^^^                          ^^^^^^^^^^^^^^
+
+warning: `opendive` (lib test) generated 7 warnings (7 duplicates)
+warning: `opendive` (lib) generated 9 warnings (run `cargo fix --lib -p opendive` to apply 3 suggestions)
+    Finished `release` profile [optimized] target(s) in 1m 32s
+     Running unittests src\lib.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\opendive-4d3fcbf9b6792ab7.exe)
+
+running 202 tests
+test adaptive::tests::visual_auto_witness_matches_observed_precondition_only ... ok
+test app_identity::classic_path_rejects_ambiguous_forms ... ok
+test adaptive::tests::visual_locate_query_budget ... ok
+test adaptive::tests::workflow_proposal_scope_budget_and_abstention ... ok
+test adaptive::tests::routing_is_scope_bound_and_abstains ... ok
+test adaptive::tests::desktop_proposals_bind_local_state_and_reject_ungrounded_actions ... ok
+test app_identity::registered_launch_is_exact_and_write_scoped ... ok
+test adaptive::tests::browser_proposals_require_observed_capabilities ... ok
+test adaptive::tests::explicit_local_intents_are_grounded_or_abstain ... ok
+test adaptive::transfer_bounds ... ok
+test adaptive::tests::planning_respects_order_exact_names_and_alternatives ... ok
+test app_identity::tests::activation_needs_explicit_reuse_ack_and_desktop_permission ... ok
+test app_identity::tests::strict_app_identity ... ok
+test adaptive::tests::recovery_proposals_are_strict_and_grounded ... ok
+test approval::tests::machine_approval_is_exact_and_single_request ... ok
+test approval::tests::no_confirmation_after_cancel ... ok
+{"batch_step":1,"elapsed_us":20,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":20,"step_verified":true}
+{"batch_step":1,"elapsed_us":11,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":false,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":32,"step_verified":true}
+{"batch_step":2,"probe":1,"skipped":true}
+{"batch_step":3,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":2,"elapsed_us":4,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":2,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":154,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":1,"task_outcome_verified":false}
+{"batch_step":1,"elapsed_us":8,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":11,"step_verified":true}
+{"batch_step":1,"elapsed_us":11,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":10,"step_verified":true}
+test approval::tests::terminal_json_escapes_controls_without_changing_value ... {"expected_match":false,"final_check":1,"matched":false,"verified":true}
+{"batch_step":2,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":1,"elapsed_us":6,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":13,"step_verified":true}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":false,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":2,"step_verified":true}
+ok
+{"batch_step":1,"elapsed_us":7,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G4","samples":1,"step_total_us":7,"step_verified":true}
+{"batch_step":1,"elapsed_us":10,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":21,"step_verified":true}
+{"changed":true,"matched":false,"refreshed_probe":1}
+{"batch_step":2,"probe":1,"skipped":true}
+{"batch_step":3,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":53,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":1,"task_outcome_verified":false}
+{"batch_step":3,"route_capability_status":"missing"}
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":137300}
+{"batch_step":3,"elapsed_us":4,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":2,"step_verified":true}
+{"batch_step":3,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":144,"step_verified":true}
+{"batch_step":4,"matched":true,"route_refreshed_probe":1}
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":7100}
+{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":3,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":76,"step_verified":true}
+{"auto_route":"G2","batch_step":4,"browser_ready":false,"native_ready":true,"routing_ns":7700}
+{"batch_step":1,"elapsed_us":18,"last_sample":{"dispatch_us":1,"perception_us":1,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":237,"step_verified":true}
+{"batch_step":2,"route_capability_status":"ready"}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":230,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":463,"declared_postconditions_verified":true,"executed_including_finish":3,"final_checks_verified":1,"skipped":0,"task_outcome_verified":false}
+{"batch_step":4,"elapsed_us":4,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":76,"step_verified":true}
+test browser::batch::tests::public_final_observation_must_be_granted_before_any_writes ... {"batch_step":1,"elapsed_us":7,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":9,"step_verified":true}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":9600}
+{"batch_step":5,"elapsed_us":4,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":3,"step_verified":true}
+ok{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":1,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":2,"elapsed_us":5,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":76,"step_verified":true}
+
+{"batch_step":3,"route_capability_status":"ready"}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":490,"declared_postconditions_verified":false,"executed_including_finish":5,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+{"expected_match":false,"final_check":1,"matched":true,"verified":false}
+test browser::batch::tests::icon_hint_is_bound_to_same_approved_window_and_witness ... ok
+{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":true,"routing_ns":10600}
+{"batch_step":3,"elapsed_us":4,"last_sample":{"dispatch_us":1,"perception_us":1,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":84,"step_verified":true}
+{"batch_step":1,"elapsed_us":6,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":8,"step_verified":true}
+{"batch_step":3,"route_capability_status":"ready"}
+{"auto_route":"G3","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":56300}
+{"batch_step":4,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":false,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+test browser::batch::tests::false_is_a_verified_skip_and_failure_is_terminal ... {"batch_step":3,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":1,"step_verified":true}
+ok{"batch_step":3,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":64,"step_verified":true}
+{"batch_step":4,"matched":false,"route_refreshed_probe":1}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":620,"declared_postconditions_verified":false,"executed_including_finish":4,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":3800}
+{"batch_step":1,"elapsed_us":5,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":7,"step_verified":true}
+{"batch_step":1,"elapsed_us":7,"last_sample":{"dispatch_us":1,"perception_us":900,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":12,"step_verified":true}
+{"batch_step":2,"route_capability_status":"ready"}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":15100}
+{"batch_step":2,"route_capability_status":"ready"}
+{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":20,"step_verified":true}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":12000}
+{"batch_step":3,"route_capability_status":"missing"}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":22,"step_verified":true}
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":6800}
+{"batch_step":3,"route_capability_status":"ready"}
+{"auto_route":"G3","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":6700}
+{"batch_step":3,"elapsed_us":2,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":10,"step_verified":true}
+{"batch_step":4,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":98,"declared_postconditions_verified":false,"executed_including_finish":4,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+test browser::batch::tests::refreshed_false_skips_mutation ... {"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":2200}
+ok{"batch_step":3,"elapsed_us":31,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":44,"step_verified":true}
+
+{"batch_step":1,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+test browser::batch::tests::reject_forward_reference_and_unfinished_batch ... {"batch_step":2,"route_capability_status":"ready"}
+ok
+{"batch_step":1,"elapsed_us":3,"last_sample":{"dispatch_us":1,"perception_us":1,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":8,"step_verified":true}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":49100}
+{"batch_step":1,"route_capability_status":"missing"}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":90,"step_verified":true}
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":13300}
+{"batch_step":2,"route_capability_status":"ready"}
+{"batch_step":3,"route_capability_status":"missing"}
+{"batch_step":1,"elapsed_us":6,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":30,"step_verified":true}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":39300}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":14200}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":49,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+test browser::batch::tests::independent_visual_steps_require_exact_action_and_verified_witness ... {"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":54,"step_verified":true}
+{"batch_step":1,"route_capability_status":"ready"}
+{"auto_route":"G3","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":9200}
+{"batch_step":3,"route_capability_status":"ready"}
+{"batch_step":3,"elapsed_us":9,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":45,"step_verified":true}
+ok{"batch_step":4,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":5,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":0,"step_verified":true}
+
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":true,"routing_ns":9000}
+{"batch_step":1,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":14,"step_verified":true}
+{"api_checks_verified":1,"batch_done":true,"batch_wall_us":257,"declared_postconditions_verified":true,"executed_including_finish":5,"final_checks_verified":1,"skipped":0,"task_outcome_verified":false}
+test browser::batch::tests::final_checks_use_fresh_state_and_never_replay_mutations ... ok
+{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":128,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+{"batch_step":1,"route_capability_status":"missing"}
+{"auto_route":"G3","batch_step":3,"reason":"verified_native_absence"}
+{"batch_step":1,"route_capability_status":"unsupported"}
+{"batch_step":1,"route_capability_status":"ready"}
+{"batch_step":3,"elapsed_us":112,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":184,"step_verified":true}
+{"auto_route":"G3","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":60100}
+{"batch_step":4,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+test browser::batch::tests::equivalent_surfaces_lose_readiness_together ... {"api_checks_verified":0,"batch_done":true,"batch_wall_us":443,"declared_postconditions_verified":false,"executed_including_finish":4,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":3600}
+ok{"batch_step":1,"elapsed_us":5,"last_sample":{"dispatch_us":1,"perception_us":1,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":11,"step_verified":true}
+
+{"batch_step":1,"route_capability_status":"unsupported"}
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":87100}
+{"batch_step":2,"route_capability_status":"ready"}
+{"batch_step":1,"elapsed_us":6,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":98,"step_verified":true}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":37900}
+{"batch_step":2,"elapsed_us":1,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"batch_step":2,"elapsed_us":3,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":47,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":113,"declared_postconditions_verified":false,"executed_including_finish":2,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+{"batch_step":3,"route_capability_status":"ready"}
+test browser::batch::tests::auto_refreshes_invalidated_route_once_before_mutation ... ok{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":true,"routing_ns":10600}
+
+{"auto_route":"native_first","batch_step":1,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":1900}
+{"batch_step":1,"elapsed_us":3,"last_sample":{"dispatch_us":1,"perception_us":1,"verify_us":1},"matched":null,"outcome":"verified_success","route":"G2","samples":1,"step_total_us":7,"step_verified":true}
+{"batch_step":2,"route_capability_status":"ready"}
+{"auto_route":"G3","batch_step":2,"compiled_from_single_goal":true,"measured_native_preference":false,"routing_ns":6000}
+{"batch_step":2,"elapsed_us":2,"last_sample":{"dispatch_us":200,"perception_us":2,"verify_us":2},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":10,"step_verified":true}
+test browser::batch::tests::select_goal_retains_provider_role_and_explicit_browser_binding ... ok
+{"batch_step":3,"route_capability_status":"ready"}
+{"auto_route":"native_first","batch_step":3,"compiled_from_single_goal":true,"measured_native_preference":true,"routing_ns":143100}
+test browser::batch::tests::terminal_status_follows_evidence_and_never_error_words ... ok
+test browser::batch::tests::typed_failures_before_mutation_do_not_depend_on_error_text ... ok
+test browser::batch::tests::scoped_outcomes_bind_once_and_check_api_after_all_writes ... ok
+test browser::batch::tests::single_goal_compiles_routes_and_refuses_ambiguity_or_replay ... ok
+test browser::tests::adaptive_selector_bounds_and_ambiguity ... ok
+test browser::tests::bounded_semantic_selectors ... ok
+test browser::public::public_grants ... ok
+test browser::batch::tests::measured_assignment_never_replays_uncertain_native_mutation ... ok
+test browser::tests::browser_does_not_inherit_model_api_key ... ok
+test browser::tests::browser_permissions_separate_navigation_read_and_submission ... ok
+test browser::tests::exact_attribute_selectors ... ok
+test browser::tests::strict_origin_and_plan ... ok
+test desktop_goal::tests::appearance_goal_compiles_nonhosted_exact_button ... ok
+test desktop_goal::tests::disappearance_goal_requires_native_identity_and_explicit_witness ... ok
+test desktop_goal::tests::exact_goal_parent_context_cannot_be_fuzzy_or_omitted ... ok
+test desktop_goal::tests::assisted_goal_uses_native_when_unique_and_vision_only_for_ambiguity ... ok
+test desktop_goal::tests::observed_precondition_compiles ... ok
+test desktop_goal::tests::auto_invoke_routes_only_after_complete_absence_and_never_replays ... ok
+test desktop_goal::tests::grid_cell_goal_checks_native_provider_and_coordinate ... ok
+test desktop_goal::tests::observed_state_goal_has_explicit_scope_and_distinct_action ... ok
+test desktop_goal::tests::reveal_grid_requires_write_approval ... ok
+test desktop_goal::tests::refuse_foreign_target ... ok
+test desktop_goal::tests::refuse_ambiguity_and_incomplete ... ok
+test desktop_goal::tests::pinned_grid_series_preserves_one_identity_and_stops_on_failure ... ok
+test desktop_goal::tests::pattern_probes_never_mutate_or_guess_missing_state ... ok
+test desktop_goal::tests::role_capability_goal_resolves_only_unique_exact_context ... ok
+test desktop_goal::tests::scoped_goal_uses_pinned_container_and_refuses_outside_targets ... ok
+test desktop_goal::tests::selection_goal_does_not_widen_constraints ... ok
+test desktop_goal::tests::scroll_goals_compile_fresh_axis_preconditions ... ok
+test desktop_goal::tests::selection_goal_negotiates_then_separately_executes ... ok
+test desktop_goal::tests::selection_goal_rejects_foreign_or_already_dispatched_proposal ... ok
+test desktop_goal::tests::visual_goal_confirms_exact_native_target_before_action ... ok
+test desktop_goal::tests::workflow_budget_is_bounded ... ok
+test desktop_goal::tests::workflow_prevalidates_all_goals_before_any_action ... ok
+test desktop_goal::tests::visual_goal_disambiguates_only_an_observed_native_candidate ... ok
+test desktop_goal::tests::workflow_rediscovers_after_every_mutation ... ok
+test desktop_goal::tests::workflow_stops_on_later_ambiguity ... ok
+test desktop_goal::tests::workflow_stops_on_unverified_action_without_retry ... ok
+test desktop_session::cross_window::cross_window_scope_and_postcondition ... ok
+test desktop_session::cross_window::physical_axis ... ok
+test desktop_session::foreground_keys::bounded_unicode_input ... ok
+test desktop_session::foreground_keys::chord_bounds ... ok
+test perception_provider::tests::fallback_is_limited_to_unavailability ... ok
+test perception_provider::tests::compatible_endpoint_rejects_ambiguous_or_secret_bearing_urls ... ok
+test perception_provider::tests::named_normalized_edges_project_without_axis_guessing ... ok
+test perception_provider::tests::reasoning_telemetry_uses_only_documented_provider_response_fields ... ok
+test perception_provider::tests::response_contract_refuses_tools_and_preserves_abstention ... ok
+test perception_provider::visual_budget_counts_attempts_and_stops_at_zero_or_exhaustion ... ok
+test permissions::tests::control_permissions_bind_operation_value_and_provider_identity ... ok
+test perception_provider::tests::provider_payloads_send_png_and_only_their_own_options ... ok
+test perception_provider::tests::downsample_preserves_scope_and_frame_digest_is_distinct ... ok
+test permissions::tests::exact_replies_and_cancellation_never_grant ... ok
+test permissions::tests::no_permissions_from_action_json ... ok
+test permissions::tests::reuse_only_inside_granted_process_lifetime ... ok
+test perception_provider::tests::anthropic_stream_requires_ordered_completion_and_uses_cumulative_usage ... ok
+test permissions::tests::scroll_does_not_authorize_other_control_effects ... ok
+test planner::planning_endpoint_confines_unencrypted_requests ... ok
+test perception_provider::tests::stream_accepts_only_completed_response_and_times_first_text ... ok
+test planner::tests::all_prompt_examples_parse_and_validate ... ok
+test planner::tests::cloud_planner_rejects_invalid_and_unoffered_actions ... ok
+test planner::voice_plan_tests::context_names_are_exact_bounded_and_never_authorize_actions ... ok
+test planner::voice_plan_tests::voice_cloud_plans_keep_read_only_boundary ... ok
+test planner::voice_plan_tests::voice_proposal_distinguishes_abstention_from_invalid ... ok
+test planner::voice_plan_tests::grounded_voice_literal_preserves_observed_names_and_abstains ... ok
+test semantic::legacy_identity_tests::legacy_identity_is_distinct_and_bounded ... ok
+test semantic::logical_keyboard_selection_preserves_utf16_and_crlf ... ok
+test semantic::logical_shortcuts_are_bounded_and_order_independent ... ok
+test semantic::logical_word_and_hard_line_operations ... ok
+test semantic::selection_boundaries ... ok
+test semantic::selection_shortcuts_require_a_real_caret ... ok
+test skills::grounded_sequence_is_atomic ... ok
+test permissions::tests::generated_scope_confusion_and_revocation_cases ... ok
+test skills::tests::browser_transition_skills_keep_preconditions_and_support_new_bindings ... ok
+test skills::tests::desktop_adaptation_rejects_ambiguity_and_invalid_alternatives ... ok
+test skills::tests::browser_skill_transfer_and_field_validation ... ok
+test skills::tests::discovery_lookup_benchmark ... ok
+test skills::tests::distinct_structure_storage_stress ... ok
+test skills::tests::desktop_induction_keeps_no_target_or_state ... ok
+test skills::tests::model_proposal_schema_and_grounding ... ok
+test approval::tests::approval_timeout_fails_closed ... ok
+test skills::tests::parameter_transfer_round_trip_and_rejections ... ok
+test uep_resolver::identity_tests::incomplete_provider_branch_never_claims_complete_search ... ok
+test uep_resolver::tests::context_mismatch_denies_proposal ... ok
+test uep_resolver::tests::exact_id_and_capability_are_filters ... ok
+test uep_resolver::tests::no_candidate_is_not_success ... ok
+test uep_resolver::tests::symbol_only_labels_use_literal_equality ... ok
+test uep_resolver::tests::symbol_only_parent_is_exact_and_omitted_parent_denied ... ok
+test visual_controls::associates_only_one_same_row_control_and_abstains_on_unknown_geometry ... ok
+test uep_resolver::wider_read_search_tests::exact_read_budget_is_bounded_and_not_available_to_mutations ... ok
+test visual_controls::discover_rectangles_with_unknown_marks ... ok
+test visual_controls::review_detects_outlined_round_button_and_borderless_mark ... ok
+test visual_delta::tests::exact_edge_and_single_channel_changes ... ok
+test visual_controls::review_keeps_separate_round_controls_with_same_color ... ok
+test visual_delta::tests::native_bgra_watch_union_and_reversion ... ok
+test visual_delta::tests::same_stamp_reversions_are_recorded_in_delivery_order ... ok
+test visual_delta::tests::selective_region_conservative_bounds ... ok
+test approval::tests::cancellation_unblocks_wait ... ok
+test memory::recovery_tests::interrupted_publication_is_cleaned_without_touching_other_files ... ok
+test visual_delta::wake_region_requires_an_actual_changed_pixel_inside_its_bounds ... ok
+test visual_delta::tests::sustained_watch_keeps_bounded_transition_counts ... ok
+test visual_features::tests::changed_enrollment_and_event_hints_fail_closed ... ok
+test memory::recovery_tests::cache_has_exclusive_lifetime_and_recovers_after_release ... ok
+{"batch_step":1,"elapsed_us":26005,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":true,"outcome":"verified_success","route":"G3","samples":2,"step_total_us":26006,"step_verified":true}
+{"batch_step":2,"elapsed_us":5,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":4,"step_verified":true}
+{"batch_step":3,"elapsed_us":2,"last_sample":{"dispatch_us":null,"perception_us":null,"verify_us":null},"matched":null,"outcome":"verified_success","route":"G3","samples":1,"step_total_us":1,"step_verified":true}
+{"api_checks_verified":0,"batch_done":true,"batch_wall_us":27680,"declared_postconditions_verified":false,"executed_including_finish":3,"final_checks_verified":0,"skipped":0,"task_outcome_verified":false}
+test memory::recovery_tests::recall_refreshes_eviction_order ... ok
+test visual_grounding::alternate_ocr_keeps_unmatched_duplicates_and_primary_ambiguity ... ok
+test visual_grounding::label_goals_compile_all_visual_operations_and_reject_stale_drag ... ok
+test visual_features::tests::independent_relocation_and_permanent_invalidation ... ok
+test visual_grounding::tests::generated_geometry_transfer ... ok
+test memory::recovery_tests::damaged_or_unsafe_plan_is_a_miss_and_can_be_relearned ... ok
+test visual_grounding::ocr_rotation_uses_crop_center_and_rejects_out_of_scope ... ok
+test visual_delta::tests::sparse_updates_preserve_exact_history ... ok
+test visual_grounding::visual_scroll_contract_bounds_direction_and_scope ... ok
+test visual_grounding::visual_type_contract_excludes_control_input ... ok
+test skills::tests::scope_lock_checksum_and_unknown_file ... ok
+test skills::tests::automatic_induction_and_scoped_discovery ... ok
+test visual_grounding::visual_click_contract_rejects_invalid_frame_or_witness ... ok
+test visual_grounding::tests::exact_phrase_ambiguity_missing_and_gap ... ok
+test visual_inventory::contextual_query_requires_a_unique_anchor_and_keeps_duplicates_visible ... ok
+test visual_inventory::fusion_keeps_distinct_adjacent_controls_and_merges_sources ... ok
+test visual_local::gui_projection ... ok
+test visual_local::tests::normalized_point_contract ... ok
+test visual_grounding::visual_drag_contract_bounds_both_endpoints ... ok
+test visual_model::acceptance_tests::only_semantic_targets_offer_acceptance ... ok
+test visual_local::tests::reject_before_model_start ... ok
+test visual_inventory::query_matching_preserves_duplicates_and_rejects_cross_line_spans ... ok
+test visual_inventory::word_groups_respect_lines_and_control_spacing ... ok
+test visual_model::tests::image_payload_and_proposal_contract ... ok
+test visual_model::perception_binding_refuses_extent_and_keeps_provider_review_only ... ok
+test visual_model::acceptance_tests::stale_edited_crop_and_mismatched_projection_are_rejected ... ok
+test visual_model::remote_review_requires_fresh_matching_scope_and_does_not_extend_ttl ... ok
+test visual_model::acceptance_tests::previous_acceptance_cannot_authorize_an_identical_later_review ... ok
+test visual_reference::icon::anchored_goal_refuses_stale_and_ambiguous_ocr_before_click ... ok
+test visual_semantics::tests::physical_bounds_preserve_offset_and_refuse_partial_or_overflowing_boxes ... ok
+test visual_model::acceptance_tests::reviewed_box_maps_to_exact_requested_click_with_no_execution_authority ... ok
+test visual_semantics::tests::native_icon_identity_and_generation_survive_two_bursts ... ok
+test visual_reference::icon::scaled_glyph_duplicate_and_missing ... ok
+test visual_semantics::tests::loses_visual_anchor_then_reacquires_native_icon_using_physical_bounds ... ok
+test visual_tracking::tests::changed_tile_preserves_prior_occurrence_and_finds_boundary_duplicate ... ok
+test visual_semantics::tests::reflex_rejects_mixed_batch_identity_before_any_click ... ok
+test voice::tests::cloud_fallback_is_explicit_and_separate ... ok
+test visual_semantics::tests::sampled_appearance_supports_one_consumed_local_reflex ... ok
+test browser::batch::tests::wait_is_bounded_and_only_repeats_reads ... ok
+test voice::tests::contextual_voice_never_bypasses_grounding ... ok
+test visual_semantics::tests::stale_or_unobserved_trigger_cannot_dispatch ... ok
+test voice::tests::voice_protocol_faults_fail_closed ... ok
+test voice::tests::voice_spoken_intent_is_bounded_read_only ... ok
+test windows_appcontainer::tests::differential_network_child ... ignored, test-only disposable AppContainer TCP/UDP differential child
+test windows_appcontainer::tests::direct_container_boundaries ... ignored, requires actual Windows AppContainer services; explicitly executed in Windows G1 CI
+test windows_appcontainer::tests::direct_container_child ... ignored, launched only as a fresh AppContainer child by the explicit Windows CI probe
+test windows_appcontainer::tests::direct_ipv6_boundaries ... ignored, explicit disposable AppContainer IPv6 probe
+test worker::tests::action_worker_does_not_receive_model_key ... ok
+test voice::tests::voice_stop_invalidates_queued_intent ... ok
+test visual_tracking::tests::refuses_duplicate_or_missing_anchors_and_never_renews_an_expired_track ... ok
+test voice::tests::voice_text_protocol_is_one_command_and_fail_closed ... ok
+test windows_uia::only_typed_missing_identity_negotiates ... ok
+test worker::windows_container_cancel::active_appcontainer_cancellation ... ignored, disposable profile, explicit Windows G1 CI
+test worker::windows_container_cancel::active_appcontainer_cancellation_under_load ... ignored, bounded CPU contention, disposable profile; explicit G1 evidence
+test worker::windows_container_cancel::child ... ignored, internal test-only AppContainer child
+test worker::windows_container_cancel::launcher ... ignored, internal test-only launcher
+test worker::windows_container_cancel::voice_stop_active_container ... ignored, G5 protocol only, explicit disposable Windows CI
+test worker::tests::mismatched_root_identity_rejected ... ok
+test visual_tracking::tests::retains_an_anchor_across_changes_and_requires_fresh_independent_activation ... ok
+test workspace::listing_tests::full_relative_path_budget_and_all_entries_count ... ok
+test worker::tests::public_worker_rejects_invalid_policy_before_dispatch ... ok
+test workflow_checkpoint::tests::claim_is_exclusive_and_bound_to_cancel ... ok
+test workflow_checkpoint::tests::checkpoint_rejects_changes_and_truncated_write ... ok
+test workspace::recovery_path_tests::preserves_unicode_names_and_script_joiners ... ok
+test workspace::recovery_path_tests::rejects_directional_controls_in_every_path_component ... ok
+test visual_reference::tests::reference_translation_duplicate_missing_and_near_match ... ok
+test worker::tests::contained_worker_has_job_membership ... ok
+test visual_delta::tests::generated_1080p_changes_match_independent_oracle ... ok
+test uep_resolver::tests::random_order_does_not_break_ties ... ok
+test visual_tracking::tests::profile_cpu_tracking_on_generated_full_hd_frames ... ok
+test skills::tests::ten_thousand_storage_insertions ... ok
+test worker::tests::active_worker_cancellation_and_deadline ... ok
+test voice::tests::voice_stop_cancels_pending_approval_100_trials ... ok
+
+test result: ok. 193 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 2.52s
+
+     Running unittests src\main.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\opendive-babf7966c2619a01.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\core.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\core-323beb414df7ef2d.exe)
+
+running 19 tests
+test accept_paths ... ok
+test offline_plans ... ok
+test reject_empty ... ok
+test reject_extra_field ... ok
+test reject_many ... ok
+test reject_paths ... ok
+test reject_unknown_action ... ok
+test cancellation ... ok
+test denial_prevents_write ... ok
+test preflight_blocks_desktop_before_write ... ok
+test cancellation_during_approval_prevents_dispatch ... ok
+test native_launch_fails_closed_until_readiness_exists ... ok
+test reject_large ... ok
+test stop_on_unverified ... ok
+test existence_is_boolean_but_invalid_paths_fail_closed ... ok
+test cache_rejects_writes_and_reads ... ok
+test create_and_verify ... ok
+test largest_accepted_file_can_be_read_back ... ok
+test cache_is_scoped_and_bounded ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests\g1_appcontainer.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g1_appcontainer-88a314d0792b8a2d.exe)
+
+running 1 test
+test windows_isolated_cli_campaign ... ignored, provisions fresh temporary profiles and ACLs; explicitly executed by Windows G1 CI
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_cli.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g1_cli-177d0d7e765b325b.exe)
+
+running 15 tests
+test boundary_cancellation_latency_sample ... ok
+test cloud_opt_in_still_requires_exact_consent ... ok
+test dry_run_never_executes_write ... ok
+test isolated_rejects_cloud_before_planning ... ok
+test cli_read_denied_no_payload ... ok
+test dry_run_does_not_create_cache ... ok
+test execution_requires_explicit_mode ... ok
+test isolated_nested_write_rejected_before_dispatch ... ok
+test cli_write_approved_and_verified ... ok
+test session_grants_do_not_cover_large_payloads_or_implicit_intent ... ok
+test multi_step_approvals_do_not_reuse_input ... ok
+test windows_isolated_mode_fails_closed ... ok
+test reviewed_plan_digest_binds_actions_before_any_execution ... ok
+test long_create_review_is_not_approval ... ok
+test session_groups_reviewed_workspace_steps_only ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests\g1_kernel.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g1_kernel-eb7c4eae2313e4cc.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_policy.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g1_policy-6863bb2161408408.exe)
+
+running 8 tests
+test isolated_capability_combinations ... ok
+test isolated_rejects_desktop_and_launch ... ok
+test reject_unknown_policy_fields_in_plan ... ok
+test reject_windows_device_aliases ... ok
+test reject_240_distinct_invalid_paths ... ok
+test cancel_during_consent_prevents_write ... ok
+test consent_denies_read ... ok
+test stop_after_first_failure ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g1_windows.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g1_windows-41417930dfb51005.exe)
+
+running 6 tests
+test windows_delete_handle_conflict_fails_closed ... ok
+test windows_hardlink_denied ... ok
+test windows_root_handle_blocks_rename ... ok
+test windows_root_relative_operations ... ok
+test windows_relocated_ancestor_cannot_redirect_pinned_root ... ok
+Junction created for C:\Users\SAMPATH\AppData\Local\Temp\.tmpbajCva\junction <<===>> C:\Users\SAMPATH\AppData\Local\Temp\.tmpHP9AoV
+test windows_nested_junction_denied ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\g2_controls.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g2_controls-792dba0afcbdda2d.exe)
+
+running 6 tests
+test exact_control_revalidation ... ok
+test frame_budget_enforced ... ok
+test duplicate_and_orphan_paths_rejected ... ok
+test incomplete_frame_rejected ... ok
+test observe_scope_and_policy ... ok
+test wrong_pid_and_old_frame_rejected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g2_semantic.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g2_semantic-ce8ca181c8297b35.exe)
+
+running 8 tests
+test duplicate_handles_fail_closed ... ok
+test empty_snapshot_does_not_verify_target ... ok
+test exact_identity_only ... ok
+test invalid_identity_and_budget ... ok
+test selector_unknown_field_denied ... ok
+test similar_title_cannot_substitute ... ok
+test stale_identities_are_rejected ... ok
+test truncated_snapshot_refused ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g2_windows_persistent.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\g2_windows_persistent-4e3f8530eacf93ff.exe)
+
+running 1 test
+test persistent_windows_observation_cli ... ignored, requires hosted interactive Windows desktop; explicit G2 CI
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\uep_page.rs (C:/Users/SAMPATH/Documents/OpenDive-routing-validation/target\x86_64-pc-windows-msvc\release\deps\uep_page-b900f26e70364aa2.exe)
+
+running 5 tests
+test page_budget ... ok
+test finite_numeric_approval ... ok
+test parent_identity ... ok
+test page_rejects_unknown_fields ... ok
+test path_budget ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests opendive
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+warning: use of deprecated method `cc::Tool::env`: use `get_envs` instead
+  --> build.rs:38:21
+   |
+38 |     for(k,v)in tool.env(){if k.to_string_lossy().eq_ignore_ascii_case("INCLUDE"){lists.push(v.clone());}}
+   |                     ^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: `opendive` (build script) generated 1 warning
+warning: opendive@0.1.0: visual-ocr WinRT headers: C:\Program Files (x86)\Windows Kits\10\Include\10.0.22621.0\cppwinrt
+warning: unused import: `OpenOptions`
+ --> src\workspace.rs:2:22
+  |
+2 | use std::{fs::{self, OpenOptions}, io::{Read,Write}, path::{Path,PathBuf}};
+  |                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `json`
+   --> src\visual_grounding.rs:372:26
+    |
+372 |         use serde_json::{json,Value};
+    |                          ^^^^
+
+warning: variable does not need to be mutable
+   --> src\worker.rs:109:25
+    |
+109 | pub(crate) fn supervise(mut command:Command,request:&[u8],cancel:&Cancel,deadline:Duration)->Result<Vec<u8>>{
+    |                         ----^^^^^^^
+    |                         |
+    |                         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read` is never used
+  --> src\windows_fs.rs:40:8
+   |
+40 | pub fn read(path:&Path)->Result<File>{
+   |        ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `create` is never used
+  --> src\windows_fs.rs:44:8
+   |
+44 | pub fn create(path:&Path)->Result<File>{
+   |        ^^^^^^
+
+warning: function `list_handle` is never used
+   --> src\windows_fs.rs:107:8
+    |
+107 | pub fn list_handle(dir:&File)->Result<Vec<String>>{
+    |        ^^^^^^^^^^^
+
+warning: function `request_for_text` is never used
+  --> src\voice.rs:28:4
+   |
+28 | fn request_for_text(text:&str,allow_cloud:bool)->Option<VoiceRequest>{
+   |    ^^^^^^^^^^^^^^^^
+
+warning: function `events` is never used
+  --> src\voice.rs:41:4
+   |
+41 | fn events(input:impl BufRead,tx:mpsc::SyncSender<VoiceRequest>,stop:Cancel,allow_cloud:bool) {
+   |    ^^^^^^
+
+warning: fields `value` and `custom_surface` are never read
+    --> src\adaptive.rs:1238:83
+     |
+1238 | struct LocateInvoke{#[serde(default)] witness_name:Option<String>,expected:String,value:String,#[serde(default)] custom_surface:bool}
+     |        ------------ fields in this struct                                         ^^^^^                          ^^^^^^^^^^^^^^
+
+warning: `opendive` (lib) generated 9 warnings (run `cargo fix --lib -p opendive` to apply 3 suggestions)
+    Finished `release` profile [optimized] target(s) in 0.17s

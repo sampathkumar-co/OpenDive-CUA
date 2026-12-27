@@ -1,0 +1,13 @@
+{
+ "id": "sampathk150/opendive-g4-large-cuda",
+ "title": "OpenDive G4 Large CUDA",
+ "code_file": "large-cuda.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": [],
+ "competition_sources": [],
+ "kernel_sources": []
+}

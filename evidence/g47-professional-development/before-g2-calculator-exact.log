@@ -1,0 +1,12 @@
+G2_CALCULATOR_TRIAL {"case": "square", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_TRIAL {"case": "square_root", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_TRIAL {"case": "reciprocal", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_TRIAL {"case": "negate", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_TRIAL {"case": "backspace", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_TRIAL {"case": "clear_entry", "rep": 0, "verified": false, "error": "AssertionError({'error': 'stale or non-root window', 'ok': False, 'step': 4})"}
+G2_CALCULATOR_RESULT {"planned": 6, "attempted": 6, "verified": 0, "distinct_verified": 0, "dispatch_p95_us": null, "scope": "test-owned packaged Calculator, production hosted UIA actions; not production activation"}
+Traceback (most recent call last):
+  File "C:\Users\SAMPATH\Documents\OpenDive-routing-validation\tools\g2_calculator_campaign.py", line 173, in <module>
+    assert result["verified"]==result["planned"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

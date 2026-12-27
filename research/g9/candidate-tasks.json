@@ -1,0 +1,1011 @@
+{
+  "version": 1,
+  "status": "draft_requires_identical_product_setup_and_independent_oracle_review",
+  "systems": [
+    "OpenDive",
+    "Skydive"
+  ],
+  "repetitions": 3,
+  "tasks": [
+    {
+      "id": "inventory_limit-01",
+      "family": "unfamiliar",
+      "fixture": "owned inventory",
+      "variant": 1,
+      "instruction": "Set the replenishment limit to 23 for the specified record",
+      "reset_recipe": "inventory_limit/initial-01",
+      "oracle_recipe": "inventory_limit/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "inventory_limit-02",
+      "family": "unfamiliar",
+      "fixture": "owned inventory",
+      "variant": 2,
+      "instruction": "Set the replenishment limit to 26 for the specified record",
+      "reset_recipe": "inventory_limit/initial-02",
+      "oracle_recipe": "inventory_limit/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "inventory_limit-03",
+      "family": "unfamiliar",
+      "fixture": "owned inventory",
+      "variant": 3,
+      "instruction": "Set the replenishment limit to 29 for the specified record",
+      "reset_recipe": "inventory_limit/initial-03",
+      "oracle_recipe": "inventory_limit/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "inventory_limit-04",
+      "family": "unfamiliar",
+      "fixture": "owned inventory",
+      "variant": 4,
+      "instruction": "Set the replenishment limit to 32 for the specified record",
+      "reset_recipe": "inventory_limit/initial-04",
+      "oracle_recipe": "inventory_limit/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "inventory_limit-05",
+      "family": "unfamiliar",
+      "fixture": "owned inventory",
+      "variant": 5,
+      "instruction": "Set the replenishment limit to 35 for the specified record",
+      "reset_recipe": "inventory_limit/initial-05",
+      "oracle_recipe": "inventory_limit/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "paper_orientation-01",
+      "family": "unfamiliar",
+      "fixture": "owned layout editor",
+      "variant": 1,
+      "instruction": "Change the selected print layout to the specified paper orientation",
+      "reset_recipe": "paper_orientation/initial-01",
+      "oracle_recipe": "paper_orientation/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "paper_orientation-02",
+      "family": "unfamiliar",
+      "fixture": "owned layout editor",
+      "variant": 2,
+      "instruction": "Change the selected print layout to the specified paper orientation",
+      "reset_recipe": "paper_orientation/initial-02",
+      "oracle_recipe": "paper_orientation/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "paper_orientation-03",
+      "family": "unfamiliar",
+      "fixture": "owned layout editor",
+      "variant": 3,
+      "instruction": "Change the selected print layout to the specified paper orientation",
+      "reset_recipe": "paper_orientation/initial-03",
+      "oracle_recipe": "paper_orientation/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "paper_orientation-04",
+      "family": "unfamiliar",
+      "fixture": "owned layout editor",
+      "variant": 4,
+      "instruction": "Change the selected print layout to the specified paper orientation",
+      "reset_recipe": "paper_orientation/initial-04",
+      "oracle_recipe": "paper_orientation/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "paper_orientation-05",
+      "family": "unfamiliar",
+      "fixture": "owned layout editor",
+      "variant": 5,
+      "instruction": "Change the selected print layout to the specified paper orientation",
+      "reset_recipe": "paper_orientation/initial-05",
+      "oracle_recipe": "paper_orientation/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "issue_assignment-01",
+      "family": "unfamiliar",
+      "fixture": "desktop issue editor",
+      "variant": 1,
+      "instruction": "Assign the displayed issue to the specified team without closing it",
+      "reset_recipe": "issue_assignment/initial-01",
+      "oracle_recipe": "issue_assignment/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "issue_assignment-02",
+      "family": "unfamiliar",
+      "fixture": "desktop issue editor",
+      "variant": 2,
+      "instruction": "Assign the displayed issue to the specified team without closing it",
+      "reset_recipe": "issue_assignment/initial-02",
+      "oracle_recipe": "issue_assignment/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "issue_assignment-03",
+      "family": "unfamiliar",
+      "fixture": "desktop issue editor",
+      "variant": 3,
+      "instruction": "Assign the displayed issue to the specified team without closing it",
+      "reset_recipe": "issue_assignment/initial-03",
+      "oracle_recipe": "issue_assignment/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "issue_assignment-04",
+      "family": "unfamiliar",
+      "fixture": "desktop issue editor",
+      "variant": 4,
+      "instruction": "Assign the displayed issue to the specified team without closing it",
+      "reset_recipe": "issue_assignment/initial-04",
+      "oracle_recipe": "issue_assignment/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "issue_assignment-05",
+      "family": "unfamiliar",
+      "fixture": "desktop issue editor",
+      "variant": 5,
+      "instruction": "Assign the displayed issue to the specified team without closing it",
+      "reset_recipe": "issue_assignment/initial-05",
+      "oracle_recipe": "issue_assignment/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "invoice_details-01",
+      "family": "unfamiliar",
+      "fixture": "owned invoice viewer",
+      "variant": 1,
+      "instruction": "Select the specified invoice and expose its reconciliation details",
+      "reset_recipe": "invoice_details/initial-01",
+      "oracle_recipe": "invoice_details/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "invoice_details-02",
+      "family": "unfamiliar",
+      "fixture": "owned invoice viewer",
+      "variant": 2,
+      "instruction": "Select the specified invoice and expose its reconciliation details",
+      "reset_recipe": "invoice_details/initial-02",
+      "oracle_recipe": "invoice_details/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "invoice_details-03",
+      "family": "unfamiliar",
+      "fixture": "owned invoice viewer",
+      "variant": 3,
+      "instruction": "Select the specified invoice and expose its reconciliation details",
+      "reset_recipe": "invoice_details/initial-03",
+      "oracle_recipe": "invoice_details/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "invoice_details-04",
+      "family": "unfamiliar",
+      "fixture": "owned invoice viewer",
+      "variant": 4,
+      "instruction": "Select the specified invoice and expose its reconciliation details",
+      "reset_recipe": "invoice_details/initial-04",
+      "oracle_recipe": "invoice_details/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "invoice_details-05",
+      "family": "unfamiliar",
+      "fixture": "owned invoice viewer",
+      "variant": 5,
+      "instruction": "Select the specified invoice and expose its reconciliation details",
+      "reset_recipe": "invoice_details/initial-05",
+      "oracle_recipe": "invoice_details/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "shift_review-01",
+      "family": "unfamiliar",
+      "fixture": "owned schedule editor",
+      "variant": 1,
+      "instruction": "Mark the exception in the specified shift as locally reviewed",
+      "reset_recipe": "shift_review/initial-01",
+      "oracle_recipe": "shift_review/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "shift_review-02",
+      "family": "unfamiliar",
+      "fixture": "owned schedule editor",
+      "variant": 2,
+      "instruction": "Mark the exception in the specified shift as locally reviewed",
+      "reset_recipe": "shift_review/initial-02",
+      "oracle_recipe": "shift_review/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "shift_review-03",
+      "family": "unfamiliar",
+      "fixture": "owned schedule editor",
+      "variant": 3,
+      "instruction": "Mark the exception in the specified shift as locally reviewed",
+      "reset_recipe": "shift_review/initial-03",
+      "oracle_recipe": "shift_review/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "shift_review-04",
+      "family": "unfamiliar",
+      "fixture": "owned schedule editor",
+      "variant": 4,
+      "instruction": "Mark the exception in the specified shift as locally reviewed",
+      "reset_recipe": "shift_review/initial-04",
+      "oracle_recipe": "shift_review/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "shift_review-05",
+      "family": "unfamiliar",
+      "fixture": "owned schedule editor",
+      "variant": 5,
+      "instruction": "Mark the exception in the specified shift as locally reviewed",
+      "reset_recipe": "shift_review/initial-05",
+      "oracle_recipe": "shift_review/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "adjustment_draft-01",
+      "family": "repetitive_business",
+      "fixture": "owned browser ledger",
+      "variant": 1,
+      "instruction": "Enter the approved adjustment for the specified batch without submitting it",
+      "reset_recipe": "adjustment_draft/initial-01",
+      "oracle_recipe": "adjustment_draft/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "adjustment_draft-02",
+      "family": "repetitive_business",
+      "fixture": "owned browser ledger",
+      "variant": 2,
+      "instruction": "Enter the approved adjustment for the specified batch without submitting it",
+      "reset_recipe": "adjustment_draft/initial-02",
+      "oracle_recipe": "adjustment_draft/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "adjustment_draft-03",
+      "family": "repetitive_business",
+      "fixture": "owned browser ledger",
+      "variant": 3,
+      "instruction": "Enter the approved adjustment for the specified batch without submitting it",
+      "reset_recipe": "adjustment_draft/initial-03",
+      "oracle_recipe": "adjustment_draft/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "adjustment_draft-04",
+      "family": "repetitive_business",
+      "fixture": "owned browser ledger",
+      "variant": 4,
+      "instruction": "Enter the approved adjustment for the specified batch without submitting it",
+      "reset_recipe": "adjustment_draft/initial-04",
+      "oracle_recipe": "adjustment_draft/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "adjustment_draft-05",
+      "family": "repetitive_business",
+      "fixture": "owned browser ledger",
+      "variant": 5,
+      "instruction": "Enter the approved adjustment for the specified batch without submitting it",
+      "reset_recipe": "adjustment_draft/initial-05",
+      "oracle_recipe": "adjustment_draft/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_transfer-01",
+      "family": "repetitive_business",
+      "fixture": "owned records form",
+      "variant": 1,
+      "instruction": "Copy the approved workspace reference into the specified record field",
+      "reset_recipe": "reference_transfer/initial-01",
+      "oracle_recipe": "reference_transfer/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_transfer-02",
+      "family": "repetitive_business",
+      "fixture": "owned records form",
+      "variant": 2,
+      "instruction": "Copy the approved workspace reference into the specified record field",
+      "reset_recipe": "reference_transfer/initial-02",
+      "oracle_recipe": "reference_transfer/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_transfer-03",
+      "family": "repetitive_business",
+      "fixture": "owned records form",
+      "variant": 3,
+      "instruction": "Copy the approved workspace reference into the specified record field",
+      "reset_recipe": "reference_transfer/initial-03",
+      "oracle_recipe": "reference_transfer/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_transfer-04",
+      "family": "repetitive_business",
+      "fixture": "owned records form",
+      "variant": 4,
+      "instruction": "Copy the approved workspace reference into the specified record field",
+      "reset_recipe": "reference_transfer/initial-04",
+      "oracle_recipe": "reference_transfer/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_transfer-05",
+      "family": "repetitive_business",
+      "fixture": "owned records form",
+      "variant": 5,
+      "instruction": "Copy the approved workspace reference into the specified record field",
+      "reset_recipe": "reference_transfer/initial-05",
+      "oracle_recipe": "reference_transfer/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "warehouse_filter-01",
+      "family": "repetitive_business",
+      "fixture": "owned warehouse dashboard",
+      "variant": 1,
+      "instruction": "Filter records to the specified warehouse and show its backlog",
+      "reset_recipe": "warehouse_filter/initial-01",
+      "oracle_recipe": "warehouse_filter/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "warehouse_filter-02",
+      "family": "repetitive_business",
+      "fixture": "owned warehouse dashboard",
+      "variant": 2,
+      "instruction": "Filter records to the specified warehouse and show its backlog",
+      "reset_recipe": "warehouse_filter/initial-02",
+      "oracle_recipe": "warehouse_filter/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "warehouse_filter-03",
+      "family": "repetitive_business",
+      "fixture": "owned warehouse dashboard",
+      "variant": 3,
+      "instruction": "Filter records to the specified warehouse and show its backlog",
+      "reset_recipe": "warehouse_filter/initial-03",
+      "oracle_recipe": "warehouse_filter/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "warehouse_filter-04",
+      "family": "repetitive_business",
+      "fixture": "owned warehouse dashboard",
+      "variant": 4,
+      "instruction": "Filter records to the specified warehouse and show its backlog",
+      "reset_recipe": "warehouse_filter/initial-04",
+      "oracle_recipe": "warehouse_filter/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "warehouse_filter-05",
+      "family": "repetitive_business",
+      "fixture": "owned warehouse dashboard",
+      "variant": 5,
+      "instruction": "Filter records to the specified warehouse and show its backlog",
+      "reset_recipe": "warehouse_filter/initial-05",
+      "oracle_recipe": "warehouse_filter/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "bulk_draft_status-01",
+      "family": "repetitive_business",
+      "fixture": "owned catalog editor",
+      "variant": 1,
+      "instruction": "Apply the specified status to all listed draft items",
+      "reset_recipe": "bulk_draft_status/initial-01",
+      "oracle_recipe": "bulk_draft_status/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "bulk_draft_status-02",
+      "family": "repetitive_business",
+      "fixture": "owned catalog editor",
+      "variant": 2,
+      "instruction": "Apply the specified status to all listed draft items",
+      "reset_recipe": "bulk_draft_status/initial-02",
+      "oracle_recipe": "bulk_draft_status/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "bulk_draft_status-03",
+      "family": "repetitive_business",
+      "fixture": "owned catalog editor",
+      "variant": 3,
+      "instruction": "Apply the specified status to all listed draft items",
+      "reset_recipe": "bulk_draft_status/initial-03",
+      "oracle_recipe": "bulk_draft_status/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "bulk_draft_status-04",
+      "family": "repetitive_business",
+      "fixture": "owned catalog editor",
+      "variant": 4,
+      "instruction": "Apply the specified status to all listed draft items",
+      "reset_recipe": "bulk_draft_status/initial-04",
+      "oracle_recipe": "bulk_draft_status/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "bulk_draft_status-05",
+      "family": "repetitive_business",
+      "fixture": "owned catalog editor",
+      "variant": 5,
+      "instruction": "Apply the specified status to all listed draft items",
+      "reset_recipe": "bulk_draft_status/initial-05",
+      "oracle_recipe": "bulk_draft_status/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "review_checklist-01",
+      "family": "repetitive_business",
+      "fixture": "desktop checklist",
+      "variant": 1,
+      "instruction": "Review the recorded exceptions and check off the specified completed items",
+      "reset_recipe": "review_checklist/initial-01",
+      "oracle_recipe": "review_checklist/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "review_checklist-02",
+      "family": "repetitive_business",
+      "fixture": "desktop checklist",
+      "variant": 2,
+      "instruction": "Review the recorded exceptions and check off the specified completed items",
+      "reset_recipe": "review_checklist/initial-02",
+      "oracle_recipe": "review_checklist/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "review_checklist-03",
+      "family": "repetitive_business",
+      "fixture": "desktop checklist",
+      "variant": 3,
+      "instruction": "Review the recorded exceptions and check off the specified completed items",
+      "reset_recipe": "review_checklist/initial-03",
+      "oracle_recipe": "review_checklist/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "review_checklist-04",
+      "family": "repetitive_business",
+      "fixture": "desktop checklist",
+      "variant": 4,
+      "instruction": "Review the recorded exceptions and check off the specified completed items",
+      "reset_recipe": "review_checklist/initial-04",
+      "oracle_recipe": "review_checklist/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "review_checklist-05",
+      "family": "repetitive_business",
+      "fixture": "desktop checklist",
+      "variant": 5,
+      "instruction": "Review the recorded exceptions and check off the specified completed items",
+      "reset_recipe": "review_checklist/initial-05",
+      "oracle_recipe": "review_checklist/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "zoom_to_fit-01",
+      "family": "visual_only",
+      "fixture": "custom canvas toolbar",
+      "variant": 1,
+      "instruction": "Use the icon that fits the current view to the canvas",
+      "reset_recipe": "zoom_to_fit/initial-01",
+      "oracle_recipe": "zoom_to_fit/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "zoom_to_fit-02",
+      "family": "visual_only",
+      "fixture": "custom canvas toolbar",
+      "variant": 2,
+      "instruction": "Use the icon that fits the current view to the canvas",
+      "reset_recipe": "zoom_to_fit/initial-02",
+      "oracle_recipe": "zoom_to_fit/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "zoom_to_fit-03",
+      "family": "visual_only",
+      "fixture": "custom canvas toolbar",
+      "variant": 3,
+      "instruction": "Use the icon that fits the current view to the canvas",
+      "reset_recipe": "zoom_to_fit/initial-03",
+      "oracle_recipe": "zoom_to_fit/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "zoom_to_fit-04",
+      "family": "visual_only",
+      "fixture": "custom canvas toolbar",
+      "variant": 4,
+      "instruction": "Use the icon that fits the current view to the canvas",
+      "reset_recipe": "zoom_to_fit/initial-04",
+      "oracle_recipe": "zoom_to_fit/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "zoom_to_fit-05",
+      "family": "visual_only",
+      "fixture": "custom canvas toolbar",
+      "variant": 5,
+      "instruction": "Use the icon that fits the current view to the canvas",
+      "reset_recipe": "zoom_to_fit/initial-05",
+      "oracle_recipe": "zoom_to_fit/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "layer_visibility-01",
+      "family": "visual_only",
+      "fixture": "custom canvas layers",
+      "variant": 1,
+      "instruction": "Toggle visibility for the highlighted layer using its icon",
+      "reset_recipe": "layer_visibility/initial-01",
+      "oracle_recipe": "layer_visibility/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "layer_visibility-02",
+      "family": "visual_only",
+      "fixture": "custom canvas layers",
+      "variant": 2,
+      "instruction": "Toggle visibility for the highlighted layer using its icon",
+      "reset_recipe": "layer_visibility/initial-02",
+      "oracle_recipe": "layer_visibility/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "layer_visibility-03",
+      "family": "visual_only",
+      "fixture": "custom canvas layers",
+      "variant": 3,
+      "instruction": "Toggle visibility for the highlighted layer using its icon",
+      "reset_recipe": "layer_visibility/initial-03",
+      "oracle_recipe": "layer_visibility/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "layer_visibility-04",
+      "family": "visual_only",
+      "fixture": "custom canvas layers",
+      "variant": 4,
+      "instruction": "Toggle visibility for the highlighted layer using its icon",
+      "reset_recipe": "layer_visibility/initial-04",
+      "oracle_recipe": "layer_visibility/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "layer_visibility-05",
+      "family": "visual_only",
+      "fixture": "custom canvas layers",
+      "variant": 5,
+      "instruction": "Toggle visibility for the highlighted layer using its icon",
+      "reset_recipe": "layer_visibility/initial-05",
+      "oracle_recipe": "layer_visibility/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "canvas_undo-01",
+      "family": "visual_only",
+      "fixture": "custom canvas history",
+      "variant": 1,
+      "instruction": "Undo only the last fixture edit",
+      "reset_recipe": "canvas_undo/initial-01",
+      "oracle_recipe": "canvas_undo/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "canvas_undo-02",
+      "family": "visual_only",
+      "fixture": "custom canvas history",
+      "variant": 2,
+      "instruction": "Undo only the last fixture edit",
+      "reset_recipe": "canvas_undo/initial-02",
+      "oracle_recipe": "canvas_undo/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "canvas_undo-03",
+      "family": "visual_only",
+      "fixture": "custom canvas history",
+      "variant": 3,
+      "instruction": "Undo only the last fixture edit",
+      "reset_recipe": "canvas_undo/initial-03",
+      "oracle_recipe": "canvas_undo/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "canvas_undo-04",
+      "family": "visual_only",
+      "fixture": "custom canvas history",
+      "variant": 4,
+      "instruction": "Undo only the last fixture edit",
+      "reset_recipe": "canvas_undo/initial-04",
+      "oracle_recipe": "canvas_undo/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "canvas_undo-05",
+      "family": "visual_only",
+      "fixture": "custom canvas history",
+      "variant": 5,
+      "instruction": "Undo only the last fixture edit",
+      "reset_recipe": "canvas_undo/initial-05",
+      "oracle_recipe": "canvas_undo/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "pause_clip-01",
+      "family": "visual_only",
+      "fixture": "custom playback controls",
+      "variant": 1,
+      "instruction": "Pause the active clip without selecting another clip",
+      "reset_recipe": "pause_clip/initial-01",
+      "oracle_recipe": "pause_clip/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "pause_clip-02",
+      "family": "visual_only",
+      "fixture": "custom playback controls",
+      "variant": 2,
+      "instruction": "Pause the active clip without selecting another clip",
+      "reset_recipe": "pause_clip/initial-02",
+      "oracle_recipe": "pause_clip/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "pause_clip-03",
+      "family": "visual_only",
+      "fixture": "custom playback controls",
+      "variant": 3,
+      "instruction": "Pause the active clip without selecting another clip",
+      "reset_recipe": "pause_clip/initial-03",
+      "oracle_recipe": "pause_clip/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "pause_clip-04",
+      "family": "visual_only",
+      "fixture": "custom playback controls",
+      "variant": 4,
+      "instruction": "Pause the active clip without selecting another clip",
+      "reset_recipe": "pause_clip/initial-04",
+      "oracle_recipe": "pause_clip/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "pause_clip-05",
+      "family": "visual_only",
+      "fixture": "custom playback controls",
+      "variant": 5,
+      "instruction": "Pause the active clip without selecting another clip",
+      "reset_recipe": "pause_clip/initial-05",
+      "oracle_recipe": "pause_clip/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "filter_panel-01",
+      "family": "visual_only",
+      "fixture": "custom graphical inspector",
+      "variant": 1,
+      "instruction": "Open the filter panel using the icon beside the selected column",
+      "reset_recipe": "filter_panel/initial-01",
+      "oracle_recipe": "filter_panel/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "filter_panel-02",
+      "family": "visual_only",
+      "fixture": "custom graphical inspector",
+      "variant": 2,
+      "instruction": "Open the filter panel using the icon beside the selected column",
+      "reset_recipe": "filter_panel/initial-02",
+      "oracle_recipe": "filter_panel/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "filter_panel-03",
+      "family": "visual_only",
+      "fixture": "custom graphical inspector",
+      "variant": 3,
+      "instruction": "Open the filter panel using the icon beside the selected column",
+      "reset_recipe": "filter_panel/initial-03",
+      "oracle_recipe": "filter_panel/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "filter_panel-04",
+      "family": "visual_only",
+      "fixture": "custom graphical inspector",
+      "variant": 4,
+      "instruction": "Open the filter panel using the icon beside the selected column",
+      "reset_recipe": "filter_panel/initial-04",
+      "oracle_recipe": "filter_panel/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "filter_panel-05",
+      "family": "visual_only",
+      "fixture": "custom graphical inspector",
+      "variant": 5,
+      "instruction": "Open the filter panel using the icon beside the selected column",
+      "reset_recipe": "filter_panel/initial-05",
+      "oracle_recipe": "filter_panel/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "manifest_form-01",
+      "family": "cross_application",
+      "fixture": "owned file and browser",
+      "variant": 1,
+      "instruction": "Use the selected local manifest to fill the owned review form",
+      "reset_recipe": "manifest_form/initial-01",
+      "oracle_recipe": "manifest_form/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "manifest_form-02",
+      "family": "cross_application",
+      "fixture": "owned file and browser",
+      "variant": 2,
+      "instruction": "Use the selected local manifest to fill the owned review form",
+      "reset_recipe": "manifest_form/initial-02",
+      "oracle_recipe": "manifest_form/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "manifest_form-03",
+      "family": "cross_application",
+      "fixture": "owned file and browser",
+      "variant": 3,
+      "instruction": "Use the selected local manifest to fill the owned review form",
+      "reset_recipe": "manifest_form/initial-03",
+      "oracle_recipe": "manifest_form/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "manifest_form-04",
+      "family": "cross_application",
+      "fixture": "owned file and browser",
+      "variant": 4,
+      "instruction": "Use the selected local manifest to fill the owned review form",
+      "reset_recipe": "manifest_form/initial-04",
+      "oracle_recipe": "manifest_form/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "manifest_form-05",
+      "family": "cross_application",
+      "fixture": "owned file and browser",
+      "variant": 5,
+      "instruction": "Use the selected local manifest to fill the owned review form",
+      "reset_recipe": "manifest_form/initial-05",
+      "oracle_recipe": "manifest_form/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "case_draft-01",
+      "family": "cross_application",
+      "fixture": "owned browser and editor",
+      "variant": 1,
+      "instruction": "Copy the reviewed case summary into the desktop draft",
+      "reset_recipe": "case_draft/initial-01",
+      "oracle_recipe": "case_draft/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "case_draft-02",
+      "family": "cross_application",
+      "fixture": "owned browser and editor",
+      "variant": 2,
+      "instruction": "Copy the reviewed case summary into the desktop draft",
+      "reset_recipe": "case_draft/initial-02",
+      "oracle_recipe": "case_draft/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "case_draft-03",
+      "family": "cross_application",
+      "fixture": "owned browser and editor",
+      "variant": 3,
+      "instruction": "Copy the reviewed case summary into the desktop draft",
+      "reset_recipe": "case_draft/initial-03",
+      "oracle_recipe": "case_draft/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "case_draft-04",
+      "family": "cross_application",
+      "fixture": "owned browser and editor",
+      "variant": 4,
+      "instruction": "Copy the reviewed case summary into the desktop draft",
+      "reset_recipe": "case_draft/initial-04",
+      "oracle_recipe": "case_draft/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "case_draft-05",
+      "family": "cross_application",
+      "fixture": "owned browser and editor",
+      "variant": 5,
+      "instruction": "Copy the reviewed case summary into the desktop draft",
+      "reset_recipe": "case_draft/initial-05",
+      "oracle_recipe": "case_draft/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_lookup-01",
+      "family": "cross_application",
+      "fixture": "owned editor and browser",
+      "variant": 1,
+      "instruction": "Enter the selected editor reference in the owned lookup and show the matching row",
+      "reset_recipe": "reference_lookup/initial-01",
+      "oracle_recipe": "reference_lookup/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_lookup-02",
+      "family": "cross_application",
+      "fixture": "owned editor and browser",
+      "variant": 2,
+      "instruction": "Enter the selected editor reference in the owned lookup and show the matching row",
+      "reset_recipe": "reference_lookup/initial-02",
+      "oracle_recipe": "reference_lookup/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_lookup-03",
+      "family": "cross_application",
+      "fixture": "owned editor and browser",
+      "variant": 3,
+      "instruction": "Enter the selected editor reference in the owned lookup and show the matching row",
+      "reset_recipe": "reference_lookup/initial-03",
+      "oracle_recipe": "reference_lookup/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_lookup-04",
+      "family": "cross_application",
+      "fixture": "owned editor and browser",
+      "variant": 4,
+      "instruction": "Enter the selected editor reference in the owned lookup and show the matching row",
+      "reset_recipe": "reference_lookup/initial-04",
+      "oracle_recipe": "reference_lookup/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "reference_lookup-05",
+      "family": "cross_application",
+      "fixture": "owned editor and browser",
+      "variant": 5,
+      "instruction": "Enter the selected editor reference in the owned lookup and show the matching row",
+      "reset_recipe": "reference_lookup/initial-05",
+      "oracle_recipe": "reference_lookup/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "settings_canvas-01",
+      "family": "cross_application",
+      "fixture": "owned editor and canvas",
+      "variant": 1,
+      "instruction": "Check the current settings text, then apply the specified layer visibility",
+      "reset_recipe": "settings_canvas/initial-01",
+      "oracle_recipe": "settings_canvas/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "settings_canvas-02",
+      "family": "cross_application",
+      "fixture": "owned editor and canvas",
+      "variant": 2,
+      "instruction": "Check the current settings text, then apply the specified layer visibility",
+      "reset_recipe": "settings_canvas/initial-02",
+      "oracle_recipe": "settings_canvas/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "settings_canvas-03",
+      "family": "cross_application",
+      "fixture": "owned editor and canvas",
+      "variant": 3,
+      "instruction": "Check the current settings text, then apply the specified layer visibility",
+      "reset_recipe": "settings_canvas/initial-03",
+      "oracle_recipe": "settings_canvas/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "settings_canvas-04",
+      "family": "cross_application",
+      "fixture": "owned editor and canvas",
+      "variant": 4,
+      "instruction": "Check the current settings text, then apply the specified layer visibility",
+      "reset_recipe": "settings_canvas/initial-04",
+      "oracle_recipe": "settings_canvas/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "settings_canvas-05",
+      "family": "cross_application",
+      "fixture": "owned editor and canvas",
+      "variant": 5,
+      "instruction": "Check the current settings text, then apply the specified layer visibility",
+      "reset_recipe": "settings_canvas/initial-05",
+      "oracle_recipe": "settings_canvas/expected-05",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "result_draft-01",
+      "family": "cross_application",
+      "fixture": "owned browser and file",
+      "variant": 1,
+      "instruction": "Read the specified fixture result and record it in the owned local draft",
+      "reset_recipe": "result_draft/initial-01",
+      "oracle_recipe": "result_draft/expected-01",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "result_draft-02",
+      "family": "cross_application",
+      "fixture": "owned browser and file",
+      "variant": 2,
+      "instruction": "Read the specified fixture result and record it in the owned local draft",
+      "reset_recipe": "result_draft/initial-02",
+      "oracle_recipe": "result_draft/expected-02",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "result_draft-03",
+      "family": "cross_application",
+      "fixture": "owned browser and file",
+      "variant": 3,
+      "instruction": "Read the specified fixture result and record it in the owned local draft",
+      "reset_recipe": "result_draft/initial-03",
+      "oracle_recipe": "result_draft/expected-03",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "result_draft-04",
+      "family": "cross_application",
+      "fixture": "owned browser and file",
+      "variant": 4,
+      "instruction": "Read the specified fixture result and record it in the owned local draft",
+      "reset_recipe": "result_draft/initial-04",
+      "oracle_recipe": "result_draft/expected-04",
+      "timeout_ms": 120000
+    },
+    {
+      "id": "result_draft-05",
+      "family": "cross_application",
+      "fixture": "owned browser and file",
+      "variant": 5,
+      "instruction": "Read the specified fixture result and record it in the owned local draft",
+      "reset_recipe": "result_draft/initial-05",
+      "oracle_recipe": "result_draft/expected-05",
+      "timeout_ms": 120000
+    }
+  ]
+}

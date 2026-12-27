@@ -1,0 +1,328 @@
+{
+  "producer_edges": 64,
+  "samples": 88,
+  "wgc_incomplete": 0,
+  "panel_presentation_verified": false,
+  "tiles": [
+    {
+      "tile": [
+        64,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        128,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        192,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        256,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        320,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        384,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        448,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        512,
+        224
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        64,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 0,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        128,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        192,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        256,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        320,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        384,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        448,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        512,
+        288
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        64,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        128,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        192,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        256,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        320,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        384,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        448,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        512,
+        352
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        64,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        128,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        192,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 2
+    },
+    {
+      "tile": [
+        256,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        320,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        384,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 2,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        448,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    },
+    {
+      "tile": [
+        512,
+        416
+      ],
+      "producer_edges": 2,
+      "wgc_edges": 2,
+      "desktop_dark_samples": 1,
+      "desktop_light_samples": 1
+    }
+  ]
+}

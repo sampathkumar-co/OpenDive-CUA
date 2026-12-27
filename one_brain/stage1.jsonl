@@ -1,0 +1,15 @@
+{"level": "MINIMAL", "label": "Orchid", "sent": true, "calls": 1, "called": true, "statuses": [], "ms": 432, "right_label": false, "last_total_tokens": 9522, "end": "complete"}
+{"level": "MINIMAL", "label": "Maple", "sent": true, "calls": 1, "called": true, "statuses": [], "ms": 464, "right_label": false, "last_total_tokens": 9509, "end": "complete"}
+{"level": "MINIMAL", "label": "Cobalt", "sent": true, "calls": 1, "called": true, "statuses": [], "ms": 324, "right_label": false, "last_total_tokens": 9540, "end": "complete"}
+{"level": "MINIMAL", "label": "Peach", "sent": true, "calls": 1, "called": true, "statuses": [], "ms": 470, "right_label": false, "last_total_tokens": 9528, "end": "complete"}
+{"level": "MINIMAL", "label": "River", "sent": true, "calls": 1, "called": true, "statuses": [], "ms": 1121, "right_label": false, "last_total_tokens": 9539, "end": "complete"}
+{"level": "LOW", "label": "Orchid", "sent": true, "calls": 0, "called": false, "statuses": ["IN_PROGRESS", "IDLE"], "last_total_tokens": 403, "end": "complete"}
+{"level": "LOW", "label": "Maple", "sent": true, "calls": 0, "called": false, "statuses": ["IDLE"], "last_total_tokens": 482, "end": "complete"}
+{"level": "LOW", "label": "Cobalt", "sent": true, "calls": 0, "called": false, "statuses": ["IN_PROGRESS", "IDLE"], "last_total_tokens": 359, "end": "complete"}
+{"level": "LOW", "label": "Peach", "sent": true, "calls": 1, "called": true, "statuses": ["IN_PROGRESS", "IDLE"], "last_total_tokens": 1063, "ms": 3639, "right_label": false, "end": "complete"}
+{"level": "LOW", "label": "River", "sent": true, "calls": 0, "called": false, "statuses": ["IN_PROGRESS", "IDLE"], "last_total_tokens": 382, "end": "complete"}
+{"level": "MEDIUM", "label": "Orchid", "sent": true, "calls": 0, "called": false, "statuses": ["IN_PROGRESS", "IDLE"], "last_total_tokens": 480, "end": "complete"}
+{"level": "MEDIUM", "label": "Maple", "sent": true, "calls": 0, "called": false, "statuses": ["IDLE"], "last_total_tokens": 740, "end": "complete"}
+{"level": "MEDIUM", "label": "Cobalt", "sent": true, "calls": 0, "called": false, "statuses": ["IDLE"], "last_total_tokens": 2067, "end": "complete"}
+{"level": "MEDIUM", "label": "Peach", "sent": true, "calls": 0, "called": false, "statuses": ["IDLE"], "last_total_tokens": 669, "end": "complete"}
+{"level": "MEDIUM", "label": "River", "sent": true, "calls": 0, "called": false, "statuses": ["IDLE"], "last_total_tokens": 689, "end": "complete"}

@@ -1,0 +1,483 @@
+{
+  "success": true,
+  "qualification": false,
+  "rows": [
+    {
+      "exit": 0,
+      "ms": 823.692,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": null
+        },
+        {
+          "event": "visual_workflow_review",
+          "model_calls": 0,
+          "perception_us": 112440,
+          "review": {
+            "acceptance_candidate": {
+              "authority": "proposal_only",
+              "expires_in_ms": 20000,
+              "frame_sha256_base64": "cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b",
+              "review_id": "1b48-18f2eea69dc02c48-1",
+              "target": {
+                "height": 68,
+                "width": 200,
+                "x": 276,
+                "y": 110
+              }
+            },
+            "authorization": "proposal_only",
+            "candidate_frame_box": {
+              "height": 68,
+              "width": 200,
+              "x": 276,
+              "y": 110
+            },
+            "detected_controls": 2,
+            "executable_target": false,
+            "global_uniqueness_verified": false,
+            "input_dispatched": false,
+            "observed_labels": 2,
+            "perception": {
+              "authority": "review_only",
+              "image_sha256_base64": "cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b",
+              "input_dispatched": false,
+              "observed_region": {
+                "height": 457,
+                "width": 674,
+                "x": 0,
+                "y": 0
+              },
+              "process_created": 134422352001195469,
+              "provider_kind": "local_hybrid",
+              "source": {
+                "height": 457,
+                "width": 674,
+                "x": 58,
+                "y": 70
+              },
+              "task_outcome_verified": false,
+              "version": 1,
+              "window": {
+                "class": "ODProceduralFixture",
+                "handle": 2099354,
+                "name": "UEP procedural test",
+                "pid": 23832
+              }
+            },
+            "proposal": {
+              "status": "target"
+            },
+            "relation": "right_of_in_same_row",
+            "row_anchor": {
+              "height": 22,
+              "width": 131,
+              "x": 59,
+              "y": 138
+            },
+            "task_outcome_verified": false
+          }
+        },
+        {
+          "event": "visual_workflow_verified",
+          "learned": true,
+          "model_calls": 0,
+          "result": {
+            "adapter": "scoped_window_client_click",
+            "additional_action_authorized": false,
+            "dispatch_us": 569,
+            "frame_recheck_us": 70088,
+            "input_dispatched": true,
+            "native_identity_required": false,
+            "pre_dispatch_us": 141535,
+            "raw_frame_files_retained": 0,
+            "session_action_index": 5,
+            "task_outcome_verified": false,
+            "verified": true,
+            "verify_us": 172571,
+            "visible_witness_verified": true,
+            "witness_absence_us": 71399,
+            "worker_pid": 2356
+          }
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "process",
+          "probe": null
+        },
+        {
+          "event": "workflow_graph_finished",
+          "goal_verified": false,
+          "model_calls": 0,
+          "skipped_nodes": 0,
+          "task_completed": false,
+          "verified_nodes": 1
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Inspect\",\"witness\":\"Review recorded\",\"provider\":\"hybrid\",\"require_skill\":false,\"row_label\":\"North lane\"}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":2099354,\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":2099354,\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352001195469}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":2099354,\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352001195469,\"query\":\"Inspect\"},{\"window\":{\"handle\":2099354,\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352001195469,\"query\":\"North lane\"}]} [y/N]",
+        "Accept this reviewed target and outcome witness? {\"candidate\":{\"authority\":\"proposal_only\",\"expires_in_ms\":20000,\"frame_sha256_base64\":\"cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b\",\"review_id\":\"1b48-18f2eea69dc02c48-1\",\"target\":{\"height\":68,\"width\":200,\"x\":276,\"y\":110}},\"proposal\":{\"status\":\"target\"},\"query\":\"Inspect\",\"witness\":\"Review recorded\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_click\",\"request\":{\"window\":{\"handle\":2099354,\"pid\":23832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352001195469,\"source\":{\"x\":58,\"y\":70,\"width\":674,\"height\":457},\"frame_sha256_base64\":\"cd1116da748a56a24419553f28c33fce93fa67ae5e988c286052c9072cf0185b\",\"target\":{\"x\":276,\"y\":110,\"width\":200,\"height\":68},\"witness\":\"Review recorded\"}} [y/N]",
+        "Store the verified visual click recipe with parameter slots only? [y/N]"
+      ],
+      "case": "train",
+      "observed_click_count": 1,
+      "observed_row": 1,
+      "retained_pixels": 0
+    },
+    {
+      "exit": 0,
+      "ms": 1928.133,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "open"
+        },
+        {
+          "broker_us": 547061,
+          "browser_start_us": 368819,
+          "context_close_us": 0,
+          "context_closed": false,
+          "context_start_us": 122430,
+          "observation": {
+            "dispatch_us": 35305,
+            "prepare_us": 0,
+            "route_us": 18307,
+            "type": "navigate",
+            "verified": true,
+            "verified_us": 55491,
+            "verify_us": 20186
+          },
+          "ok": true,
+          "route": "browser",
+          "step": 1,
+          "task": 1,
+          "worker_pid": 10228
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "open",
+          "probe": null
+        },
+        {
+          "completed_nodes": 1,
+          "event": "graph_node_started",
+          "node": "fill"
+        },
+        {
+          "broker_us": 6856,
+          "browser_start_us": 0,
+          "context_close_us": 0,
+          "context_closed": false,
+          "context_start_us": 0,
+          "observation": {
+            "controls": [
+              {
+                "checked": null,
+                "kind": "text",
+                "label": "",
+                "options": [],
+                "selector": "dom_id:summary",
+                "text": "12 items in stock"
+              },
+              {
+                "checked": null,
+                "kind": "edit",
+                "label": "Value",
+                "options": [],
+                "selector": "dom_id:editor",
+                "text": ""
+              },
+              {
+                "checked": false,
+                "kind": "checkbox",
+                "label": "Low stock only",
+                "options": [],
+                "selector": "dom_id:option",
+                "text": ""
+              },
+              {
+                "checked": null,
+                "kind": "select",
+                "label": "Category  Default Warehouse B",
+                "options": [
+                  "Default",
+                  "Warehouse B"
+                ],
+                "selector": "dom_id:choice",
+                "text": ""
+              },
+              {
+                "checked": null,
+                "kind": "text",
+                "label": "",
+                "options": [],
+                "selector": "dom_id:status",
+                "text": "Ready"
+              }
+            ],
+            "dispatch_us": 6448,
+            "prepare_us": 0,
+            "route_us": 0,
+            "type": "inspect_controls",
+            "verified": true,
+            "verified_us": 6478,
+            "verify_us": 29
+          },
+          "ok": true,
+          "route": "browser",
+          "step": 2,
+          "task": 1,
+          "worker_pid": 10228
+        },
+        {
+          "broker_us": 62966,
+          "browser_start_us": 0,
+          "context_close_us": 0,
+          "context_closed": false,
+          "context_start_us": 0,
+          "observation": {
+            "dispatch_us": 10926,
+            "prepare_us": 44567,
+            "route_us": 3994,
+            "type": "fill",
+            "verified": true,
+            "verified_us": 62514,
+            "verify_us": 7019
+          },
+          "ok": true,
+          "route": "browser",
+          "step": 3,
+          "task": 1,
+          "worker_pid": 10228
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "fill",
+          "probe": null
+        },
+        {
+          "completed_nodes": 2,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": "15707d538669a5bdccd79d3bf0d2dba859d742a065b83566ae60d595074ee3e9"
+        },
+        {
+          "event": "visual_workflow_review",
+          "model_calls": 0,
+          "perception_us": 125398,
+          "review": {
+            "acceptance_candidate": {
+              "authority": "proposal_only",
+              "expires_in_ms": 20000,
+              "frame_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+              "review_id": "6064-18f2eea712942b28-1",
+              "target": {
+                "height": 68,
+                "width": 200,
+                "x": 351,
+                "y": 236
+              }
+            },
+            "authorization": "proposal_only",
+            "candidate_frame_box": {
+              "height": 68,
+              "width": 200,
+              "x": 351,
+              "y": 236
+            },
+            "detected_controls": 2,
+            "executable_target": false,
+            "global_uniqueness_verified": false,
+            "input_dispatched": false,
+            "observed_labels": 2,
+            "perception": {
+              "authority": "review_only",
+              "image_sha256_base64": "b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c",
+              "input_dispatched": false,
+              "observed_region": {
+                "height": 457,
+                "width": 729,
+                "x": 0,
+                "y": 0
+              },
+              "process_created": 134422352010070525,
+              "provider_kind": "local_hybrid",
+              "source": {
+                "height": 457,
+                "width": 729,
+                "x": 188,
+                "y": 120
+              },
+              "task_outcome_verified": false,
+              "version": 1,
+              "window": {
+                "class": "ODProceduralFixture",
+                "handle": 722574,
+                "name": "UEP procedural test",
+                "pid": 2832
+              }
+            },
+            "proposal": {
+              "status": "target"
+            },
+            "relation": "right_of_in_same_row",
+            "row_anchor": {
+              "height": 29,
+              "width": 134,
+              "x": 57,
+              "y": 261
+            },
+            "task_outcome_verified": false
+          }
+        },
+        {
+          "event": "visual_workflow_verified",
+          "learned": false,
+          "model_calls": 0,
+          "result": {
+            "adapter": "scoped_window_client_click",
+            "additional_action_authorized": false,
+            "dispatch_us": 689,
+            "frame_recheck_us": 71323,
+            "input_dispatched": true,
+            "native_identity_required": false,
+            "pre_dispatch_us": 154072,
+            "raw_frame_files_retained": 0,
+            "session_action_index": 5,
+            "task_outcome_verified": false,
+            "verified": true,
+            "verify_us": 179527,
+            "visible_witness_verified": true,
+            "witness_absence_us": 82741,
+            "worker_pid": 11124
+          }
+        },
+        {
+          "event": "graph_node_verified",
+          "model_calls": 0,
+          "node": "process",
+          "probe": null
+        },
+        {
+          "broker_us": 5811,
+          "browser_start_us": 0,
+          "context_close_us": 5542,
+          "context_closed": true,
+          "context_start_us": 0,
+          "observation": {
+            "authorization": "observation_only",
+            "dispatch_us": 1,
+            "prepare_us": 0,
+            "route_us": 0,
+            "task_outcome_verified": false,
+            "type": "finish",
+            "verified": true,
+            "verified_us": 3,
+            "verify_us": 1
+          },
+          "ok": true,
+          "route": "browser",
+          "step": 4,
+          "task": 1,
+          "worker_pid": 10228
+        },
+        {
+          "event": "workflow_graph_finished",
+          "goal_verified": false,
+          "model_calls": 0,
+          "skipped_nodes": 0,
+          "task_completed": false,
+          "verified_nodes": 3
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"open\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"browser\",\"action\":{\"type\":\"navigate\",\"url\":\"http://127.0.0.1:65187/app/inventory?token=hybrid-cross-app-owned\",\"expected_title\":\"Inventory\"}}},{\"id\":\"fill\",\"depends_on\":[\"open\"],\"when\":null,\"step\":{\"kind\":\"file_to_browser\",\"source\":\"calibration.txt\",\"selector\":\"dom_id:editor\"}},{\"id\":\"process\",\"depends_on\":[\"fill\"],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Publish\",\"witness\":\"Transfer recorded\",\"provider\":\"hybrid\",\"require_skill\":true,\"row_label\":\"South lane\"}}] [y/N]",
+        "Open a disposable browser session for this workflow at http://127.0.0.1:65187? [y/N]",
+        "Approve exact browser workflow action? {\"type\":\"navigate\",\"url\":\"http://127.0.0.1:65187/app/inventory?token=hybrid-cross-app-owned\",\"expected_title\":\"Inventory\"} [y/N]",
+        "Read exact workspace file for typed browser input? {\"type\":\"read\",\"path\":\"calibration.txt\"} [y/N]",
+        "Inspect live controls in the selected browser document? [y/N]",
+        "Approve exact browser fill in the pinned document? {\"type\":\"fill\",\"id\":\"dom_id:editor\",\"value\":\"Calibration record 7B\"} [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":722574,\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":722574,\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352010070525}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":722574,\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352010070525,\"query\":\"Publish\"},{\"window\":{\"handle\":722574,\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352010070525,\"query\":\"South lane\"}]} [y/N]",
+        "Accept this reviewed target and outcome witness? {\"candidate\":{\"authority\":\"proposal_only\",\"expires_in_ms\":20000,\"frame_sha256_base64\":\"b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c\",\"review_id\":\"6064-18f2eea712942b28-1\",\"target\":{\"height\":68,\"width\":200,\"x\":351,\"y\":236}},\"proposal\":{\"status\":\"target\"},\"query\":\"Publish\",\"witness\":\"Transfer recorded\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_click\",\"request\":{\"window\":{\"handle\":722574,\"pid\":2832,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352010070525,\"source\":{\"x\":188,\"y\":120,\"width\":729,\"height\":457},\"frame_sha256_base64\":\"b2046729e74403ac114d3d03d60a388b2805a53d993a6acb14301b3b497f9f8c\",\"target\":{\"x\":351,\"y\":236,\"width\":200,\"height\":68},\"witness\":\"Transfer recorded\"}} [y/N]"
+      ],
+      "browser_events": [
+        [
+          "filled",
+          "Calibration record 7B"
+        ]
+      ],
+      "outside_requests": 0,
+      "source_unchanged": true,
+      "case": "replay",
+      "observed_click_count": 1,
+      "observed_row": 2,
+      "retained_pixels": 0
+    },
+    {
+      "exit": 1,
+      "ms": 522.233,
+      "events": [
+        {
+          "completed_nodes": 0,
+          "event": "graph_node_started",
+          "node": "process"
+        },
+        {
+          "authorization": "proposal_only",
+          "event": "visual_skill_resolved",
+          "handle": "15707d538669a5bdccd79d3bf0d2dba859d742a065b83566ae60d595074ee3e9"
+        },
+        {
+          "automatic_replay": false,
+          "cancelled": false,
+          "completed_nodes": 0,
+          "event": "graph_stopped",
+          "node": "process",
+          "task_completed": false
+        }
+      ],
+      "diagnostics": [
+        "Approve this dependency graph? Each effect needs separate approval. Earlier effects may persist. [{\"id\":\"process\",\"depends_on\":[],\"when\":null,\"step\":{\"kind\":\"visual_click\",\"query\":\"Publish\",\"witness\":\"Transfer recorded\",\"provider\":\"hybrid\",\"require_skill\":false}}] [y/N]",
+        "Open the selected window's trusted visual skill cache? [y/N]",
+        "Discover the exact selected visual window? {\"pid\":6036,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_window_identity\",\"window\":{\"handle\":788110,\"pid\":6036,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_model_image\",\"request\":{\"window\":{\"handle\":788110,\"pid\":6036,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352029982936}} [y/N]",
+        "Approve exact scoped visual operation? {\"type\":\"desktop_visual_ground_batch\",\"requests\":[{\"window\":{\"handle\":788110,\"pid\":6036,\"class\":\"ODProceduralFixture\",\"name\":\"UEP procedural test\"},\"process_created\":134422352029982936,\"query\":\"Publish\"}]} [y/N]",
+        "Error: graph stopped; prior effects may persist",
+        "",
+        "Caused by:",
+        "no eligible visual review candidate"
+      ],
+      "case": "ambiguous",
+      "observed_click_count": 0,
+      "observed_row": 0,
+      "retained_pixels": 0
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+[
+  [
+    "intake-r2",
+    "reveal",
+    "Referral code",
+    "Preferred contact",
+    "A-340",
+    "Front desk"
+  ],
+  [
+    "clinic",
+    "reveal",
+    "Collection window",
+    "Transport note",
+    "Tuesday morning",
+    "Call courier"
+  ],
+  [
+    "workorder",
+    "reveal",
+    "Job number",
+    "Inspection note",
+    "T-97",
+    "Check guard"
+  ],
+  [
+    "exhibit",
+    "normal",
+    "Object title",
+    "Display description",
+    "Blue porcelain",
+    "Archive loan"
+  ],
+  [
+    "directory",
+    "ambiguous",
+    "Branch",
+    "Reception note",
+    "Downtown",
+    "Use concierge"
+  ],
+  [
+    "loan",
+    "missing",
+    "Borrower reference",
+    "Collection slot",
+    "L-832",
+    "Friday"
+  ],
+  [
+    "event-handoff",
+    "file",
+    "Event notes",
+    "Check-in desk",
+    "Open at eleven",
+    "West desk"
+  ]
+]

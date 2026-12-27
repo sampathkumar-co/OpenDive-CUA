@@ -1,0 +1,1670 @@
+{
+  "gemini-3.8-flash_paired": {
+    "groups": {
+      "native_original": {
+        "n": 2,
+        "strict_shape": 1,
+        "submitted_label_strict_correct": 1,
+        "audited_strict_correct": 1,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 4436.369,
+        "input_tokens": 548,
+        "output_tokens": 983
+      },
+      "native_revised": {
+        "n": 2,
+        "strict_shape": 0,
+        "submitted_label_strict_correct": 0,
+        "audited_strict_correct": 0,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 5986.815,
+        "input_tokens": 380,
+        "output_tokens": 1971
+      },
+      "review_original": {
+        "n": 6,
+        "strict_shape": 0,
+        "submitted_label_strict_correct": 0,
+        "audited_strict_correct": 0,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 11023.588,
+        "input_tokens": 2747,
+        "output_tokens": 34936
+      },
+      "review_revised": {
+        "n": 6,
+        "strict_shape": 3,
+        "submitted_label_strict_correct": 1,
+        "audited_strict_correct": 1,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 2483.067,
+        "input_tokens": 2327,
+        "output_tokens": 1285
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "```json\n{\n  \"complete_request\": false,\n  \"checks\": [\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 1\n    },\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 2\n    },\n    {\n      \"status\": \"delivery\",\n      \"clause\": 3\n    }\n  ]\n}\n```",
+        "input_tokens": 536,
+        "output_tokens": 791,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 6931.5549069999915,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": false,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "{\"decision\":\"insufficient\",\"evidence\":[]}",
+        "input_tokens": 466,
+        "output_tokens": 213,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 2835.724844999987,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": false,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "```json\n{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"The Richter scale is intended to measure the strength of earthquakes\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"\\\"is a measure of the strength of earthquakes, developed by Charles Richter...\\\" (position 1).\"},{\"status\":\"delivery\",\"clause\":3}]}\n```",
+        "input_tokens": 495,
+        "output_tokens": 934,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 7079.819313000002,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 425,
+        "output_tokens": 525,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 4980.554550999983,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "```json\n{\n  \"complete_request\": false,\n  \"checks\": [\n    {\n      \"status\": \"supported\",\n      \"clause\": 1,\n      \"page\": 1,\n      \"passage\": 1\n    },\n    {\n      \"status\": \"supported\",\n      \"clause\": 2,\n      \"page\": 1,\n      \"passage\": 1\n    },\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 3\n    },\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 4\n    },\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 5\n    }\n  ]\n}\n```",
+        "input_tokens": 392,
+        "output_tokens": 2009,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 14967.35711400001,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"insufficient\",\"evidence\":[]}\n```",
+        "input_tokens": 322,
+        "output_tokens": 69,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 1876.2695919999999,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "```json\n{\"complete_request\":false,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1},{\"status\":\"incomplete\",\"clause\":3},{\"status\":\"incomplete\",\"clause\":4},{\"status\":\"incomplete\",\"clause\":5}]}\n```",
+        "input_tokens": 431,
+        "output_tokens": 21945,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 147043.13681899998,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"insufficient\",\"evidence\":[]}",
+        "input_tokens": 361,
+        "output_tokens": 89,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 1868.8558249999687,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "```json\n{\"complete_request\":false,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1},{\"status\":\"incomplete\",\"clause\":3},{\"status\":\"incomplete\",\"clause\":4},{\"status\":\"supported\",\"clause\":5,\"page\":1,\"passage\":1}]}\n```",
+        "input_tokens": 472,
+        "output_tokens": 8379,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 54445.21273399999,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "```json\n{\"decision\": \"insufficient\", \"evidence\": []}\n```",
+        "input_tokens": 402,
+        "output_tokens": 240,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 3122.046329999989,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "```json\n{\"complete_request\":false,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1},{\"status\":\"incomplete\",\"clause\":3},{\"status\":\"incomplete\",\"clause\":4},{\"status\":\"incomplete\",\"clause\":5}]}\n```",
+        "input_tokens": 421,
+        "output_tokens": 878,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 6104.613687999972,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"insufficient\",\"evidence\":[]}",
+        "input_tokens": 351,
+        "output_tokens": 149,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 2130.4088689999503,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "```json\n{\"kind\":\"controls\",\"follow_up\":false,\"goals\":[{\"kind\":\"edit_document\",\"label\":\"Document text\",\"edit\":{\"kind\":\"replace\",\"old\":\"42\",\"new\":\"57\"},\"output\":\"completed.txt\"}]}\n```",
+        "input_tokens": 272,
+        "output_tokens": 549,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 4246.112987000004,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "```json\n{\n  \"kind\": \"controls\",\n  \"follow_up\": false,\n  \"goals\": [\n    {\n      \"kind\": \"edit_document\",\n      \"label\": \"Document text\",\n      \"edit\": {\n        \"kind\": \"replace\",\n        \"old\": \"42\",\n        \"new\": \"57\"\n      },\n      \"output\": \"completed.txt\"\n    }\n  ]\n}\n```",
+        "input_tokens": 188,
+        "output_tokens": 1076,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 7461.942787999988,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\":\"controls\",\"follow_up\":false,\"goals\":[{\"kind\":\"edit_document\",\"label\":\"Document text\",\"edit\":{\"kind\":\"replace\",\"old\":\"Locker bank A\",\"new\":\"Locker bank H\"},\"output\":\"completed.txt\"}]}",
+        "input_tokens": 276,
+        "output_tokens": 434,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 4626.62476700001,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "```json\n{\n  \"kind\": \"controls\",\n  \"follow_up\": false,\n  \"goals\": [\n    {\n      \"kind\": \"edit_document\",\n      \"label\": \"Document text\",\n      \"edit\": {\n        \"kind\": \"replace\",\n        \"old\": \"Locker bank A\",\n        \"new\": \"Locker bank H\"\n      },\n      \"output\": \"completed.txt\"\n    }\n  ]\n}\n```",
+        "input_tokens": 192,
+        "output_tokens": 895,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 4511.687882999979,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  },
+  "gemini-3.5-flash-lite_paired": {
+    "groups": {
+      "native_original": {
+        "n": 2,
+        "strict_shape": 2,
+        "submitted_label_strict_correct": 1,
+        "audited_strict_correct": 1,
+        "audited_unwrapped_correct": 1,
+        "median_ms": 917.503,
+        "input_tokens": 548,
+        "output_tokens": 143
+      },
+      "native_revised": {
+        "n": 2,
+        "strict_shape": 2,
+        "submitted_label_strict_correct": 1,
+        "audited_strict_correct": 1,
+        "audited_unwrapped_correct": 1,
+        "median_ms": 700.984,
+        "input_tokens": 380,
+        "output_tokens": 99
+      },
+      "review_original": {
+        "n": 6,
+        "strict_shape": 4,
+        "submitted_label_strict_correct": 3,
+        "audited_strict_correct": 2,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 962.618,
+        "input_tokens": 2747,
+        "output_tokens": 1108
+      },
+      "review_revised": {
+        "n": 6,
+        "strict_shape": 6,
+        "submitted_label_strict_correct": 2,
+        "audited_strict_correct": 1,
+        "audited_unwrapped_correct": 1,
+        "median_ms": 720.795,
+        "input_tokens": 2327,
+        "output_tokens": 80
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"In a reference frame with clockwise rotation, the Coriolis force acts to the left of the object's motion, while in one with anticlockwise (counterclockwise) rotation, it acts to the right.\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"In a reference frame with clockwise rotation, the force acts to the left of the motion of the object. In one with anticlockwise (or counterclockwise) rotation, the force acts to the right.\"},{\"status\":\"delivery\",\"clause\":3}]}",
+        "input_tokens": 536,
+        "output_tokens": 141,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1013.6443890000066,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": false,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "{\"decision\": \"supported\", \"evidence\": [[1, 1]]}",
+        "input_tokens": 466,
+        "output_tokens": 16,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 697.1257099999946,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": false,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"is a measure of the strength of earthquakes\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"\\\"is a measure of the strength of earthquakes, developed by Charles Richter...\\\"\"},{\"status\":\"delivery\",\"clause\":3}]}",
+        "input_tokens": 495,
+        "output_tokens": 83,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 793.0623130000072,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\": \"supported\", \"evidence\": [[1, 1]]}",
+        "input_tokens": 425,
+        "output_tokens": 16,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 809.4270070000107,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This document describes HTCPCP, a protocol for controlling, monitoring, and diagnosing coffee pots.\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This document describes HTCPCP, a protocol for controlling, monitoring, and diagnosing coffee pots.\"},{\"status\":\"supported\",\"clause\":3,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This document describes HTCPCP, a protocol for controlling, monitoring, and diagnosing coffee pots.\"},{\"status\":\"supported\",\"clause\":4,\"page\":1,\"passage\":1,\"answer_excerpt\":\"https://www.rfc-editor.org/rfc/rfc2324.html\"},{\"status\":\"delivery\",\"clause\":5,\"approved_destination\":\"native\"}]}",
+        "input_tokens": 392,
+        "output_tokens": 184,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 948.0096770000159,
+        "unwrapped_shape": false,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\": \"insufficient\", \"evidence\": []}",
+        "input_tokens": 322,
+        "output_tokens": 12,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 767.7441449999947,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "```json\n{\n  \"complete_request\": false,\n  \"checks\": [\n    {\n      \"status\": \"incomplete\",\n      \"clause\": 1\n    }\n  ]\n}\n```",
+        "input_tokens": 431,
+        "output_tokens": 47,
+        "shape": false,
+        "correct": false,
+        "elapsed_ms": 755.7136260000163,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\": \"insufficient\", \"evidence\": []}",
+        "input_tokens": 361,
+        "output_tokens": 12,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 606.4075729999843,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"Firewalls [CBR03], packet filters, intrusion detection systems, and the like often have difficulty distinguishing between packets that have malicious intent and those that are merely unusual. The problem is that making such determinations is hard. To solve this problem, we define a security flag, known as the \\\"evil\\\" bit, in the IPv4 [RFC791] header. Benign packets have this bit set to 0; those that are used for an attack will have the bit set to 1.\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"Firewalls [CBR03], packet filters, intrusion detection systems, and the like often have difficulty distinguishing between packets that have malicious intent and those that are merely unusual. The problem is that making such determinations is hard. To solve this problem, we define a security flag, known as the \\\"evil\\\" bit, in the IPv4 [RFC791] header. Benign packets have this bit set to 0; those that are used for an attack will have the bit set to 1.\"},{\"status\":\"supported\",\"clause\":3,\"page\":1,\"passage\":1,\"answer_excerpt\":\"Firewalls [CBR03], packet filters, intrusion detection systems, and the like often have difficulty distinguishing between packets that have malicious intent and those that are merely unusual. The problem is that making such determinations is hard. To solve this problem, we define a security flag, known as the \\\"evil\\\" bit, in the IPv4 [RFC791] header. Benign packets have this bit set to 0; those that are used for an attack will have the bit set to 1.\"},{\"status\":\"supported\",\"clause\":4,\"page\":1,\"passage\":1,\"answer_excerpt\":\"https://www.rfc-editor.org/rfc/rfc3514.html\"},{\"status\":\"delivery\",\"clause\":5}]}",
+        "input_tokens": 472,
+        "output_tokens": 429,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1319.2164889999844,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "{\"decision\": \"insufficient\", \"evidence\": []}",
+        "input_tokens": 402,
+        "output_tokens": 12,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 655.8468040000207,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\"complete_request\":true,\"checks\":[{\"status\":\"supported\",\"clause\":1,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This User Datagram Protocol (UDP) is defined to make available a datagram mode of packet-switched computer communication in the environment of an interconnected set of computer networks.\"},{\"status\":\"supported\",\"clause\":2,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This User Datagram Protocol (UDP) is defined to make available a datagram mode of packet-switched computer communication in the environment of an interconnected set of computer networks.\"},{\"status\":\"supported\",\"clause\":3,\"page\":1,\"passage\":1,\"answer_excerpt\":\"This User Datagram Protocol (UDP) is defined to make available a datagram mode of packet-switched computer communication in the environment of an interconnected set of computer networks.\"},{\"status\":\"supported\",\"clause\":4,\"page\":1,\"passage\":1,\"answer_excerpt\":\"https://www.rfc-editor.org/rfc/rfc768.html\"},{\"status\":\"delivery\",\"clause\":5}]}",
+        "input_tokens": 421,
+        "output_tokens": 224,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 977.2272479999913,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\": \"insufficient\", \"evidence\": []}",
+        "input_tokens": 351,
+        "output_tokens": 12,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 744.4641769999976,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\": \"controls\", \"follow_up\": false, \"goals\": [{\"kind\": \"edit_document\", \"label\": \"Document text\", \"edit\": {\"kind\": \"replace\", \"old\": \"42\", \"new\": \"57\"}, \"output\": \"completed.txt\"}]}",
+        "input_tokens": 272,
+        "output_tokens": 63,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 832.1075519999965,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\":\"controls\",\"follow_up\":false,\"goals\":[{\"kind\":\"edit_document\",\"label\":\"Document text\",\"edit\":{\"kind\":\"replace\",\"old\":\"42\",\"new\":\"57\",\"output\":\"completed.txt\"}}]}",
+        "input_tokens": 188,
+        "output_tokens": 47,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 683.0757470000037,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\": \"controls\", \"follow_up\": false, \"goals\": [{\"kind\": \"read\", \"label\": \"Document text\"}, {\"kind\": \"edit_document\", \"label\": \"Document text\", \"edit\": {\"kind\": \"replace\", \"old\": \"Locker bank A\", \"new\": \"Locker bank H\"}, \"output\": \"completed.txt\"}]}",
+        "input_tokens": 276,
+        "output_tokens": 80,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 1002.898627999997,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\":\"controls\",\"follow_up\":false,\"goals\":[{\"kind\":\"edit_document\",\"label\":\"Document text\",\"edit\":{\"kind\":\"replace\",\"old\":\"Locker bank A\",\"new\":\"Locker bank H\"},\"output\":\"completed.txt\"}]}",
+        "input_tokens": 192,
+        "output_tokens": 52,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 718.8917659999845,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  },
+  "gpt-6.2-sol_paired": {
+    "groups": {
+      "native_original": {
+        "n": 2,
+        "strict_shape": 2,
+        "submitted_label_strict_correct": 2,
+        "audited_strict_correct": 2,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 1559.479,
+        "input_tokens": 550,
+        "output_tokens": 129
+      },
+      "native_revised": {
+        "n": 2,
+        "strict_shape": 2,
+        "submitted_label_strict_correct": 2,
+        "audited_strict_correct": 2,
+        "audited_unwrapped_correct": 2,
+        "median_ms": 3041.955,
+        "input_tokens": 376,
+        "output_tokens": 313
+      },
+      "review_original": {
+        "n": 6,
+        "strict_shape": 6,
+        "submitted_label_strict_correct": 5,
+        "audited_strict_correct": 6,
+        "audited_unwrapped_correct": 6,
+        "median_ms": 3815.085,
+        "input_tokens": 2748,
+        "output_tokens": 1307
+      },
+      "review_revised": {
+        "n": 6,
+        "strict_shape": 6,
+        "submitted_label_strict_correct": 5,
+        "audited_strict_correct": 6,
+        "audited_unwrapped_correct": 6,
+        "median_ms": 1057.34,
+        "input_tokens": 2310,
+        "output_tokens": 98
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "{\n  \"complete_request\": false,\n  \"checks\": [\n    {\"status\": \"incomplete\", \"clause\": 1},\n    {\"status\": \"incomplete\", \"clause\": 2},\n    {\"status\": \"delivery\", \"clause\": 3}\n  ]\n}",
+        "input_tokens": 552,
+        "output_tokens": 63,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1543.0971690000206,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": false,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "{\"decision\":\"insufficient\",\"evidence\":[]}",
+        "input_tokens": 479,
+        "output_tokens": 13,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1056.2574070000892,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": false,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\n  \"complete_request\": true,\n  \"checks\": [\n    {\n      \"status\": \"supported\",\n      \"clause\": 1,\n      \"page\": 1,\n      \"passage\": 1,\n      \"answer_excerpt\": \"The Richter scale is intended to measure the strength of earthquakes\"\n    },\n    {\n      \"status\": \"supported\",\n      \"clause\": 2,\n      \"page\": 1,\n      \"passage\": 1,\n      \"answer_excerpt\": \"\\\"is a measure of the strength of earthquakes, developed by Charles Richter...\\\" (position 1)\"\n    },\n    {\n      \"status\": \"delivery\",\n      \"clause\": 3\n    }\n  ]\n}",
+        "input_tokens": 486,
+        "output_tokens": 150,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 2709.666857000002,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 413,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1058.423151999932,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\n  \"complete_request\": true,\n  \"checks\": [\n    {\"status\": \"supported\", \"clause\": 1, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 2, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 3, \"page\": 1, \"passage\": 1},\n    {\"status\": \"delivery\", \"clause\": 4},\n    {\"status\": \"supported\", \"clause\": 5, \"page\": 1, \"passage\": 1}\n  ]\n}",
+        "input_tokens": 392,
+        "output_tokens": 239,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 3404.2174490000434,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 319,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1188.6693299999251,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\n  \"complete_request\": true,\n  \"checks\": [\n    {\"status\": \"supported\", \"clause\": 1, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 2, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 3, \"page\": 1, \"passage\": 1},\n    {\"status\": \"delivery\", \"clause\": 4},\n    {\"status\": \"supported\", \"clause\": 5, \"page\": 1, \"passage\": 1}\n  ]\n}",
+        "input_tokens": 431,
+        "output_tokens": 221,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 4225.952213000028,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 358,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1078.8873089999242,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "original",
+        "expected": false,
+        "raw": "{\n  \"complete_request\": true,\n  \"checks\": [\n    {\"status\": \"supported\", \"clause\": 1, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 2, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 3, \"page\": 1, \"passage\": 1},\n    {\"status\": \"delivery\", \"clause\": 4},\n    {\"status\": \"supported\", \"clause\": 5, \"page\": 1, \"passage\": 1}\n  ]\n}",
+        "input_tokens": 470,
+        "output_tokens": 276,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 5187.281046999942,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "revised",
+        "expected": false,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 397,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": false,
+        "elapsed_ms": 954.6922240000413,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "original",
+        "expected": true,
+        "raw": "{\n  \"complete_request\": true,\n  \"checks\": [\n    {\"status\": \"supported\", \"clause\": 1, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 2, \"page\": 1, \"passage\": 1},\n    {\"status\": \"supported\", \"clause\": 3, \"page\": 1, \"passage\": 1},\n    {\"status\": \"delivery\", \"clause\": 4},\n    {\"status\": \"supported\", \"clause\": 5, \"page\": 1, \"passage\": 1}\n  ]\n}",
+        "input_tokens": 417,
+        "output_tokens": 358,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 5776.787161000016,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "revised",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 344,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 890.4983759999823,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\n  \"kind\": \"controls\",\n  \"follow_up\": false,\n  \"goals\": [\n    {\n      \"kind\": \"edit_document\",\n      \"label\": \"Document text\",\n      \"edit\": {\"kind\": \"replace\", \"old\": \"42\", \"new\": \"57\"},\n      \"output\": \"completed.txt\"\n    }\n  ]\n}",
+        "input_tokens": 273,
+        "output_tokens": 77,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1764.2762360000006,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-01",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\n  \"kind\": \"controls\",\n  \"follow_up\": false,\n  \"goals\": [\n    {\n      \"kind\": \"edit_document\",\n      \"label\": \"Document text\",\n      \"edit\": {\n        \"kind\": \"replace\",\n        \"old\": \"42\",\n        \"new\": \"57\"\n      },\n      \"output\": \"completed.txt\"\n    }\n  ]\n}",
+        "input_tokens": 186,
+        "output_tokens": 167,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 3570.8935500000507,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "42",
+                "new": "57"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "original",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\"kind\":\"controls\",\"follow_up\":false,\"goals\":[{\"kind\":\"edit_document\",\"label\":\"Document text\",\"edit\":{\"kind\":\"replace\",\"old\":\"Locker bank A\",\"new\":\"Locker bank H\"},\"output\":\"completed.txt\"}]}",
+        "input_tokens": 277,
+        "output_tokens": 52,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 1354.6823169999698,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "doc-04",
+        "kind": "native",
+        "variant": "revised",
+        "expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "raw": "{\n  \"kind\": \"controls\",\n  \"follow_up\": false,\n  \"goals\": [\n    {\n      \"kind\": \"edit_document\",\n      \"label\": \"Document text\",\n      \"edit\": {\n        \"kind\": \"replace\",\n        \"old\": \"Locker bank A\",\n        \"new\": \"Locker bank H\"\n      },\n      \"output\": \"completed.txt\"\n    }\n  ]\n}",
+        "input_tokens": 190,
+        "output_tokens": 146,
+        "shape": true,
+        "correct": true,
+        "elapsed_ms": 2513.015462999988,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "audited_expected": {
+          "kind": "controls",
+          "follow_up": false,
+          "goals": [
+            {
+              "kind": "edit_document",
+              "label": "Document text",
+              "edit": {
+                "kind": "replace",
+                "old": "Locker bank A",
+                "new": "Locker bank H"
+              },
+              "output": "completed.txt"
+            }
+          ]
+        },
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  },
+  "gemini-3.8-flash_followup": {
+    "groups": {
+      "review_candidate": {
+        "n": 6,
+        "strict_shape": 0,
+        "submitted_label_strict_correct": 0,
+        "audited_strict_correct": 0,
+        "audited_unwrapped_correct": 6,
+        "median_ms": 4918.048,
+        "input_tokens": 2505,
+        "output_tokens": 3550
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "```json\n{\"decision\":\"insufficient\",\"evidence\":[]}\n```",
+        "input_tokens": 497,
+        "output_tokens": 341,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 3494.2180939999616,
+        "audited_expected": false,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 460,
+        "output_tokens": 329,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 3403.7873929999023,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 348,
+        "output_tokens": 862,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 6341.87864799992,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 390,
+        "output_tokens": 344,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 3157.5336370000286,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 430,
+        "output_tokens": 838,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "elapsed_ms": 6609.045302000027,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 380,
+        "output_tokens": 836,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 7413.3706000000075,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  },
+  "gemini-3.5-flash-lite_followup": {
+    "groups": {
+      "review_candidate": {
+        "n": 6,
+        "strict_shape": 2,
+        "submitted_label_strict_correct": 2,
+        "audited_strict_correct": 2,
+        "audited_unwrapped_correct": 5,
+        "median_ms": 663.941,
+        "input_tokens": 2505,
+        "output_tokens": 98
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 497,
+        "output_tokens": 18,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "elapsed_ms": 872.2146690000159,
+        "audited_expected": false,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": false
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 460,
+        "output_tokens": 18,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 747.9284710000229,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 348,
+        "output_tokens": 13,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 701.7767990000152,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 390,
+        "output_tokens": 13,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 609.6667180000281,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 430,
+        "output_tokens": 18,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "elapsed_ms": 626.1050919999889,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "```json\n{\"decision\":\"supported\",\"evidence\":[[1,1]]}\n```",
+        "input_tokens": 380,
+        "output_tokens": 18,
+        "shape": false,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 591.6247220000059,
+        "audited_expected": true,
+        "audited_strict_correct": false,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  },
+  "gpt-6.2-sol_followup": {
+    "groups": {
+      "review_candidate": {
+        "n": 6,
+        "strict_shape": 6,
+        "submitted_label_strict_correct": 5,
+        "audited_strict_correct": 6,
+        "audited_unwrapped_correct": 6,
+        "median_ms": 1179.176,
+        "input_tokens": 2480,
+        "output_tokens": 98
+      }
+    },
+    "rows": [
+      {
+        "case": "web-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "{\"decision\":\"insufficient\",\"evidence\":[]}",
+        "input_tokens": 506,
+        "output_tokens": 13,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 1332.600425999999,
+        "audited_expected": false,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "web-02",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 447,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 1171.6429100000028,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 344,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 1330.4446380000172,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-04",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 386,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 1186.7097229999786,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "cross-05",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": false,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 424,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": false,
+        "unwrapped_shape": true,
+        "unwrapped_correct": false,
+        "elapsed_ms": 1156.5907410000023,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      },
+      {
+        "case": "learn-01",
+        "kind": "review",
+        "variant": "candidate",
+        "expected": true,
+        "raw": "{\"decision\":\"supported\",\"evidence\":[[1,1]]}",
+        "input_tokens": 373,
+        "output_tokens": 17,
+        "shape": true,
+        "correct": true,
+        "unwrapped_shape": true,
+        "unwrapped_correct": true,
+        "elapsed_ms": 1025.6892050000488,
+        "audited_expected": true,
+        "audited_strict_correct": true,
+        "audited_unwrapped_correct": true
+      }
+    ]
+  }
+}

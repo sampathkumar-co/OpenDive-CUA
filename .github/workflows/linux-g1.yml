@@ -1,0 +1,28 @@
+name: Linux G1 evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux-adversarial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: sudo apt-get update && sudo apt-get install -y strace
+      - run: cargo fetch --locked
+      - run: cargo build --release --all-features --locked --offline
+      - run: python -m unittest discover -s tests -p test_network_trace.py -v
+      - name: Run isolated CLI campaign
+        run: python tools/linux_adversarial.py --binary target/release/opendive --out linux-g1-evidence
+      - name: Preserve fixture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-g1-adversarial
+          path: linux-g1-evidence

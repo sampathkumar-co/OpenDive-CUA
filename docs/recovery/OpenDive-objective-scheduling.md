@@ -1,0 +1,21 @@
+# Workbench objective scheduling continuation
+
+The refactor started from runtime 6ef8b96 and evidence 735d2d7. The architecture audit and development evidence remain the basis for this pass. The implementation stays on refactor/unified-objective.
+
+The canonical coordinator now supplies one scheduler for ordered Workbench objectives and imported dependency graphs. It allocates stage requirements before dispatch, tracks the results of proof and condition checks, and passes the current acceptance slot into the scoped executors. A local stage cannot discharge the parent intent or a sibling requirement. A stage without accepted evidence cannot unlock a dependent one. Skipped prerequisites remain outstanding. A verified conditional branch can mark its opposing branch inapplicable. The existing action policy and broker remain the authority for each action.
+
+The normal entry point can bind an exact workspace existence observation and local browser field transfer as one objective across authorized scopes. The coordinator can route these exact stages without a provider. The original file, browser field, output effects, approval, and remaining requirements are still distinct. Existing browser field and workspace validators handle target identity and fresh readback. For broader scoped objectives, the existing cloud decomposition remains available. Scoped native, browser and research observation or interpretation loops still execute inside their adapters.
+
+There were two separate ordered-stage and dependency-graph execution loops before this pass. Both now call the same scheduler and retain their legacy event views for compatibility. There is one canonical Workbench terminal result contract. The graph checkpoint envelope remains the same, and a coordinated pause now includes a typed read-only prefix receipt. Resume verifies the prefix length and rereads it after making the existing exclusive checkpoint claim. Earlier boundary strings still load. This change does not introduce a continuous durable journal or permit restart after an uncertain mutation. Native, browser, visual and public research recipe mechanisms still use their existing formats.
+
+## Development evidence
+
+- Two actual Windows broker objectives used the normal operator entry point and a disposable browser. The positive case returned a verified file result and independently wrote its exact value to the approved field. The absent-field case kept the first requirement satisfied, marked the objective partial, and produced no mutation. Both used zero model calls and stayed within the granted origin. The fixture server logged a connection-reset message at browser teardown while its assertions passed.
+- All five coordinated graph regressions passed. All eight checkpoint regressions passed. The checkpoint suite independently observed one mutation and zero outside-origin requests. Its second resume was refused.
+- The focused Windows Workbench suite passed 9/9. The full suite passed 12/12 under the existing browser-enabled Python environment. The first attempt used system Python, which lacked websockets and opened a modal dependency error. No dependencies were installed. The independent oracle suite passed 6/6.
+- The original RFC 768 objective passed independent field readback with two Flash-Lite calls in 7,488.361 ms. The two calls used 1,429 input and 26 output tokens. The execution incurred no personal charges, and this pass used no Kaggle credits.
+- The original refactor baseline and its historical 3/12 independent score are preserved. The new tests are development regressions and do not establish generalization.
+
+## Remaining work
+
+The shared scheduler and acceptance slots cover imported graphs and ordered workflows. The normal Workbench still routes several single-surface objectives into specialized observation and planning loops. Autonomous discovery of every needed application and browser context, independent evidence for material requirements in arbitrary natural-language objectives, and a shared durable multi-stage learning and checkpoint journal remain open. This pass did not alter public document limits, provider defaults, frozen contracts, holdouts, or historical evidence. Milestone 1 remains open. The fresh 12-case and balanced 40-case campaigns did not start.

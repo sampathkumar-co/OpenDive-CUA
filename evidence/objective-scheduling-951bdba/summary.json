@@ -1,0 +1,218 @@
+{
+  "runtime_revision": "951bdbab8eec1509efa6eed15a769c8290023126",
+  "ci": [
+    {
+      "conclusion": "success",
+      "databaseId": 50805702776,
+      "name": "Windows G1 AppContainer evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702776"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805702885,
+      "name": "G3 local browser and API fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702885"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805702606,
+      "name": "Linux G1 evidence",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702606"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805702884,
+      "name": "Linux G2 accessibility fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702884"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805703062,
+      "name": "Gate checker",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805703062"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805702953,
+      "name": "Windows G2 native UIA fixture",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702953"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 50805702788,
+      "name": "Rust verification",
+      "status": "completed",
+      "url": "https://github.com/sampathkumar-co/OpenDive-CUA/actions/runs/50805702788"
+    }
+  ],
+  "windows_sha256": "e703f566196812294e9235900dcc64f183dcb6dafb19a0c34256e20010bca896",
+  "archive_sha256": "45eaa610d237087ef7e116a601496549c789f4c7b8a8a0bf20c1e69ec2cbbb67",
+  "evidence_files": 36,
+  "qualification": false,
+  "fresh_pilot_started": false,
+  "balanced_evaluation_started": false,
+  "paid_charges_usd": 0,
+  "kaggle_credits_used": 0,
+  "loopback_cases": {
+    "eligible": {
+      "result": {
+        "event": "objective_result",
+        "status": "fully_verified",
+        "objective_verified": true,
+        "verified_effects": 1,
+        "satisfied_requirements": 5,
+        "outstanding_requirements": 0,
+        "requirements": [
+          {
+            "criterion": "original_intent",
+            "satisfied": true
+          },
+          {
+            "criterion": "workflow_node",
+            "satisfied": true,
+            "stage": 1
+          },
+          {
+            "criterion": "workflow_node",
+            "satisfied": true,
+            "stage": 2
+          },
+          {
+            "criterion": "answer",
+            "satisfied": true
+          },
+          {
+            "criterion": "observed_outcome",
+            "satisfied": true
+          }
+        ],
+        "observation_count": 2,
+        "reason": null,
+        "read_results": [
+          {
+            "action": {
+              "path": "dispatch.txt",
+              "type": "exists"
+            },
+            "result": {
+              "exists": true
+            }
+          }
+        ]
+      },
+      "observed_browser_effects": [
+        [
+          "filled",
+          "Approved shipment reference"
+        ]
+      ],
+      "exit": 0
+    },
+    "absent": {
+      "result": {
+        "event": "objective_result",
+        "status": "partially_satisfied",
+        "objective_verified": false,
+        "verified_effects": 0,
+        "satisfied_requirements": 2,
+        "outstanding_requirements": 2,
+        "requirements": [
+          {
+            "criterion": "original_intent",
+            "satisfied": false
+          },
+          {
+            "criterion": "workflow_node",
+            "satisfied": true,
+            "stage": 1
+          },
+          {
+            "criterion": "workflow_node",
+            "satisfied": false,
+            "stage": 2
+          },
+          {
+            "criterion": "answer",
+            "satisfied": true
+          }
+        ],
+        "observation_count": 2,
+        "reason": null,
+        "read_results": [
+          {
+            "action": {
+              "path": "dispatch.txt",
+              "type": "exists"
+            },
+            "result": {
+              "exists": true
+            }
+          }
+        ]
+      },
+      "observed_browser_effects": [],
+      "exit": 1
+    }
+  },
+  "graph": {
+    "cases": 5,
+    "passed": 5,
+    "outside_requests": 0,
+    "session_isolation": true,
+    "qualification": false
+  },
+  "checkpoint": {
+    "cases": 8,
+    "passed": 8,
+    "observed_mutations": 1,
+    "outside_requests": 0,
+    "qualification": false
+  },
+  "live_udp": {
+    "verified": true,
+    "elapsed_ms": 7488.361,
+    "model_attempts": 2,
+    "input_tokens": 1429,
+    "output_tokens": 26,
+    "endpoint_response_ms": [
+      3353.029,
+      1949.983
+    ],
+    "statuses": [
+      "fully_verified"
+    ]
+  },
+  "workbench": {
+    "cases": 12,
+    "passed": 12,
+    "verified": [
+      "declined Gemini consent creates no voice session",
+      "voice transcript fills draft without starting execution",
+      "Windows scope was selected from a consented broker inventory",
+      "synthetic transcript reached the production objective broker and navigation denial stopped it",
+      "paused consent, approved execution and stored skill",
+      "verified new local binding",
+      "live skill library, inspect and consented deletion",
+      "cooperative cancellation while awaiting consent",
+      "final voice stop cancels the actual broker during consent",
+      "history persists only result metadata",
+      "Windows Credential Manager round trip and deletion",
+      "perception configuration from production runtime"
+    ],
+    "verified_timings": [
+      {
+        "submission_to_verified_ms": 339.927
+      },
+      {
+        "submission_to_verified_ms": 295.728
+      }
+    ],
+    "qualification": false
+  }
+}

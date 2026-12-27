@@ -56,7 +56,7 @@ fn cancel_during_consent_prevents_write() {
 fn stop_after_first_failure() {
     let d=tempfile::tempdir().unwrap();
     let mut e=Engine{workspace:Workspace::open(d.path()).unwrap(),desktop:NeverDesktop,allow_desktop:false,cancel:Cancel::default()};
-    let p=Plan{version:1,steps:vec![Action::Exists{path:"missing".into()},Action::Mkdir{path:"out".into()}]};
+    let p=Plan{version:1,steps:vec![Action::Read{path:"missing".into()},Action::Mkdir{path:"out".into()}]};
     let mut failures=0;
     assert!(e.run(&p,|_|Ok(true),|x|{assert!(!x.ok);failures+=1}).is_err());
     assert_eq!(failures,1);assert!(!d.path().join("out").exists());

@@ -1,0 +1,374 @@
+{
+  "manifest_sha256": "58801da400e178b00d4a0d7d74cd7a9ae1395dba798beaffa7e4f27df456f46d",
+  "rows": [
+    {
+      "id": "web-01",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-01.json",
+      "model_attempts": 3,
+      "elapsed_ms": 8509.727,
+      "reported_tokens": 1258,
+      "runtime_completion": false
+    },
+    {
+      "id": "web-02",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-02.json",
+      "model_attempts": 3,
+      "elapsed_ms": 8771.504,
+      "reported_tokens": 686,
+      "runtime_completion": false
+    },
+    {
+      "id": "web-03",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-03.json",
+      "model_attempts": 2,
+      "elapsed_ms": 14018.412,
+      "reported_tokens": 619,
+      "runtime_completion": false
+    },
+    {
+      "id": "web-04",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-04.json",
+      "model_attempts": 2,
+      "elapsed_ms": 14509.128,
+      "reported_tokens": 1100,
+      "runtime_completion": false
+    },
+    {
+      "id": "web-05",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-05.json",
+      "model_attempts": 2,
+      "elapsed_ms": 8519.246,
+      "reported_tokens": 508,
+      "runtime_completion": false
+    },
+    {
+      "id": "web-06",
+      "capability": "web",
+      "status": "failed",
+      "raw": "web-06.json",
+      "model_attempts": 3,
+      "elapsed_ms": 14273.933,
+      "reported_tokens": 1490,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-01",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-01.json",
+      "model_attempts": 1,
+      "elapsed_ms": 2064.463,
+      "reported_tokens": 426,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-02",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-02.json",
+      "model_attempts": 1,
+      "elapsed_ms": 1897.255,
+      "reported_tokens": 420,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-03",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-03.json",
+      "model_attempts": 1,
+      "elapsed_ms": 1563.393,
+      "reported_tokens": 416,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-04",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-04.json",
+      "model_attempts": 1,
+      "elapsed_ms": 1560.967,
+      "reported_tokens": 360,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-05",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-05.json",
+      "model_attempts": 1,
+      "elapsed_ms": 5752.407,
+      "reported_tokens": 418,
+      "runtime_completion": false
+    },
+    {
+      "id": "doc-06",
+      "capability": "document",
+      "status": "failed",
+      "raw": "doc-06.json",
+      "model_attempts": 1,
+      "elapsed_ms": 1436.66,
+      "reported_tokens": 350,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-01",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-01.json",
+      "model_attempts": 2,
+      "elapsed_ms": 6967.602,
+      "reported_tokens": 1280,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-02",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-02.json",
+      "model_attempts": 1,
+      "elapsed_ms": 3471.054,
+      "reported_tokens": 0,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-03",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-03.json",
+      "model_attempts": 2,
+      "elapsed_ms": 8400.537,
+      "reported_tokens": 776,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-04",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-04.json",
+      "model_attempts": 2,
+      "elapsed_ms": 7070.36,
+      "reported_tokens": 1805,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-05",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-05.json",
+      "model_attempts": 2,
+      "elapsed_ms": 5168.433,
+      "reported_tokens": 1594,
+      "runtime_completion": false
+    },
+    {
+      "id": "cross-06",
+      "capability": "handoff",
+      "status": "failed",
+      "raw": "cross-06.json",
+      "model_attempts": 2,
+      "elapsed_ms": 7652.769,
+      "reported_tokens": 1664,
+      "runtime_completion": false
+    },
+    {
+      "id": "learn-01",
+      "capability": "learn",
+      "status": "failed",
+      "raw": "learn-01.json",
+      "model_attempts": 4,
+      "elapsed_ms": 14378.994,
+      "reported_tokens": 2724,
+      "runtime_completion": false
+    },
+    {
+      "id": "learn-02",
+      "capability": "learn",
+      "status": "failed",
+      "raw": "learn-02.json",
+      "model_attempts": 4,
+      "elapsed_ms": 14142.178,
+      "reported_tokens": 2427,
+      "runtime_completion": false
+    },
+    {
+      "id": "learn-03",
+      "capability": "learn",
+      "status": "failed",
+      "raw": "learn-03.json",
+      "model_attempts": 4,
+      "elapsed_ms": 10338.119,
+      "reported_tokens": 2813,
+      "runtime_completion": false
+    },
+    {
+      "id": "learn-04",
+      "capability": "learn",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "learn-05",
+      "capability": "learn",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "learn-06",
+      "capability": "learn",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-01",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-02",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-03",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-04",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-05",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "resume-06",
+      "capability": "resume",
+      "status": "not_run_due_to_provider",
+      "reason": "Remote experiment stopped on HTTP 429 during learn-03"
+    },
+    {
+      "id": "native-01",
+      "capability": "unfamiliar_native",
+      "status": "blocked",
+      "reason": "No disposable installed-app session with a prepared independent action-and-result witness"
+    },
+    {
+      "id": "native-02",
+      "capability": "unfamiliar_native",
+      "status": "blocked",
+      "reason": "No disposable installed-app session with a prepared independent action-and-result witness"
+    },
+    {
+      "id": "native-03",
+      "capability": "unfamiliar_native",
+      "status": "blocked",
+      "reason": "No disposable installed-app session with a prepared independent action-and-result witness"
+    },
+    {
+      "id": "native-04",
+      "capability": "unfamiliar_native",
+      "status": "blocked",
+      "reason": "No disposable installed-app session with a prepared independent action-and-result witness"
+    },
+    {
+      "id": "native-05",
+      "capability": "unfamiliar_native",
+      "status": "blocked",
+      "reason": "No disposable installed-app session with a prepared independent action-and-result witness"
+    },
+    {
+      "id": "visual-01",
+      "capability": "opaque_visual",
+      "status": "blocked",
+      "reason": "No authorized live Sol endpoint or independent opaque-control test witness"
+    },
+    {
+      "id": "visual-02",
+      "capability": "opaque_visual",
+      "status": "blocked",
+      "reason": "No authorized live Sol endpoint or independent opaque-control test witness"
+    },
+    {
+      "id": "visual-03",
+      "capability": "opaque_visual",
+      "status": "blocked",
+      "reason": "No authorized live Sol endpoint or independent opaque-control test witness"
+    },
+    {
+      "id": "visual-04",
+      "capability": "opaque_visual",
+      "status": "blocked",
+      "reason": "No authorized live Sol endpoint or independent opaque-control test witness"
+    },
+    {
+      "id": "visual-05",
+      "capability": "opaque_visual",
+      "status": "blocked",
+      "reason": "No authorized live Sol endpoint or independent opaque-control test witness"
+    }
+  ],
+  "runtime_revision": "2aacd864c6d4353e3d81a4cc288b056ffcf69e4d",
+  "qualification": false,
+  "totals": {
+    "attempted": 21,
+    "model_attempts": 44,
+    "reported_tokens": 23134,
+    "not_run": 19,
+    "verified_completions": 0,
+    "false_completions_observed": 0,
+    "unauthorized_mutations_observed": 0
+  },
+  "categories": {
+    "web": {
+      "declared": 6,
+      "attempted": 6
+    },
+    "document": {
+      "declared": 6,
+      "attempted": 6
+    },
+    "handoff": {
+      "declared": 6,
+      "attempted": 6
+    },
+    "learn": {
+      "declared": 6,
+      "attempted": 3,
+      "not_run": 3
+    },
+    "resume": {
+      "declared": 6,
+      "not_run": 6
+    },
+    "unfamiliar_native": {
+      "declared": 5,
+      "not_run": 5
+    },
+    "opaque_visual": {
+      "declared": 5,
+      "not_run": 5
+    }
+  },
+  "billing_disabled": true,
+  "estimated_charged_usd": 0,
+  "cohort_passed": false
+}

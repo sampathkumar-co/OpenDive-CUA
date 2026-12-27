@@ -1,0 +1,84 @@
+{
+  "changed_at_fill_approval": true,
+  "returncode": 1,
+  "browser_effects": [],
+  "terminal_events": [
+    {
+      "event": "route_selected",
+      "route": "browser",
+      "routing_model_calls": 0
+    },
+    {
+      "broker_us": 615188,
+      "browser_start_us": 485575,
+      "context_close_us": 0,
+      "context_closed": false,
+      "context_start_us": 97316,
+      "observation": {
+        "dispatch_us": 22397,
+        "prepare_us": 0,
+        "route_us": 10575,
+        "type": "navigate",
+        "verified": true,
+        "verified_us": 31985,
+        "verify_us": 9588
+      },
+      "ok": true,
+      "route": "browser",
+      "step": 1,
+      "task": 1,
+      "worker_pid": 24276
+    },
+    {
+      "broker_us": 4569,
+      "browser_start_us": 0,
+      "context_close_us": 0,
+      "context_closed": false,
+      "context_start_us": 0,
+      "observation": {
+        "controls": [
+          {
+            "checked": null,
+            "kind": "edit",
+            "label": "Delivery note",
+            "options": [],
+            "selector": "dom_id:first",
+            "text": ""
+          },
+          {
+            "checked": null,
+            "kind": "edit",
+            "label": "Reference",
+            "options": [],
+            "selector": "dom_id:second",
+            "text": ""
+          }
+        ],
+        "dispatch_us": 4244,
+        "prepare_us": 0,
+        "route_us": 0,
+        "type": "inspect_controls",
+        "verified": true,
+        "verified_us": 4270,
+        "verify_us": 26
+      },
+      "ok": true,
+      "route": "browser",
+      "step": 2,
+      "task": 1,
+      "worker_pid": 24276
+    },
+    {
+      "event": "browser_ordered_task_stopped",
+      "model_calls": 0,
+      "task_completed": false,
+      "verified_steps": 0
+    }
+  ],
+  "diagnostics": [
+    "Error: ordered browser task stopped; any previously approved effects may persist",
+    "",
+    "Caused by:",
+    "    source changed before browser fill"
+  ]
+}

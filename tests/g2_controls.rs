@@ -1,0 +1,8 @@
+use opendive::{controls::{Control,ControlFrame,MAX_NODES},engine::{Action,Plan},policy::{Mode,Policy}};
+fn frame()->ControlFrame{ControlFrame{pid:42,sequence:1,complete:true,nodes:vec![Control{path:vec![],role:"application".into(),label:Some("Fixture".into())},Control{path:vec![0],role:"push button".into(),label:Some("Run".into())}]}}
+#[test]fn exact_control_revalidation(){let f=frame();let mut fresh=f.clone();fresh.sequence+=1;assert!(f.revalidate(&f.nodes[1],&fresh).is_ok());fresh.nodes[1].label=Some("Delete".into());assert!(f.revalidate(&f.nodes[1],&fresh).is_err());}
+#[test]fn wrong_pid_and_old_frame_rejected(){let f=frame();let mut fresh=f.clone();assert!(f.revalidate(&f.nodes[1],&fresh).is_err());fresh.sequence+=1;fresh.pid+=1;assert!(f.revalidate(&f.nodes[1],&fresh).is_err());}
+#[test]fn incomplete_frame_rejected(){let mut f=frame();f.complete=false;assert!(f.exact(&f.nodes[1]).is_err());}
+#[test]fn duplicate_and_orphan_paths_rejected(){let mut f=frame();f.nodes.push(f.nodes[1].clone());assert!(f.validate().is_err());f.nodes.pop();f.nodes[1].path=vec![9,1];assert!(f.validate().is_err());}
+#[test]fn frame_budget_enforced(){let mut f=frame();f.nodes=(0..=MAX_NODES).map(|i|Control{path:vec![i as u32],role:"button".into(),label:None}).collect();assert!(f.validate().is_err());}
+#[test]fn observe_scope_and_policy(){for (pid,samples,valid) in [(0,1,false),(42,0,false),(42,5,false),(42,4,true)]{let p=Plan{version:1,steps:vec![Action::DesktopObserve{pid,samples}]};assert_eq!(p.validate().is_ok(),valid);assert!(Policy{mode:Mode::Isolated,desktop:false,cloud:false,cache:false}.preflight(&p).is_err());}}

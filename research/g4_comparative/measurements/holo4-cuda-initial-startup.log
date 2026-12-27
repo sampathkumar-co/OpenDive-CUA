@@ -1,0 +1,7 @@
+0.02.347.737 I srv  llama_server: initializing ...
+0.02.347.767 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.02.352.926 I srv  init_listene: The UI is disabled
+0.02.352.933 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.02.354.280 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.02.362.410 I srv    load_model: loading model '/kaggle/working/active_model/Holo4-35B-A3B.Q3_K_S.gguf'
+1.07.131.061 I cmn          init: llama threadpool init, n_threads = 2

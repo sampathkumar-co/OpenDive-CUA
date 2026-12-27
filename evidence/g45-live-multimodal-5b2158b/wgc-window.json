@@ -1,0 +1,95 @@
+{
+  "foreground": true,
+  "raw_frame_files_retained": 0,
+  "runs": [
+    {
+      "mode": "blocked",
+      "capture_approvals": 0,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [],
+      "qualification": false,
+      "error": "Error: explicit operator visual sharing is required",
+      "exit": 1,
+      "elapsed_ms": 59.089
+    },
+    {
+      "mode": "decline",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [],
+      "qualification": false,
+      "error": "Error: live image sharing denied",
+      "exit": 1,
+      "elapsed_ms": 399.076
+    },
+    {
+      "mode": "allowed",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 1,
+      "watch_approvals": 0,
+      "events": [
+        "live_frame_ready"
+      ],
+      "qualification": false,
+      "digest": "b2aff38ba609680e070957ae706385bb54bde1cb08b3102a0a17668874f6bbb7",
+      "dimensions": [
+        827,
+        490
+      ],
+      "exit": 0,
+      "elapsed_ms": 318.812
+    },
+    {
+      "mode": "unchanged",
+      "capture_approvals": 1,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 0,
+      "events": [
+        "live_frame_skipped"
+      ],
+      "qualification": false,
+      "skip_reason": "same_image",
+      "exit": 0,
+      "elapsed_ms": 340.107
+    },
+    {
+      "mode": "watch_idle",
+      "capture_approvals": 0,
+      "upload_approvals": 0,
+      "frames_released": 0,
+      "watch_approvals": 1,
+      "events": [
+        "live_frame_skipped"
+      ],
+      "qualification": false,
+      "skip_reason": "no_change_observed",
+      "exit": 0,
+      "elapsed_ms": 3313.404
+    },
+    {
+      "mode": "watch_change",
+      "capture_approvals": 1,
+      "upload_approvals": 1,
+      "frames_released": 1,
+      "watch_approvals": 1,
+      "events": [
+        "live_frame_ready"
+      ],
+      "qualification": false,
+      "digest": "340c1955e72de577011abc3b62085226f0d26bee6682b4b071353506aace177f",
+      "dimensions": [
+        827,
+        490
+      ],
+      "exit": 0,
+      "elapsed_ms": 3372.806
+    }
+  ],
+  "qualification": false
+}

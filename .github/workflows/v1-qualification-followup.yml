@@ -1,0 +1,64 @@
+name: OpenDive exact-revision learning and recovery evidence
+on:
+  push:
+    branches: [research/v1-qualification-followup]
+    paths: ['.github/workflows/v1-qualification-followup.yml']
+permissions:
+  contents: read
+env:
+  QUALIFICATION_REVISION: 2a9f76daa0de95b850010435f88723399480b2d3
+  OPENDIVE_DISPOSABLE_WINDOWS_G6: '1'
+jobs:
+  evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.QUALIFICATION_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Build and bind isolated evidence to the release revision
+        run: |
+          if ((git rev-parse HEAD) -ne $env:QUALIFICATION_REVISION) { throw 'Release checkout mismatch' }
+          cargo fetch --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --offline --all-features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -Type Directory followup | Out-Null
+          $bin = if ($IsWindows) { 'target/release/opendive.exe' } else { 'target/release/opendive' }
+          "OPENDIVE_RELEASE_BIN=$bin" >> $env:GITHUB_ENV
+          @{revision=$env:QUALIFICATION_REVISION; binary_sha256=(Get-FileHash $bin).Hash.ToLowerInvariant(); runner=$env:RUNNER_OS} |
+            ConvertTo-Json | Set-Content followup/revision.json
+      - name: Run 100 training plans and 100 changed-binding workflow replays
+        run: python -B tools/g6/transfer.py $env:OPENDIVE_RELEASE_BIN followup/transfer
+      - name: Run 10,000 distinct structural insertions
+        if: ${{ !cancelled() }}
+        env:
+          OPENDIVE_G6_STRESS: '1'
+        run: |
+          cargo test --release --lib --all-features --locked --offline distinct_structure_storage_stress -- --nocapture 2>&1 |
+            Tee-Object followup/storage.log
+          exit $LASTEXITCODE
+      - name: Run structured cases and independently observed filesystem failures
+        if: ${{ !cancelled() }}
+        run: python -B tools/g7/recovery.py $env:OPENDIVE_RELEASE_BIN followup/recovery
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-followup-${{ matrix.os }}
+          path: followup
