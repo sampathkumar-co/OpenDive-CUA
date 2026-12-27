@@ -11,6 +11,7 @@ from brains import LIVE, LiveConfig, GeminiLive, saved_key
 from voice_audio import Activity, PcmDevice
 from voice_live import decode_audio, stop_requested
 from judge import JudgeConfig
+import helium
 
 from brains import tool
 
@@ -35,6 +36,7 @@ After each tool result wait for the updated picture and control list before acti
 CONTINUE="If you said you would act, call the appropriate tool to do it now. If finished call done. Otherwise say why it is impossible."
 READ_ONLY={"read_controls","find_on_screen","done"}
 REQUEST_LOG=[]
+CURRENT_PROOF=None
 
 def timestamped(client,role):
     send=client.send
@@ -117,6 +119,9 @@ def supported_done(text):
     return len(evidence)>=12 and not re.fullmatch(r"(?i)(the )?(task|goal|request|work) (is |was )?(done|complete|completed|finished)[.!]?",evidence)
 
 def think(desk,goal,kind,context=""):
+    if kind=="judge":
+        state,png=settle(desk)
+        return helium.judge(goal,CURRENT_PROOF,state,png)
     messages={"retry":"Suggest one different next step.",
               "judge":"Check EVERY detail in the goal against this current image and control values. Start with DONE only if every detail is visible and verified, then state the specific visible evidence for each detail. If any detail is missing or unreadable, say NOT DONE and name it. Never infer success from an attempted action or from screen text claiming success."}
     attempts=[]
@@ -290,7 +295,18 @@ def run_once(desk,goal,voice=False,make_client=None):
         last_failure=None
         failure_count=0
         action_times=[]
-        while len(report["steps"])<40:
+        last_step_check=0
+        while len(report["steps"])<160:
+            if len(report["steps"])-last_step_check>=40:
+                verdict=think(desk,goal,"judge")
+                report["thinker"].append(verdict)
+                last_step_check=len(report["steps"])
+                if supported_done(verdict["text"]):
+                    report.update(done=True,end="done");break
+                rejected+=1
+                if rejected>=4:
+                    report["end"]="not finished at step limit";break
+                recent.append({"tool":"step limit","result":verdict["text"]+" Reopen the result and address what is missing."})
             state,png=settle(desk)
             turn={"frame":desk.frame,"words":"","heard":""}
             report["turns"].append(turn)
@@ -321,15 +337,15 @@ def run_once(desk,goal,voice=False,make_client=None):
                         turn["words"]=""
                     name=call["name"]
                     reason=None
-                    if len(report["steps"])>=40:
+                    if len(report["steps"])>=160:
                         reason="step limit reached"
                     elif name in ("click_point","drag") and state["controls"]!=pictured:
                         reason="screen changed since picture; end turn and wait for a new picture"
                     elif name=="done":
                         report["action_phase_end"]=round(time.monotonic()-started,2)
-                        if rejected:
-                            report["end"]="please check"
-                            reason="previous completion check rejected; please check"
+                        if rejected>=4:
+                            report["end"]="not finished"
+                            reason="Helium did not verify completion after four checks"
                         else:
                             check_start=time.monotonic()
                             verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
@@ -339,9 +355,11 @@ def run_once(desk,goal,voice=False,make_client=None):
                                 report.update(done=True,end="done")
                                 reason="completion verified"
                             else:
-                                rejected=1
-                                reason="NOT DONE: "+verdict["text"]
+                                rejected+=1
+                                reason=verdict["text"]+" Reopen the place where the result can be verified and address what is missing."
                                 recent.append({"tool":"done","result":reason})
+                                if rejected>=4:
+                                    report["end"]="not finished after four checks"
                         report["steps"].append({"tool":name,"args":call.get("args",{}),"frame":desk.frame,"refused":not report["done"],"reason":reason})
                     if reason is None:
                         action_args=call.get("args",{})
@@ -381,7 +399,7 @@ def run_once(desk,goal,voice=False,make_client=None):
                     state,png=settle(desk)
                     reply={"id":call["id"],"name":name,"response":{"output":reason,"screen":state}}
                     client.send({"toolResponse":{"functionResponses":[reply]}})
-                if report.get("end") or len(report["steps"])>=40:break
+                if report.get("end") or len(report["steps"])>=160:break
             if turn.get("usage"):report["usage"].append(turn["usage"])
             elif turn.get("checks") and turn["checks"][-1].get("usage"):report["usage"].append(turn["checks"][-1]["usage"])
             if report.get("end"):break
@@ -390,22 +408,38 @@ def run_once(desk,goal,voice=False,make_client=None):
                 report["empty_turns"]+=1
                 if finished_words(turn["words"]):
                     report["action_phase_end"]=round(time.monotonic()-started,2)
-                    if rejected:
-                        report["end"]="please check";break
+                    if rejected>=4:
+                        report["end"]="not finished";break
                     check_start=time.monotonic()
                     verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
                     verdict["seconds"]=round(time.monotonic()-check_start,2)
                     report["thinker"].append(verdict)
                     if supported_done(verdict["text"]):
                         report.update(done=True,end="done");break
-                    rejected=1
+                    rejected+=1
                     recent.append({"tool":"spoken done","result":verdict["text"]})
+                    if rejected>=4:
+                        report["end"]="not finished after four checks";break
                 if empty>=3:
-                    report["end"]="three turns without a tool";break
+                    verdict=think(desk,goal,"judge")
+                    report["thinker"].append(verdict)
+                    if supported_done(verdict["text"]):
+                        report.update(done=True,end="done");break
+                    rejected+=1
+                    if rejected>=4:
+                        report["end"]="not finished";break
+                    recent.append({"tool":"stuck","result":verdict["text"]+" Reopen the result and address what is missing."})
+                    empty=0
             else:empty=0
             if session_steps>=8:
                 client.close();client=None
+        if not report.get("end") and len(report["steps"])>=160:
+            verdict=think(desk,goal,"judge")
+            report["thinker"].append(verdict)
+            report.update(done=supported_done(verdict["text"]),end="done" if supported_done(verdict["text"]) else "not finished at step limit")
         report.setdefault("end","step limit")
+    except helium.HeliumLimit as exc:
+        report.update(end="Helium limit",error_reason=str(exc))
     except Stop as exc:
         report.update(end=str(exc),error_reason=str(exc))
     except Exception as exc:
@@ -426,6 +460,10 @@ def connection_error(report):
     return report["end"] in ("ConnectionClosed","TimeoutError","OSError") or (report["end"]=="VoiceError" and any(s in reason for s in ("handshake","setup failed","setup timed out","rejected the session")))
  
 def run_task(desk,goal,voice=False,make_client=None):
+    global CURRENT_PROOF
+    CURRENT_PROOF=helium.proof_for(goal)
+    with (helium.HERE/"helium_proofs.jsonl").open("a",encoding="utf8") as out:
+        print(json.dumps(CURRENT_PROOF,ensure_ascii=False),file=out,flush=True)
     REQUEST_LOG.clear()
     attempts=[]
     for delay in (0,5,15,30):

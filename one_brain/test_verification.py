@@ -30,11 +30,10 @@ class EvidenceTests(unittest.TestCase):
             def read(self,timeout):
                 return {"serverContent":{"outputTranscription":{"text":"NOT DONE. The terminal condition is not visible."}}}
         state={"controls":[[1,"button","Ctrl+J",0,0,20,20]],"values":[]}
-        with patch.object(agent,"settle",return_value=(state,"png")),patch.object(agent,"image_payload",return_value={"data":"x","mimeType":"image/png"}),patch.object(agent,"GeminiLive",return_value=Fake()),patch.object(agent,"saved_key",return_value="dummy"),patch.object(agent,"wait"),patch.object(agent,"guard"):
+        with patch.object(agent,"settle",return_value=(state,"png")),patch.object(agent.helium,"judge",return_value={"text":"NOT DONE: condition missing."}) as judge:
             result=agent.think(None,"Bind Ctrl+J when terminal has focus","judge","FAST says completed")
-        payload=json.loads(sent[-1]["realtimeInput"]["text"])
-        self.assertNotIn("FAST says completed",json.dumps(payload))
-        self.assertEqual(payload["controls"],state["controls"])
+        self.assertNotIn("FAST says completed",str(judge.call_args))
+        self.assertEqual(judge.call_args.args[2],state)
         self.assertTrue(result["text"].startswith("NOT DONE"))
 
 if __name__=="__main__":unittest.main()

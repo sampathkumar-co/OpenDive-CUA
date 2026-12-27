@@ -324,6 +324,8 @@ class Desktop:
                     return press(h,c,now,selected_now,idempotent=selected==0)
                 except COMError as exc:
                     c=self.retry_stale(h,c)
+                    if not c.element.CurrentIsEnabled:
+                        raise ValueError("control is disabled; no click")
                     click_point(h,c)
                     return "mouse after COM error"
             elif name=="press_keys":
