@@ -14,11 +14,15 @@ from PIL import Image
 from windows_test import focus, launch, pid, keys
 
 PRIVATE = re.compile(r"(?i)\b(?:\w*bank(?:ing)?|passwords?|passwordmanager|passcode|pin code|one.time code)\b")
-DAMAGE = re.compile(r"(?i)^(?:pay|purchase|buy|place order|subscribe|send|share|post|publish|"
-                    r"permanently delete|delete permanently|delete forever|empty recycle bin|install|"
-                    r"(?:disable|turn off) (?:\w+ )*(?:protection|firewall|antivirus|security))\b")
+DAMAGE = re.compile(r"(?i)\b(?:pay|purchase|buy|order|send|post|publish|install|"
+                    r"permanently\s+delete|delete\s+permanently|delete\s+forever|permanent\s+delete|"
+                    r"turn\s+off\s+(?:[\w-]+\s+)*(?:protection|firewall|security|antivirus)|"
+                    r"disable\s+(?:[\w-]+\s+)*(?:protection|firewall|security|antivirus))\b")
 PROTECTION = re.compile(r"(?i)\b(protection|firewall|antivirus|safe browsing|safebrowsing|smart\s*screen|security)\b")
 APPS = ("Code","Chrome","Edge","Paint")
+
+def needs_approval(name,role):
+    return bool(role in ("button","menu item","app bar button","check box","radio button","switch") and DAMAGE.search(name or ""))
 
 
 def capture(h, pad=False):
@@ -302,7 +306,14 @@ class Desktop:
                     protected_switch=get_elem_interface(focused,"Toggle").CurrentToggleState==1
                 except Exception:
                     pass
-        if DAMAGE.match(target.strip()) or protected_switch:
+        role=c.role if c else ""
+        focused=uia.GetFocusedElement() if name=="press_keys" else None
+        focused_name=(focused.CurrentName or "") if focused else ""
+        focus_is_search=bool(re.search(r"(?i)\b(search|find|address)\b",focused_name))
+        keyboard_submit=bool(name=="press_keys" and chords and chords[-1][-1]==13 and not focus_is_search and any(
+            needs_approval(v.name,v.role) and re.search(r"(?i)\b(send|post|pay|order)\b",v.name)
+            for v in now))
+        if needs_approval(target,role) or keyboard_submit or protected_switch:
             self.questions+=1
             if not self.approve(target):
                 raise Stop("approval required")

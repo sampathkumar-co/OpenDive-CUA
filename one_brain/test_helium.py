@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch,Mock
 import helium
 import desktop
+import time
 from comtypes import COMError
 
 class Check(unittest.TestCase):
@@ -29,7 +30,7 @@ class Check(unittest.TestCase):
                 result=helium.judge("Set name",helium.proof_for("Set name"),{"controls":[],"values":[]},"eA==")
                 self.assertEqual(result["verdict"],"CAN'T TELL")
                 self.assertEqual(len((folder/"ledger").read_text().splitlines()),1)
-                (folder/"ledger").write_text("{}\n"*20)
+                (folder/"ledger").write_text((json.dumps({"time":time.time()})+"\n")*20)
                 with self.assertRaises(helium.HeliumLimit):
                     helium.judge("Set name",helium.proof_for("Set name"),{"controls":[],"values":[]},"eA==")
 

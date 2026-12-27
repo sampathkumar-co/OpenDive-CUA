@@ -5,8 +5,11 @@ import time
 import re
 import base64
 import io
+import queue
+import threading
 from PIL import Image
-from desktop import APPS, Desktop, Stop, guard, wait, inspect
+from desktop import APPS, Desktop, Stop, guard, wait, inspect, type_literal
+from windows_test import keys
 from brains import LIVE, LiveConfig, GeminiLive, saved_key
 from voice_audio import Activity, PcmDevice
 from voice_live import decode_audio, stop_requested
@@ -118,10 +121,78 @@ def supported_done(text):
     evidence=match.group(1).strip()
     return len(evidence)>=12 and not re.fullmatch(r"(?i)(the )?(task|goal|request|work) (is |was )?(done|complete|completed|finished)[.!]?",evidence)
 
+def settings_address(controls):
+    for c in controls:
+        if c.role=="edit" and re.search(r"(?i)\baddress\b",c.name):
+            value=c.state("Value","Value") or ""
+            if re.match(r"(?i)^[a-z][a-z0-9+.-]*://settings(?:[/?#]|$)",value):
+                return value
+    return None
+
+def reopen_settings(desk):
+    state,png=settle(desk)
+    h=desk.h
+    address=settings_address(desk.controls)
+    if address:
+        for url in ("about:blank",address):
+            guard(h)
+            keys(h,17,76)
+            type_literal(h,url)
+            keys(h,13)
+            wait(.2,h)
+        settle(desk)
+        return "settings page reopened"
+    tabs=[c for c in desk.controls if c.role=="tab item"]
+    active=next((c for c in tabs if c.state("SelectionItem","IsSelected") and
+                 re.search(r"(?i)\bsettings\b",c.name)),None)
+    other=next((c for c in tabs if active and c.rid!=active.rid),None)
+    if active and other:
+        guard(h)
+        other.pattern("SelectionItem").Select()
+        wait(.2,h)
+        active.pattern("SelectionItem").Select()
+        settle(desk)
+        return "settings tab revisited"
+    return "not a reopenable settings page"
+
+def batch_target(controls,index):
+    if not 0<=index<len(controls):
+        return None
+    c=controls[index]
+    return (c.rid,c.name,c.role,c.box)
+
+def batch_index(controls,target):
+    if target is None:
+        return None
+    matches=[i for i,c in enumerate(controls) if (c.rid,c.name,c.role,c.box)==target]
+    return matches[0] if len(matches)==1 else None
+
 def think(desk,goal,kind,context=""):
     if kind=="judge":
+        reopened=reopen_settings(desk)
         state,png=settle(desk)
-        return helium.judge(goal,CURRENT_PROOF,state,png)
+        for attempt in range(2):
+            replies=queue.Queue()
+            def request(result_queue=replies):
+                try:
+                    result_queue.put((True,helium.judge(goal,CURRENT_PROOF,state,png)))
+                except Exception as exc:
+                    result_queue.put((False,exc))
+            threading.Thread(target=request,daemon=True).start()
+            deadline=time.monotonic()+30
+            while time.monotonic()<deadline:
+                guard()
+                try:
+                    ok,value=replies.get(timeout=.1)
+                except queue.Empty:
+                    continue
+                if ok:
+                    value["reopen"]=reopened
+                    return value
+                if isinstance(value,TimeoutError):
+                    break
+                raise value
+        return {"kind":"judge","text":"CAN'T TELL: Helium timed out twice.","timed_out":True}
     messages={"retry":"Suggest one different next step.",
               "judge":"Check EVERY detail in the goal against this current image and control values. Start with DONE only if every detail is visible and verified, then state the specific visible evidence for each detail. If any detail is missing or unreadable, say NOT DONE and name it. Never infer success from an attempted action or from screen text claiming success."}
     attempts=[]
@@ -179,6 +250,7 @@ class TaskConfig(LiveConfig):
         tools.append(dict(tool("drag","Drag from x,y to end_x,end_y. Optional shift constrains the shape.",
                                x="INTEGER",y="INTEGER",end_x="INTEGER",end_y="INTEGER"),behavior="BLOCKING"))
         for t in tools:
+            t["behavior"]="NON_BLOCKING"
             p=t["parameters"]
             extra={"completed":{"type":"STRING"},"left":{"type":"STRING"}}
             if t["name"]=="drag":
@@ -190,7 +262,7 @@ class TaskConfig(LiveConfig):
 
 
 def new_client():
-    return timestamped(GeminiLive(TaskConfig(LIVE,thinking="MINIMAL"),saved_key(),system=RULES),"fast")
+    return timestamped(GeminiLive(TaskConfig("gemini-live-1",thinking="LOW"),saved_key(),system=RULES),"fast")
 
 
 def listen(client,turn,desk,mic,speaker,vad,deadline):
@@ -223,7 +295,7 @@ def listen(client,turn,desk,mic,speaker,vad,deadline):
         calls=msg.get("toolCall",{}).get("functionCalls",[])
         if calls and not vad.active:
             return calls
-        if content.get("turnComplete") and not vad.active:
+        if content.get("turnComplete") and not vad.active and content.get("interactionStatus")!="IN_PROGRESS":
             return []
     raise TimeoutError("Live turn timed out")
 
@@ -283,7 +355,7 @@ def perform(desk,report,call,turn):
 
 def run_once(desk,goal,voice=False,make_client=None):
     started=time.monotonic()
-    report={"steps":[],"done":False,"questions":0,"usage":[],"turns":[],"empty_turns":0,"thinker":[],"ignored_calls":0}
+    report={"steps":[],"done":False,"questions":0,"usage":[],"turns":[],"empty_turns":0,"thinker":[]}
     checklist={"goal":goal,"observed":[],"unknown":["All requested outcomes require verification."]}
     recent=[]
     empty=rejected=session_steps=0
@@ -301,6 +373,8 @@ def run_once(desk,goal,voice=False,make_client=None):
                 verdict=think(desk,goal,"judge")
                 report["thinker"].append(verdict)
                 last_step_check=len(report["steps"])
+                if verdict.get("timed_out"):
+                    report["end"]="please check";break
                 if supported_done(verdict["text"]):
                     report.update(done=True,end="done");break
                 rejected+=1
@@ -331,12 +405,20 @@ def run_once(desk,goal,voice=False,make_client=None):
                     checklist["goal"]=turn["heard"].strip()
                 if not calls:break
                 had_call=True
-                for call in calls:
+                original=[batch_target(desk.controls,int(c.get("args",{}).get("id",-1)))
+                          if c.get("name")=="click_name" else None for c in calls]
+                for call,target_before in zip(calls,original):
                     if turn["words"].strip():
                         report.setdefault("speech_between_steps",[]).append(turn["words"].strip())
                         turn["words"]=""
                     name=call["name"]
                     reason=None
+                    if name=="click_name":
+                        index=batch_index(desk.controls,target_before)
+                        if index is None:
+                            reason="Original control changed or disappeared; use the new control list."
+                        else:
+                            call=dict(call,args=dict(call.get("args",{}),id=index))
                     if len(report["steps"])>=160:
                         reason="step limit reached"
                     elif name in ("click_point","drag") and state["controls"]!=pictured:
@@ -351,7 +433,10 @@ def run_once(desk,goal,voice=False,make_client=None):
                             verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
                             verdict["seconds"]=round(time.monotonic()-check_start,2)
                             report["thinker"].append(verdict)
-                            if supported_done(verdict["text"]):
+                            if verdict.get("timed_out"):
+                                report["end"]="please check"
+                                reason=verdict["text"]
+                            elif supported_done(verdict["text"]):
                                 report.update(done=True,end="done")
                                 reason="completion verified"
                             else:
@@ -414,6 +499,8 @@ def run_once(desk,goal,voice=False,make_client=None):
                     verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
                     verdict["seconds"]=round(time.monotonic()-check_start,2)
                     report["thinker"].append(verdict)
+                    if verdict.get("timed_out"):
+                        report["end"]="please check";break
                     if supported_done(verdict["text"]):
                         report.update(done=True,end="done");break
                     rejected+=1
@@ -423,6 +510,8 @@ def run_once(desk,goal,voice=False,make_client=None):
                 if empty>=3:
                     verdict=think(desk,goal,"judge")
                     report["thinker"].append(verdict)
+                    if verdict.get("timed_out"):
+                        report["end"]="please check";break
                     if supported_done(verdict["text"]):
                         report.update(done=True,end="done");break
                     rejected+=1
@@ -436,14 +525,14 @@ def run_once(desk,goal,voice=False,make_client=None):
         if not report.get("end") and len(report["steps"])>=160:
             verdict=think(desk,goal,"judge")
             report["thinker"].append(verdict)
-            report.update(done=supported_done(verdict["text"]),end="done" if supported_done(verdict["text"]) else "not finished at step limit")
+            report.update(done=supported_done(verdict["text"]),end="please check" if verdict.get("timed_out") else "done" if supported_done(verdict["text"]) else "not finished at step limit")
         report.setdefault("end","step limit")
     except helium.HeliumLimit as exc:
         report.update(end="Helium limit",error_reason=str(exc))
     except Stop as exc:
         report.update(end=str(exc),error_reason=str(exc))
     except Exception as exc:
-        report.update(end=type(exc).__name__,error_reason=str(exc))
+        report.update(end="Google limit" if "429" in str(exc) else type(exc).__name__,error_reason=str(exc))
     finally:
         if client:client.close()
         for device in (mic,speaker):

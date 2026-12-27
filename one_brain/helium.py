@@ -5,6 +5,8 @@ import json
 import time
 import sys
 from pathlib import Path
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"tools"))
 from voice_try import saved_key
 
@@ -15,16 +17,25 @@ LIMIT=20
 class HeliumLimit(Exception):
     pass
 
+PACIFIC=ZoneInfo("America/Los_Angeles")
+
+def pacific_day(stamp):
+    return datetime.fromtimestamp(stamp,timezone.utc).astimezone(PACIFIC).date()
+
+def daily_count(events,now):
+    today=pacific_day(now)
+    return sum(pacific_day(event["time"])==today for event in events)
+
 def proof_for(goal):
     # Fixed before work, derived exclusively from the user's words.
     return {"requested_outcome":goal,
             "required_evidence":"Every explicit requirement in the request is visibly satisfied in the result, including all qualifiers. If evidence is absent or ambiguous it is not proven."}
 
 def judge(goal,proof,state,image):
-    count=len(LEDGER.read_text(encoding="utf8").splitlines()) if LEDGER.exists() else 0
-    if count>=LIMIT:
-        raise HeliumLimit("20 Helium requests used")
-    number=count+1
+    events=[json.loads(line) for line in LEDGER.read_text(encoding="utf8").splitlines()] if LEDGER.exists() else []
+    if daily_count(events,time.time())>=LIMIT:
+        raise HeliumLimit("20 Helium requests used today (Pacific time)")
+    number=len(events)+1
     evidence=HERE/"helium_evidence"
     evidence.mkdir(exist_ok=True)
     (evidence/f"{number:02}.png").write_bytes(base64.b64decode(image))
