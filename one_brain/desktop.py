@@ -315,10 +315,9 @@ class Desktop:
                 try:
                     return press(h,c,now,selected_now,idempotent=selected==0)
                 except COMError as exc:
-                    if exc.hresult != -2147220992:
-                        raise
                     c=self.retry_stale(h,c)
-                    return press(h,c,inspect(h),selected_now,idempotent=selected==0)
+                    click_point(h,c)
+                    return "mouse after COM error"
             elif name=="press_keys":
                 for chord in chords:
                     keys(h,*chord)
