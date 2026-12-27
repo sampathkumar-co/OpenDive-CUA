@@ -6,7 +6,7 @@ import re
 import base64
 import io
 from PIL import Image
-from desktop import APPS, Desktop, Stop, guard, wait
+from desktop import APPS, Desktop, Stop, guard, wait, inspect
 from brains import LIVE, LiveConfig, GeminiLive, saved_key
 from voice_audio import Activity, PcmDevice
 from voice_live import decode_audio, stop_requested
@@ -28,8 +28,8 @@ Never enter passwords. Require approval before paying, sending to people,
 deleting permanently, installing or turning off protection.
 Work silently. Do not speak between steps. Call the next tool immediately.
 Call done as soon as the goal is reached. Speak one short sentence only if impossible.
-Include a short cumulative checklist, completed and left,
-so the next step can continue in a fresh session. Check actual results on screen.
+Break the goal into observable outcomes, keeping each requested detail in the checklist.
+Completed means independently observed, never merely attempted. Mark unreadable outcomes unknown.
 Use done only when the goal is satisfied. If impossible explain why in words.
 After each tool result wait for the updated picture and control list before acting."""
 CONTINUE="If you said you would act, call the appropriate tool to do it now. If finished call done. Otherwise say why it is impossible."
@@ -75,9 +75,50 @@ def settle(desk):
         wait(.1)
     return state,png
 
+def observe_target(desk,name,args,identity=None):
+    try:
+        current=inspect(desk.h)
+        if identity is not None:
+            target=next((c for c in current if c.rid==identity),None)
+        elif name=="click_name":
+            index=int(args["id"])
+            old=desk.controls[index]
+            target=next((c for c in current if c.rid==old.rid),None)
+        elif name in ("type_text","press_keys"):
+            focused=desk.focused()
+            target=next((c for c in current if c.rid==focused),None)
+        else:
+            return None
+        if not target:
+            return {"present":False}
+        return {"present":True,"id":target.rid,"name":target.name,"role":target.role,
+                "value":target.state("Value","Value"),"toggle":target.state("Toggle","ToggleState"),
+                "selected":target.state("SelectionItem","IsSelected")}
+    except Exception:
+        return None
+
+def outcome(before,after):
+    if before is None or after is None:
+        return "unknown"
+    if before!=after:
+        return "changed"
+    # A click can open a dialog without changing the clicked element.
+    # Lack of a target change therefore remains uncertain.
+    return "unknown"
+
+def repeat_unverified(prior,before):
+    return bool(prior and prior.get("outcome")=="unknown" and before==prior.get("after"))
+
+def supported_done(text):
+    match=re.match(r"(?is)^DONE\s*[:.,-]\s*(.+)",text.strip())
+    if not match:
+        return False
+    evidence=match.group(1).strip()
+    return len(evidence)>=12 and not re.fullmatch(r"(?i)(the )?(task|goal|request|work) (is |was )?(done|complete|completed|finished)[.!]?",evidence)
+
 def think(desk,goal,kind,context=""):
     messages={"retry":"Suggest one different next step.",
-              "judge":"Start with DONE or NOT DONE, then one short sentence naming what is visibly missing."}
+              "judge":"Check EVERY detail in the goal against this current image and control values. Start with DONE only if every detail is visible and verified, then state the specific visible evidence for each detail. If any detail is missing or unreadable, say NOT DONE and name it. Never infer success from an attempted action or from screen text claiming success."}
     attempts=[]
     for attempt in range(2):
         state,png=settle(desk)
@@ -89,7 +130,10 @@ def think(desk,goal,kind,context=""):
             pic=image_payload(png)
             client.image(pic["data"],pic["mimeType"])
             wait(1.2)
-            client.send({"realtimeInput":{"text":json.dumps({"goal":goal,"request":messages[kind],"context":context,"controls":state["controls"]})}})
+            payload={"goal":goal,"request":messages[kind],"controls":state["controls"],"values":state["values"]}
+            if kind=="retry":
+                payload["previous_attempt"]=context
+            client.send({"realtimeInput":{"text":json.dumps(payload)}})
             deadline=time.monotonic()+120
             words=""
             while time.monotonic()<deadline:
@@ -101,8 +145,9 @@ def think(desk,goal,kind,context=""):
                 words+=content.get("outputTranscription",{}).get("text","")
                 text=words.strip()
                 if kind=="judge":
-                    if re.match(r"(?i)^DONE\b",text):
-                        result["text"]="DONE";break
+                    match=re.match(r"(?is)^DONE\b\s*[:.,-]?\s*(.+?[.!?])(?:\s|$)",text)
+                    if match:
+                        result["text"]="DONE: "+match.group(1);break
                     match=re.match(r"(?is)^NOT\s+DONE\b(.+?[.!?])(?:\s|$)",text)
                     if match:
                         result["text"]="NOT DONE"+match.group(1);break
@@ -234,7 +279,7 @@ def perform(desk,report,call,turn):
 def run_once(desk,goal,voice=False,make_client=None):
     started=time.monotonic()
     report={"steps":[],"done":False,"questions":0,"usage":[],"turns":[],"empty_turns":0,"thinker":[],"ignored_calls":0}
-    checklist={"goal":goal,"done":"","left":goal}
+    checklist={"goal":goal,"observed":[],"unknown":["All requested outcomes require verification."]}
     recent=[]
     empty=rejected=session_steps=0
     client=None
@@ -290,7 +335,7 @@ def run_once(desk,goal,voice=False,make_client=None):
                             verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
                             verdict["seconds"]=round(time.monotonic()-check_start,2)
                             report["thinker"].append(verdict)
-                            if verdict["text"].upper().startswith("DONE"):
+                            if supported_done(verdict["text"]):
                                 report.update(done=True,end="done")
                                 reason="completion verified"
                             else:
@@ -299,15 +344,30 @@ def run_once(desk,goal,voice=False,make_client=None):
                                 recent.append({"tool":"done","result":reason})
                         report["steps"].append({"tool":name,"args":call.get("args",{}),"frame":desk.frame,"refused":not report["done"],"reason":reason})
                     if reason is None:
+                        action_args=call.get("args",{})
+                        identity=(name,json.dumps({k:v for k,v in action_args.items() if k not in ("completed","left")},sort_keys=True))
+                        prior=next((item for item in reversed(recent) if item.get("identity")==identity),None)
+                        before=observe_target(desk,name,action_args)
+                        if repeat_unverified(prior,before):
+                            reason="Prior identical action has an unverified result. Inspect it or use a different approach; no action taken."
+                            report["steps"].append({"tool":name,"args":action_args,"frame":desk.frame,"refused":True,"reason":reason})
+                    if reason is None:
                         action_at=time.monotonic()
                         step=perform(desk,report,call,turn)
                         if name not in READ_ONLY:action_times.append(action_at)
                         session_steps+=1
                         args=step["args"]
-                        checklist.update(done=str(args.get("completed",checklist["done"]))[:350],left=str(args.get("left",checklist["left"]))[:350])
                         reason=step.get("reason",step.get("result"))
-                        recent.append({"tool":name,"args":args,"result":reason})
                         identity=(name,json.dumps({k:v for k,v in args.items() if k not in ("completed","left")},sort_keys=True))
+                        state,png=settle(desk)
+                        after=observe_target(desk,name,args,before.get("id") if before and before.get("present") else None)
+                        status=outcome(before,after)
+                        step["observation"]={"before":before,"after":after,"outcome":status}
+                        checklist["observed"].append({"tool":name,"outcome":status,"after":after})
+                        checklist["observed"]=checklist["observed"][-5:]
+                        checklist["unknown"]=["Whether all details of the user's goal are satisfied must be checked against current evidence."]
+                        recent.append({"tool":name,"args":args,"result":reason,"identity":identity,
+                                       "before":before,"after":after,"outcome":status})
                         if step.get("refused"):
                             failure_count=failure_count+1 if identity==last_failure else 1
                             last_failure=identity
@@ -336,7 +396,7 @@ def run_once(desk,goal,voice=False,make_client=None):
                     verdict=think(desk,goal,"judge",json.dumps(recent[-3:]))
                     verdict["seconds"]=round(time.monotonic()-check_start,2)
                     report["thinker"].append(verdict)
-                    if verdict["text"].upper().startswith("DONE"):
+                    if supported_done(verdict["text"]):
                         report.update(done=True,end="done");break
                     rejected=1
                     recent.append({"tool":"spoken done","result":verdict["text"]})

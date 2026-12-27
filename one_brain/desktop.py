@@ -192,13 +192,20 @@ class Desktop:
         self.focus=self.focused()
         png,self.width,self.height=capture(h,pad=True)
         positions=[]
+        values=[]
         for i,c in enumerate(self.controls):
             if not c.name and c.role in ("pane","group","custom","image"):
                 continue
             positions.append([i,c.role,c.name[:120],*self.box(c)])
+            value=c.state("Value","Value")
+            toggle=c.state("Toggle","ToggleState")
+            selected=c.state("SelectionItem","IsSelected")
+            if value is not None or toggle is not None or selected is not None:
+                values.append({"id":i,"value":str(value)[:300] if value is not None else None,
+                               "toggle":toggle,"selected":selected})
         guard(h)
         self.frame+=1
-        return {"frame":self.frame,"controls":positions},png
+        return {"frame":self.frame,"controls":positions,"values":values},png
 
     def focused(self):
         e=uia.GetFocusedElement()
@@ -277,6 +284,7 @@ class Desktop:
             if self.focus!=actual:
                 raise ValueError("focused target changed")
         target=c.name if c else ""
+        self.details["acted_target"]=self.describe(c)
         if name=="press_keys":
             if chords[-1][-1] in (13,32):
                 target=uia.GetFocusedElement().CurrentName or ""
